@@ -1417,6 +1417,7 @@ let((_getFontList)
 	form->var->neg = nil
 	form->var->logo_text = "GTOpen"
 	form->var->logo_font = "Arial"
+	form->logo_style = "Regular"
 	form->auto_bmp_file = nil
 	form->preview_bmp_file = nil
 )
@@ -1428,7 +1429,7 @@ prog((tt width height pixel_size box pick)
 			form->var->layerclass = form->curValue
 			form->var->layersubclass = car(axlSubclasses(form->var->layerclass))
 		)
-		("layersubclass" | "neg" | "logo_text" | "logo_font"
+		("layersubclass" | "neg" | "logo_text"
 			evalstring(sprintf(nil "form->var->%s = form->curValue" form->curField))
 		)
 		("pic_size"
@@ -1449,6 +1450,15 @@ prog((tt width height pixel_size box pick)
 				axlVisibleLayer(strcat(form->var->layerclass "/" form->var->layersubclass) nil)
 			)
 			axlVisibleUpdate(t)
+		)
+		("font_pick"
+			tt = gtopen_Logo_PickFont(form->var->logo_font form->logo_style)
+			when(tt
+				form->var->logo_font = car(tt)
+				when(cadr(tt)
+					form->logo_style = cadr(tt)
+				)
+			)
 		)
 		("load"
 			when(form->auto_bmp_file
@@ -1598,8 +1608,120 @@ let((tt port bmpdate)
 	else
 		axlFormSetFieldEditable(form "place" nil)
 	)
+	axlFormSetFieldEditable(form "logo_font" nil)
 	axlFormAutoResize(form)
 	axlFormDisplay(form)
+)
+)
+procedure( gtopen_Logo_PickFont(curFont @optional curStyle)
+let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun tt fontName fontStyle line)
+	tmpRoot = getWorkingDir()
+	unless(boundp('gtopen_logo_tmp_counter)
+		gtopen_logo_tmp_counter = 0
+	)
+	gtopen_logo_tmp_counter = gtopen_logo_tmp_counter + 1
+	tmpTag = sprintf(nil "%d" gtopen_logo_tmp_counter)
+	psfile = strcat(tmpRoot "/gtopen_fontpick.ps1")
+	vbsfile = strcat(tmpRoot "/gtopen_fontpick.vbs")
+	retfile = strcat(tmpRoot "/gtopen_fontpick_" tmpTag ".txt")
+
+	when(curFont == nil || curFont == ""
+		curFont = "Arial"
+	)
+	when(curStyle == nil || curStyle == ""
+		curStyle = "Regular"
+	)
+
+	foreach(n0 list(retfile)
+		when(isFile(n0)
+			deleteFile(n0)
+		)
+	)
+
+	; Reuse scripts to reduce IO and startup overhead.
+	unless(isFile(psfile)
+		port = outfile(psfile)
+		fprintf(port "$ErrorActionPreference='Stop'\n")
+		fprintf(port "Add-Type -AssemblyName System.Windows.Forms\n")
+		fprintf(port "Add-Type -AssemblyName System.Drawing\n")
+		fprintf(port "$defaultFont = $args[0]\n")
+		fprintf(port "$defaultStyle = $args[1]\n")
+		fprintf(port "$outFile = $args[2]\n")
+		fprintf(port "$style = [System.Drawing.FontStyle]::Regular\n")
+		fprintf(port "switch($defaultStyle){ 'Bold'{$style=[System.Drawing.FontStyle]::Bold}; 'Italic'{$style=[System.Drawing.FontStyle]::Italic}; 'Underline'{$style=[System.Drawing.FontStyle]::Underline}; 'Strikeout'{$style=[System.Drawing.FontStyle]::Strikeout}; 'Bold, Italic'{$style=[System.Drawing.FontStyle]::Bold -bor [System.Drawing.FontStyle]::Italic}; default{$style=[System.Drawing.FontStyle]::Regular} }\n")
+		fprintf(port "$dlg = New-Object System.Windows.Forms.FontDialog\n")
+		fprintf(port "$dlg.ShowColor = $false\n")
+		fprintf(port "$dlg.ShowEffects = $false\n")
+		fprintf(port "$dlg.AllowVectorFonts = $true\n")
+		fprintf(port "try { $dlg.Font = New-Object System.Drawing.Font($defaultFont,10,$style) } catch {}\n")
+		fprintf(port "$ret = $dlg.ShowDialog()\n")
+		fprintf(port "if($ret -eq [System.Windows.Forms.DialogResult]::OK){ $v = $dlg.Font.Name + '|' + $dlg.Font.Style.ToString(); [System.IO.File]::WriteAllText($outFile,$v,[System.Text.Encoding]::Default) }\n")
+		close(port)
+	)
+
+	unless(isFile(vbsfile)
+		port = outfile(vbsfile)
+		fprintf(port "Set WshShell = CreateObject(%L)\n" "WScript.Shell")
+		fprintf(port "q = Chr(34)\n")
+		fprintf(port "ps = WScript.Arguments(0)\n")
+		fprintf(port "ps1 = WScript.Arguments(1)\n")
+		fprintf(port "f = WScript.Arguments(2)\n")
+		fprintf(port "s = WScript.Arguments(3)\n")
+		fprintf(port "o = WScript.Arguments(4)\n")
+		fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & f & q & \" \" & q & s & q & \" \" & q & o & q\n")
+		fprintf(port "rc = WshShell.Run(cmd, 0, True)\n")
+		close(port)
+	)
+
+	okRun = nil
+	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L" vbsfile "powershell.exe" psfile curFont curStyle retfile)
+	if(boundp('ipcBeginProcess) && boundp('ipcWait) then
+		cid = ipcBeginProcess(cmdLine)
+		when(cid
+			ipcWait(cid)
+			okRun = t
+		)
+	)
+	unless(okRun
+		when(boundp('axlRunBatchDBProgram)
+			cmdFmt = strcat(cmdLine " \"%s\"")
+			runRet = axlRunBatchDBProgram("gtopen_fontpick" cmdFmt)
+			when(runRet == t
+				okRun = t
+			)
+		)
+	)
+	unless(okRun
+		; Last fallback for old environments (may flash cmd on some versions).
+		if(boundp('sh) then
+			sh(cmdLine)
+		else
+			shell(cmdLine)
+		)
+		okRun = t
+	)
+
+	fontName = nil
+	fontStyle = nil
+	when(okRun && isFile(retfile)
+		port = infile(retfile)
+		when(gets(line port)
+			tt = parseString(line "|")
+			when(tt
+				fontName = car(tt)
+				fontStyle = cadr(tt)
+			)
+		)
+		close(port)
+	)
+	when(isFile(retfile)
+		deleteFile(retfile)
+	)
+	if(fontName then
+		list(fontName fontStyle)
+	else
+		nil
+	)
 )
 )
 procedure( gtopen_Logo_addshape(form pickxy)
@@ -1678,7 +1800,7 @@ prog((tt Blockw Blockh number num row max_column column max_w bit x y offset wid
 
 
 procedure( gtopen_Logo_TextToBmp(form)
-let((textval fontname size_mm fontpx txtfile bmpfile previewfile psfile vbsfile port cmd)
+let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun)
 	textval = form->var->logo_text
 	when(textval == nil || textval == ""
 		printf(">>Please input text first.\n")
@@ -1687,6 +1809,10 @@ let((textval fontname size_mm fontpx txtfile bmpfile previewfile psfile vbsfile 
 	fontname = form->var->logo_font
 	when(fontname == nil || fontname == ""
 		fontname = "Arial"
+	)
+	fontstyle = form->logo_style
+	when(fontstyle == nil || fontstyle == ""
+		fontstyle = "Regular"
 	)
 	size_mm = form->var->pic_size
 	when(stringp(size_mm)
@@ -1699,11 +1825,24 @@ let((textval fontname size_mm fontpx txtfile bmpfile previewfile psfile vbsfile 
 	; High-res source for placement quality. Preview uses a separate scaled bmp.
 	fontpx = fix(min(600 max(120 size_mm * 40)))
 
-	txtfile = strcat(axlTempFile() ".txt")
-	bmpfile = strcat(axlTempFile() ".bmp")
-	previewfile = strcat(axlTempFile() ".bmp")
-	psfile = strcat(axlTempFile() ".ps1")
-	vbsfile = strcat(axlTempFile() ".vbs")
+	; Keep all temp artifacts in current project directory.
+	tmpRoot = getWorkingDir()
+	unless(boundp('gtopen_logo_tmp_counter)
+		gtopen_logo_tmp_counter = 0
+	)
+	gtopen_logo_tmp_counter = gtopen_logo_tmp_counter + 1
+	tmpTag = sprintf(nil "%d" gtopen_logo_tmp_counter)
+	txtfile = strcat(tmpRoot "/gtopen_logo_" tmpTag ".txt")
+	bmpfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_src.bmp")
+	previewfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_preview.bmp")
+	psfile = strcat(tmpRoot "/gtopen_logo_" tmpTag ".ps1")
+	vbsfile = strcat(tmpRoot "/gtopen_logo_" tmpTag ".vbs")
+
+	foreach(n0 list(txtfile bmpfile previewfile psfile vbsfile)
+		when(isFile(n0)
+			deleteFile(n0)
+		)
+	)
 
 	form->preview_bmp_file = nil
 
@@ -1718,13 +1857,16 @@ let((textval fontname size_mm fontpx txtfile bmpfile previewfile psfile vbsfile 
 	fprintf(port "$outBmp = $args[1]\n")
 	fprintf(port "$fontName = $args[2]\n")
 	fprintf(port "[single]$fontSize = [single]$args[3]\n")
-	fprintf(port "$previewBmp = $args[4]\n")
-	fprintf(port "$previewMaxW = [int]$args[5]\n")
-	fprintf(port "$previewMaxH = [int]$args[6]\n")
+	fprintf(port "$fontStyleName = $args[4]\n")
+	fprintf(port "$previewBmp = $args[5]\n")
+	fprintf(port "$previewMaxW = [int]$args[6]\n")
+	fprintf(port "$previewMaxH = [int]$args[7]\n")
+	fprintf(port "$style = [System.Drawing.FontStyle]::Regular\n")
+	fprintf(port "switch($fontStyleName){ 'Bold'{$style=[System.Drawing.FontStyle]::Bold}; 'Italic'{$style=[System.Drawing.FontStyle]::Italic}; 'Underline'{$style=[System.Drawing.FontStyle]::Underline}; 'Strikeout'{$style=[System.Drawing.FontStyle]::Strikeout}; 'Bold, Italic'{$style=[System.Drawing.FontStyle]::Bold -bor [System.Drawing.FontStyle]::Italic}; default{$style=[System.Drawing.FontStyle]::Regular} }\n")
 	fprintf(port "$text = [System.IO.File]::ReadAllText($textFile, [System.Text.Encoding]::Default)\n")
 	fprintf(port "$bmpMeasure = New-Object System.Drawing.Bitmap 1,1\n")
 	fprintf(port "$gMeasure = [System.Drawing.Graphics]::FromImage($bmpMeasure)\n")
-	fprintf(port "$font = New-Object System.Drawing.Font($fontName,$fontSize,[System.Drawing.FontStyle]::Regular,[System.Drawing.GraphicsUnit]::Pixel)\n")
+	fprintf(port "$font = New-Object System.Drawing.Font($fontName,$fontSize,$style,[System.Drawing.GraphicsUnit]::Pixel)\n")
 	fprintf(port "$gMeasure.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit\n")
 	fprintf(port "$margin = [Math]::Max(12,[int][Math]::Ceiling($fontSize*0.30))\n")
 	fprintf(port "$size = $gMeasure.MeasureString($text,$font)\n")
@@ -1752,35 +1894,53 @@ let((textval fontname size_mm fontpx txtfile bmpfile previewfile psfile vbsfile 
 	fprintf(port "txt = WScript.Arguments(2)\n")
 	fprintf(port "bmp = WScript.Arguments(3)\n")
 	fprintf(port "font = WScript.Arguments(4)\n")
-	fprintf(port "px = WScript.Arguments(5)\n")
-	fprintf(port "preview = WScript.Arguments(6)\n")
-	fprintf(port "maxw = WScript.Arguments(7)\n")
-	fprintf(port "maxh = WScript.Arguments(8)\n")
-	fprintf(port "cmd = ps & %L & q & ps1 & q & %L & q & txt & q & %L & q & bmp & q & %L & q & font & q & %L & q & px & q & %L & q & preview & q & %L & q & maxw & q & %L & q & maxh & q\n"
-		" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "
-		" "
-		" "
-		" "
-		" "
-		" "
-		" "
-		" "
-	)
+	fprintf(port "style = WScript.Arguments(5)\n")
+	fprintf(port "px = WScript.Arguments(6)\n")
+	fprintf(port "preview = WScript.Arguments(7)\n")
+	fprintf(port "maxw = WScript.Arguments(8)\n")
+	fprintf(port "maxh = WScript.Arguments(9)\n")
+	fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & txt & q & \" \" & q & bmp & q & \" \" & q & font & q & \" \" & q & px & q & \" \" & q & style & q & \" \" & q & preview & q & \" \" & q & maxw & q & \" \" & q & maxh & q\n")
 	fprintf(port "rc = WshShell.Run(cmd, 0, True)\n")
 	close(port)
 
-	shell(sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname sprintf(nil "%d" fontpx) previewfile "300" "120"))
-
-	unless(isFile(bmpfile) && fileLength(bmpfile) > 62
-		cmd = sprintf(nil "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File %L %L %L %L %L %L %L %L" psfile txtfile bmpfile fontname fontpx previewfile "300" "120")
-		shell(cmd)
+	okRun = nil
+	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx) previewfile "300" "120")
+	if(boundp('ipcBeginProcess) && boundp('ipcWait) then
+		cid = ipcBeginProcess(cmdLine)
+		when(cid
+			ipcWait(cid)
+			okRun = t
+		)
+	)
+	unless(okRun
+		when(boundp('axlRunBatchDBProgram)
+			cmdFmt = strcat(cmdLine " \"%s\"")
+			runRet = axlRunBatchDBProgram("gtopen_text2bmp" cmdFmt)
+			when(runRet == t
+				okRun = t
+			)
+		)
+	)
+	unless(okRun
+		if(boundp('sh) then
+			sh(cmdLine)
+		else
+			shell(cmdLine)
+		)
+		okRun = t
 	)
 
-	deleteFile(vbsfile)
-	deleteFile(psfile)
-	deleteFile(txtfile)
+	when(isFile(vbsfile)
+		deleteFile(vbsfile)
+	)
+	when(isFile(psfile)
+		deleteFile(psfile)
+	)
+	when(isFile(txtfile)
+		deleteFile(txtfile)
+	)
 
-	if(isFile(bmpfile) && fileLength(bmpfile) > 62 then
+	if(okRun && isFile(bmpfile) && fileLength(bmpfile) > 62 then
 		if(isFile(previewfile) && fileLength(previewfile) > 62 then
 			form->preview_bmp_file = previewfile
 		else
@@ -1836,4 +1996,17 @@ let(()
 
 )
 )
+
+
+
+
+
+
+
+
+
+
+
+
+
 
