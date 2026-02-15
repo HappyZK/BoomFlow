@@ -1418,6 +1418,7 @@ let((_getFontList)
 	form->var->logo_text = "GTOpen"
 	form->var->logo_font = "Arial"
 	form->auto_bmp_file = nil
+	form->preview_bmp_file = nil
 )
 )
 procedure( gtopen_Logo_CB(form)
@@ -1438,7 +1439,7 @@ prog((tt width height pixel_size box pick)
 			if(numberp(tt) && tt > 0 then
 				form->var->pic_size = tt
 			else
-				axlUIWPrint(form "size(mm) invalid")
+				axlUIWPrint(form "height(mm) invalid")
 			)
 		)
 		("vis"
@@ -1462,6 +1463,12 @@ prog((tt width height pixel_size box pick)
 				)
 				form->auto_bmp_file = nil
 			)
+			when(form->preview_bmp_file
+				when(isFile(form->preview_bmp_file)
+					deleteFile(form->preview_bmp_file)
+				)
+				form->preview_bmp_file = nil
+			)
 			tt = axlDMFileBrowse("\321\241\324\361\315\274\306\254" nil ?optFilters "BMP Files(*.bmp)|*.bmp")
 			when(tt
 				if(isFile(tt) && member(upperCase(lastelem(axlDMFileParts(tt))) list("BMP")) then
@@ -1484,6 +1491,12 @@ prog((tt width height pixel_size box pick)
 				)
 				form->auto_bmp_file = nil
 			)
+			when(form->preview_bmp_file
+				when(isFile(form->preview_bmp_file)
+					deleteFile(form->preview_bmp_file)
+				)
+				form->preview_bmp_file = nil
+			)
 			tt = gtopen_Logo_TextToBmp(form)
 			when(tt
 				form->auto_bmp_file = tt
@@ -1504,7 +1517,7 @@ prog((tt width height pixel_size box pick)
 				unless(numberp(tt) && tt > 0
 					tt = 1.0
 				)
-				pixel_size = axlMKS2UU(sprintf(nil "%.4f mm" tt)) / max(width height)
+				pixel_size = axlMKS2UU(sprintf(nil "%.4f mm" tt)) / height
 				box = list(list(0 0) list(width*pixel_size height*pixel_size))
 				axlClearDynamics()
 				axlAddSimpleMoveDynamics(0:0 axlPathStart(box) "box" ?ref_point 0:0)
@@ -1516,6 +1529,10 @@ prog((tt width height pixel_size box pick)
 						when(isFile(form->auto_bmp_file)
 							deleteFile(form->auto_bmp_file)
 						)
+						when(form->preview_bmp_file && isFile(form->preview_bmp_file)
+							deleteFile(form->preview_bmp_file)
+						)
+						form->preview_bmp_file = nil
 						form->auto_bmp_file = nil
 						form->var->bmpinput = nil
 						form->bmpsize = nil
@@ -1552,7 +1569,7 @@ let((tt port bmpdate)
 		form->var->vis = 0
 		axlFormSetField(form "vis" nil)
 	)
-	
+
 	foreach(n0 form->pop->?
 		tt = member(n0 form->pop)
 		axlFormBuildPopup(form symbolToString(car(tt)) cadr(tt))
@@ -1563,7 +1580,11 @@ let((tt port bmpdate)
 	)
 	when(member(form->curField list("load" "txt2bmp")) && form->var->bmpinput
 		form->bmpsize = fileLength(form->var->bmpinput)
-		axlFormSetField(form "bmp_show" form->var->bmpinput)
+		tt = form->var->bmpinput
+		when(form->preview_bmp_file && isFile(form->preview_bmp_file)
+			tt = form->preview_bmp_file
+		)
+		axlFormSetField(form "bmp_show" tt)
 		port = infile(form->var->bmpinput)
 		declare(bmpdate[form->bmpsize])
 		for(i 0 form->bmpsize-1
@@ -1581,7 +1602,6 @@ let((tt port bmpdate)
 	axlFormDisplay(form)
 )
 )
-
 procedure( gtopen_Logo_addshape(form pickxy)
 prog((tt Blockw Blockh number num row max_column column max_w bit x y offset width height Grid imagesize path polys symbolid)
 	offset = (form->bmpdate[13] << 24) + (form->bmpdate[12] << 16) + (form->bmpdate[11] << 8) + form->bmpdate[10]
@@ -1599,7 +1619,7 @@ prog((tt Blockw Blockh number num row max_column column max_w bit x y offset wid
 	unless(numberp(tt) && tt > 0
 		tt = 1.0
 	)
-	Grid = axlMKS2UU(sprintf(nil "%.4f mm" tt)) / max(width height)
+	Grid = axlMKS2UU(sprintf(nil "%.4f mm" tt)) / height
 	column = 0
 	polys = '()
 	if(!axlSelectByName("SYMTYPE" "GTLogo") then
@@ -1658,7 +1678,7 @@ prog((tt Blockw Blockh number num row max_column column max_w bit x y offset wid
 
 
 procedure( gtopen_Logo_TextToBmp(form)
-let((textval fontname size_mm fontpx txtfile bmpfile psfile vbsfile port cmd)
+let((textval fontname size_mm fontpx txtfile bmpfile previewfile psfile vbsfile port cmd)
 	textval = form->var->logo_text
 	when(textval == nil || textval == ""
 		printf(">>Please input text first.\n")
@@ -1675,12 +1695,17 @@ let((textval fontname size_mm fontpx txtfile bmpfile psfile vbsfile port cmd)
 	unless(numberp(size_mm) && size_mm > 0
 		size_mm = 1.0
 	)
-	fontpx = fix(min(120 max(48 size_mm * 3)))
+
+	; High-res source for placement quality. Preview uses a separate scaled bmp.
+	fontpx = fix(min(600 max(120 size_mm * 40)))
 
 	txtfile = strcat(axlTempFile() ".txt")
 	bmpfile = strcat(axlTempFile() ".bmp")
+	previewfile = strcat(axlTempFile() ".bmp")
 	psfile = strcat(axlTempFile() ".ps1")
 	vbsfile = strcat(axlTempFile() ".vbs")
+
+	form->preview_bmp_file = nil
 
 	port = outfile(txtfile)
 	fprintf(port "%s" textval)
@@ -1693,17 +1718,18 @@ let((textval fontname size_mm fontpx txtfile bmpfile psfile vbsfile port cmd)
 	fprintf(port "$outBmp = $args[1]\n")
 	fprintf(port "$fontName = $args[2]\n")
 	fprintf(port "[single]$fontSize = [single]$args[3]\n")
+	fprintf(port "$previewBmp = $args[4]\n")
+	fprintf(port "$previewMaxW = [int]$args[5]\n")
+	fprintf(port "$previewMaxH = [int]$args[6]\n")
 	fprintf(port "$text = [System.IO.File]::ReadAllText($textFile, [System.Text.Encoding]::Default)\n")
-	fprintf(port "$maxW = 620\n")
 	fprintf(port "$bmpMeasure = New-Object System.Drawing.Bitmap 1,1\n")
 	fprintf(port "$gMeasure = [System.Drawing.Graphics]::FromImage($bmpMeasure)\n")
 	fprintf(port "$font = New-Object System.Drawing.Font($fontName,$fontSize,[System.Drawing.FontStyle]::Regular,[System.Drawing.GraphicsUnit]::Pixel)\n")
 	fprintf(port "$gMeasure.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit\n")
-	fprintf(port "$margin = [Math]::Max(16,[int][Math]::Ceiling($fontSize*0.35))\n")
+	fprintf(port "$margin = [Math]::Max(12,[int][Math]::Ceiling($fontSize*0.30))\n")
 	fprintf(port "$size = $gMeasure.MeasureString($text,$font)\n")
 	fprintf(port "$w = [Math]::Max(1,[int][Math]::Ceiling($size.Width)+$margin*2)\n")
 	fprintf(port "$h = [Math]::Max(1,[int][Math]::Ceiling($size.Height)+$margin*2)\n")
-	fprintf(port "if($w -gt $maxW){$fontSize = [single][Math]::Max(24,[Math]::Floor($fontSize * ($maxW / [double]$w))); $font.Dispose(); $font = New-Object System.Drawing.Font($fontName,$fontSize,[System.Drawing.FontStyle]::Regular,[System.Drawing.GraphicsUnit]::Pixel); $margin = [Math]::Max(16,[int][Math]::Ceiling($fontSize*0.35)); $size = $gMeasure.MeasureString($text,$font); $w = [Math]::Max(1,[int][Math]::Ceiling($size.Width)+$margin*2); $h = [Math]::Max(1,[int][Math]::Ceiling($size.Height)+$margin*2)}\n")
 	fprintf(port "$fmt24 = [System.Drawing.Imaging.PixelFormat]::Format24bppRgb\n")
 	fprintf(port "$bmp24 = New-Object System.Drawing.Bitmap($w,$h,$fmt24)\n")
 	fprintf(port "$g = [System.Drawing.Graphics]::FromImage($bmp24)\n")
@@ -1714,6 +1740,7 @@ let((textval fontname size_mm fontpx txtfile bmpfile psfile vbsfile port cmd)
 	fprintf(port "$fmt1 = [System.Drawing.Imaging.PixelFormat]::Format1bppIndexed\n")
 	fprintf(port "$bmp1 = $bmp24.Clone($rect,$fmt1)\n")
 	fprintf(port "$bmp1.Save($outBmp,[System.Drawing.Imaging.ImageFormat]::Bmp)\n")
+	fprintf(port "if($previewBmp -and $previewMaxW -gt 0 -and $previewMaxH -gt 0){$ratio = [Math]::Min([double]$previewMaxW/[double]$w,[double]$previewMaxH/[double]$h); if($ratio -gt 1){$ratio = 1}; $pw = [Math]::Max(1,[int][Math]::Floor($w*$ratio)); $ph = [Math]::Max(1,[int][Math]::Floor($h*$ratio)); $preview = New-Object System.Drawing.Bitmap($pw,$ph,$fmt24); $gp = [System.Drawing.Graphics]::FromImage($preview); $gp.Clear([System.Drawing.Color]::White); $gp.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor; $gp.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half; $gp.DrawImage($bmp24,0,0,$pw,$ph); $preview.Save($previewBmp,[System.Drawing.Imaging.ImageFormat]::Bmp); $gp.Dispose(); $preview.Dispose()}\n")
 	fprintf(port "$bmp1.Dispose(); $g.Dispose(); $bmp24.Dispose(); $gMeasure.Dispose(); $bmpMeasure.Dispose(); $font.Dispose()\n")
 	close(port)
 
@@ -1726,8 +1753,14 @@ let((textval fontname size_mm fontpx txtfile bmpfile psfile vbsfile port cmd)
 	fprintf(port "bmp = WScript.Arguments(3)\n")
 	fprintf(port "font = WScript.Arguments(4)\n")
 	fprintf(port "px = WScript.Arguments(5)\n")
-	fprintf(port "cmd = ps & %L & q & ps1 & q & %L & q & txt & q & %L & q & bmp & q & %L & q & font & q & %L & q & px & q\n"
+	fprintf(port "preview = WScript.Arguments(6)\n")
+	fprintf(port "maxw = WScript.Arguments(7)\n")
+	fprintf(port "maxh = WScript.Arguments(8)\n")
+	fprintf(port "cmd = ps & %L & q & ps1 & q & %L & q & txt & q & %L & q & bmp & q & %L & q & font & q & %L & q & px & q & %L & q & preview & q & %L & q & maxw & q & %L & q & maxh & q\n"
 		" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "
+		" "
+		" "
+		" "
 		" "
 		" "
 		" "
@@ -1736,10 +1769,10 @@ let((textval fontname size_mm fontpx txtfile bmpfile psfile vbsfile port cmd)
 	fprintf(port "rc = WshShell.Run(cmd, 0, True)\n")
 	close(port)
 
-	shell(sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname sprintf(nil "%d" fontpx)))
+	shell(sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname sprintf(nil "%d" fontpx) previewfile "300" "120"))
 
 	unless(isFile(bmpfile) && fileLength(bmpfile) > 62
-		cmd = sprintf(nil "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File %L %L %L %L %L" psfile txtfile bmpfile fontname fontpx)
+		cmd = sprintf(nil "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File %L %L %L %L %L %L %L %L" psfile txtfile bmpfile fontname fontpx previewfile "300" "120")
 		shell(cmd)
 	)
 
@@ -1748,8 +1781,18 @@ let((textval fontname size_mm fontpx txtfile bmpfile psfile vbsfile port cmd)
 	deleteFile(txtfile)
 
 	if(isFile(bmpfile) && fileLength(bmpfile) > 62 then
+		if(isFile(previewfile) && fileLength(previewfile) > 62 then
+			form->preview_bmp_file = previewfile
+		else
+			when(isFile(previewfile)
+				deleteFile(previewfile)
+			)
+		)
 		bmpfile
 	else
+		when(isFile(previewfile)
+			deleteFile(previewfile)
+		)
 		when(isFile(bmpfile)
 			deleteFile(bmpfile)
 		)
