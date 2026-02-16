@@ -1,0 +1,29 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+async function invokeChecked(channel, ...args) {
+  const result = await ipcRenderer.invoke(channel, ...args);
+  if (result && result.ok === false && result.error) {
+    const error = new Error(result.error.message || "Request failed.");
+    error.meta = result.error;
+    throw error;
+  }
+  return result;
+}
+
+contextBridge.exposeInMainWorld("gtopenApi", {
+  getSettings: () => ipcRenderer.invoke("settings:get"),
+  saveSettings: (settingsPatch) => ipcRenderer.invoke("settings:save", settingsPatch),
+  pickExecutable: () => ipcRenderer.invoke("dialog:pick-file"),
+  pickFolder: () => ipcRenderer.invoke("dialog:pick-folder"),
+  diagnose: () => invokeChecked("allegro:diagnose"),
+  runInstall: () => invokeChecked("allegro:install"),
+  runLoad: () => invokeChecked("allegro:load"),
+  runSkill: (command) => invokeChecked("allegro:run-skill", command),
+  onLog: (handler) => {
+    const wrapped = (_event, line) => handler(line);
+    ipcRenderer.on("allegro:log", wrapped);
+    return () => {
+      ipcRenderer.removeListener("allegro:log", wrapped);
+    };
+  }
+});

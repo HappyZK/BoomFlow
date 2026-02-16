@@ -1,0 +1,231 @@
+:root {
+  color-scheme: light;
+  font-family: "Bahnschrift", "Trebuchet MS", "Segoe UI", sans-serif;
+  line-height: 1.4;
+  font-weight: 400;
+  --bg-0: #060c1f;
+  --bg-1: #102955;
+  --bg-2: #1f6d8f;
+  --panel: #f7fbff;
+  --ink: #12213b;
+  --ink-soft: #4a5e80;
+  --accent: #f85f41;
+  --accent-2: #118ab2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 500px at 10% -10%, #3ca0ff40, transparent),
+    radial-gradient(900px 500px at 90% 0%, #f85f4138, transparent),
+    linear-gradient(135deg, var(--bg-0), var(--bg-1) 50%, var(--bg-2));
+}
+
+#app {
+  min-height: 100vh;
+  padding: 18px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 14px;
+  min-height: calc(100vh - 36px);
+}
+
+.panel {
+  background: linear-gradient(165deg, #ffffffea, #d9edffea);
+  border-radius: 18px;
+  border: 1px solid #ffffff66;
+  box-shadow: 0 18px 32px #05122c66;
+  backdrop-filter: blur(7px);
+  padding: 20px;
+}
+
+.panel-head {
+  margin-bottom: 16px;
+}
+
+.eyebrow {
+  margin: 0;
+  color: #245d8b;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+h1,
+h2 {
+  margin: 3px 0 0;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 27px;
+}
+
+h2 {
+  font-size: 22px;
+}
+
+.field {
+  margin-bottom: 14px;
+}
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  color: #22436c;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+
+input {
+  width: 100%;
+  min-width: 0;
+  border-radius: 12px;
+  border: 1px solid #aac7eb;
+  padding: 11px 12px;
+  font-size: 14px;
+  color: #0e2443;
+  background: #ffffff;
+}
+
+input:focus {
+  outline: 2px solid #47a2ff7a;
+  border-color: #2f84d8;
+}
+
+button {
+  border: none;
+  border-radius: 11px;
+  padding: 10px 14px;
+  background: linear-gradient(120deg, var(--accent), #ff8f5a);
+  color: #fdf7f6;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: saturate(1.1);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button.ghost {
+  color: #f2f8ff;
+  background: linear-gradient(120deg, #0a5f94, var(--accent-2));
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 8px 0 14px;
+}
+
+.status {
+  margin: 0;
+  font-weight: 700;
+  color: #133865;
+}
+
+.status.error {
+  margin-top: 8px;
+  color: #b20026;
+}
+
+.diag {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eaf4ff;
+  border: 1px solid #b8d5f0;
+}
+
+.diag-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #22436c;
+}
+
+.diag-list {
+  margin: 0;
+  padding-left: 16px;
+  max-height: 160px;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.diag-list li {
+  margin: 2px 0;
+}
+
+.diag-list li.ok {
+  color: #1f5f2f;
+}
+
+.diag-list li.bad {
+  color: #9b102f;
+}
+
+.hint {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.log-panel {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+}
+
+pre {
+  margin: 0;
+  overflow: auto;
+  padding: 14px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #061834, #10264f);
+  color: #d0f3ff;
+  border: 1px solid #7cc8f24f;
+  font-size: 12px;
+  font-family: "Consolas", "Courier New", monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 1024px) {
+  #app {
+    padding: 10px;
+  }
+
+  .layout {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
+
+  .panel {
+    border-radius: 14px;
+    padding: 16px;
+  }
+}
