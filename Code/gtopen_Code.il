@@ -1527,7 +1527,7 @@ prog((tt width height pixel_size box pick)
 				unless(numberp(tt) && tt > 0
 					tt = 1.0
 				)
-				pixel_size = axlMKS2UU(sprintf(nil "%.4f mm" tt)) / height
+				pixel_size = axlMKS2UU(sprintf(nil "%L mm" tt)) / height
 				box = list(list(0 0) list(width*pixel_size height*pixel_size))
 				axlClearDynamics()
 				axlAddSimpleMoveDynamics(0:0 axlPathStart(box) "box" ?ref_point 0:0)
@@ -1724,46 +1724,82 @@ let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun 
 	)
 )
 )
-procedure( gtopen_Logo_addshape(form pickxy)
-prog((tt Blockw Blockh number num row max_column column max_w bit x y offset width height Grid imagesize path polys symbolid)
-	offset = (form->bmpdate[13] << 24) + (form->bmpdate[12] << 16) + (form->bmpdate[11] << 8) + form->bmpdate[10]
-	width = (form->bmpdate[21] << 24) + (form->bmpdate[20] << 16) + (form->bmpdate[19] << 8) + form->bmpdate[18]
-	height = (form->bmpdate[25] << 24) + (form->bmpdate[24] << 16) + (form->bmpdate[23] << 8) + form->bmpdate[22]
-	imagesize = form->bmpsize - offset
-	
+procedure( gtopen_Logo_ReadBmpFile(bmpFile)
+let((bmpsize port bmpdate)
+	unless(isFile(bmpFile)
+		printf(">>BMP file not found: %L\n" bmpFile)
+		return(nil)
+	)
+	bmpsize = fileLength(bmpFile)
+	unless(numberp(bmpsize) && bmpsize > 62
+		printf(">>Invalid BMP file: %L\n" bmpFile)
+		return(nil)
+	)
+	port = infile(bmpFile)
+	declare(bmpdate[bmpsize])
+	for(i 0 bmpsize-1
+		bmpdate[i] = charToInt(getc(port))
+	)
+	close(port)
+	list(bmpsize bmpdate)
+)
+)
+
+procedure( gtopen_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy)
+prog((tt number num max_column column bit x y offset width height Grid imagesize path polys symbolid targetLayer processDenom polyDenom)
+	offset = (bmpdate[13] << 24) + (bmpdate[12] << 16) + (bmpdate[11] << 8) + bmpdate[10]
+	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
+	height = (bmpdate[25] << 24) + (bmpdate[24] << 16) + (bmpdate[23] << 8) + bmpdate[22]
+	imagesize = bmpsize - offset
+	targetLayer = strcat(layerclass "/" layersubclass)
+	unless(axlIsLayer(targetLayer)
+		printf(">>Layer not found: %L\n" targetLayer)
+		return(nil)
+	)
+	unless(numberp(height) && height > 0
+		printf(">>Invalid BMP height.\n")
+		return(nil)
+	)
+	unless(numberp(width) && width > 0
+		printf(">>Invalid BMP width.\n")
+		return(nil)
+	)
+	unless(numberp(imagesize) && imagesize > 0
+		printf(">>Invalid BMP image data.\n")
+		return(nil)
+	)
 	max_column = (imagesize / height) << 3
-	max_w = (imagesize / width) << 3
+	unless(numberp(max_column) && max_column > 0
+		printf(">>Invalid BMP row stride.\n")
+		return(nil)
+	)
 	number = offset + imagesize - 1
-	tt = form->var->pic_size
+	tt = pic_size
 	when(stringp(tt)
 		tt = atof(tt)
 	)
 	unless(numberp(tt) && tt > 0
 		tt = 1.0
 	)
-	Grid = axlMKS2UU(sprintf(nil "%.4f mm" tt)) / height
+	Grid = axlMKS2UU(sprintf(nil "%L mm" tt)) / height
 	column = 0
 	polys = '()
-	if(!axlSelectByName("SYMTYPE" "GTLogo") then
-    axlDBCreateSymDefSkeleton(list("GTLogo" "mechanical") list(list(0 0) list(width height)))
-	else
-	  axlClearSelSet()
-	)
-	symbolid = car(axlDBCreateSymbolSkeleton(list("GTLogo" "mechanical") pickxy nil 0.0 nil))
+	; Create shapes directly on board layer to avoid hidden symbol-container issues.
+	symbolid = nil
 	axlMeterCreate("\275\370\263\314\326\320" "" t)
+	processDenom = max(1 imagesize-1)
 	for(i offset number
-		tt = fix((50*i) / (imagesize-1))
+		tt = fix((50*(i-offset)) / processDenom)
 		when(tt == 12 || tt == 25 || tt == 37 || tt == 50
-			axlMeterUpdate(tt sprintf(nil "\315\352\263\311\266\310 :%d / %d" (i-offset) (imagesize-1)))
+			axlMeterUpdate(tt sprintf(nil "\315\352\263\311\266\310 :%d / %d" (i-offset) processDenom))
 		)
-		
 		y = Grid * fix((i - offset) / (max_column >> 3)) + cadr(pickxy)
 		for(j 0 7
-	    bit = bitfield1(form->bmpdate[i] (7 - j))
-	    when(form->var->neg
-	    	bit = abs(bit-1)
-	    )
-	    x = Grid * column + car(pickxy)
+			bit = bitfield1(bmpdate[i] (7 - j))
+			when(neg
+				bit = abs(bit-1)
+			)
+			x = Grid * column + car(pickxy)
 			when(zerop(bit) && (column < width)
 				path = axlPathStart(list(x:y))
 				axlPathLine(path 0.0 x:(y+1.1*Grid))
@@ -1772,29 +1808,52 @@ prog((tt Blockw Blockh number num row max_column column max_w bit x y offset wid
 				axlPathLine(path 0.0 x:y)
 				polys = append(axlPolyFromDB(path) polys)
 			)
-	    column++
+			column++
 		)
 		when(column == max_column
-	    column = 0
+			column = 0
 		)
 	)
-	polys = axlPolyOperation(car(polys) cdr(polys) 'OR)
+	unless(polys
+		axlMeterDestroy()
+		printf(">>No drawable pixels found in BMP.\n")
+		return(nil)
+	)
+	if(cdr(polys) then
+		polys = axlPolyOperation(car(polys) cdr(polys) 'OR)
+	else
+		polys = list(car(polys))
+	)
 	num = 1
+	polyDenom = max(1 length(polys))
 	foreach(n0 polys
-		tt = fix((50*num) / length(polys)) + 50
+		tt = fix((50*num) / polyDenom) + 50
 		when(tt == 62 || tt == 75 || tt == 87 || tt == 100
-			axlMeterUpdate(tt sprintf(nil "\315\352\263\311\266\310 :%d / %d" num length(polys)))
+			axlMeterUpdate(tt sprintf(nil "\315\352\263\311\266\310 :%d / %d" num polyDenom))
 		)
-		tt = axlDBCreateShape(n0 t strcat(form->var->layerclass "/" form->var->layersubclass) nil symbolid)
-		axlCustomColorObject(car(tt) 0)
+		tt = axlDBCreateShape(n0 t targetLayer nil symbolid)
+		when(tt
+			errset(axlCustomColorObject(car(tt) 0) t)
+		)
 		num++
 	)
 	axlMeterDestroy()
 	axlVisibleUpdate(t)
-	
+	t
 )
 )
 
+procedure( gtopen_Logo_addshape(form pickxy)
+	gtopen_Logo_addshape_core(
+		form->bmpdate
+		form->bmpsize
+		form->var->pic_size
+		form->var->neg
+		form->var->layerclass
+		form->var->layersubclass
+		pickxy
+	)
+)
 
 
 
@@ -1960,6 +2019,339 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 	)
 )
 )
+
+procedure( gtopen_Logo_TextToBmp_NoForm(textval @optional fontname fontstyle size_mm)
+let((fontpx txtfile bmpfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun)
+	when(textval == nil || textval == ""
+		printf(">>Please input text first.\n")
+		return(nil)
+	)
+	when(fontname == nil || fontname == ""
+		fontname = "Arial"
+	)
+	when(fontstyle == nil || fontstyle == ""
+		fontstyle = "Regular"
+	)
+	when(stringp(size_mm)
+		size_mm = atof(size_mm)
+	)
+	unless(numberp(size_mm) && size_mm > 0
+		size_mm = 1.0
+	)
+	fontpx = fix(min(600 max(120 size_mm * 40)))
+	tmpRoot = getWorkingDir()
+	unless(boundp('gtopen_logo_tmp_counter)
+		gtopen_logo_tmp_counter = 0
+	)
+	gtopen_logo_tmp_counter = gtopen_logo_tmp_counter + 1
+	tmpTag = sprintf(nil "%d" gtopen_logo_tmp_counter)
+	txtfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_text.txt")
+	bmpfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_src.bmp")
+	psfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_text.ps1")
+	vbsfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_text.vbs")
+	foreach(n0 list(txtfile bmpfile psfile vbsfile)
+		when(isFile(n0)
+			deleteFile(n0)
+		)
+	)
+	port = outfile(txtfile)
+	fprintf(port "%s" textval)
+	close(port)
+	port = outfile(psfile)
+	fprintf(port "$ErrorActionPreference='Stop'\n")
+	fprintf(port "Add-Type -AssemblyName System.Drawing\n")
+	fprintf(port "$textFile = $args[0]\n")
+	fprintf(port "$outBmp = $args[1]\n")
+	fprintf(port "$fontName = $args[2]\n")
+	fprintf(port "[single]$fontSize = [single]$args[3]\n")
+	fprintf(port "$fontStyleName = $args[4]\n")
+	fprintf(port "$style = [System.Drawing.FontStyle]::Regular\n")
+	fprintf(port "switch($fontStyleName){ 'Bold'{$style=[System.Drawing.FontStyle]::Bold}; 'Italic'{$style=[System.Drawing.FontStyle]::Italic}; 'Underline'{$style=[System.Drawing.FontStyle]::Underline}; 'Strikeout'{$style=[System.Drawing.FontStyle]::Strikeout}; 'Bold, Italic'{$style=[System.Drawing.FontStyle]::Bold -bor [System.Drawing.FontStyle]::Italic}; default{$style=[System.Drawing.FontStyle]::Regular} }\n")
+	fprintf(port "$text = [System.IO.File]::ReadAllText($textFile, [System.Text.Encoding]::Default)\n")
+	fprintf(port "$bmpMeasure = New-Object System.Drawing.Bitmap 1,1\n")
+	fprintf(port "$gMeasure = [System.Drawing.Graphics]::FromImage($bmpMeasure)\n")
+	fprintf(port "$font = New-Object System.Drawing.Font($fontName,$fontSize,$style,[System.Drawing.GraphicsUnit]::Pixel)\n")
+	fprintf(port "$gMeasure.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit\n")
+	fprintf(port "$margin = [Math]::Max(12,[int][Math]::Ceiling($fontSize*0.30))\n")
+	fprintf(port "$size = $gMeasure.MeasureString($text,$font)\n")
+	fprintf(port "$w = [Math]::Max(1,[int][Math]::Ceiling($size.Width)+$margin*2)\n")
+	fprintf(port "$h = [Math]::Max(1,[int][Math]::Ceiling($size.Height)+$margin*2)\n")
+	fprintf(port "$fmt24 = [System.Drawing.Imaging.PixelFormat]::Format24bppRgb\n")
+	fprintf(port "$bmp24 = New-Object System.Drawing.Bitmap($w,$h,$fmt24)\n")
+	fprintf(port "$g = [System.Drawing.Graphics]::FromImage($bmp24)\n")
+	fprintf(port "$g.Clear([System.Drawing.Color]::White)\n")
+	fprintf(port "$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit\n")
+	fprintf(port "$g.DrawString($text,$font,[System.Drawing.Brushes]::Black,[single]$margin,[single]$margin)\n")
+	fprintf(port "$rect = New-Object System.Drawing.Rectangle(0,0,$w,$h)\n")
+	fprintf(port "$fmt1 = [System.Drawing.Imaging.PixelFormat]::Format1bppIndexed\n")
+	fprintf(port "$bmp1 = $bmp24.Clone($rect,$fmt1)\n")
+	fprintf(port "$bmp1.Save($outBmp,[System.Drawing.Imaging.ImageFormat]::Bmp)\n")
+	fprintf(port "$bmp1.Dispose(); $g.Dispose(); $bmp24.Dispose(); $gMeasure.Dispose(); $bmpMeasure.Dispose(); $font.Dispose()\n")
+	close(port)
+	port = outfile(vbsfile)
+	fprintf(port "Set WshShell = CreateObject(%L)\n" "WScript.Shell")
+	fprintf(port "q = Chr(34)\n")
+	fprintf(port "ps = WScript.Arguments(0)\n")
+	fprintf(port "ps1 = WScript.Arguments(1)\n")
+	fprintf(port "txt = WScript.Arguments(2)\n")
+	fprintf(port "bmp = WScript.Arguments(3)\n")
+	fprintf(port "font = WScript.Arguments(4)\n")
+	fprintf(port "style = WScript.Arguments(5)\n")
+	fprintf(port "px = WScript.Arguments(6)\n")
+	fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & txt & q & \" \" & q & bmp & q & \" \" & q & font & q & \" \" & q & px & q & \" \" & q & style & q\n")
+	fprintf(port "rc = WshShell.Run(cmd, 0, True)\n")
+	close(port)
+	okRun = nil
+	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx))
+	if(boundp('ipcBeginProcess) && boundp('ipcWait) then
+		cid = ipcBeginProcess(cmdLine)
+		when(cid
+			ipcWait(cid)
+			okRun = t
+		)
+	)
+	unless(okRun
+		when(boundp('axlRunBatchDBProgram)
+			cmdFmt = strcat(cmdLine " \"%s\"")
+			runRet = axlRunBatchDBProgram("gtopen_text2bmp" cmdFmt)
+			when(runRet == t
+				okRun = t
+			)
+		)
+	)
+	unless(okRun
+		if(boundp('sh) then
+			sh(cmdLine)
+		else
+			shell(cmdLine)
+		)
+		okRun = t
+	)
+	when(isFile(vbsfile)
+		deleteFile(vbsfile)
+	)
+	when(isFile(psfile)
+		deleteFile(psfile)
+	)
+	when(isFile(txtfile)
+		deleteFile(txtfile)
+	)
+	if(okRun && isFile(bmpfile) && fileLength(bmpfile) > 62 then
+		bmpfile
+	else
+		when(isFile(bmpfile)
+			deleteFile(bmpfile)
+		)
+		nil
+	)
+)
+)
+
+procedure( gtopen_Logo_PickPointFromCursor(bmpdate pic_size_mm)
+let((width height tt pixel_size box pick)
+	pick = nil
+	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
+	height = (bmpdate[25] << 24) + (bmpdate[24] << 16) + (bmpdate[23] << 8) + bmpdate[22]
+	when(numberp(width) && width > 0 && numberp(height) && height > 0
+		tt = pic_size_mm
+		when(stringp(tt)
+			tt = atof(tt)
+		)
+		unless(numberp(tt) && tt > 0
+			tt = 1.0
+		)
+		pixel_size = axlMKS2UU(sprintf(nil "%L mm" tt)) / height
+		box = list(list(0 0) list(width*pixel_size height*pixel_size))
+		axlClearDynamics()
+		axlAddSimpleMoveDynamics(0:0 axlPathStart(box) "box" ?ref_point 0:0)
+		pick = axlEnterPoint()
+		axlClearDynamics()
+	)
+	pick
+)
+)
+
+procedure( gtopen_Logo_CleanupFile(filePath)
+	when(filePath && filePath != "" && isFile(filePath)
+		deleteFile(filePath)
+	)
+)
+
+procedure( gtopen_Logo_QueueBridgePlace(@optional window timerId elapsedTime)
+let((pending ret)
+	pending = nil
+	when(boundp('gtopen_global)
+		pending = gtopen_global->LogoPickPending
+	)
+	when(pending
+		axlShell("noappmode")
+		ret = errset(gtopen_Logo_BridgePlace() t)
+	)
+)
+)
+
+procedure( gtopen_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile @optional cleanupBmpFile)
+let((pending result)
+	result = "PENDING"
+	unless(boundp('gtopen_global)
+		defvar(gtopen_global ncons(nil))
+	)
+	if(gtopen_global->LogoPickPending then
+		gtopen_Logo_CleanupFile(cleanupBmpFile)
+	else
+		pending = ncons(nil)
+		pending->layerclass = layerclass
+		pending->layersubclass = layersubclass
+		pending->pic_size_mm = pic_size_mm
+		pending->neg = neg
+		pending->bmpFile = bmpFile
+		pending->cleanupBmpFile = cleanupBmpFile
+		gtopen_global->LogoPickPending = pending
+		gtopen_global->LogoPickTimerId = axlUIWTimerAdd(nil 80 t 'gtopen_Logo_QueueBridgePlace)
+	)
+	result
+)
+)
+
+procedure( gtopen_Logo_BridgePlace()
+let((pending tt pickxy ret targetLayer result)
+	result = "NO_PENDING"
+	when(boundp('gtopen_global)
+		pending = gtopen_global->LogoPickPending
+		gtopen_global->LogoPickPending = nil
+		when(pending
+			targetLayer = strcat(pending->layerclass "/" pending->layersubclass)
+			if(!axlIsLayer(targetLayer) then
+				gtopen_Logo_CleanupFile(pending->cleanupBmpFile)
+				result = nil
+			else
+				axlShell("noappmode")
+				axlVisibleLayer(targetLayer t)
+				tt = gtopen_Logo_ReadBmpFile(pending->bmpFile)
+				if(!tt then
+					gtopen_Logo_CleanupFile(pending->cleanupBmpFile)
+					result = nil
+				else
+					pickxy = gtopen_Logo_PickPointFromCursor(cadr(tt) pending->pic_size_mm)
+					if(pickxy then
+						ret = errset(axlDBCloak(gtopen_Logo_addshape_core(cadr(tt) car(tt) pending->pic_size_mm pending->neg pending->layerclass pending->layersubclass pickxy) 'shape) t)
+						gtopen_Logo_CleanupFile(pending->cleanupBmpFile)
+						if(ret then
+							result = "PLACED"
+						else
+							result = nil
+						)
+					else
+						gtopen_Logo_CleanupFile(pending->cleanupBmpFile)
+						result = "CANCEL"
+					)
+				)
+			)
+		)
+	)
+	result
+)
+)
+
+procedure( gtopen_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
+let((tt pickxy targetLayer placeMode ret result)
+	result = nil
+	when(layerclass == nil || layerclass == ""
+		layerclass = "BOARD GEOMETRY"
+	)
+	when(layersubclass == nil || layersubclass == ""
+		layersubclass = "DIMENSION"
+	)
+	when(stringp(pic_size_mm)
+		pic_size_mm = atof(pic_size_mm)
+	)
+	unless(numberp(pic_size_mm) && pic_size_mm > 0
+		pic_size_mm = 1.0
+	)
+	when(stringp(x_mm)
+		x_mm = atof(x_mm)
+	)
+	unless(numberp(x_mm)
+		x_mm = 0.0
+	)
+	when(stringp(y_mm)
+		y_mm = atof(y_mm)
+	)
+	unless(numberp(y_mm)
+		y_mm = 0.0
+	)
+	when(stringp(neg)
+		neg = member(lowerCase(neg) list("t" "true" "1" "yes" "y"))
+	)
+	placeMode = "pick"
+	when(place_mode != nil
+		if(stringp(place_mode) then
+			placeMode = lowerCase(place_mode)
+		else
+			placeMode = lowerCase(sprintf(nil "%L" place_mode))
+		)
+	)
+	when(!member(placeMode list("pick" "xy"))
+		placeMode = "pick"
+	)
+	targetLayer = strcat(layerclass "/" layersubclass)
+	if(!axlIsLayer(targetLayer) then
+		printf(">>Layer not found: %L\n" targetLayer)
+		gtopen_Logo_CleanupFile(cleanupBmpFile)
+		result = nil
+	else
+		if(equal(placeMode "pick") then
+			result = gtopen_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile cleanupBmpFile)
+		else
+			axlShell("noappmode")
+			axlVisibleLayer(targetLayer t)
+			tt = gtopen_Logo_ReadBmpFile(bmpFile)
+			if(!tt then
+				gtopen_Logo_CleanupFile(cleanupBmpFile)
+				result = nil
+			else
+				pickxy = list(
+					axlMKS2UU(sprintf(nil "%L mm" x_mm))
+					axlMKS2UU(sprintf(nil "%L mm" y_mm))
+				)
+				ret = errset(axlDBCloak(gtopen_Logo_addshape_core(cadr(tt) car(tt) pic_size_mm neg layerclass layersubclass pickxy) 'shape) t)
+				gtopen_Logo_CleanupFile(cleanupBmpFile)
+				if(ret then
+					result = "PLACED"
+				else
+					result = nil
+				)
+			)
+		)
+	)
+	result
+)
+)
+
+procedure( gtopen_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
+let((bmpFile ret)
+	ret = nil
+	when(logo_font == nil || logo_font == ""
+		logo_font = "Arial"
+	)
+	when(logo_style == nil || logo_style == ""
+		logo_style = "Regular"
+	)
+	bmpFile = gtopen_Logo_TextToBmp_NoForm(logo_text logo_font logo_style pic_size_mm)
+	if(!bmpFile then
+		printf(">>Text to BMP failed.\n")
+		ret = nil
+	else
+		ret = gtopen_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode bmpFile)
+	)
+	ret
+)
+)
+
+unless(boundp('gtopen_logo_bridge_cmd_registered)
+	axlCmdRegister("gtopen_Logo_BridgePlace" 'gtopen_Logo_BridgePlace ?cmdType "interactive")
+	gtopen_logo_bridge_cmd_registered = t
+)
 axlCmdRegister("gtopen_Cline2Shape" 'gtopen_Cline2Shape ?cmdType "interactive")
 procedure( gtopen_Cline2Shape()
 let((form)
@@ -1996,6 +2388,39 @@ let(()
 
 )
 )
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

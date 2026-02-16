@@ -117,6 +117,93 @@ procedure( gtopen_Clean()
 )
 
 
+
+procedure( gtopen_bridge_get_tempdir()
+let((tt)
+	tt = getShellEnvVar("TEMP")
+	unless(tt && tt != ""
+		tt = getWorkingDir()
+	)
+	axlOSSlash(tt)
+)
+)
+
+procedure( gtopen_bridge_poll(@optional window timerId elapsedTime)
+prog((cmdFile readyFile port line reqId ackFile cmdExpr ackPort ret status)
+	unless(boundp('gtopen_global)
+		return(nil)
+	)
+	cmdFile = gtopen_global->BridgeCmdFile
+	readyFile = gtopen_global->BridgeReadyFile
+	when(readyFile
+		ackPort = outfile(readyFile)
+		fprintf(ackPort "ready\n")
+		close(ackPort)
+	)
+	when(cmdFile && isFile(cmdFile)
+		reqId = nil
+		ackFile = nil
+		cmdExpr = nil
+		port = infile(cmdFile)
+		when(gets(line port)
+			reqId = line
+		)
+		when(gets(line port)
+			ackFile = line
+		)
+		when(gets(line port)
+			cmdExpr = line
+		)
+		close(port)
+		deleteFile(cmdFile)
+		status = "OK"
+		unless(cmdExpr && cmdExpr != ""
+			status = "ERROR:EMPTY_COMMAND"
+		)
+		when(equal(status "OK")
+			ret = errset(evalstring(cmdExpr) t)
+			unless(ret
+				status = "ERROR:EVAL_FAILED"
+			)
+			when(equal(status "OK")
+				unless(car(ret)
+					status = "ERROR:RESULT_NIL"
+				)
+			)
+			when(equal(status "OK")
+				status = sprintf(nil "OK:%L" car(ret))
+			)
+		)
+		when(ackFile && ackFile != ""
+			ackPort = outfile(ackFile)
+			fprintf(ackPort "%s\n" status)
+			close(ackPort)
+		)
+	)
+	; Re-arm timer every round because axlUIWTimerAdd is one-shot in this environment.
+	gtopen_global->BridgeTimerId = axlUIWTimerAdd(nil 1200 t 'gtopen_bridge_poll)
+)
+)
+procedure( gtopen_bridge_init()
+prog((tmpRoot bridgeDir bridgeCmd bridgeReady)
+	unless(boundp('gtopen_global)
+		defvar(gtopen_global ncons(nil))
+	)
+	when(gtopen_global->BridgeTimerId
+		return(t)
+	)
+	tmpRoot = gtopen_bridge_get_tempdir()
+	bridgeDir = strcat(tmpRoot "/gtopen_bridge")
+	bridgeCmd = strcat(bridgeDir "/bridge.cmd")
+	bridgeReady = strcat(bridgeDir "/bridge.ready")
+	shell(sprintf(nil "cmd /c if not exist %L mkdir %L" bridgeDir bridgeDir))
+	gtopen_global->BridgeDir = bridgeDir
+	gtopen_global->BridgeCmdFile = bridgeCmd
+	gtopen_global->BridgeReadyFile = bridgeReady
+	gtopen_global->BridgeTimerId = axlUIWTimerAdd(nil 1200 t 'gtopen_bridge_poll)
+	printf(">>GTopen bridge ready: %s\n" bridgeDir)
+)
+)
 ;------环境定义
 procedure( gtopen_int()
 prog((file port InstallPath tt)
@@ -141,6 +228,7 @@ prog((file port InstallPath tt)
 	)
 	gtopen_global->InstallPath = InstallPath
 	load(strcat(gtopen_global->InstallPath "/Code/gtopen_Code.il"))
+	gtopen_bridge_init()
 	timerId = axlUIWTimerAdd(nil 1000 t 'gtopen_menu_load) ;<5000
 	printf("\n\n>>GTopen\262\313\265\245\316\264\274\323\324\330\243\254\307\353\312\344\310\353\243\272GTopen\n\n")
 	axlCmdRegister("GTopen" 'gtopen_menu_load ?cmdType "general")
@@ -161,3 +249,7 @@ let((tt file port)
 )
 
 gtopen_int()
+
+
+
+

@@ -18,12 +18,22 @@ This project uses Electron as a native bridge:
 npm install
 npm run dev
 npm run build
+npm run build:portable
 ```
 
-`npm run build` creates a Windows installer (`.exe`) under `ui-electron/dist-electron`.
+`npm run build` creates a no-install portable executable under `ui-electron/dist-electron` (double-click to run).
+`npm run build:portable` is an alias of `npm run build`.
 
 ## Actions in UI
 
 - `Install GTOpen`: loads `gtopen_main.il` then runs `gtopen_install`.
 - `Load GTOpen`: loads `gtopen_main.il` only.
 - `Run skill`: runs custom command after loading `gtopen_main.il`.
+- `Logo Silk (No SKILL Form)`: place logo from text or BMP using Electron-side parameters (`layer`, `size`, `negative`) without opening Allegro form windows. Text-to-BMP conversion is now done in Electron renderer (no PowerShell/cmd popup). Default placement mode is cursor pick in the open Allegro canvas (optional `X/Y` fixed placement is also available).
+- Runtime safeguard: Electron main process now rejects legacy Allegro-side text conversion (`gtopen_Logo_ApplyText`) to avoid any cmd/PowerShell popup. Text mode must go through renderer JS conversion first.
+
+## Use Existing Allegro Session
+
+- On app open and before each logo action, Electron checks whether Allegro is already running.
+- If Allegro is running and GTopen bridge is active, logo commands run in the current open Allegro project/session.
+- If Allegro is running but bridge is offline, run `Load GTOpen` in that Allegro session (or install + restart Allegro) and retry.

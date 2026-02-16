@@ -14,11 +14,14 @@ contextBridge.exposeInMainWorld("gtopenApi", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settingsPatch) => ipcRenderer.invoke("settings:save", settingsPatch),
   pickExecutable: () => ipcRenderer.invoke("dialog:pick-file"),
+  pickBmp: () => ipcRenderer.invoke("dialog:pick-bmp"),
   pickFolder: () => ipcRenderer.invoke("dialog:pick-folder"),
+  saveTempBmp: (payload) => invokeChecked("logo:save-temp-bmp", payload),
   diagnose: () => invokeChecked("allegro:diagnose"),
   runInstall: () => invokeChecked("allegro:install"),
   runLoad: () => invokeChecked("allegro:load"),
   runSkill: (command) => invokeChecked("allegro:run-skill", command),
+  runLogo: (payload) => invokeChecked("allegro:logo-apply", payload),
   onLog: (handler) => {
     const wrapped = (_event, line) => handler(line);
     ipcRenderer.on("allegro:log", wrapped);

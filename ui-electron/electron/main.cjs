@@ -1,10 +1,11 @@
 const { app, BrowserWindow, dialog, ipcMain } = require("electron");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
 const SETTINGS_FILE = "settings.json";
+const APP_BUILD_ID = "2026-02-17-dev-electron";
 let mainWindow = null;
 let activeProcess = null;
 
@@ -76,6 +77,170 @@ function toSkillPath(inputPath) {
   return inputPath.replace(/\\/g, "/");
 }
 
+function toSkillLiteral(value) {
+  const normalized = String(value ?? "")
+    .replace(/\r?\n/g, " ")
+    .replace(/"/g, '\\"');
+  return `"${normalized}"`;
+}
+
+function toSkillPathLiteral(inputPath) {
+  return toSkillLiteral(toSkillPath(inputPath));
+}
+
+function toFiniteNumber(value, fallback = 0) {
+  const next = Number(value);
+  return Number.isFinite(next) ? next : fallback;
+}
+
+function getBridgeDir() {
+  return path.join(os.tmpdir(), "gtopen_bridge");
+}
+
+function getBridgeCmdPath() {
+  return path.join(getBridgeDir(), "bridge.cmd");
+}
+
+function getBridgeReadyPath() {
+  return path.join(getBridgeDir(), "bridge.ready");
+}
+
+function ensureBridgeDir() {
+  fs.mkdirSync(getBridgeDir(), { recursive: true });
+}
+
+function isBridgeReady(maxAgeMs = 30000) {
+  const readyPath = getBridgeReadyPath();
+  if (!isExistingFile(readyPath)) {
+    return false;
+  }
+  try {
+    const stat = fs.statSync(readyPath);
+    return Date.now() - stat.mtimeMs <= maxAgeMs;
+  } catch {
+    return false;
+  }
+}
+
+function getAllegroSessionState(settings = readSettings()) {
+  if (isBridgeReady()) {
+    return {
+      allegroRunning: true,
+      bridgeReady: true,
+      detectedBy: "bridge"
+    };
+  }
+  return {
+    allegroRunning: isAllegroProcessRunning(settings),
+    bridgeReady: false,
+    detectedBy: "tasklist"
+  };
+}
+
+function isAllegroProcessRunning(settings = readSettings()) {
+  const exePath = String(settings.allegroExe || "").trim();
+  const imageName = path.basename(exePath || "allegro.exe");
+  if (!imageName) {
+    return false;
+  }
+  try {
+    const result = spawnSync(
+      "tasklist",
+      ["/FI", `IMAGENAME eq ${imageName}`, "/FO", "CSV", "/NH"],
+      { windowsHide: true, encoding: "utf8" }
+    );
+    if (result.error) {
+      return false;
+    }
+    const output = String(result.stdout || "")
+      .trim()
+      .toLowerCase();
+    if (!output) {
+      return false;
+    }
+    if (output.includes("no tasks are running")) {
+      return false;
+    }
+    return output.includes(`"${imageName.toLowerCase()}"`);
+  } catch {
+    return false;
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runViaBridge(commandExpr, { timeoutMs = 45000, pollMs = 200 } = {}) {
+  ensureBridgeDir();
+  const bridgeCmdPath = getBridgeCmdPath();
+  if (isExistingFile(bridgeCmdPath)) {
+    try {
+      const ageMs = Date.now() - fs.statSync(bridgeCmdPath).mtimeMs;
+      if (ageMs > 30000) {
+        fs.unlinkSync(bridgeCmdPath);
+        sendLog("[bridge] Removed stale bridge command file.");
+      }
+    } catch {}
+  }
+  if (isExistingFile(bridgeCmdPath)) {
+    throw appError(
+      "BRIDGE_BUSY",
+      "GTopen bridge is busy. Please wait a moment and retry.",
+      bridgeCmdPath
+    );
+  }
+
+  const requestId = `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  const ackPath = path.join(getBridgeDir(), `ack-${requestId}.txt`);
+  const tmpCmdPath = path.join(getBridgeDir(), `bridge-${requestId}.tmp`);
+  const payload =
+    `${requestId}\n` +
+    `${toSkillPath(ackPath)}\n` +
+    `${commandExpr}\n`;
+
+  fs.writeFileSync(tmpCmdPath, payload, "utf8");
+  fs.renameSync(tmpCmdPath, bridgeCmdPath);
+  sendLog(`[bridge] request queued: ${requestId}`);
+
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    if (isExistingFile(ackPath)) {
+      const text = String(fs.readFileSync(ackPath, "utf8") || "").trim();
+      try {
+        fs.unlinkSync(ackPath);
+      } catch {}
+      if (!text || text.toUpperCase() === "OK" || text.toUpperCase().startsWith("OK:")) {
+        sendLog(`[bridge] request done: ${requestId} (${text || "OK"})`);
+        return { ok: true, via: "bridge" };
+      }
+      throw appError(
+        "BRIDGE_EXEC_FAILED",
+        "Execution in the current Allegro session failed.",
+        text
+      );
+    }
+    await sleep(pollMs);
+  }
+
+  try {
+    if (isExistingFile(bridgeCmdPath)) {
+      const firstLine = String(fs.readFileSync(bridgeCmdPath, "utf8") || "")
+        .split(/\r?\n/, 1)[0]
+        .trim();
+      if (firstLine === requestId) {
+        fs.unlinkSync(bridgeCmdPath);
+      }
+    }
+  } catch {}
+
+  throw appError(
+    "BRIDGE_TIMEOUT",
+    "Timed out waiting for the current Allegro session bridge.",
+    "Bridge did not acknowledge command. Ensure GTopen is loaded in the open Allegro session."
+  );
+}
+
 function sendLog(line) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("allegro:log", line);
@@ -126,6 +291,9 @@ function diagnoseEnvironment(customSettings = readSettings()) {
   const gtopenMainPath = getGtopenMainPath();
   const rendererIndex = getRendererIndexPath();
   const inDevMode = Boolean(process.env.VITE_DEV_SERVER_URL);
+  const sessionState = getAllegroSessionState(customSettings);
+  const allegroRunning = sessionState.allegroRunning;
+  const bridgeReady = sessionState.bridgeReady;
 
   const allegroExtensionOk = allegroExe.toLowerCase().endsWith(".exe");
   const allegroFileOk = isExistingFile(allegroExe);
@@ -167,6 +335,26 @@ function diagnoseEnvironment(customSettings = readSettings()) {
       : isExistingFile(rendererIndex)
         ? `Renderer entry found: ${rendererIndex}`
         : `Renderer entry missing: ${rendererIndex}`
+  });
+
+  checks.push({
+    key: "allegroRunning",
+    ok: true,
+    message: allegroRunning
+      ? sessionState.detectedBy === "bridge"
+        ? "Detected active Allegro session via GTopen bridge."
+        : "Detected running Allegro process."
+      : "No running Allegro process detected."
+  });
+
+  checks.push({
+    key: "sessionBridge",
+    ok: !allegroRunning || bridgeReady,
+    message: allegroRunning
+      ? bridgeReady
+        ? `Bridge is online: ${getBridgeDir()}`
+        : `Bridge is offline. In the open Allegro session, load gtopen_main.il first.`
+      : "Bridge check skipped (Allegro not running)."
   });
 
   return {
@@ -394,6 +582,20 @@ ipcMain.handle("dialog:pick-file", async () => {
   return result.filePaths[0];
 });
 
+ipcMain.handle("dialog:pick-bmp", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openFile"],
+    filters: [
+      { name: "BMP Image", extensions: ["bmp"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  if (result.canceled || result.filePaths.length === 0) {
+    return null;
+  }
+  return result.filePaths[0];
+});
+
 ipcMain.handle("dialog:pick-folder", async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ["openDirectory"]
@@ -405,8 +607,32 @@ ipcMain.handle("dialog:pick-folder", async () => {
 });
 
 ipcMain.handle(
+  "logo:save-temp-bmp",
+  invokeResult(async (_event, payload = {}) => {
+    const bytes = payload && Array.isArray(payload.bytes) ? payload.bytes : null;
+    if (!bytes || bytes.length < 62) {
+      throw appError("BMP_BYTES_INVALID", "Invalid BMP byte array.");
+    }
+    const asBuffer = Buffer.from(bytes);
+    if (asBuffer[0] !== 0x42 || asBuffer[1] !== 0x4d) {
+      throw appError("BMP_HEADER_INVALID", "Temporary BMP header is invalid.");
+    }
+
+    const dir = path.join(getBridgeDir(), "renderer_bmp");
+    fs.mkdirSync(dir, { recursive: true });
+    const fileName = `logo_${Date.now()}_${Math.random().toString(16).slice(2, 10)}.bmp`;
+    const filePath = path.join(dir, fileName);
+    fs.writeFileSync(filePath, asBuffer);
+    return { path: filePath };
+  }, "SAVE_TEMP_BMP_FAILED")
+);
+
+ipcMain.handle(
   "allegro:diagnose",
-  invokeResult(async () => diagnoseEnvironment(), "DIAGNOSE_FAILED")
+  invokeResult(async () => {
+    sendLog(`[build] ${APP_BUILD_ID}`);
+    return diagnoseEnvironment();
+  }, "DIAGNOSE_FAILED")
 );
 
 ipcMain.handle(
@@ -445,6 +671,80 @@ ipcMain.handle(
       cwd: settings.designWorkingDir || getGtopenRoot()
     });
   }, "RUN_SKILL_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:logo-apply",
+  invokeResult(async (_event, payload = {}) => {
+    const mode = String(payload.mode || "bmp").trim().toLowerCase();
+    const layerClass = String(payload.layerClass || "BOARD GEOMETRY").trim() || "BOARD GEOMETRY";
+    const layerSubclass = String(payload.layerSubclass || "DIMENSION").trim() || "DIMENSION";
+    const picSizeMm = toFiniteNumber(payload.picSizeMm, 3);
+    const xMm = toFiniteNumber(payload.xMm, 0);
+    const yMm = toFiniteNumber(payload.yMm, 0);
+    const negFlag = Boolean(payload.neg);
+    const placeMode = String(payload.placeMode || "pick").trim().toLowerCase() === "xy" ? "xy" : "pick";
+    const cleanupBmp = Boolean(payload.cleanupBmp);
+
+    const ilPath = toSkillPath(getGtopenMainPath());
+    const settings = readSettings();
+
+    const commonArgs =
+      `${toSkillLiteral(layerClass)} ` +
+      `${toSkillLiteral(layerSubclass)} ` +
+      `${picSizeMm} ` +
+      `${negFlag ? "t" : "nil"} ` +
+      `${xMm} ${yMm}`;
+
+    let commandExpr;
+    if (mode === "bmp") {
+      const bmpPath = String(payload.bmpPath || "").trim();
+      if (!bmpPath) {
+        throw appError("LOGO_BMP_EMPTY", "BMP path is empty.");
+      }
+      if (!isExistingFile(bmpPath)) {
+        throw appError("LOGO_BMP_NOT_FOUND", "BMP file does not exist.", bmpPath);
+      }
+      const cleanupArg = cleanupBmp ? ` ${toSkillPathLiteral(bmpPath)}` : "";
+      commandExpr =
+        `gtopen_Logo_ApplyBmp(` +
+        `${commonArgs} ${toSkillPathLiteral(bmpPath)} ${toSkillLiteral(placeMode)}${cleanupArg})`;
+    } else {
+      throw appError(
+        "LOGO_TEXT_RUNTIME_DISABLED",
+        "Runtime text-to-BMP in Allegro is disabled to avoid console popup.",
+        "Please use the latest Electron UI (renderer JS text conversion) or BMP mode."
+      );
+    }
+
+    const sessionState = getAllegroSessionState(settings);
+    if (sessionState.allegroRunning) {
+      sendLog(
+        sessionState.detectedBy === "bridge"
+          ? "[session] Detected active Allegro session via bridge."
+          : "[session] Detected running Allegro process."
+      );
+      if (sessionState.bridgeReady) {
+        sendLog("[session] Executing logo command in current Allegro session.");
+        if (placeMode === "pick") {
+          sendLog("[session] Pick mode active: placement command queued in Allegro.");
+          return runViaBridge(commandExpr);
+        }
+        return runViaBridge(commandExpr);
+      }
+      throw appError(
+        "SESSION_BRIDGE_OFFLINE",
+        "Allegro is already open, but the current session bridge is offline.",
+        `In the open Allegro session, load ${toSkillPath(getGtopenMainPath())} first, then retry.`
+      );
+    }
+
+    const lines = [`skill load("${ilPath}")`, `skill ${commandExpr}`, "exit"];
+    return runAllegro({
+      scriptLines: lines,
+      cwd: settings.designWorkingDir || getGtopenRoot()
+    });
+  }, "LOGO_APPLY_FAILED")
 );
 
 app.whenReady().then(() => {
