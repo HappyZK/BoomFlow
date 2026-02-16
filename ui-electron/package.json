@@ -9,11 +9,14 @@
     "build:web": "vite build",
     "build": "npm run build:web && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win portable",
     "build:portable": "npm run build",
+    "build:dir": "npm run build:web && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win --dir",
     "preview": "vite preview"
   },
   "build": {
     "appId": "com.gtopen.desktop",
     "productName": "GTOpen Desktop",
+    "compression": "store",
+    "npmRebuild": false,
     "directories": {
       "output": "dist-electron"
     },

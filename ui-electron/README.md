@@ -19,10 +19,16 @@ npm install
 npm run dev
 npm run build
 npm run build:portable
+npm run build:dir
 ```
 
 `npm run build` creates a no-install portable executable under `ui-electron/dist-electron` (double-click to run).
 `npm run build:portable` is an alias of `npm run build`.
+`npm run build:dir` is a faster packaging mode for local verification (outputs unpacked app, no installer/portable bundling).
+
+Build optimization in this branch:
+- Electron packaging uses `compression=store` (faster build, larger output file).
+- `npmRebuild=false` to skip unnecessary dependency rebuild during packaging.
 
 ## Actions in UI
 

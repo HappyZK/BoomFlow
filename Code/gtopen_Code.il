@@ -1746,7 +1746,7 @@ let((bmpsize port bmpdate)
 )
 
 procedure( gtopen_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy)
-prog((tt number num max_column column bit x y offset width height Grid imagesize path polys symbolid targetLayer processDenom polyDenom)
+prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid imagesize path polys symbolid targetLayer processDenom polyDenom rowBase runStart runEnd runWidth max_column)
 	offset = (bmpdate[13] << 24) + (bmpdate[12] << 16) + (bmpdate[11] << 8) + bmpdate[10]
 	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
 	height = (bmpdate[25] << 24) + (bmpdate[24] << 16) + (bmpdate[23] << 8) + bmpdate[22]
@@ -1773,7 +1773,7 @@ prog((tt number num max_column column bit x y offset width height Grid imagesize
 		printf(">>Invalid BMP row stride.\n")
 		return(nil)
 	)
-	number = offset + imagesize - 1
+	rowbyte = max_column >> 3
 	tt = pic_size
 	when(stringp(tt)
 		tt = atof(tt)
@@ -1782,36 +1782,59 @@ prog((tt number num max_column column bit x y offset width height Grid imagesize
 		tt = 1.0
 	)
 	Grid = axlMKS2UU(sprintf(nil "%L mm" tt)) / height
-	column = 0
 	polys = '()
 	; Create shapes directly on board layer to avoid hidden symbol-container issues.
 	symbolid = nil
 	axlMeterCreate("\275\370\263\314\326\320" "" t)
-	processDenom = max(1 imagesize-1)
-	for(i offset number
-		tt = fix((50*(i-offset)) / processDenom)
+	processDenom = max(1 height-1)
+	for(row 0 height-1
+		tt = fix((50*row) / processDenom)
 		when(tt == 12 || tt == 25 || tt == 37 || tt == 50
-			axlMeterUpdate(tt sprintf(nil "\315\352\263\311\266\310 :%d / %d" (i-offset) processDenom))
+			axlMeterUpdate(tt sprintf(nil "\315\352\263\311\266\310 :%d / %d" row processDenom))
 		)
-		y = Grid * fix((i - offset) / (max_column >> 3)) + cadr(pickxy)
-		for(j 0 7
-			bit = bitfield1(bmpdate[i] (7 - j))
-			when(neg
-				bit = abs(bit-1)
+		y = Grid * row + cadr(pickxy)
+		rowBase = offset + row * rowbyte
+		runStart = nil
+		for(i 0 rowbyte-1
+			byteval = bmpdate[rowBase + i]
+			for(j 0 7
+				col = i * 8 + j
+				when(col < width
+					bit = bitfield1(byteval (7 - j))
+					when(neg
+						bit = abs(bit-1)
+					)
+					if(zerop(bit) then
+						unless(runStart
+							runStart = col
+						)
+					else
+						when(runStart != nil
+							runEnd = col
+							x = Grid * runStart + car(pickxy)
+							runWidth = Grid * (runEnd - runStart + 0.1)
+							path = axlPathStart(list(x:y))
+							axlPathLine(path 0.0 x:(y+1.1*Grid))
+							axlPathLine(path 0.0 (x+runWidth):(y+1.1*Grid))
+							axlPathLine(path 0.0 (x+runWidth):y)
+							axlPathLine(path 0.0 x:y)
+							polys = append(axlPolyFromDB(path) polys)
+							runStart = nil
+						)
+					)
+				)
 			)
-			x = Grid * column + car(pickxy)
-			when(zerop(bit) && (column < width)
-				path = axlPathStart(list(x:y))
-				axlPathLine(path 0.0 x:(y+1.1*Grid))
-				axlPathLine(path 0.0 (x+1.1*Grid):(y+1.1*Grid))
-				axlPathLine(path 0.0 (x+1.1*Grid):y)
-				axlPathLine(path 0.0 x:y)
-				polys = append(axlPolyFromDB(path) polys)
-			)
-			column++
 		)
-		when(column == max_column
-			column = 0
+		when(runStart != nil
+			runEnd = width
+			x = Grid * runStart + car(pickxy)
+			runWidth = Grid * (runEnd - runStart + 0.1)
+			path = axlPathStart(list(x:y))
+			axlPathLine(path 0.0 x:(y+1.1*Grid))
+			axlPathLine(path 0.0 (x+runWidth):(y+1.1*Grid))
+			axlPathLine(path 0.0 (x+runWidth):y)
+			axlPathLine(path 0.0 x:y)
+			polys = append(axlPolyFromDB(path) polys)
 		)
 	)
 	unless(polys
@@ -1842,7 +1865,6 @@ prog((tt number num max_column column bit x y offset width height Grid imagesize
 	t
 )
 )
-
 procedure( gtopen_Logo_addshape(form pickxy)
 	gtopen_Logo_addshape_core(
 		form->bmpdate
