@@ -54,7 +54,7 @@ select {
   gap: 10px;
 }
 
-.dock-header {
+.window-titlebar {
   position: sticky;
   top: 0;
   z-index: 10;
@@ -67,10 +67,13 @@ select {
   grid-template-columns: 1fr auto;
   gap: 10px;
   align-items: center;
+  -webkit-app-region: drag;
 }
 
-.title-wrap {
+.window-title {
   min-width: 0;
+  display: grid;
+  gap: 2px;
 }
 
 .title-kicker {
@@ -83,16 +86,17 @@ select {
 }
 
 .title-main {
-  margin: 2px 0 0;
+  margin: 0;
   color: #f2f5fb;
   font-size: 19px;
   line-height: 1.1;
 }
 
-.header-tools {
+.window-tools {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  -webkit-app-region: no-drag;
 }
 
 .panel-card {
@@ -196,6 +200,21 @@ button:disabled {
   border-color: #7ab0ff;
   background: linear-gradient(160deg, #2f4a70, #2a4164);
   color: #d7e9ff;
+}
+
+.window-btn {
+  width: 30px;
+  padding: 0;
+}
+
+.window-btn.danger {
+  border-color: #7f4a58;
+  background: linear-gradient(160deg, #573040, #4c2835);
+  color: #ffdbe2;
+}
+
+.window-btn.danger:hover:not(:disabled) {
+  filter: brightness(1.1);
 }
 
 .btn-row {
@@ -458,12 +477,12 @@ button:disabled {
     padding: 8px;
   }
 
-  .dock-header {
+  .window-titlebar {
     grid-template-columns: 1fr;
     align-items: start;
   }
 
-  .header-tools {
+  .window-tools {
     justify-content: space-between;
   }
 

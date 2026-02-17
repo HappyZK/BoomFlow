@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("gtopenApi", {
   pickFolder: () => ipcRenderer.invoke("dialog:pick-folder"),
   getWindowState: () => invokeChecked("window:get-state"),
   setAlwaysOnTop: (nextValue) => invokeChecked("window:set-always-on-top", nextValue),
+  minimizeWindow: () => invokeChecked("window:minimize"),
+  closeWindow: () => invokeChecked("window:close"),
   saveTempBmp: (payload) => invokeChecked("logo:save-temp-bmp", payload),
   diagnose: () => invokeChecked("allegro:diagnose"),
   runInstall: () => invokeChecked("allegro:install"),

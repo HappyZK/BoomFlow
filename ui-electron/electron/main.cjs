@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
 const { spawn, spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -505,6 +505,8 @@ function createWindow() {
     minWidth: 380,
     minHeight: 680,
     backgroundColor: "#1e232d",
+    frame: false,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -587,6 +589,28 @@ ipcMain.handle(
     mainWindow.setAlwaysOnTop(next, "normal");
     return { alwaysOnTop: mainWindow.isAlwaysOnTop() };
   }, "WINDOW_TOPMOST_FAILED")
+);
+
+ipcMain.handle(
+  "window:minimize",
+  invokeResult(async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      throw appError("WINDOW_UNAVAILABLE", "Main window is not available.");
+    }
+    mainWindow.minimize();
+    return { ok: true };
+  }, "WINDOW_MINIMIZE_FAILED")
+);
+
+ipcMain.handle(
+  "window:close",
+  invokeResult(async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      throw appError("WINDOW_UNAVAILABLE", "Main window is not available.");
+    }
+    mainWindow.close();
+    return { ok: true };
+  }, "WINDOW_CLOSE_FAILED")
 );
 
 ipcMain.handle("dialog:pick-file", async () => {
@@ -769,6 +793,7 @@ ipcMain.handle(
 );
 
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
   createWindow();
 
   app.on("activate", () => {

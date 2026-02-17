@@ -1,11 +1,12 @@
 ﻿<template>
   <main class="dock-shell">
-    <header class="dock-header">
-      <div class="title-wrap">
-        <p class="title-kicker">GTOpen</p>
-        <h1 class="title-main">Side Panel</h1>
+    <header class="window-titlebar">
+      <div class="window-title">
+        <span class="title-kicker">GTOpen</span>
+        <span class="title-main">Side Panel</span>
       </div>
-      <div class="header-tools">
+      <div class="window-tools">
+        <span class="status-chip" :class="busy ? 'busy' : 'ok'">{{ busy ? "Running" : "Idle" }}</span>
         <button
           type="button"
           class="ghost-btn small"
@@ -15,7 +16,12 @@
         >
           {{ alwaysOnTop ? "Topmost On" : "Pin Top" }}
         </button>
-        <span class="status-chip" :class="busy ? 'busy' : 'ok'">{{ busy ? "Running" : "Idle" }}</span>
+        <button type="button" class="ghost-btn small window-btn" :disabled="busy" @click="minimizeWindow">
+          _
+        </button>
+        <button type="button" class="ghost-btn small window-btn danger" :disabled="busy" @click="closeWindow">
+          X
+        </button>
       </div>
     </header>
 
@@ -466,6 +472,22 @@ async function toggleAlwaysOnTop() {
     }
   } finally {
     busy.value = false;
+  }
+}
+
+async function minimizeWindow() {
+  try {
+    await window.gtopenApi.minimizeWindow();
+  } catch (error) {
+    appendLog(`[error][WINDOW_MINIMIZE_ERROR] ${error.message || "Minimize failed."}`);
+  }
+}
+
+async function closeWindow() {
+  try {
+    await window.gtopenApi.closeWindow();
+  } catch (error) {
+    appendLog(`[error][WINDOW_CLOSE_ERROR] ${error.message || "Close failed."}`);
   }
 }
 
