@@ -1,215 +1,313 @@
-<template>
-  <main class="app-shell">
-    <header class="card hero">
-      <div>
-        <p class="hero-kicker">GTOpen Desktop</p>
-        <h1>Linear-style Control Console</h1>
-        <p class="hero-sub">
-          External UI controls Allegro SKILL in background process mode.
-        </p>
+﻿<template>
+  <main class="notion-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="window-dots">
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
+        <button type="button" class="icon-btn" disabled>&lt;</button>
+        <button type="button" class="icon-btn" disabled>&gt;</button>
+        <p class="workspace-name">GTOpen</p>
       </div>
-      <div class="hero-badges">
-        <span class="badge">Desktop Bridge</span>
-        <span class="badge" :class="busy ? 'is-busy' : 'is-idle'">
-          {{ busy ? "Running" : "Idle" }}
-        </span>
+      <div class="topbar-right">
+        <span class="top-chip">{{ busy ? "Running" : "Idle" }}</span>
+        <span class="top-chip soft">Electron + Allegro SKILL</span>
       </div>
     </header>
 
-    <section class="workspace">
-      <div class="left-stack">
-        <article class="card section">
-          <div class="section-head">
-            <p class="eyebrow">Environment</p>
-            <h2>Allegro Runtime Settings</h2>
+    <section class="workspace-grid">
+      <aside class="left-sidebar">
+        <div class="sidebar-scroll">
+          <div class="sidebar-brand">
+            <span class="brand-icon">+</span>
+            <p class="brand-title">GTOpen Control</p>
           </div>
 
-          <div class="field">
+          <section class="nav-group">
+            <p class="nav-title">Quick Actions</p>
+            <button type="button" class="nav-item" :disabled="busy" @click="runInstall">
+              Install GTOpen
+            </button>
+            <button type="button" class="nav-item" :disabled="busy" @click="runLoad">
+              Load GTOpen
+            </button>
+            <button type="button" class="nav-item" :disabled="busy" @click="runDiagnose">
+              Environment Check
+            </button>
+          </section>
+
+          <section class="sidebar-card">
+            <h3>Runtime Settings</h3>
+
             <label for="allegroExe">Allegro executable</label>
-            <div class="row">
+            <div class="control-row">
               <input
                 id="allegroExe"
                 v-model="form.allegroExe"
                 type="text"
                 placeholder="C:\\Cadence\\SPB_17.4\\tools\\bin\\allegro.exe"
               />
-              <button type="button" class="ghost" :disabled="busy" @click="pickExecutable">
+              <button type="button" class="ghost-btn" :disabled="busy" @click="pickExecutable">
                 Browse
               </button>
             </div>
-          </div>
 
-          <div class="field">
             <label for="workDir">Design working directory</label>
-            <div class="row">
+            <div class="control-row">
               <input
                 id="workDir"
                 v-model="form.designWorkingDir"
                 type="text"
                 placeholder="E:\\PCB_Project\\board"
               />
-              <button type="button" class="ghost" :disabled="busy" @click="pickFolder">
+              <button type="button" class="ghost-btn" :disabled="busy" @click="pickFolder">
                 Browse
               </button>
             </div>
-          </div>
 
-          <div class="actions">
-            <button type="button" class="ghost" :disabled="busy" @click="saveSettings">
-              Save Settings
-            </button>
-            <button type="button" class="ghost" :disabled="busy" @click="runDiagnose">
-              Environment Check
-            </button>
-          </div>
-        </article>
+            <div class="btn-row">
+              <button type="button" class="ghost-btn" :disabled="busy" @click="saveSettings">
+                Save
+              </button>
+              <button type="button" class="ghost-btn" :disabled="busy" @click="runDiagnose">
+                Diagnose
+              </button>
+            </div>
+          </section>
 
-        <article class="card section">
-          <div class="section-head">
-            <p class="eyebrow">Commands</p>
-            <h2>GTOpen Runner</h2>
-          </div>
-
-          <div class="actions">
-            <button type="button" :disabled="busy" @click="runInstall">
-              Install GTOpen
-            </button>
-            <button type="button" :disabled="busy" @click="runLoad">
-              Load GTOpen
-            </button>
-          </div>
-
-          <div class="field">
-            <label for="skillCmd">Skill command</label>
-            <div class="row">
+          <section class="sidebar-card">
+            <h3>Run SKILL Command</h3>
+            <div class="btn-row">
+              <button type="button" :disabled="busy" @click="runInstall">Install</button>
+              <button type="button" :disabled="busy" @click="runLoad">Load</button>
+            </div>
+            <label for="skillCmdMain">Command</label>
+            <div class="control-row">
               <input
-                id="skillCmd"
+                id="skillCmdMain"
                 v-model="skillCommand"
                 type="text"
                 placeholder="gt_calculator_main"
               />
               <button type="button" :disabled="busy" @click="runSkillCommand">Run</button>
             </div>
-          </div>
-        </article>
+          </section>
+        </div>
+      </aside>
 
-        <article class="card section">
-          <div class="section-head">
-            <p class="eyebrow">Logo Tool</p>
-            <h2>Logo Silk (No SKILL Form)</h2>
-          </div>
+      <section class="doc-column">
+        <div class="doc-scroll">
+          <div class="doc-cover"></div>
+          <article class="doc-page">
+            <div class="doc-icon">+</div>
+            <h1>GTOpen Desktop</h1>
 
-          <div class="field">
-            <label for="logoMode">Mode</label>
-            <select id="logoMode" v-model="logo.mode">
-              <option value="text">Text to logo</option>
-              <option value="bmp">BMP to logo</option>
-            </select>
-          </div>
-
-          <div v-if="logo.mode === 'text'" class="field">
-            <label for="logoText">Text</label>
-            <input id="logoText" v-model="logo.text" type="text" placeholder="GTOpen" />
-          </div>
-
-          <div v-if="logo.mode === 'bmp'" class="field">
-            <label for="logoBmp">BMP file</label>
-            <div class="row">
-              <input id="logoBmp" v-model="logo.bmpPath" type="text" placeholder="E:\\logo.bmp" />
-              <button type="button" class="ghost" :disabled="busy" @click="pickBmp">
-                Browse
-              </button>
+            <div class="doc-two-col">
+              <section>
+                <h2>What this page controls</h2>
+                <ul class="link-list">
+                  <li>Allegro executable path and project working directory</li>
+                  <li>Install, load, and run custom SKILL commands</li>
+                  <li>Logo generation and placement without SKILL forms</li>
+                </ul>
+              </section>
+              <section>
+                <h2>Execution flow</h2>
+                <p>
+                  Renderer invokes preload API, main process validates environment, then starts Allegro with a
+                  temporary script and streams logs back into this UI.
+                </p>
+              </section>
             </div>
+
+            <section class="roadmap-block">
+              <h2>Command presets</h2>
+              <div class="db-toolbar">
+                <span class="view-chip active">Calculator</span>
+                <span class="view-chip">Create Pad</span>
+                <span class="view-chip">Auto Via</span>
+                <span class="view-chip">Export Symbol</span>
+              </div>
+              <table class="roadmap-table">
+                <thead>
+                  <tr>
+                    <th>Command</th>
+                    <th>Purpose</th>
+                    <th>State</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>gt_calculator_main</td>
+                    <td>Open GTOpen calculator tool</td>
+                    <td><span class="pill ok">ready</span></td>
+                  </tr>
+                  <tr>
+                    <td>gtopen_create_pad</td>
+                    <td>Create pad with configured options</td>
+                    <td><span class="pill ok">ready</span></td>
+                  </tr>
+                  <tr>
+                    <td>gtopen_AutoVia</td>
+                    <td>Auto place ground vias</td>
+                    <td><span class="pill plan">depends on board</span></td>
+                  </tr>
+                  <tr>
+                    <td>gtopen_Export_Symbol</td>
+                    <td>Export symbol from current design</td>
+                    <td><span class="pill idle">manual trigger</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <section class="block-card">
+              <div class="block-head">
+                <h2>Silk Tool</h2>
+                <p>Logo Silk (No SKILL Form)</p>
+              </div>
+
+              <div class="form-grid two">
+                <div>
+                  <label for="logoMode">Mode</label>
+                  <select id="logoMode" v-model="logo.mode">
+                    <option value="text">Text to logo</option>
+                    <option value="bmp">BMP to logo</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="logoPlaceMode">Placement</label>
+                  <select id="logoPlaceMode" v-model="logo.placeMode">
+                    <option value="pick">Pick in Allegro</option>
+                    <option value="xy">Use X/Y</option>
+                  </select>
+                </div>
+              </div>
+
+              <div v-if="logo.mode === 'text'" class="form-grid two">
+                <div>
+                  <label for="logoText">Text</label>
+                  <input id="logoText" v-model="logo.text" type="text" placeholder="GTOpen" />
+                </div>
+                <div>
+                  <label for="logoFont">Font</label>
+                  <input id="logoFont" v-model="logo.font" type="text" placeholder="Bahnschrift" />
+                </div>
+              </div>
+
+              <div v-if="logo.mode === 'bmp'" class="control-row">
+                <input id="logoBmp" v-model="logo.bmpPath" type="text" placeholder="E:\\logo.bmp" />
+                <button type="button" class="ghost-btn" :disabled="busy" @click="pickBmp">
+                  Browse
+                </button>
+              </div>
+
+              <div class="preview-panel">
+                <div class="preview-head">
+                  <p>BMP Preview</p>
+                  <button type="button" class="ghost-btn small" :disabled="busy" @click="refreshBmpPreview">
+                    Refresh
+                  </button>
+                </div>
+                <div class="preview-frame">
+                  <img
+                    v-if="bmpPreviewSrc"
+                    :src="bmpPreviewSrc"
+                    alt="BMP preview"
+                    @load="onBmpPreviewLoad"
+                    @error="onBmpPreviewError"
+                  />
+                  <p v-else class="preview-empty">{{ bmpPreviewHint }}</p>
+                </div>
+                <p class="preview-note" :class="{ error: Boolean(bmpPreviewError) }">
+                  {{ bmpPreviewError || bmpPreviewHint }}
+                </p>
+              </div>
+
+              <div class="form-grid two">
+                <div>
+                  <label for="logoStyle">Style</label>
+                  <select id="logoStyle" v-model="logo.style" :disabled="logo.mode !== 'text'">
+                    <option value="Regular">Regular</option>
+                    <option value="Bold">Bold</option>
+                    <option value="Italic">Italic</option>
+                    <option value="Bold, Italic">Bold, Italic</option>
+                    <option value="Underline">Underline</option>
+                    <option value="Strikeout">Strikeout</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="logoSize">Height(mm)</label>
+                  <input id="logoSize" v-model="logo.picSizeMm" type="number" step="0.1" min="0.1" />
+                </div>
+              </div>
+
+              <div class="form-grid two">
+                <div>
+                  <label for="logoLayerClass">Layer class</label>
+                  <input id="logoLayerClass" v-model="logo.layerClass" type="text" />
+                </div>
+                <div>
+                  <label for="logoLayerSubclass">Layer subclass</label>
+                  <input id="logoLayerSubclass" v-model="logo.layerSubclass" type="text" />
+                </div>
+              </div>
+
+              <div v-if="logo.placeMode === 'xy'" class="form-grid two">
+                <div>
+                  <label for="logoX">X(mm)</label>
+                  <input id="logoX" v-model="logo.xMm" type="number" step="0.01" />
+                </div>
+                <div>
+                  <label for="logoY">Y(mm)</label>
+                  <input id="logoY" v-model="logo.yMm" type="number" step="0.01" />
+                </div>
+              </div>
+
+              <p v-else class="hint-line">
+                After Apply Logo, place it with left click in the Allegro canvas.
+              </p>
+
+              <label class="check-line">
+                <input v-model="logo.neg" type="checkbox" />
+                <span>Negative image</span>
+              </label>
+
+              <div class="btn-row">
+                <button type="button" :disabled="busy" @click="runLogoApply">Apply Logo</button>
+              </div>
+            </section>
+          </article>
+        </div>
+      </section>
+
+      <aside class="right-panel">
+        <div class="panel-scroll">
+          <header class="panel-head">
+            <h2>Runtime Panel</h2>
+            <button type="button" class="ghost-btn small" :disabled="busy" @click="runDiagnose">
+              Refresh
+            </button>
+          </header>
+
+          <p class="chat-date">Live status</p>
+          <div class="chat-bubble">
+            Run diagnostics first, then execute install, load, or custom SKILL commands.
           </div>
 
-          <div class="grid-two">
-            <div class="field">
-              <label for="logoFont">Font</label>
-              <input
-                id="logoFont"
-                v-model="logo.font"
-                type="text"
-                :disabled="logo.mode !== 'text'"
-                placeholder="Bahnschrift"
-              />
-            </div>
-            <div class="field">
-              <label for="logoStyle">Style</label>
-              <select id="logoStyle" v-model="logo.style" :disabled="logo.mode !== 'text'">
-                <option value="Regular">Regular</option>
-                <option value="Bold">Bold</option>
-                <option value="Italic">Italic</option>
-                <option value="Bold, Italic">Bold, Italic</option>
-                <option value="Underline">Underline</option>
-                <option value="Strikeout">Strikeout</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="grid-two">
-            <div class="field">
-              <label for="logoLayerClass">Layer class</label>
-              <input id="logoLayerClass" v-model="logo.layerClass" type="text" />
-            </div>
-            <div class="field">
-              <label for="logoLayerSubclass">Layer subclass</label>
-              <input id="logoLayerSubclass" v-model="logo.layerSubclass" type="text" />
-            </div>
-          </div>
-
-          <div class="grid-two">
-            <div class="field">
-              <label for="logoSize">Height(mm)</label>
-              <input id="logoSize" v-model="logo.picSizeMm" type="number" step="0.1" min="0.1" />
-            </div>
-            <div class="field">
-              <label for="logoPlaceMode">Placement</label>
-              <select id="logoPlaceMode" v-model="logo.placeMode">
-                <option value="pick">Pick in Allegro</option>
-                <option value="xy">Use X/Y</option>
-              </select>
-            </div>
-          </div>
-
-          <div v-if="logo.placeMode === 'xy'" class="grid-two">
-            <div class="field">
-              <label for="logoX">X(mm)</label>
-              <input id="logoX" v-model="logo.xMm" type="number" step="0.01" />
-            </div>
-            <div class="field">
-              <label for="logoY">Y(mm)</label>
-              <input id="logoY" v-model="logo.yMm" type="number" step="0.01" />
-            </div>
-          </div>
-
-          <p v-else class="hint">
-            After clicking Apply Logo, move cursor in Allegro and left-click to place.
-          </p>
-
-          <label class="check-row">
-            <input v-model="logo.neg" type="checkbox" />
-            <span>Negative image</span>
-          </label>
-
-          <div class="actions">
-            <button type="button" :disabled="busy" @click="runLogoApply">Apply Logo</button>
-          </div>
-        </article>
-
-        <article class="card section">
-          <div class="section-head">
-            <p class="eyebrow">Runtime State</p>
-            <h2>Status & Diagnostics</h2>
-          </div>
-
-          <div class="status-line">
-            <p class="status-pill">{{ status }}</p>
-            <p v-if="lastError" class="status-pill error">
-              {{ lastError.code }}: {{ lastError.message }}
+          <section class="status-card">
+            <p class="status-chip" :class="{ danger: Boolean(lastError), busy, ok: !busy && !lastError }">
+              {{ status }}
             </p>
-          </div>
+            <p v-if="lastError" class="error-line">{{ lastError.code }}: {{ lastError.message }}</p>
+            <p class="tiny-note">
+              Browser sandbox cannot call Allegro directly. Commands run in Electron main process.
+            </p>
+          </section>
 
-          <div class="diag">
+          <section class="diag-card">
             <p class="diag-title">Diagnostics</p>
             <ul v-if="diagnostics.length" class="diag-list">
               <li v-for="item in diagnostics" :key="item.key" :class="item.ok ? 'ok' : 'bad'">
@@ -218,36 +316,39 @@
                 <span class="diag-msg">{{ item.message }}</span>
               </li>
             </ul>
-            <p v-else class="empty-line">No diagnostics yet.</p>
-          </div>
+            <p v-else class="tiny-note">No diagnostics yet.</p>
+          </section>
 
-          <p class="hint">
-            Browser sandbox cannot call Allegro directly. Execution happens in Electron main process.
-          </p>
-        </article>
-      </div>
+          <section class="log-card">
+            <div class="log-head">
+              <h3>Allegro Process Log</h3>
+              <div class="log-tools">
+                <span class="line-count">{{ logs.length }} lines</span>
+                <button type="button" class="ghost-btn small" :disabled="!logs.length" @click="clearLogs">
+                  Clear
+                </button>
+              </div>
+            </div>
+            <pre class="log-pre">{{ logs.join("\n") }}</pre>
+          </section>
 
-      <aside class="card log-panel">
-        <header class="log-head">
-          <div>
-            <p class="eyebrow">Runtime</p>
-            <h2>Allegro Process Log</h2>
+          <div class="composer">
+            <input
+              id="skillCmdQuick"
+              v-model="skillCommand"
+              type="text"
+              placeholder="Type SKILL command, for example: gt_calculator_main"
+            />
+            <button type="button" :disabled="busy" @click="runSkillCommand">Run</button>
           </div>
-          <div class="log-tools">
-            <span class="badge mono">{{ logs.length }} lines</span>
-            <button type="button" class="ghost small" :disabled="!logs.length" @click="clearLogs">
-              Clear
-            </button>
-          </div>
-        </header>
-        <pre>{{ logs.join("\n") }}</pre>
+        </div>
       </aside>
     </section>
   </main>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
 const form = reactive({
   allegroExe: "",
@@ -273,8 +374,12 @@ const logo = reactive({
   yMm: 0,
   neg: false
 });
+const bmpPreviewSrc = ref("");
+const bmpPreviewHint = ref("Preview from text-generated BMP.");
+const bmpPreviewError = ref("");
 
 let disposeLogListener = null;
+let generatedPreviewObjectUrl = "";
 
 function appendLog(line) {
   const stamp = new Date().toLocaleTimeString();
@@ -400,6 +505,82 @@ function buildMonochromeBmpFromText({ text, font, style, sizeMm }) {
   }
 
   return Array.from(bytes);
+}
+
+function revokeGeneratedPreviewUrl() {
+  if (generatedPreviewObjectUrl) {
+    URL.revokeObjectURL(generatedPreviewObjectUrl);
+    generatedPreviewObjectUrl = "";
+  }
+}
+
+function toFileUrl(filePath) {
+  const normalized = String(filePath || "").trim().replace(/\\/g, "/");
+  if (!normalized) {
+    return "";
+  }
+  if (/^[a-zA-Z]:\//.test(normalized)) {
+    return encodeURI(`file:///${normalized}`);
+  }
+  if (normalized.startsWith("/")) {
+    return encodeURI(`file://${normalized}`);
+  }
+  return encodeURI(`file:///${normalized}`);
+}
+
+function updateBmpPreview() {
+  bmpPreviewError.value = "";
+  if (logo.mode === "text") {
+    const text = String(logo.text || "").trim();
+    if (!text) {
+      revokeGeneratedPreviewUrl();
+      bmpPreviewSrc.value = "";
+      bmpPreviewHint.value = "Enter text to generate BMP preview.";
+      return;
+    }
+    try {
+      const bytes = buildMonochromeBmpFromText({
+        text: logo.text,
+        font: logo.font,
+        style: logo.style,
+        sizeMm: logo.picSizeMm
+      });
+      revokeGeneratedPreviewUrl();
+      generatedPreviewObjectUrl = URL.createObjectURL(
+        new Blob([new Uint8Array(bytes)], { type: "image/bmp" })
+      );
+      bmpPreviewSrc.value = generatedPreviewObjectUrl;
+      bmpPreviewHint.value = "Preview from text-generated BMP.";
+    } catch (error) {
+      revokeGeneratedPreviewUrl();
+      bmpPreviewSrc.value = "";
+      bmpPreviewHint.value = "Text preview is unavailable.";
+      bmpPreviewError.value = error && error.message ? error.message : "Failed to generate BMP preview.";
+    }
+    return;
+  }
+
+  revokeGeneratedPreviewUrl();
+  const bmpPath = String(logo.bmpPath || "").trim();
+  if (!bmpPath) {
+    bmpPreviewSrc.value = "";
+    bmpPreviewHint.value = "Choose a BMP file to preview.";
+    return;
+  }
+  bmpPreviewSrc.value = toFileUrl(bmpPath);
+  bmpPreviewHint.value = "Preview from selected BMP file.";
+}
+
+function refreshBmpPreview() {
+  updateBmpPreview();
+}
+
+function onBmpPreviewLoad() {
+  bmpPreviewError.value = "";
+}
+
+function onBmpPreviewError() {
+  bmpPreviewError.value = "Cannot preview BMP. Check file path/format and retry.";
 }
 
 async function loadSettings() {
@@ -567,15 +748,44 @@ function clearLogs() {
   logs.value = [];
 }
 
+watch(
+  () => logo.mode,
+  () => {
+    updateBmpPreview();
+  },
+  { immediate: true }
+);
+
+watch(
+  () => [logo.text, logo.font, logo.style, logo.picSizeMm],
+  () => {
+    if (logo.mode === "text") {
+      updateBmpPreview();
+    }
+  }
+);
+
+watch(
+  () => logo.bmpPath,
+  () => {
+    if (logo.mode === "bmp") {
+      updateBmpPreview();
+    }
+  }
+);
+
 onMounted(async () => {
   disposeLogListener = window.gtopenApi.onLog((line) => appendLog(line));
   await loadSettings();
+  updateBmpPreview();
   await runDiagnose();
 });
 
 onBeforeUnmount(() => {
+  revokeGeneratedPreviewUrl();
   if (disposeLogListener) {
     disposeLogListener();
   }
 });
 </script>
+
