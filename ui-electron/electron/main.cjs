@@ -500,11 +500,11 @@ function loadFallbackHtml(title, detail) {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1220,
-    height: 780,
-    minWidth: 980,
-    minHeight: 640,
-    backgroundColor: "#0b1328",
+    width: 460,
+    height: 920,
+    minWidth: 380,
+    minHeight: 680,
+    backgroundColor: "#1e232d",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -567,6 +567,27 @@ ipcMain.handle("settings:save", async (_event, patch) => {
   };
   return writeSettings(merged);
 });
+
+ipcMain.handle(
+  "window:get-state",
+  invokeResult(async () => {
+    return {
+      alwaysOnTop: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop())
+    };
+  }, "WINDOW_STATE_FAILED")
+);
+
+ipcMain.handle(
+  "window:set-always-on-top",
+  invokeResult(async (_event, nextValue) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      throw appError("WINDOW_UNAVAILABLE", "Main window is not available.");
+    }
+    const next = Boolean(nextValue);
+    mainWindow.setAlwaysOnTop(next, "normal");
+    return { alwaysOnTop: mainWindow.isAlwaysOnTop() };
+  }, "WINDOW_TOPMOST_FAILED")
+);
 
 ipcMain.handle("dialog:pick-file", async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
