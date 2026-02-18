@@ -1,57 +1,58 @@
-# å‡ æ¥¼ç§‘æŠ€ GTAllegroOpenå¼€æºé¡¹ç›®
-## é¡¹ç›®å®—æ—¨
-è®©Allegroæ›´å¥½ç”¨ï¼ï¼
-## ä»€ä¹ˆæ˜¯Skillè¯­è¨€ï¼Ÿ
-Skillè¯­è¨€æ˜¯åŸºäºlispè¯­è¨€çš„åŸºç¡€ä¸Šï¼Œå°è£…åœ¨Cadenceè½¯ä»¶å†…éƒ¨çš„ä¸€å¥—è¯­è¨€ï¼Œåªè¿è¡Œåœ¨Cadecneå†…éƒ¨ã€‚
-## é¡¹ç›®å†…å®¹ï¼š
-### 1ã€skillè¯­è¨€å­¦ä¹ 
-* [skillè¯­è¨€è¯­æ³•ï¼ˆä¸­æ–‡ï¼‰](https://github.com/whh5118/GTOpen/blob/master/Doc/SKILL%E8%AF%AD%E6%B3%95%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C_Chinese.pdf)
-* [skillè¯­è¨€è¯­æ³•ï¼ˆè‹±æ–‡ï¼‰](https://github.com/whh5118/GTOpen/blob/master/Doc/SKILL%E8%AF%AD%E6%B3%95%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C_English.pdf)
-### 2ã€axl/ipcå‡½æ•°æ¥å£è¯´æ˜
-* [å…³é”®å‡½æ•°å®šä¹‰ï¼ˆ16.3ï¼‰ï¼ˆå·²ç¿»è¯‘ï¼‰](https://github.com/whh5118/GTOpen/blob/master/Doc/skill%E8%AF%AD%E8%A8%80API_%E5%85%B3%E9%94%AE%E5%87%BD%E6%95%B0%E5%AE%9A%E4%B9%89_16.3.pdf)
-* [axlå‡½æ•°å®šä¹‰ï¼ˆ16.3ï¼‰ï¼ˆå·²ç¿»è¯‘ï¼‰](https://github.com/whh5118/GTOpen/blob/master/Doc/skill%E8%AF%AD%E8%A8%80API_axl%E5%87%BD%E6%95%B0%E5%AE%9A%E4%B9%89_16.3.pdf)
-* [ipcå‡½æ•°å®šä¹‰ï¼ˆ16.3ï¼‰ï¼ˆå·²ç¿»è¯‘ï¼‰](https://github.com/whh5118/GTOpen/blob/master/Doc/skill%E8%AF%AD%E8%A8%80API_ipc%E5%87%BD%E6%95%B0%E5%AE%9A%E4%B9%89_16.3.pdf)
-### 4ã€å®‰è£…
-* [å®‰è£…è¯´æ˜](https://github.com/whh5118/GTOpen/blob/master/%E5%AE%89%E8%A3%85%E8%AF%B4%E6%98%8E.txt)
-### 5ã€å®ç”¨å·¥å…·å¼€å‘
-* [ä¸­è‹±æ–‡èœå•](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_main.il)
+# ¼¸Â¥¿Æ¼¼ GTAllegroOpen¿ªÔ´ÏîÄ¿
+## ÏîÄ¿×ÚÖ¼
+ÈÃAllegro¸üºÃÓÃ£¡£¡
+## Ê²Ã´ÊÇSkillÓïÑÔ£¿
+SkillÓïÑÔÊÇ»ùÓÚlispÓïÑÔµÄ»ù´¡ÉÏ£¬·â×°ÔÚCadenceÈí¼şÄÚ²¿µÄÒ»Ì×ÓïÑÔ£¬Ö»ÔËĞĞÔÚCadecneÄÚ²¿¡£
+## ÏîÄ¿ÄÚÈİ£º
+### 1¡¢skillÓïÑÔÑ§Ï°
+* [skillÓïÑÔÓï·¨£¨ÖĞÎÄ£©](https://github.com/whh5118/BoomSkill/blob/master/Doc/SKILL%E8%AF%AD%E6%B3%95%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C_Chinese.pdf)
+* [skillÓïÑÔÓï·¨£¨Ó¢ÎÄ£©](https://github.com/whh5118/BoomSkill/blob/master/Doc/SKILL%E8%AF%AD%E6%B3%95%E7%94%A8%E6%88%B7%E6%89%8B%E5%86%8C_English.pdf)
+### 2¡¢axl/ipcº¯Êı½Ó¿ÚËµÃ÷
+* [¹Ø¼üº¯Êı¶¨Òå£¨16.3£©£¨ÒÑ·­Òë£©](https://github.com/whh5118/BoomSkill/blob/master/Doc/skill%E8%AF%AD%E8%A8%80API_%E5%85%B3%E9%94%AE%E5%87%BD%E6%95%B0%E5%AE%9A%E4%B9%89_16.3.pdf)
+* [axlº¯Êı¶¨Òå£¨16.3£©£¨ÒÑ·­Òë£©](https://github.com/whh5118/BoomSkill/blob/master/Doc/skill%E8%AF%AD%E8%A8%80API_axl%E5%87%BD%E6%95%B0%E5%AE%9A%E4%B9%89_16.3.pdf)
+* [ipcº¯Êı¶¨Òå£¨16.3£©£¨ÒÑ·­Òë£©](https://github.com/whh5118/BoomSkill/blob/master/Doc/skill%E8%AF%AD%E8%A8%80API_ipc%E5%87%BD%E6%95%B0%E5%AE%9A%E4%B9%89_16.3.pdf)
+### 4¡¢°²×°
+* [°²×°ËµÃ÷](https://github.com/whh5118/BoomSkill/blob/master/%E5%AE%89%E8%A3%85%E8%AF%B4%E6%98%8E.txt)
+### 5¡¢ÊµÓÃ¹¤¾ß¿ª·¢
+* [ÖĞÓ¢ÎÄ²Ëµ¥](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_main.il)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E4%B8%AD%E8%8B%B1%E6%96%87%E8%8F%9C%E5%8D%95.jpg)
-* [1.è®¡ç®—å™¨](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_Code.il#L1)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E4%B8%AD%E8%8B%B1%E6%96%87%E8%8F%9C%E5%8D%95.jpg)
+* [1.¼ÆËãÆ÷](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_Code.il#L1)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E8%AE%A1%E7%AE%97%E5%99%A8%E6%88%AA%E5%9B%BE.jpg)
-* [2.å¯¼å‡ºå°è£…](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_Code.il#L94)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E8%AE%A1%E7%AE%97%E5%99%A8%E6%88%AA%E5%9B%BE.jpg)
+* [2.µ¼³ö·â×°](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_Code.il#L94)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E5%AF%BC%E5%87%BA%E5%B0%81%E8%A3%85.jpg)
-* [3.åˆ›å»ºç„Šç›˜](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_Code.il#L178)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E5%AF%BC%E5%87%BA%E5%B0%81%E8%A3%85.jpg)
+* [3.´´½¨º¸ÅÌ](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_Code.il#L178)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E5%88%9B%E5%BB%BA%E7%84%8A%E7%9B%98.jpg)
-* [4.è‡ªåŠ¨åˆ›å»ºGNDè¿‡å­”](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_Code.il#L797)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E5%88%9B%E5%BB%BA%E7%84%8A%E7%9B%98.jpg)
+* [4.×Ô¶¯´´½¨GND¹ı¿×](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_Code.il#L797)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E8%87%AA%E5%8A%A8%E5%88%9B%E5%BB%BA%E5%9C%B0%E8%BF%87%E5%AD%94.jpg)
-* [5.åˆ‡å‰²çº¿æ®µ/é“œçš®](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_Code.il#L1005)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E8%87%AA%E5%8A%A8%E5%88%9B%E5%BB%BA%E5%9C%B0%E8%BF%87%E5%AD%94.jpg)
+* [5.ÇĞ¸îÏß¶Î/Í­Æ¤](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_Code.il#L1005)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E5%88%87%E5%89%B2%E7%BA%BF%E6%AE%B5.gif)
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E5%88%87%E5%89%B2%E9%93%9C%E7%9A%AE.gif)
-* [6.è‡ªåŠ¨è¿çº¿](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_Code.il#L1106)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E5%88%87%E5%89%B2%E7%BA%BF%E6%AE%B5.gif)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E5%88%87%E5%89%B2%E9%93%9C%E7%9A%AE.gif)
+* [6.×Ô¶¯Á¬Ïß](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_Code.il#L1106)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E8%87%AA%E5%8A%A8%E8%BF%9E%E7%BA%BF.gif)
-* [7.è‡ªåŠ¨é“ºåœ°é“œçš®](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_Code.il#L1226)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E8%87%AA%E5%8A%A8%E8%BF%9E%E7%BA%BF.gif)
+* [7.×Ô¶¯ÆÌµØÍ­Æ¤](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_Code.il#L1226)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E5%A2%9E%E5%8A%A0%E5%9C%B0%E5%8A%A8%E6%80%81%E9%93%9C.jpg)
-* [8.å¯¼å…¥bmp Logo](https://github.com/whh5118/GTOpen/blob/master/Code/gtopen_Code.il#L1374)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E5%A2%9E%E5%8A%A0%E5%9C%B0%E5%8A%A8%E6%80%81%E9%93%9C.jpg)
+* [8.µ¼Èëbmp Logo](https://github.com/whh5118/BoomSkill/blob/master/Code/gtopen_Code.il#L1374)
 
-![å›¾ç‰‡](https://github.com/whh5118/GTOpen/blob/master/pic/%E5%AF%BC%E5%85%A5bmpLogo.jpg)
+![Í¼Æ¬](https://github.com/whh5118/BoomSkill/blob/master/pic/%E5%AF%BC%E5%85%A5bmpLogo.jpg)
 
-### 6ã€è”ç³»æ–¹å¼
-å­¦ä¹ ç¾¤ï¼š
+### 6¡¢ÁªÏµ·½Ê½
+Ñ§Ï°Èº£º
 
-* QQç¾¤ï¼š573039197
+* QQÈº£º573039197
 
-![573039197](https://github.com/whh5118/GTOpen/blob/master/FAQ/QQ%E7%BE%A4%E4%BA%8C%E7%BB%B4%E7%A0%81.jpg)
+![573039197](https://github.com/whh5118/BoomSkill/blob/master/FAQ/QQ%E7%BE%A4%E4%BA%8C%E7%BB%B4%E7%A0%81.jpg)
 
-å…¬å¸ï¼š
+¹«Ë¾£º
 
-* å…¬ä¼—å·ï¼š
+* ¹«ÖÚºÅ£º
 
-![å‡ æ¥¼ç§‘æŠ€](https://github.com/whh5118/GTOpen/blob/master/FAQ/%E5%85%AC%E4%BC%97%E5%8F%B7%E4%BA%8C%E7%BB%B4%E7%A0%81.jpg)
+![¼¸Â¥¿Æ¼¼](https://github.com/whh5118/BoomSkill/blob/master/FAQ/%E5%85%AC%E4%BC%97%E5%8F%B7%E4%BA%8C%E7%BB%B4%E7%A0%81.jpg)
+

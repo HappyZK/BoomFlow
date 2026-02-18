@@ -1,5 +1,5 @@
-;------计算器主函数--------------
-;------主函数
+;------????????????--------------
+;------??????
 procedure( gt_calculator_main()
 prog((form)
 	form = gt_calculator_createform()
@@ -9,7 +9,7 @@ prog((form)
 )
 
 
-;------创建form
+;------????form
 procedure( gt_calculator_createform()
 let((file port form)
 	file = strcat(gtopen_global->InstallPath "/Code/form/gtopen_calculator.form")
@@ -24,7 +24,7 @@ let((file port form)
 )
 
 
-;------form初始化
+;------form?????
 procedure( gt_calculator_int_var(form)
 let(()
 	form->var = ncons(nil)
@@ -33,7 +33,7 @@ let(()
 )
 )
 
-;------form更新
+;------form????
 procedure( gt_calculator_update_form(form)
 let((tt)
 	
@@ -46,7 +46,7 @@ let((tt)
 )
 )
 
-;------form反馈函数
+;------form????????
 procedure( gt_calculator_CB(form)
 let((tt update)
 	update = t
@@ -91,9 +91,9 @@ let((tt update)
 )
 )
 
-;---------导出封装--------
-;	2019-09-13：首板
-;	2019-05-15：更新，解决中间层不能导出问题
+;---------???????--------
+;	2019-09-13?????
+;	2019-05-15?????￡?????м???????????
 ;---------
 procedure( gtopen_Export_Symbol()
 let((form)
@@ -175,8 +175,8 @@ let((tt)
 )
 
 
-;--------创建焊盘--------
-;	2019-05-15：首板
+;--------????????--------
+;	2019-05-15?????
 
 ;---------------
 
@@ -1415,7 +1415,7 @@ let((_getFontList)
 	form->var->layersubclass = "DIMENSION"
 	form->var->pic_size = 3.0
 	form->var->neg = nil
-	form->var->logo_text = "GTOpen"
+	form->var->logo_text = "BoomSkill"
 	form->var->logo_font = "Arial"
 	form->logo_style = "Regular"
 	form->auto_bmp_file = nil
@@ -2410,6 +2410,7 @@ let(()
 
 )
 )
+
 
 
 

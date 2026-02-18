@@ -7,7 +7,7 @@ prog((port menuexit menuList tt menuListch chlist file line port offset)
 	port = infile(file)
 	menuexit = nil
 	while(gets(line port)
-		when(rexMatchp("https://github.com/whh5118/GTOpen+" line)
+		when(rexMatchp("https://github.com/whh5118/BoomSkill+" line)
 			menuexit = t
 		)
 	)
@@ -19,7 +19,7 @@ prog((port menuexit menuList tt menuListch chlist file line port offset)
 		timerId = axlUIWTimerAdd(nil 5000 t 'gtopen_menu_load)
 	)
 	menuList = '(
-		(popup "&GTopen")
+		(popup "&BoomSkill")
 			("[Working Directory]" "filemgr")
 			("[Clean Directory]" "skill gtopen_Clean")
 			(separator)
@@ -38,13 +38,13 @@ prog((port menuexit menuList tt menuListch chlist file line port offset)
 			   ("Export Symbols" "skill gtopen_Export_Symbol")
 			(end)
 			(separator)
-			("[Tool About]" "http https://github.com/whh5118/GTOpen")
+			("[Tool About]" "http https://github.com/whh5118/BoomSkill")
 		(end)
 	)
 	
-	;------中文菜单。
+	;------????????
 	chlist = '(
-		"&GTopen" "\274\270\302\245\277\306\274\274"
+		"&BoomSkill" "\274\270\302\245\277\306\274\274"
 		"[Working Directory]" "[\344\257\300\300\304\277\302\274]"
 		"[Clean Directory]" "[\307\345\300\355\304\277\302\274]"
 		"[Tool About]" "[\271\330\323\332]"
@@ -63,8 +63,8 @@ prog((port menuexit menuList tt menuListch chlist file line port offset)
 		"Export Symbols" "\265\274\263\366\267\342\327\260"
 	)
 	offset = "-1"
-	when(axlVersion('version) < 17 							;（想要中文菜单，用这行，注释掉下面一行，只支持16.x） 
-;	when(nil 																		;（想要英文菜单，用这行，注释掉上面一行） 
+	when(axlVersion('version) < 17 							;??????????????????У???????????У?????16.x?? 
+;	when(nil 																		;?????????????????У???????????У? 
 		menuListch = nil
 		foreach(n0 menuList
 			tt = member(car(n0) chlist)
@@ -201,10 +201,10 @@ prog((tmpRoot bridgeDir bridgeCmd bridgeReady)
 	gtopen_global->BridgeCmdFile = bridgeCmd
 	gtopen_global->BridgeReadyFile = bridgeReady
 	gtopen_global->BridgeTimerId = axlUIWTimerAdd(nil 1200 t 'gtopen_bridge_poll)
-	printf(">>GTopen bridge ready: %s\n" bridgeDir)
+	printf(">>BoomSkill bridge ready: %s\n" bridgeDir)
 )
 )
-;------环境定义
+;------????????
 procedure( gtopen_int()
 prog((file port InstallPath tt)
 	unless(boundp('gtopen_global)
@@ -230,8 +230,8 @@ prog((file port InstallPath tt)
 	load(strcat(gtopen_global->InstallPath "/Code/gtopen_Code.il"))
 	gtopen_bridge_init()
 	timerId = axlUIWTimerAdd(nil 1000 t 'gtopen_menu_load) ;<5000
-	printf("\n\n>>GTopen\262\313\265\245\316\264\274\323\324\330\243\254\307\353\312\344\310\353\243\272GTopen\n\n")
-	axlCmdRegister("GTopen" 'gtopen_menu_load ?cmdType "general")
+	printf("\n\n>>BoomSkill\262\313\265\245\316\264\274\323\324\330\243\254\307\353\312\344\310\353\243\272BoomSkill\n\n")
+	axlCmdRegister("BoomSkill" 'gtopen_menu_load ?cmdType "general")
 )
 )
 
@@ -249,6 +249,7 @@ let((tt file port)
 )
 
 gtopen_int()
+
 
 
 

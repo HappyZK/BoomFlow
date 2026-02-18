@@ -4,10 +4,10 @@ cd /d "%~dp0"
 
 set "SCRIPT_DIR=%CD%"
 set "INSTALL_SCR=%SCRIPT_DIR%\install.scr"
-set "TEMP_BRD=%SCRIPT_DIR%\GTopenTemp.brd"
+set "TEMP_BRD=%SCRIPT_DIR%\BoomSkillTemp.brd"
 set "ALLEGRO_EXE="
 
-echo [INFO] GTOpen installer started.
+echo [INFO] BoomSkill installer started.
 
 if not exist "%INSTALL_SCR%" (
   echo [ERROR] Missing install script: "%INSTALL_SCR%"
@@ -63,7 +63,7 @@ if exist "%TEMP_BRD%" (
   del /f /q "%TEMP_BRD%" >nul 2>&1
 )
 
-echo [OK] GTOpen install completed.
+echo [OK] BoomSkill install completed.
 pause
 exit /b 0
 
@@ -121,3 +121,4 @@ if defined ALLEGRO_EXE (
   echo [WARN] No file selected in picker.
 )
 exit /b 0
+

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
+﻿const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
@@ -16,9 +16,9 @@ let allegroProcessStateCache = {
   expiresAt: 0
 };
 
-function getGtopenRoot() {
+function getBoomSkillRoot() {
   if (app.isPackaged) {
-    return path.join(process.resourcesPath, "gtopen");
+    return path.join(process.resourcesPath, "boomskill");
   }
   return path.resolve(__dirname, "..", "..");
 }
@@ -27,8 +27,8 @@ function getRendererIndexPath() {
   return path.join(__dirname, "..", "dist", "index.html");
 }
 
-function getGtopenMainPath() {
-  return path.join(getGtopenRoot(), "Code", "gtopen_main.il");
+function getBoomSkillMainPath() {
+  return path.join(getBoomSkillRoot(), "Code", "gtopen_main.il");
 }
 
 function getSettingsPath() {
@@ -38,7 +38,7 @@ function getSettingsPath() {
 function defaultSettings() {
   return {
     allegroExe: "",
-    designWorkingDir: getGtopenRoot()
+    designWorkingDir: getBoomSkillRoot()
   };
 }
 
@@ -270,7 +270,7 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000, pollMs = 200 } = {
   if (isExistingFile(bridgeCmdPath)) {
     throw appError(
       "BRIDGE_BUSY",
-      "GTopen bridge is busy. Please wait a moment and retry.",
+      "BoomSkill bridge is busy. Please wait a moment and retry.",
       bridgeCmdPath
     );
   }
@@ -321,7 +321,7 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000, pollMs = 200 } = {
   throw appError(
     "BRIDGE_TIMEOUT",
     "Timed out waiting for the current Allegro session bridge.",
-    "Bridge did not acknowledge command. Ensure GTopen is loaded in the open Allegro session."
+    "Bridge did not acknowledge command. Ensure BoomSkill is loaded in the open Allegro session."
   );
 }
 
@@ -372,7 +372,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
   const checks = [];
   const allegroExe = String(customSettings.allegroExe || "").trim();
   const designWorkingDir = String(customSettings.designWorkingDir || "").trim();
-  const gtopenMainPath = getGtopenMainPath();
+  const boomskillMainPath = getBoomSkillMainPath();
   const rendererIndex = getRendererIndexPath();
   const inDevMode = Boolean(process.env.VITE_DEV_SERVER_URL);
   const sessionState = await getAllegroSessionState(customSettings);
@@ -394,11 +394,11 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
   });
 
   checks.push({
-    key: "gtopenMainIl",
-    ok: isExistingFile(gtopenMainPath),
-    message: isExistingFile(gtopenMainPath)
-      ? `Found SKILL entry: ${gtopenMainPath}`
-      : `Missing SKILL entry: ${gtopenMainPath}`
+    key: "boomskillMainIl",
+    ok: isExistingFile(boomskillMainPath),
+    message: isExistingFile(boomskillMainPath)
+      ? `Found SKILL entry: ${boomskillMainPath}`
+      : `Missing SKILL entry: ${boomskillMainPath}`
   });
 
   checks.push({
@@ -426,7 +426,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
     ok: true,
     message: allegroRunning
       ? sessionState.detectedBy === "bridge"
-        ? "Detected active Allegro session via GTopen bridge."
+        ? "Detected active Allegro session via BoomSkill bridge."
         : "Detected running Allegro process."
       : "No running Allegro process detected."
   });
@@ -449,7 +449,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
 
 async function validateRunEnvironment(settings) {
   const diagnostic = await diagnoseEnvironment(settings);
-  const requiredChecks = ["allegroExe", "gtopenMainIl", "designWorkingDir"];
+  const requiredChecks = ["allegroExe", "boomskillMainIl", "designWorkingDir"];
   const failed = diagnostic.checks.find((item) => requiredChecks.includes(item.key) && !item.ok);
   if (failed) {
     throw appError("ENV_INVALID", `Environment check failed: ${failed.key}`, failed.message);
@@ -478,7 +478,7 @@ function attachStreamLogger(stream, prefix) {
 }
 
 function createSkillScript(lines) {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "gtopen-"));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "boomskill-"));
   const scriptPath = path.join(tempDir, "run.scr");
   const scriptContent = `${lines.join("\n")}\n`;
   fs.writeFileSync(scriptPath, scriptContent, "utf8");
@@ -503,7 +503,7 @@ async function runAllegro({ scriptLines, cwd }) {
   const settings = readSettings();
   await validateRunEnvironment(settings);
 
-  const spawnCwd = cwd || settings.designWorkingDir || getGtopenRoot();
+  const spawnCwd = cwd || settings.designWorkingDir || getBoomSkillRoot();
   if (!isExistingDirectory(spawnCwd)) {
     throw appError("INVALID_CWD", "Spawn working directory does not exist.", spawnCwd);
   }
@@ -566,7 +566,7 @@ function loadFallbackHtml(title, detail) {
     <html>
       <head>
         <meta charset="utf-8" />
-        <title>GTOpen Startup Error</title>
+        <title>BoomSkill Startup Error</title>
         <style>
           body { font-family: Segoe UI, sans-serif; background:#111d32; color:#d9ebff; padding:24px; }
           h1 { margin:0 0 12px; font-size:22px; }
@@ -608,8 +608,8 @@ function createWindow() {
         `Code: ${errorCode}\n` +
         `Description: ${errorDescription}\n` +
         `URL: ${validatedURL || "(empty)"}`;
-      showUiLoadError("GTOpen UI failed to load.", detail);
-      loadFallbackHtml("GTOpen UI failed to load.", detail);
+      showUiLoadError("BoomSkill UI failed to load.", detail);
+      loadFallbackHtml("BoomSkill UI failed to load.", detail);
     }
   );
 
@@ -767,21 +767,21 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:install",
   invokeResult(async () => {
-    const ilPath = toSkillPath(getGtopenMainPath());
+    const ilPath = toSkillPath(getBoomSkillMainPath());
     const lines = [`skill load("${ilPath}")`, "skill gtopen_install", "exit"];
-    return runAllegro({ scriptLines: lines, cwd: getGtopenRoot() });
+    return runAllegro({ scriptLines: lines, cwd: getBoomSkillRoot() });
   }, "INSTALL_FAILED")
 );
 
 ipcMain.handle(
   "allegro:load",
   invokeResult(async () => {
-    const ilPath = toSkillPath(getGtopenMainPath());
+    const ilPath = toSkillPath(getBoomSkillMainPath());
     const settings = readSettings();
     const lines = [`skill load("${ilPath}")`, "exit"];
     return runAllegro({
       scriptLines: lines,
-      cwd: settings.designWorkingDir || getGtopenRoot()
+      cwd: settings.designWorkingDir || getBoomSkillRoot()
     });
   }, "LOAD_FAILED")
 );
@@ -792,12 +792,12 @@ ipcMain.handle(
     if (!command || typeof command !== "string") {
       throw appError("EMPTY_COMMAND", "Command is empty.");
     }
-    const ilPath = toSkillPath(getGtopenMainPath());
+    const ilPath = toSkillPath(getBoomSkillMainPath());
     const settings = readSettings();
     const lines = [`skill load("${ilPath}")`, `skill ${command}`, "exit"];
     return runAllegro({
       scriptLines: lines,
-      cwd: settings.designWorkingDir || getGtopenRoot()
+      cwd: settings.designWorkingDir || getBoomSkillRoot()
     });
   }, "RUN_SKILL_FAILED")
 );
@@ -815,7 +815,7 @@ ipcMain.handle(
     const placeMode = String(payload.placeMode || "pick").trim().toLowerCase() === "xy" ? "xy" : "pick";
     const cleanupBmp = Boolean(payload.cleanupBmp);
 
-    const ilPath = toSkillPath(getGtopenMainPath());
+    const ilPath = toSkillPath(getBoomSkillMainPath());
     const settings = readSettings();
 
     const commonArgs =
@@ -864,14 +864,14 @@ ipcMain.handle(
       throw appError(
         "SESSION_BRIDGE_OFFLINE",
         "Allegro is already open, but the current session bridge is offline.",
-        `In the open Allegro session, load ${toSkillPath(getGtopenMainPath())} first, then retry.`
+        `In the open Allegro session, load ${toSkillPath(getBoomSkillMainPath())} first, then retry.`
       );
     }
 
     const lines = [`skill load("${ilPath}")`, `skill ${commandExpr}`, "exit"];
     return runAllegro({
       scriptLines: lines,
-      cwd: settings.designWorkingDir || getGtopenRoot()
+      cwd: settings.designWorkingDir || getBoomSkillRoot()
     });
   }, "LOGO_APPLY_FAILED")
 );
@@ -898,3 +898,4 @@ app.on("before-quit", () => {
     activeProcess.kill();
   }
 });
+

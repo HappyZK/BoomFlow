@@ -10,7 +10,7 @@ async function invokeChecked(channel, ...args) {
   return result;
 }
 
-contextBridge.exposeInMainWorld("gtopenApi", {
+contextBridge.exposeInMainWorld("boomskillApi", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settingsPatch) => ipcRenderer.invoke("settings:save", settingsPatch),
   pickExecutable: () => ipcRenderer.invoke("dialog:pick-file"),

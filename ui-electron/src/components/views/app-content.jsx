@@ -1,4 +1,4 @@
-import { AlertTriangle, FolderOpen, Image as ImageIcon, Terminal } from "lucide-react";
+import { AlertTriangle, FolderOpen, House, Image as ImageIcon, Settings, Terminal } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export function AppContent({
   currentView,
+  setCurrentView,
   logo,
   setLogo,
   busy,
@@ -55,9 +56,20 @@ export function AppContent({
   layerClassOptions,
   layerSubclassOptions
 }) {
-  if (currentView === "home") {
-    return (
-      <div className="space-y-4">
+  return (
+    <Tabs value={currentView} onValueChange={setCurrentView} className="space-y-4">
+      <TabsList className="grid w-full max-w-[260px] grid-cols-2">
+        <TabsTrigger value="home" className="gap-2">
+          <House className="h-4 w-4" />
+          Home
+        </TabsTrigger>
+        <TabsTrigger value="settings" className="gap-2">
+          <Settings className="h-4 w-4" />
+          Setting
+        </TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="home" className="space-y-4">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -302,159 +314,157 @@ export function AppContent({
             </Button>
           </CardContent>
         </Card>
-      </div>
-    );
-  }
+      </TabsContent>
 
-  return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>Runtime Settings</CardTitle>
-          <CardDescription>Configure Allegro executable and working directory.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="allegroExe">Allegro executable</Label>
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-              <Input
-                id="allegroExe"
-                value={form.allegroExe}
-                onChange={(event) =>
-                  setForm((previous) => ({ ...previous, allegroExe: event.target.value }))
-                }
-                placeholder="C:\\Cadence\\SPB_17.4\\tools\\bin\\allegro.exe"
-                disabled={busy}
-              />
-              <Button type="button" variant="outline" onClick={pickExecutable} disabled={busy}>
-                <FolderOpen className="h-4 w-4" />
-                Browse
+      <TabsContent value="settings" className="space-y-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Runtime Settings</CardTitle>
+            <CardDescription>Configure Allegro executable and working directory.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="allegroExe">Allegro executable</Label>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                <Input
+                  id="allegroExe"
+                  value={form.allegroExe}
+                  onChange={(event) =>
+                    setForm((previous) => ({ ...previous, allegroExe: event.target.value }))
+                  }
+                  placeholder="C:\\Cadence\\SPB_17.4\\tools\\bin\\allegro.exe"
+                  disabled={busy}
+                />
+                <Button type="button" variant="outline" onClick={pickExecutable} disabled={busy}>
+                  <FolderOpen className="h-4 w-4" />
+                  Browse
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="workDir">Design working directory</Label>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                <Input
+                  id="workDir"
+                  value={form.designWorkingDir}
+                  onChange={(event) =>
+                    setForm((previous) => ({
+                      ...previous,
+                      designWorkingDir: event.target.value
+                    }))
+                  }
+                  placeholder="E:\\PCB_Project\\board"
+                  disabled={busy}
+                />
+                <Button type="button" variant="outline" onClick={pickFolder} disabled={busy}>
+                  <FolderOpen className="h-4 w-4" />
+                  Browse
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={saveSettings} disabled={busy}>
+                Save
+              </Button>
+              <Button type="button" onClick={() => runDiagnose()} disabled={busy}>
+                Diagnose
               </Button>
             </div>
-          </div>
+          </CardContent>
+        </Card>
 
-          <div className="space-y-2">
-            <Label htmlFor="workDir">Design working directory</Label>
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-              <Input
-                id="workDir"
-                value={form.designWorkingDir}
-                onChange={(event) =>
-                  setForm((previous) => ({
-                    ...previous,
-                    designWorkingDir: event.target.value
-                  }))
-                }
-                placeholder="E:\\PCB_Project\\board"
-                disabled={busy}
-              />
-              <Button type="button" variant="outline" onClick={pickFolder} disabled={busy}>
-                <FolderOpen className="h-4 w-4" />
-                Browse
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Terminal className="h-4 w-4" />
+              SKILL Runner
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={runInstall} disabled={busy}>
+                Install
+              </Button>
+              <Button type="button" variant="outline" onClick={runLoad} disabled={busy}>
+                Load
               </Button>
             </div>
-          </div>
-
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" onClick={saveSettings} disabled={busy}>
-              Save
-            </Button>
-            <Button type="button" onClick={() => runDiagnose()} disabled={busy}>
-              Diagnose
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Terminal className="h-4 w-4" />
-            SKILL Runner
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" onClick={runInstall} disabled={busy}>
-              Install
-            </Button>
-            <Button type="button" variant="outline" onClick={runLoad} disabled={busy}>
-              Load
-            </Button>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="skillCmdMain">Command</Label>
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-              <Input
-                id="skillCmdMain"
-                value={skillCommand}
-                onChange={(event) => setSkillCommand(event.target.value)}
-                placeholder="gt_calculator_main"
-                disabled={busy}
-              />
-              <Button type="button" onClick={runSkillCommand} disabled={busy}>
-                Run
-              </Button>
+            <div className="space-y-2">
+              <Label htmlFor="skillCmdMain">Command</Label>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                <Input
+                  id="skillCmdMain"
+                  value={skillCommand}
+                  onChange={(event) => setSkillCommand(event.target.value)}
+                  placeholder="gt_calculator_main"
+                  disabled={busy}
+                />
+                <Button type="button" onClick={runSkillCommand} disabled={busy}>
+                  Run
+                </Button>
+              </div>
             </div>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Status</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {lastError ? (
-            <Alert variant="destructive">
-              <AlertTriangle className="h-4 w-4" />
-              <AlertTitle>{lastError.code}</AlertTitle>
-              <AlertDescription>{lastError.message}</AlertDescription>
-            </Alert>
-          ) : null}
+        <Card>
+          <CardHeader>
+            <CardTitle>Status</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {lastError ? (
+              <Alert variant="destructive">
+                <AlertTriangle className="h-4 w-4" />
+                <AlertTitle>{lastError.code}</AlertTitle>
+                <AlertDescription>{lastError.message}</AlertDescription>
+              </Alert>
+            ) : null}
 
-          <div className="space-y-2">
-            <Label>Diagnostics</Label>
-            {diagnostics.length ? (
-              <ScrollArea className="h-44 rounded-md border">
-                <div className="space-y-2 p-3">
-                  {diagnostics.map((item) => (
-                    <div key={item.key} className="rounded-md border p-2">
-                      <p className="text-sm font-medium">
-                        {item.ok ? "OK" : "FAIL"} - {item.key}
-                      </p>
-                      <p className="text-sm text-muted-foreground">{item.message}</p>
-                    </div>
-                  ))}
-                </div>
-              </ScrollArea>
-            ) : (
-              <p className="text-sm text-muted-foreground">No diagnostics yet.</p>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+            <div className="space-y-2">
+              <Label>Diagnostics</Label>
+              {diagnostics.length ? (
+                <ScrollArea className="h-44 rounded-md border">
+                  <div className="space-y-2 p-3">
+                    {diagnostics.map((item) => (
+                      <div key={item.key} className="rounded-md border p-2">
+                        <p className="text-sm font-medium">
+                          {item.ok ? "OK" : "FAIL"} - {item.key}
+                        </p>
+                        <p className="text-sm text-muted-foreground">{item.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                </ScrollArea>
+              ) : (
+                <p className="text-sm text-muted-foreground">No diagnostics yet.</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Process Log</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={clearLogs}
-            disabled={logs.length === 0}
-          >
-            Clear Log
-          </Button>
-          <Separator />
-          <ScrollArea className="h-64 rounded-md border p-3">
-            <pre className="text-xs leading-5">{logs.join("\n")}</pre>
-          </ScrollArea>
-        </CardContent>
-      </Card>
-    </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Process Log</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={clearLogs}
+              disabled={logs.length === 0}
+            >
+              Clear Log
+            </Button>
+            <Separator />
+            <ScrollArea className="h-64 rounded-md border p-3">
+              <pre className="text-xs leading-5">{logs.join("\n")}</pre>
+            </ScrollArea>
+          </CardContent>
+        </Card>
+      </TabsContent>
+    </Tabs>
   );
 }

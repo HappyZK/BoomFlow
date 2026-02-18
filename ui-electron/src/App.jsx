@@ -3,6 +3,7 @@ import { useTheme } from "next-themes";
 
 import { AppHeader } from "@/components/layout/app-header";
 import { AppContent } from "@/components/views/app-content";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 const FONT_STYLE_OPTIONS = [
   "Regular",
@@ -185,16 +186,14 @@ export default function App() {
     allegroExe: "",
     designWorkingDir: ""
   });
-  const [status, setStatus] = useState("Ready");
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState([]);
   const [skillCommand, setSkillCommand] = useState("gt_calculator_main");
   const [diagnostics, setDiagnostics] = useState([]);
   const [lastError, setLastError] = useState(null);
-  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [logo, setLogo] = useState({
     mode: "text",
-    text: "GTOpen",
+    text: "BoomSkill",
     bmpPath: "",
     font: "Arial",
     style: "Regular",
@@ -275,73 +274,44 @@ export default function App() {
   }, [logo, revokeGeneratedPreviewUrl]);
 
   async function loadSettings() {
-    const settings = await window.gtopenApi.getSettings();
+    const settings = await window.boomskillApi.getSettings();
     setForm({
       allegroExe: settings.allegroExe || "",
       designWorkingDir: settings.designWorkingDir || ""
     });
   }
 
-  async function syncWindowState() {
-    const state = await window.gtopenApi.getWindowState();
-    setAlwaysOnTop(Boolean(state && state.alwaysOnTop));
-  }
-
-  async function saveSettings({ silent = false } = {}) {
-    await window.gtopenApi.saveSettings({
+  async function saveSettings() {
+    await window.boomskillApi.saveSettings({
       allegroExe: form.allegroExe.trim(),
       designWorkingDir: form.designWorkingDir.trim()
     });
-    if (!silent) {
-      setStatus("Settings saved.");
-    }
-  }
-
-  async function toggleAlwaysOnTop() {
-    setBusy(true);
-    setLastError(null);
-    try {
-      const nextState = await window.gtopenApi.setAlwaysOnTop(!alwaysOnTop);
-      const topmost = Boolean(nextState && nextState.alwaysOnTop);
-      setAlwaysOnTop(topmost);
-      setStatus(topmost ? "Topmost enabled." : "Ready");
-    } catch (error) {
-      const resolved = resolveError(error, "WINDOW_TOPMOST_ERROR");
-      setLastError(resolved);
-      setStatus(`Topmost failed: ${resolved.message}`);
-      appendLog(`[error][${resolved.code}] ${resolved.message}`);
-      if (resolved.detail) {
-        appendLog(`[error-detail] ${resolved.detail}`);
-      }
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function closeWindow() {
     try {
-      await window.gtopenApi.closeWindow();
+      await window.boomskillApi.closeWindow();
     } catch (error) {
       appendLog(`[error][WINDOW_CLOSE_ERROR] ${error.message || "Close failed."}`);
     }
   }
 
   async function pickExecutable() {
-    const selected = await window.gtopenApi.pickExecutable();
+    const selected = await window.boomskillApi.pickExecutable();
     if (selected) {
       setForm((previous) => ({ ...previous, allegroExe: selected }));
     }
   }
 
   async function pickFolder() {
-    const selected = await window.gtopenApi.pickFolder();
+    const selected = await window.boomskillApi.pickFolder();
     if (selected) {
       setForm((previous) => ({ ...previous, designWorkingDir: selected }));
     }
   }
 
   async function pickBmp() {
-    const selected = await window.gtopenApi.pickBmp();
+    const selected = await window.boomskillApi.pickBmp();
     if (selected) {
       setLogo((previous) => ({ ...previous, bmpPath: selected }));
     }
@@ -349,16 +319,13 @@ export default function App() {
 
   async function runAction(label, fn) {
     setBusy(true);
-    setStatus(`${label} running...`);
     setLastError(null);
     try {
-      await saveSettings({ silent: true });
+      await saveSettings();
       await fn();
-      setStatus(`${label} finished.`);
     } catch (error) {
       const resolved = resolveError(error, "UNHANDLED_ERROR");
       setLastError(resolved);
-      setStatus(`${label} failed: ${resolved.message}`);
       appendLog(`[error][${resolved.code}] ${resolved.message}`);
       if (resolved.detail) {
         appendLog(`[error-detail] ${resolved.detail}`);
@@ -371,25 +338,18 @@ export default function App() {
   async function runDiagnose({ background = false, persistSettings = true } = {}) {
     if (!background) {
       setBusy(true);
-      setStatus("Environment check running...");
       setLastError(null);
     }
     try {
       if (persistSettings) {
-        await saveSettings({ silent: true });
+        await saveSettings();
       }
-      const result = await window.gtopenApi.diagnose();
+      const result = await window.boomskillApi.diagnose();
       const checks = result.checks || [];
       setDiagnostics(checks);
       if (result.ok) {
-        if (!background) {
-          setStatus("Environment check passed.");
-        }
         appendLog("[diagnose] All checks passed.");
       } else {
-        if (!background) {
-          setStatus("Environment check found issues.");
-        }
         checks
           .filter((item) => !item.ok)
           .forEach((item) => appendLog(`[diagnose-fail] ${item.key}: ${item.message}`));
@@ -398,7 +358,6 @@ export default function App() {
       const resolved = resolveError(error, "DIAGNOSE_ERROR");
       if (!background) {
         setLastError(resolved);
-        setStatus(`Environment check failed: ${resolved.message}`);
       }
       appendLog(`[error][${resolved.code}] ${resolved.message}`);
       if (resolved.detail) {
@@ -412,29 +371,29 @@ export default function App() {
   }
 
   function runInstall() {
-    return runAction("Install", () => window.gtopenApi.runInstall());
+    return runAction("Install", () => window.boomskillApi.runInstall());
   }
 
   function runLoad() {
-    return runAction("Load", () => window.gtopenApi.runLoad());
+    return runAction("Load", () => window.boomskillApi.runLoad());
   }
 
   function runSkillCommand() {
     const command = skillCommand.trim();
     if (!command) {
-      setStatus("Skill command is empty.");
+      appendLog("[warn] Skill command is empty.");
       return;
     }
-    return runAction("Run skill", () => window.gtopenApi.runSkill(command));
+    return runAction("Run skill", () => window.boomskillApi.runSkill(command));
   }
 
   function runLogoApply() {
     if (logo.mode === "bmp" && !String(logo.bmpPath || "").trim()) {
-      setStatus("BMP path is empty.");
+      appendLog("[warn] BMP path is empty.");
       return;
     }
     if (logo.mode === "text" && !String(logo.text || "").trim()) {
-      setStatus("Logo text is empty.");
+      appendLog("[warn] Logo text is empty.");
       return;
     }
     return runAction("Apply logo", async () => {
@@ -449,14 +408,14 @@ export default function App() {
           style: logo.style,
           sizeMm: logo.picSizeMm
         });
-        const saved = await window.gtopenApi.saveTempBmp({ bytes });
+        const saved = await window.boomskillApi.saveTempBmp({ bytes });
         bmpPath = saved.path;
         mode = "bmp";
         cleanupBmp = true;
         appendLog(`[logo] Generated temp BMP in renderer: ${bmpPath}`);
       }
 
-      await window.gtopenApi.runLogo({
+      await window.boomskillApi.runLogo({
         mode,
         bmpPath,
         cleanupBmp,
@@ -483,15 +442,14 @@ export default function App() {
   }, [updateBmpPreview]);
 
   useEffect(() => {
-    const disposeLogListener = window.gtopenApi.onLog((line) => appendLog(line));
+    const disposeLogListener = window.boomskillApi.onLog((line) => appendLog(line));
 
     async function bootstrap() {
       try {
-        await Promise.all([syncWindowState(), loadSettings()]);
+        await loadSettings();
       } catch (error) {
         const resolved = resolveError(error, "BOOTSTRAP_ERROR");
         setLastError(resolved);
-        setStatus(`Startup failed: ${resolved.message}`);
       }
     }
 
@@ -512,61 +470,56 @@ export default function App() {
     };
   }, [appendLog, revokeGeneratedPreviewUrl]);
 
-  const statusVariant = lastError ? "destructive" : busy ? "secondary" : "default";
-
   function toggleTheme() {
     const next = resolvedTheme === "dark" ? "light" : "dark";
     setTheme(next);
   }
 
   return (
-    <main className="min-h-full bg-background">
+    <main className="h-screen overflow-hidden bg-background">
       <AppHeader
-        status={status}
-        statusVariant={statusVariant}
-        currentView={currentView}
-        setCurrentView={setCurrentView}
         theme={resolvedTheme === "dark" ? "dark" : "light"}
         toggleTheme={toggleTheme}
-        alwaysOnTop={alwaysOnTop}
         busy={busy}
-        toggleAlwaysOnTop={toggleAlwaysOnTop}
         closeWindow={closeWindow}
       />
 
-      <div className="mx-auto w-full max-w-5xl p-4">
-        <AppContent
-          currentView={currentView}
-          logo={logo}
-          setLogo={setLogo}
-          busy={busy}
-          pickBmp={pickBmp}
-          bmpPreviewSrc={bmpPreviewSrc}
-          bmpPreviewHint={bmpPreviewHint}
-          bmpPreviewError={bmpPreviewError}
-          setBmpPreviewError={setBmpPreviewError}
-          runLogoApply={runLogoApply}
-          toFiniteNumber={toFiniteNumber}
-          form={form}
-          setForm={setForm}
-          pickExecutable={pickExecutable}
-          pickFolder={pickFolder}
-          saveSettings={saveSettings}
-          runDiagnose={runDiagnose}
-          runInstall={runInstall}
-          runLoad={runLoad}
-          skillCommand={skillCommand}
-          setSkillCommand={setSkillCommand}
-          runSkillCommand={runSkillCommand}
-          lastError={lastError}
-          diagnostics={diagnostics}
-          logs={logs}
-          clearLogs={clearLogs}
-          fontStyleOptions={FONT_STYLE_OPTIONS}
-          layerClassOptions={LAYER_CLASS_OPTIONS}
-          layerSubclassOptions={LAYER_SUBCLASS_OPTIONS}
-        />
-      </div>
+      <ScrollArea className="h-[calc(100vh-3.5rem)]">
+        <div className="mx-auto w-full max-w-5xl p-4">
+          <AppContent
+            currentView={currentView}
+            setCurrentView={setCurrentView}
+            logo={logo}
+            setLogo={setLogo}
+            busy={busy}
+            pickBmp={pickBmp}
+            bmpPreviewSrc={bmpPreviewSrc}
+            bmpPreviewHint={bmpPreviewHint}
+            bmpPreviewError={bmpPreviewError}
+            setBmpPreviewError={setBmpPreviewError}
+            runLogoApply={runLogoApply}
+            toFiniteNumber={toFiniteNumber}
+            form={form}
+            setForm={setForm}
+            pickExecutable={pickExecutable}
+            pickFolder={pickFolder}
+            saveSettings={saveSettings}
+            runDiagnose={runDiagnose}
+            runInstall={runInstall}
+            runLoad={runLoad}
+            skillCommand={skillCommand}
+            setSkillCommand={setSkillCommand}
+            runSkillCommand={runSkillCommand}
+            lastError={lastError}
+            diagnostics={diagnostics}
+            logs={logs}
+            clearLogs={clearLogs}
+            fontStyleOptions={FONT_STYLE_OPTIONS}
+            layerClassOptions={LAYER_CLASS_OPTIONS}
+            layerSubclassOptions={LAYER_SUBCLASS_OPTIONS}
+          />
+        </div>
+      </ScrollArea>
     </main>
   );
 }
