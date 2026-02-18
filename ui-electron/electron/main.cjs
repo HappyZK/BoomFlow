@@ -1,13 +1,20 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
-const { spawn, spawnSync } = require("child_process");
+const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
 const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = "2026-02-17-dev-electron";
+const PROCESS_QUERY_TIMEOUT_MS = 2500;
+const ALLEGRO_PROCESS_CACHE_TTL_MS = 3000;
 let mainWindow = null;
 let activeProcess = null;
+let allegroProcessStateCache = {
+  imageName: "",
+  value: false,
+  expiresAt: 0
+};
 
 function getGtopenRoot() {
   if (app.isPackaged) {
@@ -122,7 +129,7 @@ function isBridgeReady(maxAgeMs = 30000) {
   }
 }
 
-function getAllegroSessionState(settings = readSettings()) {
+async function getAllegroSessionState(settings = readSettings()) {
   if (isBridgeReady()) {
     return {
       allegroRunning: true,
@@ -131,38 +138,115 @@ function getAllegroSessionState(settings = readSettings()) {
     };
   }
   return {
-    allegroRunning: isAllegroProcessRunning(settings),
+    allegroRunning: await isAllegroProcessRunning(settings),
     bridgeReady: false,
     detectedBy: "tasklist"
   };
 }
 
-function isAllegroProcessRunning(settings = readSettings()) {
+function queryProcessListByImageName(imageName, timeoutMs = PROCESS_QUERY_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    let child = null;
+
+    const finish = (payload) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(payload);
+    };
+
+    try {
+      child = spawn("tasklist", ["/FI", `IMAGENAME eq ${imageName}`, "/FO", "CSV", "/NH"], {
+        windowsHide: true
+      });
+    } catch (error) {
+      finish({ ok: false, error });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+      finish({ ok: false, timeout: true, stdout, stderr });
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+      if (stdout.length > 131072) {
+        stdout = stdout.slice(-131072);
+      }
+    });
+
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > 32768) {
+        stderr = stderr.slice(-32768);
+      }
+    });
+
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      finish({ ok: false, error, stdout, stderr });
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      finish({ ok: code === 0, code, stdout, stderr });
+    });
+  });
+}
+
+async function isAllegroProcessRunning(settings = readSettings()) {
   const exePath = String(settings.allegroExe || "").trim();
-  const imageName = path.basename(exePath || "allegro.exe");
+  const imageName = path
+    .basename(exePath || "allegro.exe")
+    .trim()
+    .toLowerCase();
   if (!imageName) {
     return false;
   }
+
+  const now = Date.now();
+  if (
+    allegroProcessStateCache.imageName === imageName &&
+    allegroProcessStateCache.expiresAt > now
+  ) {
+    return allegroProcessStateCache.value;
+  }
+
   try {
-    const result = spawnSync(
-      "tasklist",
-      ["/FI", `IMAGENAME eq ${imageName}`, "/FO", "CSV", "/NH"],
-      { windowsHide: true, encoding: "utf8" }
-    );
-    if (result.error) {
+    const result = await queryProcessListByImageName(imageName);
+    if (!result.ok) {
+      allegroProcessStateCache = {
+        imageName,
+        value: false,
+        expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+      };
       return false;
     }
-    const output = String(result.stdout || "")
-      .trim()
-      .toLowerCase();
-    if (!output) {
-      return false;
-    }
-    if (output.includes("no tasks are running")) {
-      return false;
-    }
-    return output.includes(`"${imageName.toLowerCase()}"`);
+
+    const rows = String(result.stdout || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim().toLowerCase())
+      .filter(Boolean);
+    const isRunning = rows.some((line) => line.startsWith(`"${imageName}"`));
+    allegroProcessStateCache = {
+      imageName,
+      value: isRunning,
+      expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+    };
+    return isRunning;
   } catch {
+    allegroProcessStateCache = {
+      imageName,
+      value: false,
+      expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+    };
     return false;
   }
 }
@@ -284,14 +368,14 @@ function invokeResult(fn, fallbackCode) {
   };
 }
 
-function diagnoseEnvironment(customSettings = readSettings()) {
+async function diagnoseEnvironment(customSettings = readSettings()) {
   const checks = [];
   const allegroExe = String(customSettings.allegroExe || "").trim();
   const designWorkingDir = String(customSettings.designWorkingDir || "").trim();
   const gtopenMainPath = getGtopenMainPath();
   const rendererIndex = getRendererIndexPath();
   const inDevMode = Boolean(process.env.VITE_DEV_SERVER_URL);
-  const sessionState = getAllegroSessionState(customSettings);
+  const sessionState = await getAllegroSessionState(customSettings);
   const allegroRunning = sessionState.allegroRunning;
   const bridgeReady = sessionState.bridgeReady;
 
@@ -363,8 +447,8 @@ function diagnoseEnvironment(customSettings = readSettings()) {
   };
 }
 
-function validateRunEnvironment(settings) {
-  const diagnostic = diagnoseEnvironment(settings);
+async function validateRunEnvironment(settings) {
+  const diagnostic = await diagnoseEnvironment(settings);
   const requiredChecks = ["allegroExe", "gtopenMainIl", "designWorkingDir"];
   const failed = diagnostic.checks.find((item) => requiredChecks.includes(item.key) && !item.ok);
   if (failed) {
@@ -417,7 +501,7 @@ async function runAllegro({ scriptLines, cwd }) {
   }
 
   const settings = readSettings();
-  validateRunEnvironment(settings);
+  await validateRunEnvironment(settings);
 
   const spawnCwd = cwd || settings.designWorkingDir || getGtopenRoot();
   if (!isExistingDirectory(spawnCwd)) {
@@ -676,7 +760,7 @@ ipcMain.handle(
   "allegro:diagnose",
   invokeResult(async () => {
     sendLog(`[build] ${APP_BUILD_ID}`);
-    return diagnoseEnvironment();
+    return await diagnoseEnvironment();
   }, "DIAGNOSE_FAILED")
 );
 
@@ -762,7 +846,7 @@ ipcMain.handle(
       );
     }
 
-    const sessionState = getAllegroSessionState(settings);
+    const sessionState = await getAllegroSessionState(settings);
     if (sessionState.allegroRunning) {
       sendLog(
         sessionState.detectedBy === "bridge"

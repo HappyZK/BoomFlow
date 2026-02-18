@@ -1,4 +1,4 @@
-# GTOpen Desktop (Vue3 + Electron)
+# GTOpen Desktop (React + Electron)
 
 This folder is a desktop wrapper for GTOpen SKILL tools.
 
@@ -7,10 +7,10 @@ This folder is a desktop wrapper for GTOpen SKILL tools.
 A pure browser app cannot execute local programs like `allegro.exe` due sandbox rules.
 This project uses Electron as a native bridge:
 
-1. Vue (renderer) sends action requests through IPC.
+1. React (renderer) sends action requests through IPC.
 2. Electron main process receives requests.
 3. Main process starts Allegro with `-s <temp-script.scr>`.
-4. Logs from Allegro stdout/stderr stream back to the Vue panel.
+4. Logs from Allegro stdout/stderr stream back to the renderer panel.
 
 ## Commands
 
@@ -19,11 +19,13 @@ npm install
 npm run dev
 npm run build
 npm run build:portable
+npm run build:nsis
 npm run build:dir
 ```
 
 `npm run build` creates a no-install portable executable under `ui-electron/dist-electron` (double-click to run).
 `npm run build:portable` is an alias of `npm run build`.
+`npm run build:nsis` creates an installer build (installed app startup is usually faster than portable mode).
 `npm run build:dir` is a faster packaging mode for local verification (outputs unpacked app, no installer/portable bundling).
 
 Build optimization in this branch:
