@@ -516,7 +516,7 @@ export default function App() {
   }
 
   return (
-    <main className="h-screen overflow-hidden bg-background">
+    <main className="h-screen overflow-hidden">
       <AppHeader
         theme={resolvedTheme === "dark" ? "dark" : "light"}
         alwaysOnTop={alwaysOnTop}
