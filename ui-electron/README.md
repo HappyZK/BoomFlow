@@ -34,11 +34,15 @@ Build optimization in this branch:
 
 ## Actions in UI
 
-- `Install BoomSkill`: loads `gtopen_main.il` then runs `gtopen_install`.
-- `Load BoomSkill`: loads `gtopen_main.il` only.
-- `Run skill`: runs custom command after loading `gtopen_main.il`.
+- `Install BoomSkill`: loads `boomskill_main.il` then runs `boomskill_install`.
+- `Load BoomSkill`: loads `boomskill_main.il` only.
+- Startup optimization: `boomskill_main.il` now acts as a lightweight bridge shell, and `boomskill_code.il` is lazy-loaded on first feature/API execution.
+- `Run skill`: supports `Command` and inline `Script` modes.
+  - `Command` mode can run function-style expressions directly in active Allegro session via bridge.
+  - `Script` mode sends SKILL text from UI, writes a temp `.il`, and executes by bridge/API load.
+  - Execution strategy supports `Auto (bridge first)`, `Bridge only`, `Spawn new Allegro`.
 - `Logo Silk (No SKILL Form)`: place logo from text or BMP using Electron-side parameters (`layer`, `size`, `negative`) without opening Allegro form windows. Text-to-BMP conversion is now done in Electron renderer (no PowerShell/cmd popup). Default placement mode is cursor pick in the open Allegro canvas (optional `X/Y` fixed placement is also available).
-- Runtime safeguard: Electron main process now rejects legacy Allegro-side text conversion (`gtopen_Logo_ApplyText`) to avoid any cmd/PowerShell popup. Text mode must go through renderer JS conversion first.
+- Runtime safeguard: Electron main process now rejects legacy Allegro-side text conversion (`boomskill_Logo_ApplyText`) to avoid any cmd/PowerShell popup. Text mode must go through renderer JS conversion first.
 
 ## Use Existing Allegro Session
 

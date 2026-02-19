@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   diagnose: () => invokeChecked("allegro:diagnose"),
   runInstall: () => invokeChecked("allegro:install"),
   runLoad: () => invokeChecked("allegro:load"),
+  bridgeExec: (payload) => invokeChecked("allegro:bridge-exec", payload),
   runSkill: (command) => invokeChecked("allegro:run-skill", command),
   runLogo: (payload) => invokeChecked("allegro:logo-apply", payload),
   onLog: (handler) => {

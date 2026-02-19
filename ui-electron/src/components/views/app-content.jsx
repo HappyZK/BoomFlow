@@ -50,7 +50,14 @@ export function AppContent({
   runLoad,
   skillCommand,
   setSkillCommand,
+  skillRunnerMode,
+  setSkillRunnerMode,
+  skillExecMode,
+  setSkillExecMode,
+  skillScript,
+  setSkillScript,
   runSkillCommand,
+  runSkillScript,
   lastError,
   diagnostics,
   logs,
@@ -401,20 +408,71 @@ export function AppContent({
             </div>
 
             <Field>
-              <FieldLabel htmlFor="skillCmdMain">Command</FieldLabel>
-              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                <Input
-                  id="skillCmdMain"
-                  value={skillCommand}
-                  onChange={(event) => setSkillCommand(event.target.value)}
-                  placeholder="gt_calculator_main"
-                  disabled={busy}
-                />
-                <Button type="button" onClick={runSkillCommand} disabled={busy}>
-                  Run
-                </Button>
-              </div>
+              <FieldLabel>Execution mode</FieldLabel>
+              <Select value={skillExecMode} onValueChange={setSkillExecMode}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Auto (bridge first)</SelectItem>
+                  <SelectItem value="bridge">Bridge only</SelectItem>
+                  <SelectItem value="spawn">Spawn new Allegro</SelectItem>
+                </SelectContent>
+              </Select>
+              <FieldDescription>
+                Auto mode uses active session bridge first, then falls back to launching Allegro.
+              </FieldDescription>
             </Field>
+
+            <Tabs value={skillRunnerMode} onValueChange={setSkillRunnerMode}>
+              <TabsList className="w-full">
+                <TabsTrigger value="command">Command</TabsTrigger>
+                <TabsTrigger value="script">Script</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="command" className="space-y-3">
+                <Field>
+                  <FieldLabel htmlFor="skillCmdMain">Command</FieldLabel>
+                  <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                    <Input
+                      id="skillCmdMain"
+                      value={skillCommand}
+                      onChange={(event) => setSkillCommand(event.target.value)}
+                      placeholder="boomskill_calculator_main()"
+                      disabled={busy}
+                    />
+                    <Button type="button" onClick={runSkillCommand} disabled={busy}>
+                      Run
+                    </Button>
+                  </div>
+                  <FieldDescription>
+                    Bridge mode expects SKILL expression format. Example: boomskill_calculator_main()
+                  </FieldDescription>
+                </Field>
+              </TabsContent>
+
+              <TabsContent value="script" className="space-y-3">
+                <Field>
+                  <FieldLabel htmlFor="skillScriptMain">SKILL Script</FieldLabel>
+                  <textarea
+                    id="skillScriptMain"
+                    value={skillScript}
+                    onChange={(event) => setSkillScript(event.target.value)}
+                    placeholder={'printf("Hello from inline SKILL.\\n")'}
+                    className="border-input dark:bg-input/30 h-36 w-full rounded-md border bg-transparent px-3 py-2 text-sm leading-5 shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+                    data-allow-select="true"
+                    spellCheck={false}
+                    disabled={busy}
+                  />
+                  <FieldDescription>
+                    Script mode sends inline SKILL text through bridge API by temporary loading.
+                  </FieldDescription>
+                </Field>
+                <Button type="button" onClick={runSkillScript} disabled={busy}>
+                  Run Script
+                </Button>
+              </TabsContent>
+            </Tabs>
           </FieldSet>
 
           <FieldSeparator />

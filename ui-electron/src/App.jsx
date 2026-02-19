@@ -189,7 +189,10 @@ export default function App() {
   });
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState([]);
-  const [skillCommand, setSkillCommand] = useState("gt_calculator_main");
+  const [skillCommand, setSkillCommand] = useState("boomskill_calculator_main");
+  const [skillRunnerMode, setSkillRunnerMode] = useState("command");
+  const [skillExecMode, setSkillExecMode] = useState("auto");
+  const [skillScript, setSkillScript] = useState("printf(\"Hello from bridge script.\\n\")");
   const [diagnostics, setDiagnostics] = useState([]);
   const [lastError, setLastError] = useState(null);
   const [logo, setLogo] = useState({
@@ -400,7 +403,28 @@ export default function App() {
       appendLog("[warn] Skill command is empty.");
       return;
     }
-    return runAction("Run skill", () => window.boomskillApi.runSkill(command));
+    return runAction("Run skill", () =>
+      window.boomskillApi.bridgeExec({
+        target: "command",
+        command,
+        executionMode: skillExecMode
+      })
+    );
+  }
+
+  function runSkillScript() {
+    const script = String(skillScript || "").trim();
+    if (!script) {
+      appendLog("[warn] Skill script is empty.");
+      return;
+    }
+    return runAction("Run script", () =>
+      window.boomskillApi.bridgeExec({
+        target: "script",
+        script,
+        executionMode: skillExecMode
+      })
+    );
   }
 
   function runLogoApply() {
@@ -552,7 +576,14 @@ export default function App() {
             runLoad={runLoad}
             skillCommand={skillCommand}
             setSkillCommand={setSkillCommand}
+            skillRunnerMode={skillRunnerMode}
+            setSkillRunnerMode={setSkillRunnerMode}
+            skillExecMode={skillExecMode}
+            setSkillExecMode={setSkillExecMode}
+            skillScript={skillScript}
+            setSkillScript={setSkillScript}
             runSkillCommand={runSkillCommand}
+            runSkillScript={runSkillScript}
             lastError={lastError}
             diagnostics={diagnostics}
             logs={logs}

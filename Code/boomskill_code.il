@@ -1,31 +1,31 @@
 ;------????????????--------------
 ;------??????
-procedure( gt_calculator_main()
+procedure( boomskill_calculator_main()
 prog((form)
-	form = gt_calculator_createform()
-	gt_calculator_int_var(form)
-	gt_calculator_update_form(form)
+	form = boomskill_calculator_createform()
+	boomskill_calculator_int_var(form)
+	boomskill_calculator_update_form(form)
 )
 )
 
 
 ;------????form
-procedure( gt_calculator_createform()
+procedure( boomskill_calculator_createform()
 let((file port form)
-	file = strcat(gtopen_global->InstallPath "/Code/form/gtopen_calculator.form")
+	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_calculator.form")
 	when(boundp('calculator_form)
 		when(axlIsFormType(eval('calculator_form))
 			axlFormClose(eval('calculator_form))
 		)
 	)
-	form = axlFormCreate('calculator_form file nil 'gt_calculator_CB t)
+	form = axlFormCreate('calculator_form file nil 'boomskill_calculator_CB t)
 	form
 )
 )
 
 
 ;------form?????
-procedure( gt_calculator_int_var(form)
+procedure( boomskill_calculator_int_var(form)
 let(()
 	form->var = ncons(nil)
 	form->var->mils_input = nil
@@ -34,7 +34,7 @@ let(()
 )
 
 ;------form????
-procedure( gt_calculator_update_form(form)
+procedure( boomskill_calculator_update_form(form)
 let((tt)
 	
 	foreach(n0 form->var->?
@@ -47,7 +47,7 @@ let((tt)
 )
 
 ;------form????????
-procedure( gt_calculator_CB(form)
+procedure( boomskill_calculator_CB(form)
 let((tt update)
 	update = t
 	case(form->curField
@@ -86,7 +86,7 @@ let((tt update)
     )
 	)
 	when(update
-		gt_calculator_update_form(form)
+		boomskill_calculator_update_form(form)
 	)
 )
 )
@@ -95,31 +95,31 @@ let((tt update)
 ;	2019-09-13?????
 ;	2019-05-15?????¡ê?????§Þ???????????
 ;---------
-procedure( gtopen_Export_Symbol()
+procedure( boomskill_Export_Symbol()
 let((form)
 
-	form = gtopen_Export_Symbol_createform()
-	gtopen_Export_Symbol_int_var(form)
-	gtopen_Export_Symbol_update_form(form)
+	form = boomskill_Export_Symbol_createform()
+	boomskill_Export_Symbol_int_var(form)
+	boomskill_Export_Symbol_update_form(form)
 
 )
 )
 
-procedure( gtopen_Export_Symbol_createform()
+procedure( boomskill_Export_Symbol_createform()
 let((file form)
-	file = strcat(gtopen_global->InstallPath "/Code/form/gtopen_Export_Symbol.form")
+	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_Export_Symbol.form")
 	when(boundp('exportsymbol_form)
 		when(axlIsFormType(eval('exportsymbol_form))
 			axlFormClose(eval('exportsymbol_form))
 		)
 	)
-	form = axlFormCreate('exportsymbol_form file nil 'gtopen_Export_Symbol_CB t)
+	form = axlFormCreate('exportsymbol_form file nil 'boomskill_Export_Symbol_CB t)
 	form
 
 )
 )
 
-procedure( gtopen_Export_Symbol_CB(form)
+procedure( boomskill_Export_Symbol_CB(form)
 let((tt symdefs OldDir SavePath symdefids)
 	case(form->curField
 		("export"
@@ -152,14 +152,14 @@ let((tt symdefs OldDir SavePath symdefids)
 )
 
 
-procedure( gtopen_Export_Symbol_int_var(form)
+procedure( boomskill_Export_Symbol_int_var(form)
 let(()
 	tt = setof(x0 axlDBGetDesign()->symdefs (x0->instances != nil))
 	form->symbols = sort(tt~>name 'axlStrcmpAlpNum)
 )
 )
 
-procedure( gtopen_Export_Symbol_update_form(form)
+procedure( boomskill_Export_Symbol_update_form(form)
 let((tt)
 	unless(form->isChanged
 		form->Items = nil
@@ -182,32 +182,32 @@ let((tt)
 
 
 
-procedure( gtopen_create_pad()
+procedure( boomskill_create_pad()
 let((form)
 
-	form = gtopen_create_pad_createform()
-	gtopen_create_pad_int_var(form)
-	gtopen_create_pad_update_form(form)
+	form = boomskill_create_pad_createform()
+	boomskill_create_pad_int_var(form)
+	boomskill_create_pad_update_form(form)
 
 )
 )
 
 
-procedure( gtopen_create_pad_createform()
+procedure( boomskill_create_pad_createform()
 let((file form)
-	file = strcat(gtopen_global->InstallPath "/Code/form/gtopen_create_pad.form")
+	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_create_pad.form")
 	when(boundp('createpad_form)
 		when(axlIsFormType(eval('createpad_form))
 			axlFormClose(eval('createpad_form))
 		)
 	)
-	form = axlFormCreate('createpad_form file nil 'gtopen_create_pad_CB t)
+	form = axlFormCreate('createpad_form file nil 'boomskill_create_pad_CB t)
 	form
 	
 )
 )
 
-procedure( gtopen_create_pad_int_var(form)
+procedure( boomskill_create_pad_int_var(form)
 let(()
 	
 	form->pop = ncons(nil)
@@ -253,7 +253,7 @@ t
 )
 
 
-procedure( gtopen_create_pad_CB(form)
+procedure( boomskill_create_pad_CB(form)
 let((SavePath tt)
 	case(form->curField
 		("pad_name" | "value_W" | "value_H" | "value_D1" | "value_D2" | "sold_val"
@@ -283,7 +283,7 @@ let((SavePath tt)
 		("cpad"
 			SavePath = axlDMDirectoryBrowse("." t ?title "Pick a directory")
 			when(SavePath
-				tt = gtopen_create_pad_CreateAction(form)
+				tt = boomskill_create_pad_CreateAction(form)
 				when(tt
 					axlOSFileMove(tt strcat(SavePath "/" tt))
 				)
@@ -337,14 +337,14 @@ let((SavePath tt)
 		)
 	)
 	unless(form->curField == ""
-		gtopen_create_pad_update_form(form)
+		boomskill_create_pad_update_form(form)
 	)
 t
 )
 )
 
 
-procedure( gtopen_create_pad_update_form(form)
+procedure( boomskill_create_pad_update_form(form)
 let((tt)
 	
 	form->var->W_name = "W"
@@ -409,7 +409,7 @@ let((tt)
 		)
 	)
 	
-	gtopen_create_pad_RenamePad(form)
+	boomskill_create_pad_RenamePad(form)
 	foreach(n0 form->vis->?
 		tt = member(n0 form->vis)
 		axlFormSetFieldVisible(form symbolToString(car(tt)) cadr(tt))
@@ -422,7 +422,7 @@ let((tt)
 		tt = member(n0 form->var)
 		axlFormSetField(form symbolToString(car(tt)) cadr(tt))
 	)
-	handle = axlGRPDrwInit(form "pad_view" 'gtopen_create_pad_GrawView)
+	handle = axlGRPDrwInit(form "pad_view" 'boomskill_create_pad_GrawView)
 	handle->form = form
 	unless(member(form->curField list("pad_name" "unitsel" "value_W" "value_H" "value_D1" "value_D2" "sold_val" "cpad"))
 		axlGRPDrwUpdate(handle)
@@ -434,7 +434,7 @@ let((tt)
 )
 
 
-procedure( gtopen_create_pad_GrawView(handle)
+procedure( boomskill_create_pad_GrawView(handle)
 let((form s_xy xy_l xy_r)
 	form = handle->form
 	cond(
@@ -578,7 +578,7 @@ let((form s_xy xy_l xy_r)
 )
 
 
-procedure( gtopen_create_pad_RenamePad(form)
+procedure( boomskill_create_pad_RenamePad(form)
 let((ttW ttH ttD1 ttD2)
 	case(form->var->padtype
 		("padtype_smd"
@@ -678,7 +678,7 @@ let((ttW ttH ttD1 ttD2)
 )
 )
 
-procedure( gtopen_create_pad_CreateAction(form)
+procedure( boomskill_create_pad_CreateAction(form)
 let((ttW ttH ttD1 ttD2 ttS figure file)
 	file = nil
 	case(form->var->padtype
@@ -794,35 +794,35 @@ let((ttW ttH ttD1 ttD2 ttS figure file)
 
 
 
-procedure( gtopen_AutoVia()
+procedure( boomskill_AutoVia()
 let((form)
 
-	form = gtopen_AutoVia_createform()
-	gtopen_AutoVia_int_var(form)
-	gtopen_AutoVia_update_form(form)
+	form = boomskill_AutoVia_createform()
+	boomskill_AutoVia_int_var(form)
+	boomskill_AutoVia_update_form(form)
 
 )
 )
 
 
 
-procedure( gtopen_AutoVia_createform()
+procedure( boomskill_AutoVia_createform()
 let((form)
 	
-	file = strcat(gtopen_global->InstallPath "/Code/form/gtopen_AutoVia.form")
+	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_AutoVia.form")
 	when(boundp('AutoVia_form)
 		when(axlIsFormType(eval('AutoVia_form))
 			axlFormClose(eval('AutoVia_form))
 		)
 	)
-	form = axlFormCreate('AutoVia_form file nil 'gtopen_AutoVia_CB t)
+	form = axlFormCreate('AutoVia_form file nil 'boomskill_AutoVia_CB t)
 	form
 )
 )
 
 
 
-procedure( gtopen_AutoVia_CB(form)
+procedure( boomskill_AutoVia_CB(form)
 prog(()
 	when(!axlOKToProceed() 
 	  axlUIConfirm("Please Finish current command!") 
@@ -840,9 +840,9 @@ prog(()
 		("addvias"
 			axlDBTransactionMark(form->mark)
 			if(form->var->placetype == "matrixSel" then
-				axlDBCloak('gtopen_AutoVia_Matrix(form) 'shape)
+				axlDBCloak('boomskill_AutoVia_Matrix(form) 'shape)
 			else
-				gtopen_AutoVia_Side(form)
+				boomskill_AutoVia_Side(form)
 			)
 		)
 		("delvia"
@@ -853,12 +853,12 @@ prog(()
 			return(nil)
 		)
 	)
-	gtopen_AutoVia_update_form(form)
+	boomskill_AutoVia_update_form(form)
 )
 )
 
 
-procedure( gtopen_AutoVia_int_var(form)
+procedure( boomskill_AutoVia_int_var(form)
 let((sels vianame)
 	axlClearSelSet()
 	axlSetFindFilter(?enabled list("NOALL" "invisible" "VIAS") ?onButtons list("VIAS"))
@@ -891,7 +891,7 @@ let((sels vianame)
 )
 
 
-procedure( gtopen_AutoVia_update_form(form)
+procedure( boomskill_AutoVia_update_form(form)
 let((tt)
 	
 	foreach(n0 form->pop->?
@@ -908,7 +908,7 @@ let((tt)
 )
 
 
-procedure( gtopen_AutoVia_Matrix(form)
+procedure( boomskill_AutoVia_Matrix(form)
 let((tt sels visfirst keepinshape M_xy ttSP v_x v_xs v_y v_ys via_xys mypath viapoly polysels vias)
 	visfirst = axlVisibleGet()
 	axlVisibleDesign(nil)	
@@ -1002,14 +1002,14 @@ let((tt sels visfirst keepinshape M_xy ttSP v_x v_xs v_y v_ys via_xys mypath via
 )
 )
 
-procedure( gtopen_AutoVia_Side(form)
+procedure( boomskill_AutoVia_Side(form)
 let((tt)
 	t
 )
 )
 
-axlCmdRegister("gtopen_CutClines_Lines_Shapes" 'gtopen_CutClines_Lines_Shapes ?cmdType "interactive")
-procedure( gtopen_CutClines_Lines_Shapes()
+axlCmdRegister("boomskill_CutClines_Lines_Shapes" 'boomskill_CutClines_Lines_Shapes ?cmdType "interactive")
+procedure( boomskill_CutClines_Lines_Shapes()
 let((tt tt0 minleng mypopup sels mypath poly0 linesets poly1 mark selbox lineleng linexy0 linexy1)
 	mark = axlDBTransactionStart()
 	minleng = expt(0.1 cadr(axlDBGetDesignUnits()))
@@ -1109,8 +1109,8 @@ let((tt tt0 minleng mypopup sels mypath poly0 linesets poly1 mark selbox linelen
 )
 )
 
-axlCmdRegister("gtopen_Cline_Cross" 'gtopen_Cline_Cross ?cmdType "interactive")
-procedure( gtopen_Cline_Cross()
+axlCmdRegister("boomskill_Cline_Cross" 'boomskill_Cline_Cross ?cmdType "interactive")
+procedure( boomskill_Cline_Cross()
 let((selbox mark mypopup sels file port segs cline0 cline1 linex startxy0 startxy1 tt tt0 line0xy line1xy)
 	mark = axlDBTransactionStart()
 	mypopup = axlUIPopupDefine(nil
@@ -1227,35 +1227,35 @@ let((selbox mark mypopup sels file port segs cline0 cline1 linex startxy0 startx
 
 
 
-axlCmdRegister("gtopen_AddDynShape" 'gtopen_AddDynShape ?cmdType "interactive")
-procedure( gtopen_AddDynShape()
+axlCmdRegister("boomskill_AddDynShape" 'boomskill_AddDynShape ?cmdType "interactive")
+procedure( boomskill_AddDynShape()
 let((form)
 
-	form = gtopen_AddDynShape_createform()
-	gtopen_AddDynShape_int_var(form)
-	gtopen_AddDynShape_update_form(form)
+	form = boomskill_AddDynShape_createform()
+	boomskill_AddDynShape_int_var(form)
+	boomskill_AddDynShape_update_form(form)
 
 )
 )
 
 
 
-procedure( gtopen_AddDynShape_createform()
+procedure( boomskill_AddDynShape_createform()
 let((form)
 	
-	file = strcat(gtopen_global->InstallPath "/Code/form/gtopen_AddDynShape.form")
+	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_AddDynShape.form")
 	when(boundp('AddDynShape_form)
 		when(axlIsFormType(eval('AddDynShape_form))
 			axlFormClose(eval('AddDynShape_form))
 		)
 	)
-	form = axlFormCreate('AddDynShape_form file nil 'gtopen_AddDynShape_CB t)
+	form = axlFormCreate('AddDynShape_form file nil 'boomskill_AddDynShape_CB t)
 	form
 )
 )
 
 
-procedure( gtopen_AddDynShape_CB(form)
+procedure( boomskill_AddDynShape_CB(form)
 prog(()
 	case(form->curField
 		("layersel" | "unitsel" | "netname" | "create_keepout"
@@ -1263,21 +1263,21 @@ prog(()
 		)
 		("fix_therm_width"
 			form->var->fix_therm_width = form->curValue
-			gtopen_RunScrFile('fix_therm_width form->curValue)
+			boomskill_RunScrFile('fix_therm_width form->curValue)
 		)
 		("addshape"
-			axlDBCloak('gtopen_AddDynShape_action(form) 'shape)
+			axlDBCloak('boomskill_AddDynShape_action(form) 'shape)
 		)
 		(t
 			return(t)
 		)
 	)
-	gtopen_AddDynShape_update_form(form)
+	boomskill_AddDynShape_update_form(form)
 )
 )
 
 
-procedure( gtopen_AddDynShape_int_var(form)
+procedure( boomskill_AddDynShape_int_var(form)
 let(()
 
 	form->pop = ncons(nil)
@@ -1295,7 +1295,7 @@ let(()
 )
 
 
-procedure( gtopen_AddDynShape_update_form(form)
+procedure( boomskill_AddDynShape_update_form(form)
 let((tt)
 	
 	axlVisibleDesign(nil)
@@ -1319,7 +1319,7 @@ let((tt)
 
 
 
-procedure( gtopen_AddDynShape_action(form)
+procedure( boomskill_AddDynShape_action(form)
 let((selbox mypath poly0 poly1 sels)
 	selbox = axlExtentDB()
 	mypath = axlMakeDynamicsPath(list(
@@ -1351,7 +1351,7 @@ let((selbox mypath poly0 poly1 sels)
 )
 )
 
-procedure( gtopen_RunScrFile(mode @optional setting)
+procedure( boomskill_RunScrFile(mode @optional setting)
 let((cmd port file)
 	file = "./scrfile.scr"
 	port = outfile(file)
@@ -1375,37 +1375,37 @@ let((cmd port file)
 
 
 
-axlCmdRegister("gtopen_Logo" 'gtopen_Logo ?cmdType "interactive")
-procedure( gtopen_Logo()
+axlCmdRegister("boomskill_Logo" 'boomskill_Logo ?cmdType "interactive")
+procedure( boomskill_Logo()
 let((form)
 	
 	axlShell("noappmode")
-	form = gtopen_Logo_Createform()
-	gtopen_Logo_Int_Var(form)
-	gtopen_Logo_Update_form(form)
+	form = boomskill_Logo_Createform()
+	boomskill_Logo_Int_Var(form)
+	boomskill_Logo_Update_form(form)
 )
 )
 
 
 
 
-procedure( gtopen_Logo_Createform()
+procedure( boomskill_Logo_Createform()
 let((file form)
-	file = strcat(gtopen_global->InstallPath "/Code/form/gtopen_Logo.form")
-	when('gtopen_Logoform && boundp('gtopen_Logoform)
-		when(axlIsFormType(eval('gtopen_Logoform))
-			axlFormClose(eval('gtopen_Logoform))
+	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_Logo.form")
+	when('boomskill_Logoform && boundp('boomskill_Logoform)
+		when(axlIsFormType(eval('boomskill_Logoform))
+			axlFormClose(eval('boomskill_Logoform))
 		)
 	)
 	
-	form = axlFormCreate('gtopen_Logoform file nil 'gtopen_Logo_CB t)
+	form = axlFormCreate('boomskill_Logoform file nil 'boomskill_Logo_CB t)
 	
 	form
 )
 )
 
 
-procedure( gtopen_Logo_Int_Var(form)
+procedure( boomskill_Logo_Int_Var(form)
 let((_getFontList)
 	form->pop = ncons(nil)
 	form->pop->layerclass = list("BOARD GEOMETRY" "PACKAGE GEOMETRY" "MANUFACTURING" "ETCH" "DRAWING FORMAT")
@@ -1422,7 +1422,7 @@ let((_getFontList)
 	form->preview_bmp_file = nil
 )
 )
-procedure( gtopen_Logo_CB(form)
+procedure( boomskill_Logo_CB(form)
 prog((tt width height pixel_size box pick)
 	case(form->curField
 		("layerclass"
@@ -1452,7 +1452,7 @@ prog((tt width height pixel_size box pick)
 			axlVisibleUpdate(t)
 		)
 		("font_pick"
-			tt = gtopen_Logo_PickFont(form->var->logo_font form->logo_style)
+			tt = boomskill_Logo_PickFont(form->var->logo_font form->logo_style)
 			when(tt
 				form->var->logo_font = car(tt)
 				when(cadr(tt)
@@ -1507,7 +1507,7 @@ prog((tt width height pixel_size box pick)
 				)
 				form->preview_bmp_file = nil
 			)
-			tt = gtopen_Logo_TextToBmp(form)
+			tt = boomskill_Logo_TextToBmp(form)
 			when(tt
 				form->auto_bmp_file = tt
 				form->var->bmpinput = tt
@@ -1534,7 +1534,7 @@ prog((tt width height pixel_size box pick)
 				pick = axlEnterPoint()
 				axlClearDynamics()
 				when(pick
-					axlDBCloak(gtopen_Logo_addshape(form pick) 'shape)
+					axlDBCloak(boomskill_Logo_addshape(form pick) 'shape)
 					when(form->auto_bmp_file && form->var->bmpinput && equal(form->auto_bmp_file form->var->bmpinput)
 						when(isFile(form->auto_bmp_file)
 							deleteFile(form->auto_bmp_file)
@@ -1559,10 +1559,10 @@ prog((tt width height pixel_size box pick)
 			return(t)
 		)
 	)
-	gtopen_Logo_Update_form(form)
+	boomskill_Logo_Update_form(form)
 )
 )
-procedure( gtopen_Logo_Update_form(form)
+procedure( boomskill_Logo_Update_form(form)
 let((tt port bmpdate)
 
 	form->pop->layersubclass = nil
@@ -1613,17 +1613,17 @@ let((tt port bmpdate)
 	axlFormDisplay(form)
 )
 )
-procedure( gtopen_Logo_PickFont(curFont @optional curStyle)
+procedure( boomskill_Logo_PickFont(curFont @optional curStyle)
 let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun tt fontName fontStyle line)
 	tmpRoot = getWorkingDir()
-	unless(boundp('gtopen_logo_tmp_counter)
-		gtopen_logo_tmp_counter = 0
+	unless(boundp('boomskill_logo_tmp_counter)
+		boomskill_logo_tmp_counter = 0
 	)
-	gtopen_logo_tmp_counter = gtopen_logo_tmp_counter + 1
-	tmpTag = sprintf(nil "%d" gtopen_logo_tmp_counter)
-	psfile = strcat(tmpRoot "/gtopen_fontpick.ps1")
-	vbsfile = strcat(tmpRoot "/gtopen_fontpick.vbs")
-	retfile = strcat(tmpRoot "/gtopen_fontpick_" tmpTag ".txt")
+	boomskill_logo_tmp_counter = boomskill_logo_tmp_counter + 1
+	tmpTag = sprintf(nil "%d" boomskill_logo_tmp_counter)
+	psfile = strcat(tmpRoot "/boomskill_fontpick.ps1")
+	vbsfile = strcat(tmpRoot "/boomskill_fontpick.vbs")
+	retfile = strcat(tmpRoot "/boomskill_fontpick_" tmpTag ".txt")
 
 	when(curFont == nil || curFont == ""
 		curFont = "Arial"
@@ -1685,7 +1685,7 @@ let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun 
 	unless(okRun
 		when(boundp('axlRunBatchDBProgram)
 			cmdFmt = strcat(cmdLine " \"%s\"")
-			runRet = axlRunBatchDBProgram("gtopen_fontpick" cmdFmt)
+			runRet = axlRunBatchDBProgram("boomskill_fontpick" cmdFmt)
 			when(runRet == t
 				okRun = t
 			)
@@ -1724,7 +1724,7 @@ let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun 
 	)
 )
 )
-procedure( gtopen_Logo_ReadBmpFile(bmpFile)
+procedure( boomskill_Logo_ReadBmpFile(bmpFile)
 let((bmpsize port bmpdate)
 	unless(isFile(bmpFile)
 		printf(">>BMP file not found: %L\n" bmpFile)
@@ -1745,7 +1745,7 @@ let((bmpsize port bmpdate)
 )
 )
 
-procedure( gtopen_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy)
+procedure( boomskill_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy)
 prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid imagesize path polys symbolid targetLayer processDenom polyDenom rowBase runStart runEnd runWidth max_column)
 	offset = (bmpdate[13] << 24) + (bmpdate[12] << 16) + (bmpdate[11] << 8) + bmpdate[10]
 	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
@@ -1865,8 +1865,8 @@ prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid
 	t
 )
 )
-procedure( gtopen_Logo_addshape(form pickxy)
-	gtopen_Logo_addshape_core(
+procedure( boomskill_Logo_addshape(form pickxy)
+	boomskill_Logo_addshape_core(
 		form->bmpdate
 		form->bmpsize
 		form->var->pic_size
@@ -1880,7 +1880,7 @@ procedure( gtopen_Logo_addshape(form pickxy)
 
 
 
-procedure( gtopen_Logo_TextToBmp(form)
+procedure( boomskill_Logo_TextToBmp(form)
 let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun)
 	textval = form->var->logo_text
 	when(textval == nil || textval == ""
@@ -1908,16 +1908,16 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 
 	; Keep all temp artifacts in current project directory.
 	tmpRoot = getWorkingDir()
-	unless(boundp('gtopen_logo_tmp_counter)
-		gtopen_logo_tmp_counter = 0
+	unless(boundp('boomskill_logo_tmp_counter)
+		boomskill_logo_tmp_counter = 0
 	)
-	gtopen_logo_tmp_counter = gtopen_logo_tmp_counter + 1
-	tmpTag = sprintf(nil "%d" gtopen_logo_tmp_counter)
-	txtfile = strcat(tmpRoot "/gtopen_logo_" tmpTag ".txt")
-	bmpfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_src.bmp")
-	previewfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_preview.bmp")
-	psfile = strcat(tmpRoot "/gtopen_logo_" tmpTag ".ps1")
-	vbsfile = strcat(tmpRoot "/gtopen_logo_" tmpTag ".vbs")
+	boomskill_logo_tmp_counter = boomskill_logo_tmp_counter + 1
+	tmpTag = sprintf(nil "%d" boomskill_logo_tmp_counter)
+	txtfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".txt")
+	bmpfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_src.bmp")
+	previewfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_preview.bmp")
+	psfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".ps1")
+	vbsfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".vbs")
 
 	foreach(n0 list(txtfile bmpfile previewfile psfile vbsfile)
 		when(isFile(n0)
@@ -1996,7 +1996,7 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 	unless(okRun
 		when(boundp('axlRunBatchDBProgram)
 			cmdFmt = strcat(cmdLine " \"%s\"")
-			runRet = axlRunBatchDBProgram("gtopen_text2bmp" cmdFmt)
+			runRet = axlRunBatchDBProgram("boomskill_text2bmp" cmdFmt)
 			when(runRet == t
 				okRun = t
 			)
@@ -2042,7 +2042,7 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 )
 )
 
-procedure( gtopen_Logo_TextToBmp_NoForm(textval @optional fontname fontstyle size_mm)
+procedure( boomskill_Logo_TextToBmp_NoForm(textval @optional fontname fontstyle size_mm)
 let((fontpx txtfile bmpfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun)
 	when(textval == nil || textval == ""
 		printf(">>Please input text first.\n")
@@ -2062,15 +2062,15 @@ let((fontpx txtfile bmpfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag
 	)
 	fontpx = fix(min(600 max(120 size_mm * 40)))
 	tmpRoot = getWorkingDir()
-	unless(boundp('gtopen_logo_tmp_counter)
-		gtopen_logo_tmp_counter = 0
+	unless(boundp('boomskill_logo_tmp_counter)
+		boomskill_logo_tmp_counter = 0
 	)
-	gtopen_logo_tmp_counter = gtopen_logo_tmp_counter + 1
-	tmpTag = sprintf(nil "%d" gtopen_logo_tmp_counter)
-	txtfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_text.txt")
-	bmpfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_src.bmp")
-	psfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_text.ps1")
-	vbsfile = strcat(tmpRoot "/gtopen_logo_" tmpTag "_text.vbs")
+	boomskill_logo_tmp_counter = boomskill_logo_tmp_counter + 1
+	tmpTag = sprintf(nil "%d" boomskill_logo_tmp_counter)
+	txtfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_text.txt")
+	bmpfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_src.bmp")
+	psfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_text.ps1")
+	vbsfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_text.vbs")
 	foreach(n0 list(txtfile bmpfile psfile vbsfile)
 		when(isFile(n0)
 			deleteFile(n0)
@@ -2135,7 +2135,7 @@ let((fontpx txtfile bmpfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag
 	unless(okRun
 		when(boundp('axlRunBatchDBProgram)
 			cmdFmt = strcat(cmdLine " \"%s\"")
-			runRet = axlRunBatchDBProgram("gtopen_text2bmp" cmdFmt)
+			runRet = axlRunBatchDBProgram("boomskill_text2bmp" cmdFmt)
 			when(runRet == t
 				okRun = t
 			)
@@ -2169,7 +2169,7 @@ let((fontpx txtfile bmpfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag
 )
 )
 
-procedure( gtopen_Logo_PickPointFromCursor(bmpdate pic_size_mm)
+procedure( boomskill_Logo_PickPointFromCursor(bmpdate pic_size_mm)
 let((width height tt pixel_size box pick)
 	pick = nil
 	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
@@ -2193,33 +2193,33 @@ let((width height tt pixel_size box pick)
 )
 )
 
-procedure( gtopen_Logo_CleanupFile(filePath)
+procedure( boomskill_Logo_CleanupFile(filePath)
 	when(filePath && filePath != "" && isFile(filePath)
 		deleteFile(filePath)
 	)
 )
 
-procedure( gtopen_Logo_QueueBridgePlace(@optional window timerId elapsedTime)
+procedure( boomskill_Logo_QueueBridgePlace(@optional window timerId elapsedTime)
 let((pending ret)
 	pending = nil
-	when(boundp('gtopen_global)
-		pending = gtopen_global->LogoPickPending
+	when(boundp('boomskill_global)
+		pending = boomskill_global->LogoPickPending
 	)
 	when(pending
 		axlShell("noappmode")
-		ret = errset(gtopen_Logo_BridgePlace() t)
+		ret = errset(boomskill_Logo_BridgePlace() t)
 	)
 )
 )
 
-procedure( gtopen_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile @optional cleanupBmpFile)
+procedure( boomskill_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile @optional cleanupBmpFile)
 let((pending result)
 	result = "PENDING"
-	unless(boundp('gtopen_global)
-		defvar(gtopen_global ncons(nil))
+	unless(boundp('boomskill_global)
+		defvar(boomskill_global ncons(nil))
 	)
-	if(gtopen_global->LogoPickPending then
-		gtopen_Logo_CleanupFile(cleanupBmpFile)
+	if(boomskill_global->LogoPickPending then
+		boomskill_Logo_CleanupFile(cleanupBmpFile)
 	else
 		pending = ncons(nil)
 		pending->layerclass = layerclass
@@ -2228,43 +2228,43 @@ let((pending result)
 		pending->neg = neg
 		pending->bmpFile = bmpFile
 		pending->cleanupBmpFile = cleanupBmpFile
-		gtopen_global->LogoPickPending = pending
-		gtopen_global->LogoPickTimerId = axlUIWTimerAdd(nil 80 t 'gtopen_Logo_QueueBridgePlace)
+		boomskill_global->LogoPickPending = pending
+		boomskill_global->LogoPickTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_Logo_QueueBridgePlace)
 	)
 	result
 )
 )
 
-procedure( gtopen_Logo_BridgePlace()
+procedure( boomskill_Logo_BridgePlace()
 let((pending tt pickxy ret targetLayer result)
 	result = "NO_PENDING"
-	when(boundp('gtopen_global)
-		pending = gtopen_global->LogoPickPending
-		gtopen_global->LogoPickPending = nil
+	when(boundp('boomskill_global)
+		pending = boomskill_global->LogoPickPending
+		boomskill_global->LogoPickPending = nil
 		when(pending
 			targetLayer = strcat(pending->layerclass "/" pending->layersubclass)
 			if(!axlIsLayer(targetLayer) then
-				gtopen_Logo_CleanupFile(pending->cleanupBmpFile)
+				boomskill_Logo_CleanupFile(pending->cleanupBmpFile)
 				result = nil
 			else
 				axlShell("noappmode")
 				axlVisibleLayer(targetLayer t)
-				tt = gtopen_Logo_ReadBmpFile(pending->bmpFile)
+				tt = boomskill_Logo_ReadBmpFile(pending->bmpFile)
 				if(!tt then
-					gtopen_Logo_CleanupFile(pending->cleanupBmpFile)
+					boomskill_Logo_CleanupFile(pending->cleanupBmpFile)
 					result = nil
 				else
-					pickxy = gtopen_Logo_PickPointFromCursor(cadr(tt) pending->pic_size_mm)
+					pickxy = boomskill_Logo_PickPointFromCursor(cadr(tt) pending->pic_size_mm)
 					if(pickxy then
-						ret = errset(axlDBCloak(gtopen_Logo_addshape_core(cadr(tt) car(tt) pending->pic_size_mm pending->neg pending->layerclass pending->layersubclass pickxy) 'shape) t)
-						gtopen_Logo_CleanupFile(pending->cleanupBmpFile)
+						ret = errset(axlDBCloak(boomskill_Logo_addshape_core(cadr(tt) car(tt) pending->pic_size_mm pending->neg pending->layerclass pending->layersubclass pickxy) 'shape) t)
+						boomskill_Logo_CleanupFile(pending->cleanupBmpFile)
 						if(ret then
 							result = "PLACED"
 						else
 							result = nil
 						)
 					else
-						gtopen_Logo_CleanupFile(pending->cleanupBmpFile)
+						boomskill_Logo_CleanupFile(pending->cleanupBmpFile)
 						result = "CANCEL"
 					)
 				)
@@ -2275,7 +2275,7 @@ let((pending tt pickxy ret targetLayer result)
 )
 )
 
-procedure( gtopen_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
+procedure( boomskill_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
 let((tt pickxy targetLayer placeMode ret result)
 	result = nil
 	when(layerclass == nil || layerclass == ""
@@ -2319,25 +2319,25 @@ let((tt pickxy targetLayer placeMode ret result)
 	targetLayer = strcat(layerclass "/" layersubclass)
 	if(!axlIsLayer(targetLayer) then
 		printf(">>Layer not found: %L\n" targetLayer)
-		gtopen_Logo_CleanupFile(cleanupBmpFile)
+		boomskill_Logo_CleanupFile(cleanupBmpFile)
 		result = nil
 	else
 		if(equal(placeMode "pick") then
-			result = gtopen_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile cleanupBmpFile)
+			result = boomskill_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile cleanupBmpFile)
 		else
 			axlShell("noappmode")
 			axlVisibleLayer(targetLayer t)
-			tt = gtopen_Logo_ReadBmpFile(bmpFile)
+			tt = boomskill_Logo_ReadBmpFile(bmpFile)
 			if(!tt then
-				gtopen_Logo_CleanupFile(cleanupBmpFile)
+				boomskill_Logo_CleanupFile(cleanupBmpFile)
 				result = nil
 			else
 				pickxy = list(
 					axlMKS2UU(sprintf(nil "%L mm" x_mm))
 					axlMKS2UU(sprintf(nil "%L mm" y_mm))
 				)
-				ret = errset(axlDBCloak(gtopen_Logo_addshape_core(cadr(tt) car(tt) pic_size_mm neg layerclass layersubclass pickxy) 'shape) t)
-				gtopen_Logo_CleanupFile(cleanupBmpFile)
+				ret = errset(axlDBCloak(boomskill_Logo_addshape_core(cadr(tt) car(tt) pic_size_mm neg layerclass layersubclass pickxy) 'shape) t)
+				boomskill_Logo_CleanupFile(cleanupBmpFile)
 				if(ret then
 					result = "PLACED"
 				else
@@ -2350,7 +2350,7 @@ let((tt pickxy targetLayer placeMode ret result)
 )
 )
 
-procedure( gtopen_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
+procedure( boomskill_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
 let((bmpFile ret)
 	ret = nil
 	when(logo_font == nil || logo_font == ""
@@ -2359,47 +2359,47 @@ let((bmpFile ret)
 	when(logo_style == nil || logo_style == ""
 		logo_style = "Regular"
 	)
-	bmpFile = gtopen_Logo_TextToBmp_NoForm(logo_text logo_font logo_style pic_size_mm)
+	bmpFile = boomskill_Logo_TextToBmp_NoForm(logo_text logo_font logo_style pic_size_mm)
 	if(!bmpFile then
 		printf(">>Text to BMP failed.\n")
 		ret = nil
 	else
-		ret = gtopen_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode bmpFile)
+		ret = boomskill_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode bmpFile)
 	)
 	ret
 )
 )
 
-unless(boundp('gtopen_logo_bridge_cmd_registered)
-	axlCmdRegister("gtopen_Logo_BridgePlace" 'gtopen_Logo_BridgePlace ?cmdType "interactive")
-	gtopen_logo_bridge_cmd_registered = t
+unless(boundp('boomskill_logo_bridge_cmd_registered)
+	axlCmdRegister("boomskill_Logo_BridgePlace" 'boomskill_Logo_BridgePlace ?cmdType "interactive")
+	boomskill_logo_bridge_cmd_registered = t
 )
-axlCmdRegister("gtopen_Cline2Shape" 'gtopen_Cline2Shape ?cmdType "interactive")
-procedure( gtopen_Cline2Shape()
+axlCmdRegister("boomskill_Cline2Shape" 'boomskill_Cline2Shape ?cmdType "interactive")
+procedure( boomskill_Cline2Shape()
 let((form)
 	
 ;	axlShell("noappmode")
-	form = gtopen_Cline2Shape_Createform()
-	gtopen_Cline2Shape_Int_Var(form)
-	gtopen_Cline2Shape_Update_form(form)
+	form = boomskill_Cline2Shape_Createform()
+	boomskill_Cline2Shape_Int_Var(form)
+	boomskill_Cline2Shape_Update_form(form)
 )
 )
 
-procedure( gtopen_Cline2Shape_Createform()
+procedure( boomskill_Cline2Shape_Createform()
 let((file form)
-	file = strcat(gtopen_global->InstallPath "/Code/form/gtopen_Cline2Shape.form")
-	when('gtopen_Logoform && boundp('gtopen_Cline2Shapeform)
-		when(axlIsFormType(eval('gtopen_Cline2Shapeform))
-			axlFormClose(eval('gtopen_Cline2Shapeform))
+	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_Cline2Shape.form")
+	when('boomskill_Logoform && boundp('boomskill_Cline2Shapeform)
+		when(axlIsFormType(eval('boomskill_Cline2Shapeform))
+			axlFormClose(eval('boomskill_Cline2Shapeform))
 		)
 	)
 	
-	form = axlFormCreate('gtopen_Cline2Shapeform file nil 'gtopen_Cline2Shape_CB t)
+	form = axlFormCreate('boomskill_Cline2Shapeform file nil 'boomskill_Cline2Shape_CB t)
 	
 )
 )
 
-procedure( gtopen_Cline2Shape_CB(form)
+procedure( boomskill_Cline2Shape_CB(form)
 let(()
 	println(form->curField)
 	case(form->curField
