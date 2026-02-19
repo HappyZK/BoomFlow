@@ -11,7 +11,6 @@ createRoot(document.getElementById("app")).render(
       attribute="class"
       defaultTheme="system"
       enableSystem
-      disableTransitionOnChange
       storageKey="theme"
     >
       <App />

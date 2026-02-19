@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 
 export function AppContent({
   currentView,
@@ -58,13 +59,13 @@ export function AppContent({
 }) {
   return (
     <Tabs value={currentView} onValueChange={setCurrentView} className="space-y-4">
-      <TabsList className="grid w-full max-w-[260px] grid-cols-2">
-        <TabsTrigger value="home" className="gap-2">
-          <House className="h-4 w-4" />
+      <TabsList>
+        <TabsTrigger value="home" >
+          <House  />
           Home
         </TabsTrigger>
-        <TabsTrigger value="settings" className="gap-2">
-          <Settings className="h-4 w-4" />
+        <TabsTrigger value="settings" >
+          <Settings  />
           Setting
         </TabsTrigger>
       </TabsList>
@@ -78,240 +79,250 @@ export function AppContent({
             </CardTitle>
             <CardDescription>Text to BMP or direct BMP import.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <Tabs
-              value={logo.mode}
-              onValueChange={(value) => setLogo((previous) => ({ ...previous, mode: value }))}
-            >
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="text">Text</TabsTrigger>
-                <TabsTrigger value="bmp">BMP</TabsTrigger>
-              </TabsList>
-              <TabsContent value="text" className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="logoText">Logo text</Label>
-                  <Input
-                    id="logoText"
-                    value={logo.text}
-                    onChange={(event) =>
-                      setLogo((previous) => ({ ...previous, text: event.target.value }))
+          <CardContent>
+            <FieldGroup className="gap-4">
+              <Tabs
+                value={logo.mode}
+                onValueChange={(value) => setLogo((previous) => ({ ...previous, mode: value }))}
+              >
+                <TabsList className="w-full">
+                  <TabsTrigger value="text">Text</TabsTrigger>
+                  <TabsTrigger value="bmp">BMP</TabsTrigger>
+                </TabsList>
+                <TabsContent value="text" className="space-y-4">
+                  <FieldGroup className="gap-4">
+                    <Field>
+                      <FieldLabel htmlFor="logoText">Logo text</FieldLabel>
+                      <Input
+                        id="logoText"
+                        value={logo.text}
+                        onChange={(event) =>
+                          setLogo((previous) => ({ ...previous, text: event.target.value }))
+                        }
+                        placeholder="Enter logo text..."
+                        disabled={busy}
+                      />
+                    </Field>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel htmlFor="logoFont">Font</FieldLabel>
+                        <Input
+                          id="logoFont"
+                          value={logo.font}
+                          onChange={(event) =>
+                            setLogo((previous) => ({ ...previous, font: event.target.value }))
+                          }
+                          disabled={busy}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel>Style</FieldLabel>
+                        <Select
+                          value={logo.style}
+                          onValueChange={(value) =>
+                            setLogo((previous) => ({ ...previous, style: value }))
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select style" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {fontStyleOptions.map((option) => (
+                              <SelectItem key={option} value={option}>
+                                {option}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+                  </FieldGroup>
+                </TabsContent>
+                <TabsContent value="bmp" className="space-y-2">
+                  <Field>
+                    <FieldLabel htmlFor="logoBmp">BMP path</FieldLabel>
+                    <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                      <Input
+                        id="logoBmp"
+                        value={logo.bmpPath}
+                        onChange={(event) =>
+                          setLogo((previous) => ({ ...previous, bmpPath: event.target.value }))
+                        }
+                        placeholder="E:\\logo.bmp"
+                        disabled={busy}
+                      />
+                      <Button type="button" variant="outline" onClick={pickBmp} disabled={busy}>
+                        <FolderOpen className="h-4 w-4" />
+                        Browse
+                      </Button>
+                    </div>
+                  </Field>
+                </TabsContent>
+              </Tabs>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel>Layer class</FieldLabel>
+                  <Select
+                    value={logo.layerClass}
+                    onValueChange={(value) =>
+                      setLogo((previous) => ({ ...previous, layerClass: value }))
                     }
-                    placeholder="Enter logo text..."
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {layerClassOptions.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel>Layer subclass</FieldLabel>
+                  <Select
+                    value={logo.layerSubclass}
+                    onValueChange={(value) =>
+                      setLogo((previous) => ({ ...previous, layerSubclass: value }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {layerSubclassOptions.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="logoHeight">Height (mm)</FieldLabel>
+                  <Input
+                    id="logoHeight"
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    value={logo.picSizeMm}
+                    onChange={(event) =>
+                      setLogo((previous) => ({
+                        ...previous,
+                        picSizeMm: toFiniteNumber(event.target.value, previous.picSizeMm)
+                      }))
+                    }
                     disabled={busy}
                   />
-                </div>
+                </Field>
+                <Field>
+                  <FieldLabel>Place mode</FieldLabel>
+                  <RadioGroup
+                    value={logo.placeMode}
+                    onValueChange={(value) =>
+                      setLogo((previous) => ({ ...previous, placeMode: value }))
+                    }
+                    className="flex items-center gap-4 rounded-md border p-3"
+                  >
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem value="pick" id="place-pick" />
+                      <Label htmlFor="place-pick">Pick</Label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem value="xy" id="place-xy" />
+                      <Label htmlFor="place-xy">XY</Label>
+                    </div>
+                  </RadioGroup>
+                </Field>
+              </div>
+
+              {logo.placeMode === "xy" ? (
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="logoFont">Font</Label>
+                  <Field>
+                    <FieldLabel htmlFor="logoX">X (mm)</FieldLabel>
                     <Input
-                      id="logoFont"
-                      value={logo.font}
+                      id="logoX"
+                      type="number"
+                      step="0.01"
+                      value={logo.xMm}
                       onChange={(event) =>
-                        setLogo((previous) => ({ ...previous, font: event.target.value }))
+                        setLogo((previous) => ({
+                          ...previous,
+                          xMm: toFiniteNumber(event.target.value, previous.xMm)
+                        }))
                       }
                       disabled={busy}
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Style</Label>
-                    <Select
-                      value={logo.style}
-                      onValueChange={(value) =>
-                        setLogo((previous) => ({ ...previous, style: value }))
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="logoY">Y (mm)</FieldLabel>
+                    <Input
+                      id="logoY"
+                      type="number"
+                      step="0.01"
+                      value={logo.yMm}
+                      onChange={(event) =>
+                        setLogo((previous) => ({
+                          ...previous,
+                          yMm: toFiniteNumber(event.target.value, previous.yMm)
+                        }))
                       }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select style" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {fontStyleOptions.map((option) => (
-                          <SelectItem key={option} value={option}>
-                            {option}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                      disabled={busy}
+                    />
+                  </Field>
                 </div>
-              </TabsContent>
-              <TabsContent value="bmp" className="space-y-2">
-                <Label htmlFor="logoBmp">BMP path</Label>
-                <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                  <Input
-                    id="logoBmp"
-                    value={logo.bmpPath}
-                    onChange={(event) =>
-                      setLogo((previous) => ({ ...previous, bmpPath: event.target.value }))
-                    }
-                    placeholder="E:\\logo.bmp"
-                    disabled={busy}
-                  />
-                  <Button type="button" variant="outline" onClick={pickBmp} disabled={busy}>
-                    <FolderOpen className="h-4 w-4" />
-                    Browse
-                  </Button>
-                </div>
-              </TabsContent>
-            </Tabs>
+              ) : (
+                <FieldDescription>
+                  Pick mode: place logo with left click in Allegro canvas after apply.
+                </FieldDescription>
+              )}
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Layer class</Label>
-                <Select
-                  value={logo.layerClass}
-                  onValueChange={(value) =>
-                    setLogo((previous) => ({ ...previous, layerClass: value }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {layerClassOptions.map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {option}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Layer subclass</Label>
-                <Select
-                  value={logo.layerSubclass}
-                  onValueChange={(value) =>
-                    setLogo((previous) => ({ ...previous, layerSubclass: value }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {layerSubclassOptions.map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {option}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="logoHeight">Height (mm)</Label>
-                <Input
-                  id="logoHeight"
-                  type="number"
-                  step="0.1"
-                  min="0.1"
-                  value={logo.picSizeMm}
-                  onChange={(event) =>
-                    setLogo((previous) => ({
-                      ...previous,
-                      picSizeMm: toFiniteNumber(event.target.value, previous.picSizeMm)
-                    }))
+              <Field orientation="horizontal" className="rounded-md border p-3">
+                <Checkbox
+                  id="logoNeg"
+                  checked={logo.neg}
+                  onCheckedChange={(checked) =>
+                    setLogo((previous) => ({ ...previous, neg: Boolean(checked) }))
                   }
                   disabled={busy}
                 />
-              </div>
-              <div className="space-y-2">
-                <Label>Place mode</Label>
-                <RadioGroup
-                  value={logo.placeMode}
-                  onValueChange={(value) =>
-                    setLogo((previous) => ({ ...previous, placeMode: value }))
-                  }
-                  className="flex items-center gap-4 rounded-md border p-3"
-                >
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="pick" id="place-pick" />
-                    <Label htmlFor="place-pick">Pick</Label>
+                <FieldContent>
+                  <FieldLabel htmlFor="logoNeg">Negative (mirror)</FieldLabel>
+                </FieldContent>
+              </Field>
+
+              <Field className="rounded-md border p-3">
+                <FieldLabel>BMP Preview</FieldLabel>
+                {bmpPreviewSrc ? (
+                  <div className="rounded-md border p-2">
+                    <img
+                      src={bmpPreviewSrc}
+                      alt="Logo preview"
+                      className="max-h-44 max-w-full"
+                      onLoad={() => setBmpPreviewError("")}
+                      onError={() =>
+                        setBmpPreviewError("Cannot preview BMP. Check file path/format and retry.")
+                      }
+                    />
                   </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="xy" id="place-xy" />
-                    <Label htmlFor="place-xy">XY</Label>
-                  </div>
-                </RadioGroup>
-              </div>
-            </div>
+                ) : (
+                  <FieldDescription>{bmpPreviewHint}</FieldDescription>
+                )}
+                {bmpPreviewError ? (
+                  <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
+                ) : null}
+              </Field>
 
-            {logo.placeMode === "xy" ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="logoX">X (mm)</Label>
-                  <Input
-                    id="logoX"
-                    type="number"
-                    step="0.01"
-                    value={logo.xMm}
-                    onChange={(event) =>
-                      setLogo((previous) => ({
-                        ...previous,
-                        xMm: toFiniteNumber(event.target.value, previous.xMm)
-                      }))
-                    }
-                    disabled={busy}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="logoY">Y (mm)</Label>
-                  <Input
-                    id="logoY"
-                    type="number"
-                    step="0.01"
-                    value={logo.yMm}
-                    onChange={(event) =>
-                      setLogo((previous) => ({
-                        ...previous,
-                        yMm: toFiniteNumber(event.target.value, previous.yMm)
-                      }))
-                    }
-                    disabled={busy}
-                  />
-                </div>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Pick mode: place logo with left click in Allegro canvas after apply.
-              </p>
-            )}
-
-            <div className="flex items-center gap-2 rounded-md border p-3">
-              <Checkbox
-                id="logoNeg"
-                checked={logo.neg}
-                onCheckedChange={(checked) =>
-                  setLogo((previous) => ({ ...previous, neg: Boolean(checked) }))
-                }
-                disabled={busy}
-              />
-              <Label htmlFor="logoNeg">Negative (mirror)</Label>
-            </div>
-
-            <div className="space-y-2 rounded-md border p-3">
-              <Label>BMP Preview</Label>
-              {bmpPreviewSrc ? (
-                <div className="rounded-md border p-2">
-                  <img
-                    src={bmpPreviewSrc}
-                    alt="Logo preview"
-                    className="max-h-44 max-w-full"
-                    onLoad={() => setBmpPreviewError("")}
-                    onError={() =>
-                      setBmpPreviewError("Cannot preview BMP. Check file path/format and retry.")
-                    }
-                  />
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">{bmpPreviewHint}</p>
-              )}
-              {bmpPreviewError ? <p className="text-sm text-destructive">{bmpPreviewError}</p> : null}
-            </div>
-
-            <Button type="button" onClick={runLogoApply} disabled={busy}>
-              Apply Logo
-            </Button>
+              <Button type="button" onClick={runLogoApply} disabled={busy}>
+                Apply Logo
+              </Button>
+            </FieldGroup>
           </CardContent>
         </Card>
       </TabsContent>
@@ -417,8 +428,8 @@ export function AppContent({
             {lastError ? (
               <Alert variant="destructive">
                 <AlertTriangle className="h-4 w-4" />
-                <AlertTitle>{lastError.code}</AlertTitle>
-                <AlertDescription>{lastError.message}</AlertDescription>
+                <AlertTitle data-allow-select="true">{lastError.code}</AlertTitle>
+                <AlertDescription data-allow-select="true">{lastError.message}</AlertDescription>
               </Alert>
             ) : null}
 
@@ -429,10 +440,10 @@ export function AppContent({
                   <div className="space-y-2 p-3">
                     {diagnostics.map((item) => (
                       <div key={item.key} className="rounded-md border p-2">
-                        <p className="text-sm font-medium">
+                        <p className="text-sm font-medium" data-allow-select="true">
                           {item.ok ? "OK" : "FAIL"} - {item.key}
                         </p>
-                        <p className="text-sm text-muted-foreground">{item.message}</p>
+                        <p className="text-sm text-muted-foreground" data-allow-select="true">{item.message}</p>
                       </div>
                     ))}
                   </div>
@@ -460,7 +471,7 @@ export function AppContent({
             </Button>
             <Separator />
             <ScrollArea className="h-64 rounded-md border p-3">
-              <pre className="text-xs leading-5">{logs.join("\n")}</pre>
+              <pre className="text-xs leading-5" data-allow-select="true">{logs.join("\n")}</pre>
             </ScrollArea>
           </CardContent>
         </Card>

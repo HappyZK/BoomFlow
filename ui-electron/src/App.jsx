@@ -27,6 +27,7 @@ const LAYER_SUBCLASS_OPTIONS = [
 ];
 
 const STARTUP_DIAGNOSE_DELAY_MS = 1200;
+const THEME_SWITCH_TRANSITION_MS = 260;
 
 function resolveCanvasFontStyle(style) {
   if (style === "Bold") return "bold";
@@ -208,10 +209,12 @@ export default function App() {
   const [bmpPreviewSrc, setBmpPreviewSrc] = useState("");
   const [bmpPreviewHint, setBmpPreviewHint] = useState("Preview from text-generated BMP.");
   const [bmpPreviewError, setBmpPreviewError] = useState("");
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
 
   const generatedPreviewObjectUrlRef = useRef("");
   const startupDiagnoseTimerRef = useRef(null);
+  const themeTransitionTimerRef = useRef(null);
   const appendLog = useCallback((line) => {
     const stamp = new Date().toLocaleTimeString();
     setLogs((previous) => {
@@ -281,6 +284,11 @@ export default function App() {
     });
   }
 
+  async function loadWindowState() {
+    const state = await window.boomskillApi.getWindowState();
+    setAlwaysOnTop(Boolean(state && state.alwaysOnTop));
+  }
+
   async function saveSettings() {
     await window.boomskillApi.saveSettings({
       allegroExe: form.allegroExe.trim(),
@@ -293,6 +301,14 @@ export default function App() {
       await window.boomskillApi.closeWindow();
     } catch (error) {
       appendLog(`[error][WINDOW_CLOSE_ERROR] ${error.message || "Close failed."}`);
+    }
+  }
+
+  async function minimizeWindow() {
+    try {
+      await window.boomskillApi.minimizeWindow();
+    } catch (error) {
+      appendLog(`[error][WINDOW_MINIMIZE_ERROR] ${error.message || "Minimize failed."}`);
     }
   }
 
@@ -447,6 +463,7 @@ export default function App() {
     async function bootstrap() {
       try {
         await loadSettings();
+        await loadWindowState();
       } catch (error) {
         const resolved = resolveError(error, "BOOTSTRAP_ERROR");
         setLastError(resolved);
@@ -463,6 +480,11 @@ export default function App() {
         window.clearTimeout(startupDiagnoseTimerRef.current);
         startupDiagnoseTimerRef.current = null;
       }
+      if (themeTransitionTimerRef.current) {
+        window.clearTimeout(themeTransitionTimerRef.current);
+        themeTransitionTimerRef.current = null;
+      }
+      document.documentElement.classList.remove("theme-transitioning");
       revokeGeneratedPreviewUrl();
       if (disposeLogListener) {
         disposeLogListener();
@@ -471,15 +493,36 @@ export default function App() {
   }, [appendLog, revokeGeneratedPreviewUrl]);
 
   function toggleTheme() {
+    document.documentElement.classList.add("theme-transitioning");
+    if (themeTransitionTimerRef.current) {
+      window.clearTimeout(themeTransitionTimerRef.current);
+    }
+    themeTransitionTimerRef.current = window.setTimeout(() => {
+      document.documentElement.classList.remove("theme-transitioning");
+      themeTransitionTimerRef.current = null;
+    }, THEME_SWITCH_TRANSITION_MS);
+
     const next = resolvedTheme === "dark" ? "light" : "dark";
     setTheme(next);
+  }
+
+  async function toggleAlwaysOnTop() {
+    try {
+      const state = await window.boomskillApi.setAlwaysOnTop(!alwaysOnTop);
+      setAlwaysOnTop(Boolean(state && state.alwaysOnTop));
+    } catch (error) {
+      appendLog(`[error][WINDOW_TOPMOST_ERROR] ${error.message || "Toggle always-on-top failed."}`);
+    }
   }
 
   return (
     <main className="h-screen overflow-hidden bg-background">
       <AppHeader
         theme={resolvedTheme === "dark" ? "dark" : "light"}
+        alwaysOnTop={alwaysOnTop}
+        toggleAlwaysOnTop={toggleAlwaysOnTop}
         toggleTheme={toggleTheme}
+        minimizeWindow={minimizeWindow}
         busy={busy}
         closeWindow={closeWindow}
       />
