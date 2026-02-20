@@ -316,7 +316,7 @@ export function AppContent({
       {currentView !== "home" ? (
         <Item variant="outline" className="rounded-xl">
           <ItemContent>
-            <ItemTitle className="font-semibold">{currentTitle}</ItemTitle>
+            <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
             <ItemDescription>{currentDescription}</ItemDescription>
           </ItemContent>
           <ItemActions>
@@ -333,7 +333,7 @@ export function AppContent({
           {SKILL_TOOL_ITEMS.map((tool) => (
             <Item key={tool.id} variant="outline" className="rounded-xl">
               <ItemContent>
-                <ItemTitle className="font-semibold">{tool.title}</ItemTitle>
+                <ItemTitle className="text-base font-semibold">{tool.title}</ItemTitle>
                 <ItemDescription>{tool.description}</ItemDescription>
               </ItemContent>
               <ItemActions>
