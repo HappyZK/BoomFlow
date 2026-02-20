@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AlertTriangle,
+  BookmarkIcon,
   Bold,
   ChevronLeft,
+  ChevronRight,
   FolderOpen,
   Image as ImageIcon,
   Italic,
   Minus,
   Plus,
+  SearchIcon,
   Terminal,
   Underline
 } from "lucide-react";
@@ -28,6 +31,8 @@ import {
   FieldSet
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Kbd } from "@/components/ui/kbd";
 import { Label } from "@/components/ui/label";
 import { Item, ItemActions, ItemContent, ItemTitle, ItemDescription } from "@/components/ui/item";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -41,50 +46,86 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const SKILL_TOOL_ITEMS = [
   {
     id: "silk",
     title: "Silk Import Tool",
-    description: "Text to BMP or direct BMP import."
+    description: "Text to BMP or direct BMP import.",
+    tags: ["import", "graphics"]
   },
   {
     id: "calculator",
     title: "Calculator",
-    description: "Quick PCB-related calculations."
+    description: "Quick PCB-related calculations.",
+    tags: ["utility"]
   },
   {
     id: "autovia",
     title: "Auto Via",
-    description: "Automatically place vias by rule."
+    description: "Automatically place vias by rule.",
+    tags: ["automation"]
   },
   {
     id: "create-pad",
     title: "Create Pad",
-    description: "Generate pad definitions fast."
+    description: "Generate pad definitions fast.",
+    tags: ["automation"]
   },
   {
     id: "add-dyn-shape",
     title: "Add Dynamic Shape",
-    description: "Add and tune dynamic copper shapes."
+    description: "Add and tune dynamic copper shapes.",
+    tags: ["automation", "graphics"]
   },
   {
     id: "export-symbol",
     title: "Export Symbol",
-    description: "Export symbols for reuse."
+    description: "Export symbols for reuse.",
+    tags: ["management"]
   },
   {
     id: "logo-import",
     title: "Logo Import",
-    description: "Import monochrome logos into board design."
+    description: "Import monochrome logos into board design.",
+    tags: ["import", "graphics"]
   },
   {
     id: "package-manager",
     title: "Package Manager",
-    description: "Manage SKILL packages and updates."
+    description: "Manage SKILL packages and updates.",
+    tags: ["management"]
   }
 ];
+
+const HOME_TOOL_FILTER_ITEMS = [
+  {
+    id: "import",
+    label: "Import",
+    icon: FolderOpen
+  },
+  {
+    id: "graphics",
+    label: "Graphics",
+    icon: ImageIcon
+  },
+  {
+    id: "automation",
+    label: "Automation",
+    icon: Terminal
+  },
+  {
+    id: "management",
+    label: "Management",
+    icon: BookmarkIcon
+  }
+];
+
+const TOOL_SWITCH_CARD_DURATION_MS = 320;
+const TOOL_SWITCH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+const BACK_TO_HOME_DURATION_MS = 320;
 
 export function AppContent({
   currentView,
@@ -134,9 +175,17 @@ export function AppContent({
   const FONT_VIEWPORT_HEIGHT_PX = 280;
   const FONT_VIRTUAL_OVERSCAN = 8;
   const FONT_VIRTUALIZE_THRESHOLD = 120;
+  const contentRootRef = useRef(null);
+  const homeSearchInputRef = useRef(null);
+  const toolOpenTimerRef = useRef(null);
   const [fontSelectPreloaded, setFontSelectPreloaded] = useState(false);
   const [fontSelectOpen, setFontSelectOpen] = useState(false);
   const [fontViewportScrollTop, setFontViewportScrollTop] = useState(0);
+  const [homeHiddenToolId, setHomeHiddenToolId] = useState("");
+  const [homeSearchKeyword, setHomeSearchKeyword] = useState("");
+  const [homeActiveFilters, setHomeActiveFilters] = useState([]);
+  const [toolSwitchTransition, setToolSwitchTransition] = useState(null);
+  const [isBackToHomeTransition, setIsBackToHomeTransition] = useState(false);
   const fontViewportRef = useRef(null);
 
   const parseFontStyleToggles = (styleValue) => {
@@ -174,6 +223,19 @@ export function AppContent({
       : fontFamilyOptions;
   const styleToggleValues = parseFontStyleToggles(silk.style);
   const shouldVirtualizeFontList = availableFontFamilyOptions.length >= FONT_VIRTUALIZE_THRESHOLD;
+  const normalizedHomeSearchKeyword = homeSearchKeyword.trim().toLowerCase();
+
+  const visibleHomeToolItems = useMemo(() => {
+    return SKILL_TOOL_ITEMS.filter((tool) => {
+      const tags = Array.isArray(tool.tags) ? tool.tags : [];
+      const searchable = `${tool.title} ${tool.description} ${tags.join(" ")}`.toLowerCase();
+      const matchesSearch = !normalizedHomeSearchKeyword || searchable.includes(normalizedHomeSearchKeyword);
+      const matchesFilter =
+        homeActiveFilters.length === 0 ||
+        homeActiveFilters.some((filterId) => tags.includes(filterId));
+      return matchesSearch && matchesFilter;
+    });
+  }, [homeActiveFilters, normalizedHomeSearchKeyword]);
 
   const virtualizedFontWindow = useMemo(() => {
     if (!shouldVirtualizeFontList) {
@@ -208,6 +270,18 @@ export function AppContent({
 
   const handleFontViewportScroll = useCallback((event) => {
     setFontViewportScrollTop(event.currentTarget.scrollTop);
+  }, []);
+
+  const handleHomeFilterToggle = useCallback((filterId, pressed) => {
+    setHomeActiveFilters((previous) => {
+      if (pressed) {
+        if (previous.includes(filterId)) {
+          return previous;
+        }
+        return [...previous, filterId];
+      }
+      return previous.filter((item) => item !== filterId);
+    });
   }, []);
 
   const setSilkHeight = useCallback(
@@ -252,6 +326,106 @@ export function AppContent({
         ? selectedTool?.description || "Tool details."
         : "Select a SKILL tool to open its detail page.";
 
+  const handleToolCardOpen = useCallback(
+    (event, tool) => {
+      if (busy || currentView !== "home" || toolSwitchTransition || isBackToHomeTransition) {
+        return;
+      }
+
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      if (prefersReducedMotion) {
+        openTool(tool.id);
+        return;
+      }
+
+      const cardElement = event.currentTarget.closest("[data-tool-item-card]");
+      const rootElement = contentRootRef.current;
+      if (!cardElement || !rootElement) {
+        openTool(tool.id);
+        return;
+      }
+
+      const cardRect = cardElement.getBoundingClientRect();
+      const rootRect = rootElement.getBoundingClientRect();
+      const scrollViewportElement = rootElement.closest("[data-slot='scroll-area-viewport']");
+      const scrollTop =
+        scrollViewportElement && typeof scrollViewportElement.scrollTop === "number"
+          ? scrollViewportElement.scrollTop
+          : 0;
+      const targetTop = rootRect.top + scrollTop;
+
+      setHomeHiddenToolId(tool.id);
+      setToolSwitchTransition({
+        id: tool.id,
+        title: tool.title,
+        description: tool.description,
+        top: cardRect.top,
+        left: cardRect.left,
+        width: cardRect.width,
+        deltaY: targetTop - cardRect.top,
+        moving: false
+      });
+
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          setToolSwitchTransition((previous) =>
+            previous && previous.id === tool.id ? { ...previous, moving: true } : previous
+          );
+        });
+      });
+
+      if (toolOpenTimerRef.current !== null) {
+        window.clearTimeout(toolOpenTimerRef.current);
+      }
+
+      toolOpenTimerRef.current = window.setTimeout(() => {
+        openTool(tool.id);
+        setToolSwitchTransition(null);
+        setHomeHiddenToolId("");
+        toolOpenTimerRef.current = null;
+      }, TOOL_SWITCH_CARD_DURATION_MS);
+    },
+    [busy, currentView, isBackToHomeTransition, openTool, toolSwitchTransition]
+  );
+
+  const handleBackNavigation = useCallback(() => {
+    if (busy || toolSwitchTransition || isBackToHomeTransition) {
+      return;
+    }
+
+    if (currentView !== "tool") {
+      goHome();
+      return;
+    }
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReducedMotion) {
+      goHome();
+      return;
+    }
+
+    setIsBackToHomeTransition(true);
+
+    if (toolOpenTimerRef.current !== null) {
+      window.clearTimeout(toolOpenTimerRef.current);
+    }
+
+    toolOpenTimerRef.current = window.setTimeout(() => {
+      goHome();
+      setIsBackToHomeTransition(false);
+      setHomeHiddenToolId("");
+      toolOpenTimerRef.current = null;
+    }, BACK_TO_HOME_DURATION_MS);
+  }, [busy, currentView, goHome, isBackToHomeTransition, toolSwitchTransition]);
+
   useEffect(() => {
     let timeoutId = null;
     let idleId = null;
@@ -273,6 +447,32 @@ export function AppContent({
       }
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toolOpenTimerRef.current !== null) {
+        window.clearTimeout(toolOpenTimerRef.current);
+        toolOpenTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      const isSearchShortcut =
+        (event.metaKey || event.ctrlKey) && String(event.key || "").toLowerCase() === "k";
+      if (!isSearchShortcut || currentView !== "home") {
+        return;
+      }
+      event.preventDefault();
+      homeSearchInputRef.current?.focus();
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [currentView]);
 
   useEffect(() => {
     if (!fontSelectOpen || !shouldVirtualizeFontList) {
@@ -310,17 +510,29 @@ export function AppContent({
     FONT_ITEM_HEIGHT_PX,
     FONT_VIEWPORT_HEIGHT_PX
   ]);
+  const shouldRenderHome = currentView === "home" || isBackToHomeTransition;
+  const isInteractionLocked = busy || Boolean(toolSwitchTransition) || isBackToHomeTransition;
+  const toolBackExitClass = currentView === "tool" && isBackToHomeTransition ? "tool-view-back-exit" : "";
+  const homeBackEnterOverlayClass =
+    currentView === "tool" && isBackToHomeTransition
+      ? "absolute inset-x-0 top-0 z-0 !mt-0 pointer-events-none home-view-back-enter"
+      : "";
 
   return (
-    <div className="space-y-4">
+    <div ref={contentRootRef} className="relative space-y-4">
       {currentView !== "home" ? (
-        <Item variant="outline" className="rounded-xl">
+        <Item
+          variant="outline"
+          className={`relative z-10 rounded-xl ${
+            currentView === "tool" && !isBackToHomeTransition ? "tool-view-reveal tool-view-reveal-header" : ""
+          } ${toolBackExitClass}`}
+        >
           <ItemContent>
             <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
             <ItemDescription>{currentDescription}</ItemDescription>
           </ItemContent>
           <ItemActions>
-            <Button type="button" onClick={goHome} disabled={busy}>
+            <Button variant="outline" type="button" onClick={handleBackNavigation} disabled={isInteractionLocked}>
               <ChevronLeft className="h-4 w-4" />
               Back
             </Button>
@@ -328,31 +540,104 @@ export function AppContent({
         </Item>
       ) : null}
 
-      {currentView === "home" ? (
-        <div className="space-y-3">
-          {SKILL_TOOL_ITEMS.map((tool) => (
-            <Item key={tool.id} variant="outline" className="rounded-xl">
-              <ItemContent>
-                <ItemTitle className="text-base font-semibold">{tool.title}</ItemTitle>
-                <ItemDescription>{tool.description}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
+      {shouldRenderHome ? (
+        <div className={`space-y-3 ${homeBackEnterOverlayClass}`}>
+          <div className="space-y-2">
+            <InputGroup>
+              <InputGroupAddon>
+                <SearchIcon className="h-4 w-4" />
+              </InputGroupAddon>
+              <InputGroupInput
+                ref={homeSearchInputRef}
+                placeholder="Search tools..."
+                value={homeSearchKeyword}
+                onChange={(event) => setHomeSearchKeyword(event.target.value)}
+                disabled={isInteractionLocked}
+              />
+              <InputGroupAddon align="inline-end">
+                <Kbd>Ctrl+K</Kbd>
+              </InputGroupAddon>
+            </InputGroup>
+            <div className="flex flex-wrap items-center gap-2">
+              {HOME_TOOL_FILTER_ITEMS.map((filterItem) => {
+                const FilterIcon = filterItem.icon;
+                const pressed = homeActiveFilters.includes(filterItem.id);
+                return (
+                  <Toggle
+                    key={filterItem.id}
+                    aria-label={`Toggle ${filterItem.label} filter`}
+                    size="sm"
+                    variant="outline"
+                    pressed={pressed}
+                    onPressedChange={(next) => handleHomeFilterToggle(filterItem.id, next)}
+                    disabled={isInteractionLocked}
+                  >
+                    <FilterIcon className="text-muted-foreground h-4 w-4 transition-colors" />
+                    {filterItem.label}
+                  </Toggle>
+                );
+              })}
+              {homeSearchKeyword.trim() || homeActiveFilters.length ? (
                 <Button
                   type="button"
-                  variant="outline"
-                  onClick={() => openTool(tool.id)}
-                  disabled={busy}
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setHomeSearchKeyword("");
+                    setHomeActiveFilters([]);
+                  }}
+                  disabled={isInteractionLocked}
                 >
-                  Detail
+                  Reset
                 </Button>
-              </ItemActions>
+              ) : null}
+            </div>
+          </div>
+
+          {visibleHomeToolItems.length ? (
+            visibleHomeToolItems.map((tool) => (
+              <Item
+                key={tool.id}
+                data-tool-item-card
+                variant="outline"
+                className={`rounded-xl transition-opacity ${
+                  homeHiddenToolId === tool.id ? "opacity-0" : "opacity-100"
+                }`}
+              >
+                <ItemContent>
+                  <ItemTitle className="text-base font-semibold">{tool.title}</ItemTitle>
+                  <ItemDescription>{tool.description}</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={(event) => handleToolCardOpen(event, tool)}
+                    disabled={isInteractionLocked}
+                  >
+                    Open
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </ItemActions>
+              </Item>
+            ))
+          ) : (
+            <Item variant="outline" className="rounded-xl">
+              <ItemContent>
+                <ItemTitle className="text-base font-semibold">No tools found</ItemTitle>
+                <ItemDescription>Try another keyword or clear current filters.</ItemDescription>
+              </ItemContent>
             </Item>
-          ))}
+          )}
         </div>
       ) : null}
 
       {currentView === "tool" && selectedToolId === "silk" ? (
-        <FieldGroup className="rounded-xl border p-6">
+        <FieldGroup
+          className={`relative z-10 rounded-xl border p-6 ${
+            isBackToHomeTransition ? "tool-view-back-exit" : "tool-view-reveal tool-view-reveal-body"
+          }`}
+        >
           <FieldSet className="gap-3">
             <FieldLegend variant="label" className="flex items-center gap-2">
               <ImageIcon className="h-4 w-4" />
@@ -702,7 +987,11 @@ export function AppContent({
       ) : null}
 
       {currentView === "tool" && selectedToolId !== "silk" ? (
-        <FieldGroup className="rounded-xl border p-6">
+        <FieldGroup
+          className={`relative z-10 rounded-xl border p-6 ${
+            isBackToHomeTransition ? "tool-view-back-exit" : "tool-view-reveal tool-view-reveal-body"
+          }`}
+        >
           <FieldSet className="gap-3">
             <FieldLegend variant="label">{selectedTool?.title || "Tool Detail"}</FieldLegend>
             <FieldDescription>
@@ -910,6 +1199,28 @@ export function AppContent({
             </ScrollArea>
           </FieldSet>
         </FieldGroup>
+      ) : null}
+
+      {toolSwitchTransition ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-50"
+          style={{
+            top: `${toolSwitchTransition.top}px`,
+            left: `${toolSwitchTransition.left}px`,
+            width: `${toolSwitchTransition.width}px`,
+            transform: `translateY(${toolSwitchTransition.moving ? toolSwitchTransition.deltaY : 0}px)`,
+            transition: `transform ${TOOL_SWITCH_CARD_DURATION_MS}ms ${TOOL_SWITCH_EASING}`,
+            willChange: "transform"
+          }}
+        >
+          <Item variant="outline" className="rounded-xl bg-background shadow-xl">
+            <ItemContent>
+              <ItemTitle className="text-base font-semibold">{toolSwitchTransition.title}</ItemTitle>
+              <ItemDescription>{toolSwitchTransition.description}</ItemDescription>
+            </ItemContent>
+          </Item>
+        </div>
       ) : null}
     </div>
   );
