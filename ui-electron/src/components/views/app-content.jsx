@@ -3,13 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bold,
+  ChevronLeft,
   FolderOpen,
-  House,
   Image as ImageIcon,
   Italic,
   Minus,
   Plus,
-  Settings,
   Terminal,
   Underline
 } from "lucide-react";
@@ -30,6 +29,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Item, ItemActions, ItemContent, ItemTitle, ItemDescription } from "@/components/ui/item";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -43,9 +43,54 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
+const SKILL_TOOL_ITEMS = [
+  {
+    id: "silk",
+    title: "Silk Import Tool",
+    description: "Text to BMP or direct BMP import."
+  },
+  {
+    id: "calculator",
+    title: "Calculator",
+    description: "Quick PCB-related calculations."
+  },
+  {
+    id: "autovia",
+    title: "Auto Via",
+    description: "Automatically place vias by rule."
+  },
+  {
+    id: "create-pad",
+    title: "Create Pad",
+    description: "Generate pad definitions fast."
+  },
+  {
+    id: "add-dyn-shape",
+    title: "Add Dynamic Shape",
+    description: "Add and tune dynamic copper shapes."
+  },
+  {
+    id: "export-symbol",
+    title: "Export Symbol",
+    description: "Export symbols for reuse."
+  },
+  {
+    id: "logo-import",
+    title: "Logo Import",
+    description: "Import monochrome logos into board design."
+  },
+  {
+    id: "package-manager",
+    title: "Package Manager",
+    description: "Manage SKILL packages and updates."
+  }
+];
+
 export function AppContent({
   currentView,
-  setCurrentView,
+  selectedToolId,
+  goHome,
+  openTool,
   silk,
   setSilk,
   busy,
@@ -193,6 +238,20 @@ export function AppContent({
     [setSilk, toFiniteNumber]
   );
 
+  const selectedTool = SKILL_TOOL_ITEMS.find((tool) => tool.id === selectedToolId) || null;
+  const currentTitle =
+    currentView === "settings"
+      ? "Setting"
+      : currentView === "tool"
+        ? selectedTool?.title || "Tool Detail"
+        : "Skill Tools";
+  const currentDescription =
+    currentView === "settings"
+      ? "Configure runtime and SKILL execution options."
+      : currentView === "tool"
+        ? selectedTool?.description || "Tool details."
+        : "Select a SKILL tool to open its detail page.";
+
   useEffect(() => {
     let timeoutId = null;
     let idleId = null;
@@ -253,19 +312,46 @@ export function AppContent({
   ]);
 
   return (
-    <Tabs value={currentView} onValueChange={setCurrentView} className="space-y-4">
-      <TabsList className="w-full">
-        <TabsTrigger value="home">
-          <House />
-          Home
-        </TabsTrigger>
-        <TabsTrigger value="settings">
-          <Settings />
-          Setting
-        </TabsTrigger>
-      </TabsList>
+    <div className="space-y-4">
+      {currentView !== "home" ? (
+        <Item variant="outline" className="rounded-xl">
+          <ItemContent>
+            <ItemTitle className="font-semibold">{currentTitle}</ItemTitle>
+            <ItemDescription>{currentDescription}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Button type="button" onClick={goHome} disabled={busy}>
+              <ChevronLeft className="h-4 w-4" />
+              Back
+            </Button>
+          </ItemActions>
+        </Item>
+      ) : null}
 
-      <TabsContent value="home" className="space-y-4">
+      {currentView === "home" ? (
+        <div className="space-y-3">
+          {SKILL_TOOL_ITEMS.map((tool) => (
+            <Item key={tool.id} variant="outline" className="rounded-xl">
+              <ItemContent>
+                <ItemTitle className="font-semibold">{tool.title}</ItemTitle>
+                <ItemDescription>{tool.description}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => openTool(tool.id)}
+                  disabled={busy}
+                >
+                  Detail
+                </Button>
+              </ItemActions>
+            </Item>
+          ))}
+        </div>
+      ) : null}
+
+      {currentView === "tool" && selectedToolId === "silk" ? (
         <FieldGroup className="rounded-xl border p-6">
           <FieldSet className="gap-3">
             <FieldLegend variant="label" className="flex items-center gap-2">
@@ -613,9 +699,20 @@ export function AppContent({
             </Button>
           </FieldSet>
         </FieldGroup>
-      </TabsContent>
+      ) : null}
 
-      <TabsContent value="settings" className="space-y-4">
+      {currentView === "tool" && selectedToolId !== "silk" ? (
+        <FieldGroup className="rounded-xl border p-6">
+          <FieldSet className="gap-3">
+            <FieldLegend variant="label">{selectedTool?.title || "Tool Detail"}</FieldLegend>
+            <FieldDescription>
+              This tool detail page is reserved and will be implemented next.
+            </FieldDescription>
+          </FieldSet>
+        </FieldGroup>
+      ) : null}
+
+      {currentView === "settings" ? (
         <FieldGroup className="rounded-xl border p-6">
           <FieldSet>
             <FieldLegend variant="label">Runtime Settings</FieldLegend>
@@ -813,7 +910,7 @@ export function AppContent({
             </ScrollArea>
           </FieldSet>
         </FieldGroup>
-      </TabsContent>
-    </Tabs>
+      ) : null}
+    </div>
   );
 }

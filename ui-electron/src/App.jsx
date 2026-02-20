@@ -224,6 +224,7 @@ function buildMonochromeBmpFromText({ text, font, style, sizeMm }) {
 
 export default function App() {
   const [currentView, setCurrentView] = useState("home");
+  const [selectedToolId, setSelectedToolId] = useState("silk");
   const [form, setForm] = useState({
     allegroExe: "",
     designWorkingDir: ""
@@ -632,13 +633,28 @@ export default function App() {
     }
   }
 
+  function toggleSettingsView() {
+    setCurrentView((previous) => (previous === "settings" ? "home" : "settings"));
+  }
+
+  function goHome() {
+    setCurrentView("home");
+  }
+
+  function openTool(toolId) {
+    setSelectedToolId(toolId);
+    setCurrentView("tool");
+  }
+
   return (
     <main className="h-screen overflow-hidden">
       <AppHeader
+        currentView={currentView}
         theme={resolvedTheme === "dark" ? "dark" : "light"}
         alwaysOnTop={alwaysOnTop}
         toggleAlwaysOnTop={toggleAlwaysOnTop}
         toggleTheme={toggleTheme}
+        toggleSettingsView={toggleSettingsView}
         minimizeWindow={minimizeWindow}
         busy={busy}
         closeWindow={closeWindow}
@@ -648,7 +664,9 @@ export default function App() {
         <div className="mx-auto w-full max-w-5xl p-4">
           <AppContent
             currentView={currentView}
-            setCurrentView={setCurrentView}
+            selectedToolId={selectedToolId}
+            goHome={goHome}
+            openTool={openTool}
             silk={silk}
             setSilk={setSilk}
             busy={busy}

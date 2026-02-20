@@ -1,11 +1,13 @@
-import { Minus, Moon, Pin, PinOff, Sun, X } from "lucide-react";
+import { Minus, Moon, Pin, PinOff, Settings, Sun, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function AppHeader({
+  currentView,
   theme,
   alwaysOnTop,
   toggleAlwaysOnTop,
   toggleTheme,
+  toggleSettingsView,
   minimizeWindow,
   busy,
   closeWindow
@@ -32,6 +34,16 @@ export function AppHeader({
           </Button>
           <Button type="button" variant="outline" size="icon" onClick={toggleTheme} title="Toggle theme">
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={toggleSettingsView}
+            title={currentView === "settings" ? "Back to home" : "Open settings"}
+            aria-pressed={currentView === "settings"}
+          >
+            <Settings className="h-4 w-4" />
           </Button>
           <Button type="button" variant="outline" size="icon" disabled={busy} onClick={minimizeWindow} title="Minimize">
             <Minus className="h-4 w-4" />
