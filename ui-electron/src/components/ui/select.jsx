@@ -50,6 +50,11 @@ function SelectContent({
   children,
   position = "item-aligned",
   align = "center",
+  withScrollButtons = true,
+  viewportClassName,
+  viewportStyle,
+  viewportRef,
+  onViewportScroll,
   ...props
 }) {
   return (
@@ -65,13 +70,16 @@ function SelectContent({
         position={position}
         align={align}
         {...props}>
-        <SelectScrollUpButton />
+        {withScrollButtons ? <SelectScrollUpButton /> : null}
         <SelectPrimitive.Viewport
+          ref={viewportRef}
+          onScroll={onViewportScroll}
+          style={viewportStyle}
           className={cn("p-1", position === "popper" &&
-            "h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1")}>
+            "h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)] scroll-my-1", viewportClassName)}>
           {children}
         </SelectPrimitive.Viewport>
-        <SelectScrollDownButton />
+        {withScrollButtons ? <SelectScrollDownButton /> : null}
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );

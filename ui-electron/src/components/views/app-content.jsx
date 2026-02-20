@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
 import {
   AlertTriangle,
   Bold,
@@ -78,6 +80,14 @@ export function AppContent({
   layerSubclassOptions
 }) {
   const STYLE_TOGGLE_ORDER = ["bold", "italic", "underline"];
+  const FONT_ITEM_HEIGHT_PX = 40;
+  const FONT_VIEWPORT_HEIGHT_PX = 280;
+  const FONT_VIRTUAL_OVERSCAN = 8;
+  const FONT_VIRTUALIZE_THRESHOLD = 120;
+  const [fontSelectPreloaded, setFontSelectPreloaded] = useState(false);
+  const [fontSelectOpen, setFontSelectOpen] = useState(false);
+  const [fontViewportScrollTop, setFontViewportScrollTop] = useState(0);
+  const fontViewportRef = useRef(null);
 
   const parseFontStyleToggles = (styleValue) => {
     const tokens = String(styleValue || "")
@@ -113,6 +123,101 @@ export function AppContent({
       ? [silk.font, ...fontFamilyOptions]
       : fontFamilyOptions;
   const styleToggleValues = parseFontStyleToggles(silk.style);
+  const shouldVirtualizeFontList = availableFontFamilyOptions.length >= FONT_VIRTUALIZE_THRESHOLD;
+
+  const virtualizedFontWindow = useMemo(() => {
+    if (!shouldVirtualizeFontList) {
+      return {
+        visibleOptions: availableFontFamilyOptions,
+        topPaddingPx: 0,
+        bottomPaddingPx: 0
+      };
+    }
+
+    const total = availableFontFamilyOptions.length;
+    const visibleCount = Math.ceil(FONT_VIEWPORT_HEIGHT_PX / FONT_ITEM_HEIGHT_PX);
+    const startIndex = Math.max(
+      0,
+      Math.floor(fontViewportScrollTop / FONT_ITEM_HEIGHT_PX) - FONT_VIRTUAL_OVERSCAN
+    );
+    const endIndex = Math.min(total, startIndex + visibleCount + FONT_VIRTUAL_OVERSCAN * 2);
+
+    return {
+      visibleOptions: availableFontFamilyOptions.slice(startIndex, endIndex),
+      topPaddingPx: startIndex * FONT_ITEM_HEIGHT_PX,
+      bottomPaddingPx: Math.max(0, (total - endIndex) * FONT_ITEM_HEIGHT_PX)
+    };
+  }, [
+    availableFontFamilyOptions,
+    fontViewportScrollTop,
+    shouldVirtualizeFontList,
+    FONT_ITEM_HEIGHT_PX,
+    FONT_VIEWPORT_HEIGHT_PX,
+    FONT_VIRTUAL_OVERSCAN
+  ]);
+
+  const handleFontViewportScroll = useCallback((event) => {
+    setFontViewportScrollTop(event.currentTarget.scrollTop);
+  }, []);
+
+  useEffect(() => {
+    let timeoutId = null;
+    let idleId = null;
+
+    const warmFontSelect = () => setFontSelectPreloaded(true);
+
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      idleId = window.requestIdleCallback(warmFontSelect, { timeout: 1200 });
+    } else {
+      timeoutId = window.setTimeout(warmFontSelect, 120);
+    }
+
+    return () => {
+      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!fontSelectOpen || !shouldVirtualizeFontList) {
+      return;
+    }
+    if (!fontViewportRef.current) {
+      return;
+    }
+
+    const selectedIndex = availableFontFamilyOptions.indexOf(silk.font);
+    if (selectedIndex < 0) {
+      return;
+    }
+
+    const viewport = fontViewportRef.current;
+    const viewportHeight = viewport.clientHeight || FONT_VIEWPORT_HEIGHT_PX;
+    const selectedTop = selectedIndex * FONT_ITEM_HEIGHT_PX;
+    const selectedBottom = selectedTop + FONT_ITEM_HEIGHT_PX;
+    const currentTop = viewport.scrollTop;
+    const currentBottom = currentTop + viewportHeight;
+
+    if (selectedTop < currentTop || selectedBottom > currentBottom) {
+      const centeredTop = Math.max(
+        0,
+        selectedTop - Math.floor(viewportHeight / 2) + Math.floor(FONT_ITEM_HEIGHT_PX / 2)
+      );
+      viewport.scrollTop = centeredTop;
+      setFontViewportScrollTop(centeredTop);
+    }
+  }, [
+    availableFontFamilyOptions,
+    fontSelectOpen,
+    shouldVirtualizeFontList,
+    silk.font,
+    FONT_ITEM_HEIGHT_PX,
+    FONT_VIEWPORT_HEIGHT_PX
+  ]);
 
   return (
     <Tabs value={currentView} onValueChange={setCurrentView} className="space-y-4">
@@ -144,8 +249,8 @@ export function AppContent({
                 <TabsTrigger value="text">Text</TabsTrigger>
                 <TabsTrigger value="bmp">BMP</TabsTrigger>
               </TabsList>
-              <Field className="mt-4 rounded-md border p-3">
-                <FieldLabel>BMP Preview</FieldLabel>
+              <Field className="mt-4 rounded-md border p-2">
+                <FieldLabel>Preview</FieldLabel>
                 {bmpPreviewSrc ? (
                   <div className="rounded-md border p-2">
                     <img
@@ -165,7 +270,7 @@ export function AppContent({
                   <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
                 ) : null}
               </Field>
-              <TabsContent value="text" className="space-y-4">
+              <TabsContent value="text" >
                 <FieldGroup className="gap-4">
                   <Field>
                     <FieldLabel htmlFor="silkText">Silk text</FieldLabel>
@@ -185,6 +290,12 @@ export function AppContent({
                         <FieldLabel htmlFor="silkFont">Font</FieldLabel>
                         <Select
                           value={silk.font}
+                          onOpenChange={(open) => {
+                            setFontSelectOpen(open);
+                            if (!open) {
+                              setFontViewportScrollTop(0);
+                            }
+                          }}
                           onValueChange={(value) =>
                             setSilk((previous) => ({ ...previous, font: value }))
                           }
@@ -195,11 +306,53 @@ export function AppContent({
                             className="w-full min-w-0"
                             style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
                           >
-                            <SelectValue placeholder="Select font" />
+                            <SelectValue placeholder="Select font">
+                              {silk.font ? (
+                                <span
+                                  className="block truncate"
+                                  style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
+                                >
+                                  {silk.font}
+                                </span>
+                              ) : null}
+                            </SelectValue>
                           </SelectTrigger>
-                          <SelectContent>
-                            {availableFontFamilyOptions.map((option) => (
-                              <SelectItem key={option} value={option} className="py-2">
+                          <SelectContent
+                            position="popper"
+                            align="start"
+                            sideOffset={4}
+                            forceMount={fontSelectPreloaded}
+                            withScrollButtons={!shouldVirtualizeFontList}
+                            className={
+                              shouldVirtualizeFontList
+                                ? "w-[var(--radix-select-trigger-width)] overflow-hidden"
+                                : "w-[var(--radix-select-trigger-width)]"
+                            }
+                            viewportRef={shouldVirtualizeFontList ? fontViewportRef : undefined}
+                            onViewportScroll={
+                              shouldVirtualizeFontList ? handleFontViewportScroll : undefined
+                            }
+                            viewportStyle={
+                              shouldVirtualizeFontList
+                                ? { maxHeight: `${FONT_VIEWPORT_HEIGHT_PX}px`, height: `${FONT_VIEWPORT_HEIGHT_PX}px` }
+                                : undefined
+                            }
+                            viewportClassName={
+                              shouldVirtualizeFontList ? "overflow-y-auto p-1" : undefined
+                            }
+                          >
+                            {shouldVirtualizeFontList && virtualizedFontWindow.topPaddingPx > 0 ? (
+                              <div
+                                aria-hidden="true"
+                                style={{ height: `${virtualizedFontWindow.topPaddingPx}px` }}
+                              />
+                            ) : null}
+                            {virtualizedFontWindow.visibleOptions.map((option) => (
+                              <SelectItem
+                                key={option}
+                                value={option}
+                                className={shouldVirtualizeFontList ? "h-10 py-0" : "py-2"}
+                              >
                                 <span
                                   className="block truncate"
                                   style={{ fontFamily: resolveFontFamilyStyle(option) }}
@@ -208,6 +361,12 @@ export function AppContent({
                                 </span>
                               </SelectItem>
                             ))}
+                            {shouldVirtualizeFontList && virtualizedFontWindow.bottomPaddingPx > 0 ? (
+                              <div
+                                aria-hidden="true"
+                                style={{ height: `${virtualizedFontWindow.bottomPaddingPx}px` }}
+                              />
+                            ) : null}
                           </SelectContent>
                         </Select>
                       </Field>
