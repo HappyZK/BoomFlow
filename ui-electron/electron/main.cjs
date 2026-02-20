@@ -251,6 +251,152 @@ async function isAllegroProcessRunning(settings = readSettings()) {
   }
 }
 
+async function querySystemFontFamilies(timeoutMs = 8000) {
+  if (process.platform !== "win32") {
+    return [];
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    let child = null;
+
+    const finish = (callback) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      callback();
+    };
+
+    const psScript = [
+      "$ErrorActionPreference='Stop'",
+      "[Console]::InputEncoding = [System.Text.Encoding]::UTF8",
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+      "$OutputEncoding = [Console]::OutputEncoding",
+      "$names=@()",
+      "try {",
+      "  Add-Type -AssemblyName System.Drawing",
+      "  $names = (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }",
+      "} catch {",
+      "  $paths=@(",
+      "    'Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts',",
+      "    'Registry::HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts'",
+      "  )",
+      "  foreach($p in $paths){",
+      "    if(Test-Path $p){",
+      "      $props = (Get-ItemProperty -Path $p).PSObject.Properties |",
+      "        Where-Object { $_.Name -notin @('PSPath','PSParentPath','PSChildName','PSDrive','PSProvider') }",
+      "      foreach($prop in $props){",
+      "        $n = [string]$prop.Name",
+      "        $n = $n -replace '\\s*\\((TrueType|OpenType|All Res)\\)$',''",
+      "        $n = $n -replace '\\s+(Bold|Italic|Regular|Light|SemiBold|Medium|Black|Narrow|Condensed|Oblique)$',''",
+      "        $n = $n.Trim()",
+      "        if($n){ $names += $n }",
+      "      }",
+      "    }",
+      "  }",
+      "}",
+      "$names = $names | Where-Object { $_ } | Sort-Object -Unique",
+      "$json = $names | ConvertTo-Json -Compress",
+      "$bytes = [System.Text.Encoding]::UTF8.GetBytes($json)",
+      "[System.Convert]::ToBase64String($bytes)"
+    ].join("\n");
+
+    try {
+      child = spawn(
+        "powershell",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psScript],
+        { windowsHide: true }
+      );
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+      finish(() =>
+        reject(
+          appError(
+            "SYSTEM_FONT_QUERY_TIMEOUT",
+            "Timed out while querying system fonts.",
+            `Timeout: ${timeoutMs}ms`
+          )
+        )
+      );
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+      if (stdout.length > 1048576) {
+        stdout = stdout.slice(-1048576);
+      }
+    });
+
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > 65536) {
+        stderr = stderr.slice(-65536);
+      }
+    });
+
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      finish(() => reject(error));
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        finish(() =>
+          reject(
+            appError(
+              "SYSTEM_FONT_QUERY_FAILED",
+              "Failed to query system fonts.",
+              (stderr || `Exit code: ${code}`).trim()
+            )
+          )
+        );
+        return;
+      }
+
+      const raw = String(stdout || "").trim();
+      if (!raw) {
+        finish(() => resolve([]));
+        return;
+      }
+
+      try {
+        const jsonText = Buffer.from(raw, "base64").toString("utf8");
+        const parsed = JSON.parse(jsonText.replace(/^\uFEFF/, ""));
+        const values = Array.isArray(parsed) ? parsed : [parsed];
+        const fonts = Array.from(
+          new Set(
+            values
+              .map((item) => String(item || "").trim())
+              .filter(Boolean)
+          )
+        ).sort((a, b) => a.localeCompare(b));
+        finish(() => resolve(fonts));
+      } catch {
+        finish(() =>
+          reject(
+            appError(
+              "SYSTEM_FONT_PARSE_FAILED",
+              "Failed to parse system fonts result.",
+              raw.slice(0, 500)
+            )
+          )
+        );
+      }
+    });
+  });
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -826,6 +972,14 @@ ipcMain.handle("settings:save", async (_event, patch) => {
 });
 
 ipcMain.handle(
+  "system:get-font-families",
+  invokeResult(async () => {
+    const fonts = await querySystemFontFamilies();
+    return { fonts };
+  }, "SYSTEM_FONT_LIST_FAILED")
+);
+
+ipcMain.handle(
   "window:get-state",
   invokeResult(async () => {
     return {
@@ -907,7 +1061,7 @@ ipcMain.handle("dialog:pick-folder", async () => {
 });
 
 ipcMain.handle(
-  "logo:save-temp-bmp",
+  "silk:save-temp-bmp",
   invokeResult(async (_event, payload = {}) => {
     const bytes = payload && Array.isArray(payload.bytes) ? payload.bytes : null;
     if (!bytes || bytes.length < 62) {
@@ -920,11 +1074,11 @@ ipcMain.handle(
 
     const dir = path.join(getBridgeDir(), "renderer_bmp");
     fs.mkdirSync(dir, { recursive: true });
-    const fileName = `logo_${Date.now()}_${Math.random().toString(16).slice(2, 10)}.bmp`;
+    const fileName = `silk_${Date.now()}_${Math.random().toString(16).slice(2, 10)}.bmp`;
     const filePath = path.join(dir, fileName);
     fs.writeFileSync(filePath, asBuffer);
     return { path: filePath };
-  }, "SAVE_TEMP_BMP_FAILED")
+  }, "SAVE_TEMP_SILK_BMP_FAILED")
 );
 
 ipcMain.handle(
@@ -980,7 +1134,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  "allegro:logo-apply",
+  "allegro:silk-place",
   invokeResult(async (_event, payload = {}) => {
     const mode = String(payload.mode || "bmp").trim().toLowerCase();
     const layerClass = String(payload.layerClass || "BOARD GEOMETRY").trim() || "BOARD GEOMETRY";
@@ -1003,32 +1157,49 @@ ipcMain.handle(
     if (mode === "bmp") {
       const bmpPath = String(payload.bmpPath || "").trim();
       if (!bmpPath) {
-        throw appError("LOGO_BMP_EMPTY", "BMP path is empty.");
+        throw appError("SILK_BMP_EMPTY", "BMP path is empty.");
       }
       if (!isExistingFile(bmpPath)) {
-        throw appError("LOGO_BMP_NOT_FOUND", "BMP file does not exist.", bmpPath);
+        throw appError("SILK_BMP_NOT_FOUND", "BMP file does not exist.", bmpPath);
       }
       const cleanupArg = cleanupBmp ? ` ${toSkillPathLiteral(bmpPath)}` : "";
       commandExpr =
-        `boomskill_Logo_ApplyBmp(` +
+        `boomskill_Silk_PlaceBmp(` +
         `${commonArgs} ${toSkillPathLiteral(bmpPath)} ${toSkillLiteral(placeMode)}${cleanupArg})`;
     } else {
       throw appError(
-        "LOGO_TEXT_RUNTIME_DISABLED",
+        "SILK_TEXT_RUNTIME_DISABLED",
         "Runtime text-to-BMP in Allegro is disabled to avoid console popup.",
         "Please use the latest Electron UI (renderer JS text conversion) or BMP mode."
       );
     }
     if (placeMode === "pick") {
-      sendLog("[session] Pick mode active: placement command queued in Allegro.");
+      sendLog("[session] Pick mode active: waiting for placement in Allegro.");
     }
-    return executeSkillRequest({
+    const execResult = await executeSkillRequest({
       target: "expression",
       expression: commandExpr,
       executionMode: "auto",
-      loadMain: true
+      loadMain: true,
+      bridgeTimeoutMs: placeMode === "pick" ? 300000 : 45000
     });
-  }, "LOGO_APPLY_FAILED")
+
+    if (execResult && execResult.via === "bridge") {
+      const statusText = String(execResult.status || "").toUpperCase();
+      if (statusText.includes("CANCEL")) {
+        throw appError("SILK_PLACE_CANCELLED", "Silk placement was cancelled.");
+      }
+      if (
+        statusText.includes("NIL") ||
+        statusText.includes("NO_PENDING") ||
+        statusText.includes("FAILED")
+      ) {
+        throw appError("SILK_PLACE_RESULT_INVALID", "Silk placement failed in Allegro.", statusText);
+      }
+    }
+
+    return execResult;
+  }, "SILK_PLACE_FAILED")
 );
 
 app.whenReady().then(() => {

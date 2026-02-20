@@ -2370,9 +2370,38 @@ let((bmpFile ret)
 )
 )
 
+; Silk naming aliases for Electron/Desktop flow.
+procedure( boomskill_Silk_PlaceBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
+let((result placeMode)
+	result = boomskill_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode cleanupBmpFile)
+	placeMode = "pick"
+	when(place_mode != nil
+		if(stringp(place_mode) then
+			placeMode = lowerCase(place_mode)
+		else
+			placeMode = lowerCase(sprintf(nil "%L" place_mode))
+		)
+	)
+	when(!member(placeMode list("pick" "xy"))
+		placeMode = "pick"
+	)
+	when(equal(placeMode "pick") && equal(result "PENDING")
+		result = boomskill_Logo_BridgePlace()
+	)
+	result
+)
+)
+
+procedure( boomskill_Silk_PlaceText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
+	boomskill_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text logo_font logo_style place_mode)
+)
 unless(boundp('boomskill_logo_bridge_cmd_registered)
 	axlCmdRegister("boomskill_Logo_BridgePlace" 'boomskill_Logo_BridgePlace ?cmdType "interactive")
 	boomskill_logo_bridge_cmd_registered = t
+)
+unless(boundp('boomskill_silk_bridge_cmd_registered)
+	axlCmdRegister("boomskill_Silk_BridgePlace" 'boomskill_Logo_BridgePlace ?cmdType "interactive")
+	boomskill_silk_bridge_cmd_registered = t
 )
 axlCmdRegister("boomskill_Cline2Shape" 'boomskill_Cline2Shape ?cmdType "interactive")
 procedure( boomskill_Cline2Shape()

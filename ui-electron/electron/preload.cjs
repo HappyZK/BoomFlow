@@ -13,6 +13,7 @@ async function invokeChecked(channel, ...args) {
 contextBridge.exposeInMainWorld("boomskillApi", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settingsPatch) => ipcRenderer.invoke("settings:save", settingsPatch),
+  getSystemFontFamilies: () => invokeChecked("system:get-font-families"),
   pickExecutable: () => ipcRenderer.invoke("dialog:pick-file"),
   pickBmp: () => ipcRenderer.invoke("dialog:pick-bmp"),
   pickFolder: () => ipcRenderer.invoke("dialog:pick-folder"),
@@ -20,13 +21,13 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   setAlwaysOnTop: (nextValue) => invokeChecked("window:set-always-on-top", nextValue),
   minimizeWindow: () => invokeChecked("window:minimize"),
   closeWindow: () => invokeChecked("window:close"),
-  saveTempBmp: (payload) => invokeChecked("logo:save-temp-bmp", payload),
+  saveTempSilkBmp: (payload) => invokeChecked("silk:save-temp-bmp", payload),
   diagnose: () => invokeChecked("allegro:diagnose"),
   runInstall: () => invokeChecked("allegro:install"),
   runLoad: () => invokeChecked("allegro:load"),
   bridgeExec: (payload) => invokeChecked("allegro:bridge-exec", payload),
   runSkill: (command) => invokeChecked("allegro:run-skill", command),
-  runLogo: (payload) => invokeChecked("allegro:logo-apply", payload),
+  placeSilk: (payload) => invokeChecked("allegro:silk-place", payload),
   onLog: (handler) => {
     const wrapped = (_event, line) => handler(line);
     ipcRenderer.on("allegro:log", wrapped);

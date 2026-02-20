@@ -1,17 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
+import { toast } from "sonner";
 
 import { AppHeader } from "@/components/layout/app-header";
 import { AppContent } from "@/components/views/app-content";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
-const FONT_STYLE_OPTIONS = [
-  "Regular",
-  "Bold",
-  "Italic",
-  "Bold, Italic",
-  "Underline",
-  "Strikeout"
+const FONT_STYLE_TOGGLE_ORDER = ["bold", "italic", "underline"];
+
+const FONT_FAMILY_OPTIONS = [
+  "Arial",
+  "Calibri",
+  "Cambria",
+  "Candara",
+  "Consolas",
+  "Courier New",
+  "Segoe UI",
+  "Tahoma",
+  "Times New Roman",
+  "Trebuchet MS",
+  "Verdana",
+  "Microsoft YaHei",
+  "SimSun",
+  "SimHei",
+  "KaiTi",
+  "FangSong"
 ];
 
 const LAYER_CLASS_OPTIONS = ["BOARD GEOMETRY", "PACKAGE GEOMETRY", "SILKSCREEN"];
@@ -27,12 +40,47 @@ const LAYER_SUBCLASS_OPTIONS = [
 ];
 
 const STARTUP_DIAGNOSE_DELAY_MS = 1200;
-const THEME_SWITCH_TRANSITION_MS = 260;
+const THEME_SWITCH_TRANSITION_MS = 100;
+
+function normalizeFontStyleToggles(style) {
+  const asList = Array.isArray(style)
+    ? style
+    : String(style || "")
+        .split(/[,\s|]+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+  const legacyMap = {
+    regular: [],
+    bold: ["bold"],
+    italic: ["italic"],
+    underline: ["underline"],
+    "bold, italic": ["bold", "italic"],
+    "italic, bold": ["bold", "italic"],
+    "bold italic": ["bold", "italic"],
+    "italic bold": ["bold", "italic"],
+    strikeout: []
+  };
+
+  if (!Array.isArray(style)) {
+    const legacy = legacyMap[String(style || "").trim().toLowerCase()];
+    if (legacy) {
+      return legacy;
+    }
+  }
+
+  return FONT_STYLE_TOGGLE_ORDER.filter((token) =>
+    asList.some((item) => String(item || "").toLowerCase() === token)
+  );
+}
 
 function resolveCanvasFontStyle(style) {
-  if (style === "Bold") return "bold";
-  if (style === "Italic") return "italic";
-  if (style === "Bold, Italic") return "italic bold";
+  const toggles = normalizeFontStyleToggles(style);
+  const isBold = toggles.includes("bold");
+  const isItalic = toggles.includes("italic");
+  if (isBold && isItalic) return "italic bold";
+  if (isBold) return "bold";
+  if (isItalic) return "italic";
   return "normal";
 }
 
@@ -75,6 +123,7 @@ function buildMonochromeBmpFromText({ text, font, style, sizeMm }) {
     throw new Error("Text is empty.");
   }
 
+  const styleToggles = normalizeFontStyleToggles(style);
   const fontPx = Math.max(120, Math.min(600, Math.round(Number(sizeMm || 3) * 40)));
   const margin = Math.max(12, Math.ceil(fontPx * 0.3));
   const cssStyle = resolveCanvasFontStyle(style);
@@ -108,22 +157,14 @@ function buildMonochromeBmpFromText({ text, font, style, sizeMm }) {
   ctx.fillStyle = "#000000";
   ctx.fillText(safeText, margin, margin + ascent);
 
-  if (style === "Underline" || style === "Strikeout") {
+  if (styleToggles.includes("underline")) {
     ctx.strokeStyle = "#000000";
     ctx.lineWidth = Math.max(1, Math.round(fontPx * 0.07));
-    if (style === "Underline") {
-      const y = margin + ascent + Math.ceil(fontPx * 0.08);
-      ctx.beginPath();
-      ctx.moveTo(margin, y);
-      ctx.lineTo(width - margin, y);
-      ctx.stroke();
-    } else {
-      const y = margin + Math.ceil(ascent * 0.55);
-      ctx.beginPath();
-      ctx.moveTo(margin, y);
-      ctx.lineTo(width - margin, y);
-      ctx.stroke();
-    }
+    const y = margin + ascent + Math.ceil(fontPx * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(margin, y);
+    ctx.lineTo(width - margin, y);
+    ctx.stroke();
   }
 
   const rgba = ctx.getImageData(0, 0, width, height).data;
@@ -195,7 +236,7 @@ export default function App() {
   const [skillScript, setSkillScript] = useState("printf(\"Hello from bridge script.\\n\")");
   const [diagnostics, setDiagnostics] = useState([]);
   const [lastError, setLastError] = useState(null);
-  const [logo, setLogo] = useState({
+  const [silk, setSilk] = useState({
     mode: "text",
     text: "BoomSkill",
     bmpPath: "",
@@ -213,6 +254,7 @@ export default function App() {
   const [bmpPreviewHint, setBmpPreviewHint] = useState("Preview from text-generated BMP.");
   const [bmpPreviewError, setBmpPreviewError] = useState("");
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [fontFamilyOptions, setFontFamilyOptions] = useState(FONT_FAMILY_OPTIONS);
   const { resolvedTheme, setTheme } = useTheme();
 
   const generatedPreviewObjectUrlRef = useRef("");
@@ -238,8 +280,8 @@ export default function App() {
 
   const updateBmpPreview = useCallback(() => {
     setBmpPreviewError("");
-    if (logo.mode === "text") {
-      const text = String(logo.text || "").trim();
+    if (silk.mode === "text") {
+      const text = String(silk.text || "").trim();
       if (!text) {
         revokeGeneratedPreviewUrl();
         setBmpPreviewSrc("");
@@ -248,10 +290,10 @@ export default function App() {
       }
       try {
         const bytes = buildMonochromeBmpFromText({
-          text: logo.text,
-          font: logo.font,
-          style: logo.style,
-          sizeMm: logo.picSizeMm
+          text: silk.text,
+          font: silk.font,
+          style: silk.style,
+          sizeMm: silk.picSizeMm
         });
         revokeGeneratedPreviewUrl();
         generatedPreviewObjectUrlRef.current = URL.createObjectURL(
@@ -269,7 +311,7 @@ export default function App() {
     }
 
     revokeGeneratedPreviewUrl();
-    const bmpPath = String(logo.bmpPath || "").trim();
+    const bmpPath = String(silk.bmpPath || "").trim();
     if (!bmpPath) {
       setBmpPreviewSrc("");
       setBmpPreviewHint("Choose a BMP file to preview.");
@@ -277,7 +319,7 @@ export default function App() {
     }
     setBmpPreviewSrc(toFileUrl(bmpPath));
     setBmpPreviewHint("Preview from selected BMP file.");
-  }, [logo, revokeGeneratedPreviewUrl]);
+  }, [silk, revokeGeneratedPreviewUrl]);
 
   async function loadSettings() {
     const settings = await window.boomskillApi.getSettings();
@@ -290,6 +332,28 @@ export default function App() {
   async function loadWindowState() {
     const state = await window.boomskillApi.getWindowState();
     setAlwaysOnTop(Boolean(state && state.alwaysOnTop));
+  }
+
+  async function loadSystemFontFamilies() {
+    try {
+      const result = await window.boomskillApi.getSystemFontFamilies();
+      const systemFonts = result && Array.isArray(result.fonts) ? result.fonts : [];
+      if (!systemFonts.length) {
+        setFontFamilyOptions(FONT_FAMILY_OPTIONS);
+        return;
+      }
+      const mergedFonts = Array.from(
+        new Set(
+          [...systemFonts, ...FONT_FAMILY_OPTIONS]
+            .map((item) => String(item || "").trim())
+            .filter(Boolean)
+        )
+      ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+      setFontFamilyOptions(mergedFonts);
+    } catch (error) {
+      appendLog("[warn] Cannot read system fonts. Fallback to default font list.");
+      setFontFamilyOptions(FONT_FAMILY_OPTIONS);
+    }
   }
 
   async function saveSettings() {
@@ -332,7 +396,7 @@ export default function App() {
   async function pickBmp() {
     const selected = await window.boomskillApi.pickBmp();
     if (selected) {
-      setLogo((previous) => ({ ...previous, bmpPath: selected }));
+      setSilk((previous) => ({ ...previous, bmpPath: selected }));
     }
   }
 
@@ -342,6 +406,7 @@ export default function App() {
     try {
       await saveSettings();
       await fn();
+      return { ok: true };
     } catch (error) {
       const resolved = resolveError(error, "UNHANDLED_ERROR");
       setLastError(resolved);
@@ -349,6 +414,7 @@ export default function App() {
       if (resolved.detail) {
         appendLog(`[error-detail] ${resolved.detail}`);
       }
+      return { ok: false, error: resolved };
     } finally {
       setBusy(false);
     }
@@ -427,49 +493,75 @@ export default function App() {
     );
   }
 
-  function runLogoApply() {
-    if (logo.mode === "bmp" && !String(logo.bmpPath || "").trim()) {
+  async function runPlaceSilk() {
+    if (silk.mode === "bmp" && !String(silk.bmpPath || "").trim()) {
       appendLog("[warn] BMP path is empty.");
+      toast.error("BMP path is empty. Select a BMP file first.");
       return;
     }
-    if (logo.mode === "text" && !String(logo.text || "").trim()) {
-      appendLog("[warn] Logo text is empty.");
+    if (silk.mode === "text" && !String(silk.text || "").trim()) {
+      appendLog("[warn] Silk text is empty.");
+      toast.error("Silk text is empty. Enter text first.");
       return;
     }
-    return runAction("Apply logo", async () => {
-      let mode = logo.mode;
-      let bmpPath = logo.bmpPath;
+    toast.info("Switch to Allegro to place silk.", {
+      description:
+        silk.placeMode === "pick"
+          ? "Left-click on Allegro canvas to place the silk."
+          : "Silk will be placed automatically at the configured XY coordinates."
+    });
+
+    const result = await runAction("Place Silk", async () => {
+      let mode = silk.mode;
+      let bmpPath = silk.bmpPath;
       let cleanupBmp = false;
 
-      if (logo.mode === "text") {
+      if (silk.mode === "text") {
         const bytes = buildMonochromeBmpFromText({
-          text: logo.text,
-          font: logo.font,
-          style: logo.style,
-          sizeMm: logo.picSizeMm
+          text: silk.text,
+          font: silk.font,
+          style: silk.style,
+          sizeMm: silk.picSizeMm
         });
-        const saved = await window.boomskillApi.saveTempBmp({ bytes });
+        const saved = await window.boomskillApi.saveTempSilkBmp({ bytes });
         bmpPath = saved.path;
         mode = "bmp";
         cleanupBmp = true;
-        appendLog(`[logo] Generated temp BMP in renderer: ${bmpPath}`);
+        appendLog(`[silk] Generated temp BMP in renderer: ${bmpPath}`);
       }
 
-      await window.boomskillApi.runLogo({
+      await window.boomskillApi.placeSilk({
         mode,
         bmpPath,
         cleanupBmp,
-        text: logo.text,
-        font: logo.font,
-        style: logo.style,
-        layerClass: logo.layerClass,
-        layerSubclass: logo.layerSubclass,
-        picSizeMm: logo.picSizeMm,
-        placeMode: logo.placeMode,
-        xMm: logo.xMm,
-        yMm: logo.yMm,
-        neg: logo.neg
+        text: silk.text,
+        font: silk.font,
+        style: silk.style,
+        layerClass: silk.layerClass,
+        layerSubclass: silk.layerSubclass,
+        picSizeMm: silk.picSizeMm,
+        placeMode: silk.placeMode,
+        xMm: silk.xMm,
+        yMm: silk.yMm,
+        neg: silk.neg
       });
+    });
+
+    if (result && result.ok) {
+      toast.success("Silk placed successfully.");
+      return;
+    }
+
+    if (result && result.error && result.error.code === "SILK_PLACE_CANCELLED") {
+      toast.warning("Silk placement was cancelled.");
+      return;
+    }
+
+    toast.error("Silk placement failed.", {
+      description:
+        result && result.error && result.error.message
+          ? result.error.message
+          : "Check Allegro state and logs, then retry."
     });
   }
 
@@ -488,6 +580,7 @@ export default function App() {
       try {
         await loadSettings();
         await loadWindowState();
+        await loadSystemFontFamilies();
       } catch (error) {
         const resolved = resolveError(error, "BOOTSTRAP_ERROR");
         setLastError(resolved);
@@ -556,15 +649,15 @@ export default function App() {
           <AppContent
             currentView={currentView}
             setCurrentView={setCurrentView}
-            logo={logo}
-            setLogo={setLogo}
+            silk={silk}
+            setSilk={setSilk}
             busy={busy}
             pickBmp={pickBmp}
             bmpPreviewSrc={bmpPreviewSrc}
             bmpPreviewHint={bmpPreviewHint}
             bmpPreviewError={bmpPreviewError}
             setBmpPreviewError={setBmpPreviewError}
-            runLogoApply={runLogoApply}
+            runPlaceSilk={runPlaceSilk}
             toFiniteNumber={toFiniteNumber}
             form={form}
             setForm={setForm}
@@ -588,7 +681,7 @@ export default function App() {
             diagnostics={diagnostics}
             logs={logs}
             clearLogs={clearLogs}
-            fontStyleOptions={FONT_STYLE_OPTIONS}
+            fontFamilyOptions={fontFamilyOptions}
             layerClassOptions={LAYER_CLASS_OPTIONS}
             layerSubclassOptions={LAYER_SUBCLASS_OPTIONS}
           />

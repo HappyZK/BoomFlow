@@ -1,4 +1,14 @@
-import { AlertTriangle, FolderOpen, House, Image as ImageIcon, Settings, Terminal } from "lucide-react";
+import {
+  AlertTriangle,
+  Bold,
+  FolderOpen,
+  House,
+  Image as ImageIcon,
+  Italic,
+  Settings,
+  Terminal,
+  Underline
+} from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -26,19 +36,20 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 export function AppContent({
   currentView,
   setCurrentView,
-  logo,
-  setLogo,
+  silk,
+  setSilk,
   busy,
   pickBmp,
   bmpPreviewSrc,
   bmpPreviewHint,
   bmpPreviewError,
   setBmpPreviewError,
-  runLogoApply,
+  runPlaceSilk,
   toFiniteNumber,
   form,
   setForm,
@@ -62,13 +73,50 @@ export function AppContent({
   diagnostics,
   logs,
   clearLogs,
-  fontStyleOptions,
+  fontFamilyOptions,
   layerClassOptions,
   layerSubclassOptions
 }) {
+  const STYLE_TOGGLE_ORDER = ["bold", "italic", "underline"];
+
+  const parseFontStyleToggles = (styleValue) => {
+    const tokens = String(styleValue || "")
+      .toLowerCase()
+      .split(/[,\s|]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return STYLE_TOGGLE_ORDER.filter((token) => tokens.includes(token));
+  };
+
+  const formatFontStyleFromToggles = (values) => {
+    const labels = {
+      bold: "Bold",
+      italic: "Italic",
+      underline: "Underline"
+    };
+    const normalized = STYLE_TOGGLE_ORDER.filter((token) => Array.isArray(values) && values.includes(token));
+    if (!normalized.length) {
+      return "Regular";
+    }
+    return normalized.map((token) => labels[token]).join(", ");
+  };
+
+  const resolveFontFamilyStyle = (fontName) => {
+    const safe = String(fontName || "")
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"');
+    return safe ? `"${safe}", "Segoe UI", sans-serif` : '"Segoe UI", sans-serif';
+  };
+
+  const availableFontFamilyOptions =
+    silk.font && !fontFamilyOptions.includes(silk.font)
+      ? [silk.font, ...fontFamilyOptions]
+      : fontFamilyOptions;
+  const styleToggleValues = parseFontStyleToggles(silk.style);
+
   return (
     <Tabs value={currentView} onValueChange={setCurrentView} className="space-y-4">
-      <TabsList>
+      <TabsList className="w-full">
         <TabsTrigger value="home">
           <House />
           Home
@@ -80,82 +128,128 @@ export function AppContent({
       </TabsList>
 
       <TabsContent value="home" className="space-y-4">
-        <FieldGroup className="rounded-xl border p-4">
+        <FieldGroup className="rounded-xl border p-6">
           <FieldSet>
             <FieldLegend variant="label" className="flex items-center gap-2">
               <ImageIcon className="h-4 w-4" />
-              Logo Input
+              Silk Import Tool
             </FieldLegend>
             <FieldDescription>Text to BMP or direct BMP import.</FieldDescription>
 
             <Tabs
-              value={logo.mode}
-              onValueChange={(value) => setLogo((previous) => ({ ...previous, mode: value }))}
+              value={silk.mode}
+              onValueChange={(value) => setSilk((previous) => ({ ...previous, mode: value }))}
             >
               <TabsList className="w-full">
                 <TabsTrigger value="text">Text</TabsTrigger>
                 <TabsTrigger value="bmp">BMP</TabsTrigger>
               </TabsList>
+              <Field className="mt-4 rounded-md border p-3">
+                <FieldLabel>BMP Preview</FieldLabel>
+                {bmpPreviewSrc ? (
+                  <div className="rounded-md border p-2">
+                    <img
+                      src={bmpPreviewSrc}
+                      alt="Silk preview"
+                      className="max-h-44 max-w-full"
+                      onLoad={() => setBmpPreviewError("")}
+                      onError={() =>
+                        setBmpPreviewError("Cannot preview BMP. Check file path/format and retry.")
+                      }
+                    />
+                  </div>
+                ) : (
+                  <FieldDescription>{bmpPreviewHint}</FieldDescription>
+                )}
+                {bmpPreviewError ? (
+                  <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
+                ) : null}
+              </Field>
               <TabsContent value="text" className="space-y-4">
                 <FieldGroup className="gap-4">
                   <Field>
-                    <FieldLabel htmlFor="logoText">Logo text</FieldLabel>
+                    <FieldLabel htmlFor="silkText">Silk text</FieldLabel>
                     <Input
-                      id="logoText"
-                      value={logo.text}
+                      id="silkText"
+                      value={silk.text}
                       onChange={(event) =>
-                        setLogo((previous) => ({ ...previous, text: event.target.value }))
+                        setSilk((previous) => ({ ...previous, text: event.target.value }))
                       }
-                      placeholder="Enter logo text..."
+                      placeholder="Enter silk text..."
                       disabled={busy}
                     />
                   </Field>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field>
-                      <FieldLabel htmlFor="logoFont">Font</FieldLabel>
-                      <Input
-                        id="logoFont"
-                        value={logo.font}
-                        onChange={(event) =>
-                          setLogo((previous) => ({ ...previous, font: event.target.value }))
-                        }
+                  <div className="flex w-full min-w-0 flex-nowrap items-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Field className="w-auto min-w-0">
+                        <FieldLabel htmlFor="silkFont">Font</FieldLabel>
+                        <Select
+                          value={silk.font}
+                          onValueChange={(value) =>
+                            setSilk((previous) => ({ ...previous, font: value }))
+                          }
+                          disabled={busy}
+                        >
+                          <SelectTrigger
+                            id="silkFont"
+                            className="w-full min-w-0"
+                            style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
+                          >
+                            <SelectValue placeholder="Select font" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {availableFontFamilyOptions.map((option) => (
+                              <SelectItem key={option} value={option} className="py-2">
+                                <span
+                                  className="block truncate"
+                                  style={{ fontFamily: resolveFontFamilyStyle(option) }}
+                                >
+                                  {option}
+                                </span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+                    <div className="shrink-0">
+                      <ToggleGroup
+                        variant="outline"
+                        type="multiple"
                         disabled={busy}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel>Style</FieldLabel>
-                      <Select
-                        value={logo.style}
-                        onValueChange={(value) =>
-                          setLogo((previous) => ({ ...previous, style: value }))
+                        value={styleToggleValues}
+                        onValueChange={(values) =>
+                          setSilk((previous) => ({
+                            ...previous,
+                            style: formatFontStyleFromToggles(values)
+                          }))
                         }
                       >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select style" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {fontStyleOptions.map((option) => (
-                            <SelectItem key={option} value={option}>
-                              {option}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
+                        <ToggleGroupItem value="bold" aria-label="Toggle bold">
+                          <Bold className="h-4 w-4" />
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="italic" aria-label="Toggle italic">
+                          <Italic className="h-4 w-4" />
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="underline" aria-label="Toggle underline">
+                          <Underline className="h-4 w-4" />
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+                    </div>
                   </div>
                 </FieldGroup>
               </TabsContent>
               <TabsContent value="bmp" className="space-y-2">
                 <Field>
-                  <FieldLabel htmlFor="logoBmp">BMP path</FieldLabel>
+                  <FieldLabel htmlFor="silkBmp">BMP path</FieldLabel>
                   <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
                     <Input
-                      id="logoBmp"
-                      value={logo.bmpPath}
+                      id="silkBmp"
+                      value={silk.bmpPath}
                       onChange={(event) =>
-                        setLogo((previous) => ({ ...previous, bmpPath: event.target.value }))
+                        setSilk((previous) => ({ ...previous, bmpPath: event.target.value }))
                       }
-                      placeholder="E:\\logo.bmp"
+                      placeholder="E:\\silk.bmp"
                       disabled={busy}
                     />
                     <Button type="button" variant="outline" onClick={pickBmp} disabled={busy}>
@@ -171,9 +265,9 @@ export function AppContent({
               <Field>
                 <FieldLabel>Layer class</FieldLabel>
                 <Select
-                  value={logo.layerClass}
+                  value={silk.layerClass}
                   onValueChange={(value) =>
-                    setLogo((previous) => ({ ...previous, layerClass: value }))
+                    setSilk((previous) => ({ ...previous, layerClass: value }))
                   }
                 >
                   <SelectTrigger>
@@ -191,9 +285,9 @@ export function AppContent({
               <Field>
                 <FieldLabel>Layer subclass</FieldLabel>
                 <Select
-                  value={logo.layerSubclass}
+                  value={silk.layerSubclass}
                   onValueChange={(value) =>
-                    setLogo((previous) => ({ ...previous, layerSubclass: value }))
+                    setSilk((previous) => ({ ...previous, layerSubclass: value }))
                   }
                 >
                   <SelectTrigger>
@@ -212,15 +306,15 @@ export function AppContent({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="logoHeight">Height (mm)</FieldLabel>
+                <FieldLabel htmlFor="silkHeight">Height (mm)</FieldLabel>
                 <Input
-                  id="logoHeight"
+                  id="silkHeight"
                   type="number"
                   step="0.1"
                   min="0.1"
-                  value={logo.picSizeMm}
+                  value={silk.picSizeMm}
                   onChange={(event) =>
-                    setLogo((previous) => ({
+                    setSilk((previous) => ({
                       ...previous,
                       picSizeMm: toFiniteNumber(event.target.value, previous.picSizeMm)
                     }))
@@ -231,9 +325,9 @@ export function AppContent({
               <Field>
                 <FieldLabel>Place mode</FieldLabel>
                 <RadioGroup
-                  value={logo.placeMode}
+                  value={silk.placeMode}
                   onValueChange={(value) =>
-                    setLogo((previous) => ({ ...previous, placeMode: value }))
+                    setSilk((previous) => ({ ...previous, placeMode: value }))
                   }
                   className="flex items-center gap-4 rounded-md border p-3"
                 >
@@ -249,17 +343,17 @@ export function AppContent({
               </Field>
             </div>
 
-            {logo.placeMode === "xy" ? (
+            {silk.placeMode === "xy" ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel htmlFor="logoX">X (mm)</FieldLabel>
+                  <FieldLabel htmlFor="silkX">X (mm)</FieldLabel>
                   <Input
-                    id="logoX"
+                    id="silkX"
                     type="number"
                     step="0.01"
-                    value={logo.xMm}
+                    value={silk.xMm}
                     onChange={(event) =>
-                      setLogo((previous) => ({
+                      setSilk((previous) => ({
                         ...previous,
                         xMm: toFiniteNumber(event.target.value, previous.xMm)
                       }))
@@ -268,14 +362,14 @@ export function AppContent({
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="logoY">Y (mm)</FieldLabel>
+                  <FieldLabel htmlFor="silkY">Y (mm)</FieldLabel>
                   <Input
-                    id="logoY"
+                    id="silkY"
                     type="number"
                     step="0.01"
-                    value={logo.yMm}
+                    value={silk.yMm}
                     onChange={(event) =>
-                      setLogo((previous) => ({
+                      setSilk((previous) => ({
                         ...previous,
                         yMm: toFiniteNumber(event.target.value, previous.yMm)
                       }))
@@ -286,48 +380,26 @@ export function AppContent({
               </div>
             ) : (
               <FieldDescription>
-                Pick mode: place logo with left click in Allegro canvas after apply.
+                Pick mode: place silk with left click in Allegro canvas after clicking Place Silk.
               </FieldDescription>
             )}
 
             <Field orientation="horizontal" className="rounded-md border p-3">
               <Checkbox
-                id="logoNeg"
-                checked={logo.neg}
+                id="silkNeg"
+                checked={silk.neg}
                 onCheckedChange={(checked) =>
-                  setLogo((previous) => ({ ...previous, neg: Boolean(checked) }))
+                  setSilk((previous) => ({ ...previous, neg: Boolean(checked) }))
                 }
                 disabled={busy}
               />
               <FieldContent>
-                <FieldLabel htmlFor="logoNeg">Negative (mirror)</FieldLabel>
+                <FieldLabel htmlFor="silkNeg">Negative (mirror)</FieldLabel>
               </FieldContent>
             </Field>
 
-            <Field className="rounded-md border p-3">
-              <FieldLabel>BMP Preview</FieldLabel>
-              {bmpPreviewSrc ? (
-                <div className="rounded-md border p-2">
-                  <img
-                    src={bmpPreviewSrc}
-                    alt="Logo preview"
-                    className="max-h-44 max-w-full"
-                    onLoad={() => setBmpPreviewError("")}
-                    onError={() =>
-                      setBmpPreviewError("Cannot preview BMP. Check file path/format and retry.")
-                    }
-                  />
-                </div>
-              ) : (
-                <FieldDescription>{bmpPreviewHint}</FieldDescription>
-              )}
-              {bmpPreviewError ? (
-                <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
-              ) : null}
-            </Field>
-
-            <Button type="button" onClick={runLogoApply} disabled={busy}>
-              Apply Logo
+            <Button type="button" onClick={runPlaceSilk} disabled={busy}>
+              Place Silk
             </Button>
           </FieldSet>
         </FieldGroup>

@@ -146,7 +146,7 @@ html.theme-transitioning *,
 html.theme-transitioning *::before,
 html.theme-transitioning *::after {
   transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, box-shadow;
-  transition-duration: 260ms;
+  transition-duration: 100ms;
   transition-timing-function: linear;
   transition-delay: 0ms;
 }
