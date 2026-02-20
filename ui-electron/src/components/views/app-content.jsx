@@ -7,6 +7,8 @@ import {
   House,
   Image as ImageIcon,
   Italic,
+  Minus,
+  Plus,
   Settings,
   Terminal,
   Underline
@@ -14,6 +16,7 @@ import {
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
@@ -80,6 +83,8 @@ export function AppContent({
   layerSubclassOptions
 }) {
   const STYLE_TOGGLE_ORDER = ["bold", "italic", "underline"];
+  const HEIGHT_STEP_MM = 0.1;
+  const HEIGHT_MIN_MM = 0.1;
   const FONT_ITEM_HEIGHT_PX = 40;
   const FONT_VIEWPORT_HEIGHT_PX = 280;
   const FONT_VIRTUAL_OVERSCAN = 8;
@@ -160,6 +165,34 @@ export function AppContent({
     setFontViewportScrollTop(event.currentTarget.scrollTop);
   }, []);
 
+  const setSilkHeight = useCallback(
+    (nextValue) => {
+      setSilk((previous) => {
+        const parsed = toFiniteNumber(nextValue, previous.picSizeMm);
+        const clamped = Math.max(HEIGHT_MIN_MM, parsed);
+        return {
+          ...previous,
+          picSizeMm: Number(clamped.toFixed(1))
+        };
+      });
+    },
+    [setSilk, toFiniteNumber]
+  );
+
+  const stepSilkHeight = useCallback(
+    (direction) => {
+      setSilk((previous) => {
+        const base = toFiniteNumber(previous.picSizeMm, HEIGHT_MIN_MM);
+        const stepped = Math.max(HEIGHT_MIN_MM, base + HEIGHT_STEP_MM * direction);
+        return {
+          ...previous,
+          picSizeMm: Number(stepped.toFixed(1))
+        };
+      });
+    },
+    [setSilk, toFiniteNumber]
+  );
+
   useEffect(() => {
     let timeoutId = null;
     let idleId = null;
@@ -234,7 +267,7 @@ export function AppContent({
 
       <TabsContent value="home" className="space-y-4">
         <FieldGroup className="rounded-xl border p-6">
-          <FieldSet>
+          <FieldSet className="gap-3">
             <FieldLegend variant="label" className="flex items-center gap-2">
               <ImageIcon className="h-4 w-4" />
               Silk Import Tool
@@ -257,6 +290,7 @@ export function AppContent({
                       src={bmpPreviewSrc}
                       alt="Silk preview"
                       className="max-h-44 max-w-full"
+                      style={{ filter: silk.neg ? "invert(1)" : "none" }}
                       onLoad={() => setBmpPreviewError("")}
                       onError={() =>
                         setBmpPreviewError("Cannot preview BMP. Check file path/format and retry.")
@@ -270,8 +304,8 @@ export function AppContent({
                   <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
                 ) : null}
               </Field>
-              <TabsContent value="text" className="space-y-4">
-                <FieldGroup className="gap-4">
+              <TabsContent value="text" className="space-y-3">
+                <FieldGroup className="gap-3">
                   <Field>
                     <FieldLabel htmlFor="silkText">Silk text</FieldLabel>
                     <Input
@@ -420,7 +454,61 @@ export function AppContent({
               </TabsContent>
             </Tabs>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+              <Field className="min-w-0">
+                <FieldLabel htmlFor="silkHeight">Height (mm)</FieldLabel>
+                <ButtonGroup className="w-full">
+                  <Input
+                    id="silkHeight"
+                    type="number"
+                    step={HEIGHT_STEP_MM}
+                    min={HEIGHT_MIN_MM}
+                    value={silk.picSizeMm}
+                    onChange={(event) => setSilkHeight(event.target.value)}
+                    disabled={busy}
+                    className="[appearance:textfield] [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Decrease height"
+                    onClick={() => stepSilkHeight(-1)}
+                    disabled={busy || toFiniteNumber(silk.picSizeMm, HEIGHT_MIN_MM) <= HEIGHT_MIN_MM}
+                  >
+                    <Minus className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Increase height"
+                    onClick={() => stepSilkHeight(1)}
+                    disabled={busy}
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </ButtonGroup>
+              </Field>
+
+              <Label
+                htmlFor="silkNeg"
+                className="hover:bg-accent/50 flex h-9 items-center gap-3 rounded-md border px-3 whitespace-nowrap has-[[aria-checked=true]]:border-blue-600 has-[[aria-checked=true]]:bg-blue-50 dark:has-[[aria-checked=true]]:border-blue-900 dark:has-[[aria-checked=true]]:bg-blue-950"
+              >
+                <Checkbox
+                  id="silkNeg"
+                  checked={silk.neg}
+                  onCheckedChange={(checked) =>
+                    setSilk((previous) => ({ ...previous, neg: Boolean(checked) }))
+                  }
+                  disabled={busy}
+                  className="data-[state=checked]:border-blue-600 data-[state=checked]:bg-blue-600 data-[state=checked]:text-white dark:data-[state=checked]:border-blue-700 dark:data-[state=checked]:bg-blue-700"
+                />
+                <span className="text-sm leading-none font-medium">Negative</span>
+              </Label>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Layer class</FieldLabel>
                 <Select
@@ -463,47 +551,28 @@ export function AppContent({
               </Field>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="silkHeight">Height (mm)</FieldLabel>
-                <Input
-                  id="silkHeight"
-                  type="number"
-                  step="0.1"
-                  min="0.1"
-                  value={silk.picSizeMm}
-                  onChange={(event) =>
-                    setSilk((previous) => ({
-                      ...previous,
-                      picSizeMm: toFiniteNumber(event.target.value, previous.picSizeMm)
-                    }))
-                  }
-                  disabled={busy}
-                />
-              </Field>
-              <Field>
-                <FieldLabel>Place mode</FieldLabel>
-                <RadioGroup
-                  value={silk.placeMode}
-                  onValueChange={(value) =>
-                    setSilk((previous) => ({ ...previous, placeMode: value }))
-                  }
-                  className="flex items-center gap-4 rounded-md border p-3"
-                >
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="pick" id="place-pick" />
-                    <Label htmlFor="place-pick">Pick</Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="xy" id="place-xy" />
-                    <Label htmlFor="place-xy">XY</Label>
-                  </div>
-                </RadioGroup>
-              </Field>
-            </div>
+            <Field>
+              <FieldLabel>Place mode</FieldLabel>
+              <RadioGroup
+                value={silk.placeMode}
+                onValueChange={(value) =>
+                  setSilk((previous) => ({ ...previous, placeMode: value }))
+                }
+                className="flex items-center gap-4 rounded-md border p-3"
+              >
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="pick" id="place-pick" />
+                  <Label htmlFor="place-pick">Pick</Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="xy" id="place-xy" />
+                  <Label htmlFor="place-xy">XY</Label>
+                </div>
+              </RadioGroup>
+            </Field>
 
             {silk.placeMode === "xy" ? (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="silkX">X (mm)</FieldLabel>
                   <Input
@@ -537,25 +606,7 @@ export function AppContent({
                   />
                 </Field>
               </div>
-            ) : (
-              <FieldDescription>
-                Pick mode: place silk with left click in Allegro canvas after clicking Place Silk.
-              </FieldDescription>
-            )}
-
-            <Field orientation="horizontal" className="rounded-md border p-3">
-              <Checkbox
-                id="silkNeg"
-                checked={silk.neg}
-                onCheckedChange={(checked) =>
-                  setSilk((previous) => ({ ...previous, neg: Boolean(checked) }))
-                }
-                disabled={busy}
-              />
-              <FieldContent>
-                <FieldLabel htmlFor="silkNeg">Negative (mirror)</FieldLabel>
-              </FieldContent>
-            </Field>
+            ) : null}
 
             <Button type="button" onClick={runPlaceSilk} disabled={busy}>
               Place Silk
