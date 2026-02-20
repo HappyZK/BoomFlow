@@ -270,7 +270,7 @@ export function AppContent({
                   <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
                 ) : null}
               </Field>
-              <TabsContent value="text" >
+              <TabsContent value="text" className="space-y-4">
                 <FieldGroup className="gap-4">
                   <Field>
                     <FieldLabel htmlFor="silkText">Silk text</FieldLabel>
