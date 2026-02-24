@@ -18,6 +18,9 @@
     "productName": "BoomSkill Desktop",
     "compression": "store",
     "npmRebuild": false,
+    "electronDownload": {
+      "mirror": "https://npmmirror.com/mirrors/electron/"
+    },
     "directories": {
       "output": "dist-electron"
     },

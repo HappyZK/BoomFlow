@@ -31,6 +31,7 @@ npm run build:dir
 Build optimization in this branch:
 - Electron packaging uses `compression=store` (faster build, larger output file).
 - `npmRebuild=false` to skip unnecessary dependency rebuild during packaging.
+- Electron binaries download from `https://npmmirror.com/mirrors/electron/` (avoids GitHub timeout issues in restricted networks).
 
 ## Actions in UI
 
