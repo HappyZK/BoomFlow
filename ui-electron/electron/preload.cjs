@@ -13,6 +13,7 @@ async function invokeChecked(channel, ...args) {
 contextBridge.exposeInMainWorld("boomskillApi", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settingsPatch) => ipcRenderer.invoke("settings:save", settingsPatch),
+  autoDetectAllegro: (payload) => invokeChecked("settings:auto-detect-allegro", payload || {}),
   getSystemFontFamilies: () => invokeChecked("system:get-font-families"),
   pickExecutable: () => ipcRenderer.invoke("dialog:pick-file"),
   pickBmp: () => ipcRenderer.invoke("dialog:pick-bmp"),

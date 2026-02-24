@@ -100,6 +100,294 @@ function toFiniteNumber(value, fallback = 0) {
   return Number.isFinite(next) ? next : fallback;
 }
 
+function normalizeWindowsPath(inputPath) {
+  const raw = String(inputPath || "").trim();
+  if (!raw) {
+    return "";
+  }
+  try {
+    return path.normalize(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function tryReadDirectoryNames(baseDir) {
+  try {
+    return fs
+      .readdirSync(baseDir, { withFileTypes: true })
+      .filter((entry) => entry && entry.isDirectory && entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+function toVersionScoreFromPath(targetPath) {
+  const normalized = String(targetPath || "");
+  const match = normalized.match(/SPB[_-]?(\d+)(?:\.(\d+))?/i);
+  if (!match) {
+    return 0;
+  }
+  const major = toFiniteNumber(match[1], 0);
+  const minor = toFiniteNumber(match[2], 0);
+  return major * 100 + minor;
+}
+
+function compareCandidatePaths(leftPath, rightPath) {
+  const left = normalizeWindowsPath(leftPath);
+  const right = normalizeWindowsPath(rightPath);
+  const scoreDiff = toVersionScoreFromPath(right) - toVersionScoreFromPath(left);
+  if (scoreDiff !== 0) {
+    return scoreDiff;
+  }
+  return left.localeCompare(right);
+}
+
+function toSkillValueLiteral(value) {
+  if (value === null || value === undefined) {
+    return "nil";
+  }
+  if (typeof value === "boolean") {
+    return value ? "t" : "nil";
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      return "nil";
+    }
+    return `${value}`;
+  }
+  if (typeof value === "string") {
+    return toSkillLiteral(value);
+  }
+  if (Array.isArray(value)) {
+    if (!value.length) {
+      return "nil";
+    }
+    const items = value.map((item) => toSkillValueLiteral(item)).join(" ");
+    return `list(${items})`;
+  }
+  return toSkillLiteral(JSON.stringify(value));
+}
+
+function buildSkillCallExpression(commandName, params = []) {
+  const normalizedName = String(commandName || "").trim();
+  if (!normalizedName) {
+    return "";
+  }
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(normalizedName)) {
+    return "";
+  }
+  const normalizedParams = Array.isArray(params) ? params : [];
+  if (!normalizedParams.length) {
+    return `${normalizedName}()`;
+  }
+  const args = normalizedParams.map((item) => toSkillValueLiteral(item)).join(" ");
+  return `${normalizedName}(${args})`;
+}
+
+async function runPowershellScript(scriptText, { timeoutMs = 8000 } = {}) {
+  if (process.platform !== "win32") {
+    return "";
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdout = "";
+    let child = null;
+
+    const finish = (resultText) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(String(resultText || ""));
+    };
+
+    try {
+      child = spawn(
+        "powershell",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", scriptText],
+        { windowsHide: true }
+      );
+    } catch {
+      finish("");
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+      finish("");
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+      if (stdout.length > 1048576) {
+        stdout = stdout.slice(-1048576);
+      }
+    });
+
+    child.on("error", () => {
+      clearTimeout(timer);
+      finish("");
+    });
+
+    child.on("close", () => {
+      clearTimeout(timer);
+      finish(stdout.trim());
+    });
+  });
+}
+
+async function queryCadenceInstallRoots({ timeoutMs = 8000 } = {}) {
+  if (process.platform !== "win32") {
+    return [];
+  }
+  const psScript = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+    "$OutputEncoding = [Console]::OutputEncoding",
+    "$roots = @()",
+    '$uninstallRoots = @("HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*", "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*", "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*")',
+    "foreach ($path in $uninstallRoots) {",
+    "  Get-ItemProperty -Path $path | ForEach-Object {",
+    "    $displayName = [string]$_.DisplayName",
+    '    if ($displayName -match "Cadence|OrCAD|Allegro|SPB") {',
+    "      $installLocation = [string]$_.InstallLocation",
+    "      if ($installLocation) { $roots += $installLocation }",
+    "      $displayIcon = [string]$_.DisplayIcon",
+    "      if ($displayIcon) {",
+    "        $iconDir = Split-Path -Path $displayIcon -Parent",
+    "        if ($iconDir) { $roots += $iconDir }",
+    "      }",
+    "    }",
+    "  }",
+    "}",
+    '$cadenceRoots = @("HKLM:\\SOFTWARE\\Cadence Design Systems", "HKLM:\\SOFTWARE\\WOW6432Node\\Cadence Design Systems")',
+    "foreach ($cadenceRoot in $cadenceRoots) {",
+    "  if (Test-Path $cadenceRoot) {",
+    "    Get-ChildItem -Path $cadenceRoot | ForEach-Object {",
+    "      $entry = Get-ItemProperty -Path $_.PSPath",
+    '      foreach ($propName in @("ROOT", "Root", "InstallPath", "InstallLocation", "Path", "CDSROOT")) {',
+    "        $value = [string]$entry.$propName",
+    "        if ($value) { $roots += $value }",
+    "      }",
+    "    }",
+    "  }",
+    "}",
+    "$roots = $roots | Where-Object { $_ -and $_.Trim() -ne '' } | ForEach-Object { $_.Trim('\" ') } | Sort-Object -Unique",
+    "$json = $roots | ConvertTo-Json -Compress",
+    "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))"
+  ].join("\n");
+
+  const encoded = await runPowershellScript(psScript, { timeoutMs });
+  if (!encoded) {
+    return [];
+  }
+  try {
+    const jsonText = Buffer.from(encoded, "base64").toString("utf8");
+    const parsed = JSON.parse(jsonText.replace(/^\uFEFF/, ""));
+    const values = Array.isArray(parsed) ? parsed : [parsed];
+    return Array.from(
+      new Set(
+        values
+          .map((item) => normalizeWindowsPath(item))
+          .filter(Boolean)
+      )
+    );
+  } catch {
+    return [];
+  }
+}
+
+function collectCommonCadenceRoots() {
+  const roots = new Set();
+  if (process.platform !== "win32") {
+    return [];
+  }
+  for (const drive of ["C", "D", "E", "F", "G", "H"]) {
+    roots.add(`${drive}:\\Cadence`);
+    roots.add(`${drive}:\\Cadence\\SPB_17.2`);
+    roots.add(`${drive}:\\Cadence\\SPB_17.4`);
+    roots.add(`${drive}:\\Cadence\\SPB_24.1`);
+  }
+  return Array.from(roots).filter((item) => isExistingDirectory(item));
+}
+
+function addAllegroExeCandidatesFromRoot(rootPath, targetSet) {
+  const normalizedRoot = normalizeWindowsPath(rootPath);
+  if (!normalizedRoot) {
+    return;
+  }
+
+  const addExecutablePath = (candidatePath) => {
+    const normalized = normalizeWindowsPath(candidatePath);
+    if (!normalized) {
+      return;
+    }
+    if (path.basename(normalized).toLowerCase() !== "allegro.exe") {
+      return;
+    }
+    if (isExistingFile(normalized)) {
+      targetSet.add(normalized);
+    }
+  };
+
+  if (isExistingFile(normalizedRoot)) {
+    addExecutablePath(normalizedRoot);
+    return;
+  }
+
+  if (!isExistingDirectory(normalizedRoot)) {
+    return;
+  }
+
+  addExecutablePath(path.join(normalizedRoot, "allegro.exe"));
+  addExecutablePath(path.join(normalizedRoot, "tools", "bin", "allegro.exe"));
+
+  for (const childName of tryReadDirectoryNames(normalizedRoot)) {
+    if (/^SPB[_-]?\d+/i.test(childName)) {
+      addExecutablePath(path.join(normalizedRoot, childName, "tools", "bin", "allegro.exe"));
+    }
+  }
+}
+
+async function discoverAllegroExecutables({ preferredPath = "", timeoutMs = 9000 } = {}) {
+  const candidateRoots = new Set();
+  const candidates = new Set();
+  const preferred = normalizeWindowsPath(preferredPath);
+
+  if (preferred) {
+    if (isExistingFile(preferred)) {
+      candidates.add(preferred);
+    }
+    candidateRoots.add(preferred);
+    candidateRoots.add(path.dirname(preferred));
+  }
+
+  for (const root of collectCommonCadenceRoots()) {
+    candidateRoots.add(root);
+  }
+
+  const registryRoots = await queryCadenceInstallRoots({ timeoutMs });
+  for (const root of registryRoots) {
+    candidateRoots.add(root);
+  }
+
+  for (const root of candidateRoots) {
+    addAllegroExeCandidatesFromRoot(root, candidates);
+  }
+
+  const orderedCandidates = Array.from(candidates).sort(compareCandidatePaths);
+  const bestPath = orderedCandidates.length ? orderedCandidates[0] : "";
+  return {
+    found: Boolean(bestPath),
+    path: bestPath,
+    candidates: orderedCandidates
+  };
+}
+
 function getBridgeDir() {
   return path.join(os.tmpdir(), "boomskill_bridge");
 }
@@ -526,7 +814,13 @@ async function executeSkillRequest(payload = {}) {
   const executionMode = normalizeExecutionMode(payload.executionMode);
   const target = String(payload.target || "command").trim().toLowerCase();
   const loadMain = payload.loadMain !== false;
-  const bridgeTimeoutMs = Math.max(1000, toFiniteNumber(payload.bridgeTimeoutMs, 45000));
+  const timeoutMs = Math.max(
+    1000,
+    toFiniteNumber(
+      payload.timeoutMs !== undefined ? payload.timeoutMs : payload.bridgeTimeoutMs,
+      45000
+    )
+  );
   const spawnCwd =
     String(payload.cwd || "").trim() || settings.designWorkingDir || getBoomSkillRoot();
   const ilPath = toSkillPath(getBoomSkillMainPath());
@@ -538,11 +832,26 @@ async function executeSkillRequest(payload = {}) {
   try {
     if (target === "command") {
       const command = String(payload.command || "").trim();
+      const normalizedCommand = command.replace(/^skill\s+/i, "").trim();
+      const params = Array.isArray(payload.params) ? payload.params : [];
       if (!command) {
         throw appError("EMPTY_COMMAND", "Command is empty.");
       }
-      spawnLine = `skill ${command}`;
-      bridgeExpr = toBridgeExpressionFromCommand(command);
+      const builtExpr = buildSkillCallExpression(normalizedCommand, params);
+      if (builtExpr) {
+        spawnLine = `skill ${builtExpr}`;
+        bridgeExpr = builtExpr;
+      } else {
+        if (params.length) {
+          throw appError(
+            "COMMAND_PARAMS_INVALID",
+            "Command with parameters must be a function name like foo_bar.",
+            `Received command: ${command}`
+          );
+        }
+        spawnLine = `skill ${command}`;
+        bridgeExpr = toBridgeExpressionFromCommand(command);
+      }
     } else if (target === "expression") {
       const expression = String(payload.expression || "").trim();
       if (!expression) {
@@ -601,7 +910,7 @@ async function executeSkillRequest(payload = {}) {
       if (sessionState.bridgeReady) {
         if (bridgeExpr) {
           sendLog(`[bridge-api] Execute ${target} in current Allegro session.`);
-          const result = await runViaBridge(bridgeExpr, { timeoutMs: bridgeTimeoutMs });
+          const result = await runViaBridge(bridgeExpr, { timeoutMs });
           return { ...result, target };
         }
         if (executionMode === "bridge") {
@@ -698,6 +1007,10 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
 
   const allegroExtensionOk = allegroExe.toLowerCase().endsWith(".exe");
   const allegroFileOk = isExistingFile(allegroExe);
+  const autoDetectedAllegro =
+    allegroExtensionOk && allegroFileOk
+      ? null
+      : await discoverAllegroExecutables({ preferredPath: allegroExe, timeoutMs: 7000 });
   checks.push({
     key: "allegroExe",
     ok: allegroExtensionOk && allegroFileOk,
@@ -705,9 +1018,13 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
       ? allegroExtensionOk
         ? allegroFileOk
           ? `Allegro executable found: ${allegroExe}`
-          : `Allegro executable does not exist: ${allegroExe}`
+          : autoDetectedAllegro && autoDetectedAllegro.found
+            ? `Allegro executable does not exist: ${allegroExe} (suggested: ${autoDetectedAllegro.path})`
+            : `Allegro executable does not exist: ${allegroExe}`
         : `Allegro path must end with .exe: ${allegroExe}`
-      : "Allegro executable path is empty."
+      : autoDetectedAllegro && autoDetectedAllegro.found
+        ? `Allegro executable path is empty. Suggested: ${autoDetectedAllegro.path}`
+        : "Allegro executable path is empty."
   });
 
   checks.push({
@@ -970,6 +1287,25 @@ ipcMain.handle("settings:save", async (_event, patch) => {
   };
   return writeSettings(merged);
 });
+
+ipcMain.handle(
+  "settings:auto-detect-allegro",
+  invokeResult(async (_event, payload = {}) => {
+    const settings = readSettings();
+    const preferredPath =
+      String(payload.preferredPath || "").trim() || String(settings.allegroExe || "").trim();
+    const result = await discoverAllegroExecutables({
+      preferredPath,
+      timeoutMs: Math.max(1000, toFiniteNumber(payload.timeoutMs, 9000))
+    });
+    if (result.found) {
+      sendLog(`[detect] Allegro executable detected: ${result.path}`);
+    } else {
+      sendLog("[detect] Allegro executable not found by auto-detection.");
+    }
+    return result;
+  }, "AUTO_DETECT_ALLEGRO_FAILED")
+);
 
 ipcMain.handle(
   "system:get-font-families",

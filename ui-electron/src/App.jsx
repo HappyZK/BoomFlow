@@ -232,6 +232,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState([]);
   const [skillCommand, setSkillCommand] = useState("boomskill_calculator_main");
+  const [skillCommandParams, setSkillCommandParams] = useState("[]");
+  const [skillTimeoutMs, setSkillTimeoutMs] = useState(45000);
   const [skillRunnerMode, setSkillRunnerMode] = useState("command");
   const [skillExecMode, setSkillExecMode] = useState("auto");
   const [skillScript, setSkillScript] = useState("printf(\"Hello from bridge script.\\n\")");
@@ -328,6 +330,7 @@ export default function App() {
       allegroExe: settings.allegroExe || "",
       designWorkingDir: settings.designWorkingDir || ""
     });
+    return settings;
   }
 
   async function loadWindowState() {
@@ -391,6 +394,40 @@ export default function App() {
     const selected = await window.boomskillApi.pickFolder();
     if (selected) {
       setForm((previous) => ({ ...previous, designWorkingDir: selected }));
+    }
+  }
+
+  async function autoDetectAllegro({
+    silent = false,
+    persist = true,
+    preferredPath = ""
+  } = {}) {
+    try {
+      const result = await window.boomskillApi.autoDetectAllegro({
+        preferredPath: String(preferredPath || form.allegroExe || "").trim(),
+        timeoutMs: 9000
+      });
+      if (result && result.found && result.path) {
+        setForm((previous) => ({ ...previous, allegroExe: result.path }));
+        if (persist) {
+          await window.boomskillApi.saveSettings({ allegroExe: result.path });
+        }
+        if (!silent) {
+          appendLog(`[detect] Allegro executable detected: ${result.path}`);
+        }
+      } else if (!silent) {
+        appendLog("[detect] No Allegro executable detected automatically.");
+      }
+      return result;
+    } catch (error) {
+      const resolved = resolveError(error, "AUTO_DETECT_ALLEGRO_ERROR");
+      if (!silent) {
+        appendLog(`[error][${resolved.code}] ${resolved.message}`);
+        if (resolved.detail) {
+          appendLog(`[error-detail] ${resolved.detail}`);
+        }
+      }
+      return null;
     }
   }
 
@@ -470,13 +507,29 @@ export default function App() {
       appendLog("[warn] Skill command is empty.");
       return;
     }
-    return runAction("Run skill", () =>
-      window.boomskillApi.bridgeExec({
+    return runAction("Run skill", () => {
+      const rawParams = String(skillCommandParams || "").trim();
+      let params = [];
+      if (rawParams) {
+        let parsed;
+        try {
+          parsed = JSON.parse(rawParams);
+        } catch {
+          throw new Error("Command params must be a valid JSON array.");
+        }
+        if (!Array.isArray(parsed)) {
+          throw new Error("Command params must be a JSON array.");
+        }
+        params = parsed;
+      }
+      return window.boomskillApi.bridgeExec({
         target: "command",
         command,
+        params,
+        timeoutMs: Math.max(1000, toFiniteNumber(skillTimeoutMs, 45000)),
         executionMode: skillExecMode
-      })
-    );
+      });
+    });
   }
 
   function runSkillScript() {
@@ -489,6 +542,7 @@ export default function App() {
       window.boomskillApi.bridgeExec({
         target: "script",
         script,
+        timeoutMs: Math.max(1000, toFiniteNumber(skillTimeoutMs, 45000)),
         executionMode: skillExecMode
       })
     );
@@ -579,9 +633,16 @@ export default function App() {
 
     async function bootstrap() {
       try {
-        await loadSettings();
+        const settings = await loadSettings();
         await loadWindowState();
         await loadSystemFontFamilies();
+        if (!String(settings && settings.allegroExe ? settings.allegroExe : "").trim()) {
+          await autoDetectAllegro({
+            silent: false,
+            persist: true,
+            preferredPath: ""
+          });
+        }
       } catch (error) {
         const resolved = resolveError(error, "BOOTSTRAP_ERROR");
         setLastError(resolved);
@@ -680,6 +741,7 @@ export default function App() {
             form={form}
             setForm={setForm}
             pickExecutable={pickExecutable}
+            autoDetectAllegro={autoDetectAllegro}
             pickFolder={pickFolder}
             saveSettings={saveSettings}
             runDiagnose={runDiagnose}
@@ -687,6 +749,10 @@ export default function App() {
             runLoad={runLoad}
             skillCommand={skillCommand}
             setSkillCommand={setSkillCommand}
+            skillCommandParams={skillCommandParams}
+            setSkillCommandParams={setSkillCommandParams}
+            skillTimeoutMs={skillTimeoutMs}
+            setSkillTimeoutMs={setSkillTimeoutMs}
             skillRunnerMode={skillRunnerMode}
             setSkillRunnerMode={setSkillRunnerMode}
             skillExecMode={skillExecMode}

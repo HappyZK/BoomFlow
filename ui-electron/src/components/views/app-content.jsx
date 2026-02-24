@@ -145,6 +145,7 @@ export function AppContent({
   form,
   setForm,
   pickExecutable,
+  autoDetectAllegro,
   pickFolder,
   saveSettings,
   runDiagnose,
@@ -152,6 +153,10 @@ export function AppContent({
   runLoad,
   skillCommand,
   setSkillCommand,
+  skillCommandParams,
+  setSkillCommandParams,
+  skillTimeoutMs,
+  setSkillTimeoutMs,
   skillRunnerMode,
   setSkillRunnerMode,
   skillExecMode,
@@ -1009,7 +1014,7 @@ export function AppContent({
 
             <Field>
               <FieldLabel htmlFor="allegroExe">Allegro executable</FieldLabel>
-              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
                 <Input
                   id="allegroExe"
                   value={form.allegroExe}
@@ -1019,6 +1024,10 @@ export function AppContent({
                   placeholder="C:\\Cadence\\SPB_17.4\\tools\\bin\\allegro.exe"
                   disabled={busy}
                 />
+                <Button type="button" variant="outline" onClick={autoDetectAllegro} disabled={busy}>
+                  <SearchIcon className="h-4 w-4" />
+                  Auto Detect
+                </Button>
                 <Button type="button" variant="outline" onClick={pickExecutable} disabled={busy}>
                   <FolderOpen className="h-4 w-4" />
                   Browse
@@ -1092,6 +1101,21 @@ export function AppContent({
               </FieldDescription>
             </Field>
 
+            <Field>
+              <FieldLabel htmlFor="skillTimeoutMs">Bridge timeout (ms)</FieldLabel>
+              <Input
+                id="skillTimeoutMs"
+                type="number"
+                min="1000"
+                step="1000"
+                value={skillTimeoutMs}
+                onChange={(event) =>
+                  setSkillTimeoutMs(Math.max(1000, toFiniteNumber(event.target.value, skillTimeoutMs)))
+                }
+                disabled={busy}
+              />
+            </Field>
+
             <Tabs value={skillRunnerMode} onValueChange={setSkillRunnerMode}>
               <TabsList className="w-full">
                 <TabsTrigger value="command">Command</TabsTrigger>
@@ -1114,7 +1138,21 @@ export function AppContent({
                     </Button>
                   </div>
                   <FieldDescription>
-                    Bridge mode expects SKILL expression format. Example: boomskill_calculator_main()
+                    Command supports function name with params. Example command: boomskill_calculator_main
+                  </FieldDescription>
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="skillCmdParams">Params (JSON array)</FieldLabel>
+                  <Input
+                    id="skillCmdParams"
+                    value={skillCommandParams}
+                    onChange={(event) => setSkillCommandParams(event.target.value)}
+                    placeholder='["arg1", 123, true]'
+                    disabled={busy}
+                  />
+                  <FieldDescription>
+                    Parameters are converted to SKILL values in order.
                   </FieldDescription>
                 </Field>
               </TabsContent>
