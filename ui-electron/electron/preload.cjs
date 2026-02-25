@@ -17,7 +17,6 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   getSystemFontFamilies: () => invokeChecked("system:get-font-families"),
   pickExecutable: () => ipcRenderer.invoke("dialog:pick-file"),
   pickBmp: () => ipcRenderer.invoke("dialog:pick-bmp"),
-  pickFolder: () => ipcRenderer.invoke("dialog:pick-folder"),
   getWindowState: () => invokeChecked("window:get-state"),
   setAlwaysOnTop: (nextValue) => invokeChecked("window:set-always-on-top", nextValue),
   minimizeWindow: () => invokeChecked("window:minimize"),
