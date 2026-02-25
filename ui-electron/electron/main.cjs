@@ -428,6 +428,80 @@ function isBridgeReady(maxAgeMs = 30000) {
   }
 }
 
+function getFileStatSafe(targetPath) {
+  try {
+    return fs.statSync(targetPath);
+  } catch {
+    return null;
+  }
+}
+
+function readTextFileSafe(targetPath) {
+  try {
+    return String(fs.readFileSync(targetPath, "utf8") || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function toFileAgeMs(stat, nowMs) {
+  if (!stat || !Number.isFinite(nowMs)) {
+    return null;
+  }
+  const ageMs = nowMs - stat.mtimeMs;
+  return Number.isFinite(ageMs) ? Math.max(0, ageMs) : null;
+}
+
+function parseBridgeModeFromReadyText(readyText) {
+  const normalized = String(readyText || "").trim().toLowerCase();
+  if (!normalized) {
+    return { isReadyPayload: true, mode: "unknown" };
+  }
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  if (!tokens.length || tokens[0] !== "ready") {
+    return { isReadyPayload: false, mode: "unknown" };
+  }
+  const modeToken = String(tokens[1] || "").trim();
+  if (modeToken === "watcher" || modeToken === "timer") {
+    return { isReadyPayload: true, mode: modeToken };
+  }
+  return { isReadyPayload: true, mode: "unknown" };
+}
+
+async function getBridgeStatus(settings = readSettings()) {
+  ensureBridgeDir();
+  const nowMs = Date.now();
+  const bridgeDir = getBridgeDir();
+  const cmdPath = getBridgeCmdPath();
+  const readyPath = getBridgeReadyPath();
+  const readyExists = isExistingFile(readyPath);
+  const cmdExists = isExistingFile(cmdPath);
+  const readyStat = readyExists ? getFileStatSafe(readyPath) : null;
+  const cmdStat = cmdExists ? getFileStatSafe(cmdPath) : null;
+  const readyAgeMs = toFileAgeMs(readyStat, nowMs);
+  const cmdAgeMs = toFileAgeMs(cmdStat, nowMs);
+  const readyText = readyExists ? readTextFileSafe(readyPath) : "";
+  const parsedReady = parseBridgeModeFromReadyText(readyText);
+  const readyFresh = Boolean(parsedReady.isReadyPayload && readyAgeMs !== null && readyAgeMs <= 30000);
+  const sessionState = await getAllegroSessionState(settings);
+  return {
+    nowMs,
+    bridgeDir,
+    cmdPath,
+    readyPath,
+    readyExists,
+    readyAgeMs,
+    readyText,
+    readyFresh,
+    cmdExists,
+    cmdAgeMs,
+    bridgeReady: Boolean(sessionState.bridgeReady),
+    allegroRunning: Boolean(sessionState.allegroRunning),
+    detectedBy: String(sessionState.detectedBy || ""),
+    mode: parsedReady.mode
+  };
+}
+
 async function getAllegroSessionState(settings = readSettings()) {
   if (isBridgeReady(30000)) {
     return {
@@ -795,8 +869,31 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
   fs.writeFileSync(tmpCmdPath, payload, "utf8");
   fs.renameSync(tmpCmdPath, bridgeCmdPath);
   sendLog(`[bridge] request queued: ${requestId}`);
+  let nudgeTimer = null;
+  let nudgeCount = 0;
+
+  const nudgeBridgeCommandFile = () => {
+    try {
+      if (!isExistingFile(bridgeCmdPath)) {
+        return;
+      }
+      const firstLine = String(fs.readFileSync(bridgeCmdPath, "utf8") || "")
+        .split(/\r?\n/, 1)[0]
+        .trim();
+      if (firstLine !== requestId) {
+        return;
+      }
+      const now = new Date();
+      fs.utimesSync(bridgeCmdPath, now, now);
+      nudgeCount += 1;
+      if (nudgeCount <= 2 || nudgeCount % 10 === 0) {
+        sendLog(`[bridge] nudge pending request: ${requestId} (#${nudgeCount})`);
+      }
+    } catch {}
+  };
 
   try {
+    nudgeTimer = setInterval(nudgeBridgeCommandFile, 900);
     await waitForFileCreate(ackPath, timeoutMs);
   } catch (error) {
     try {
@@ -815,6 +912,11 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
       "Timed out waiting for the current Allegro session bridge.",
       `Bridge did not acknowledge command. Ensure BoomSkill is loaded in the open Allegro session. (${error && error.message ? error.message : "unknown"})`
     );
+  } finally {
+    if (nudgeTimer) {
+      clearInterval(nudgeTimer);
+      nudgeTimer = null;
+    }
   }
 
   const text = String(fs.readFileSync(ackPath, "utf8") || "").trim();
@@ -1449,6 +1551,13 @@ ipcMain.handle(
     sendLog(`[build] ${APP_BUILD_ID}`);
     return await diagnoseEnvironment();
   }, "DIAGNOSE_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:bridge-status",
+  invokeResult(async () => {
+    return await getBridgeStatus();
+  }, "BRIDGE_STATUS_FAILED")
 );
 
 ipcMain.handle(

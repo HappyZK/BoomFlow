@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   closeWindow: () => invokeChecked("window:close"),
   saveTempSilkBmp: (payload) => invokeChecked("silk:save-temp-bmp", payload),
   diagnose: () => invokeChecked("allegro:diagnose"),
+  getBridgeStatus: () => invokeChecked("allegro:bridge-status"),
   runInstall: () => invokeChecked("allegro:install"),
   runLoad: () => invokeChecked("allegro:load"),
   bridgeExec: (payload) => invokeChecked("allegro:bridge-exec", payload),

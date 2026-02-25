@@ -162,15 +162,51 @@ let((tt)
 )
 )
 procedure( boomskill_bridge_write_ready()
-let((readyFile port)
+let((readyFile port mode)
 	readyFile = nil
+	mode = "unknown"
 	when(boundp('boomskill_global)
 		readyFile = boomskill_global->BridgeReadyFile
+		when(stringp(boomskill_global->BridgeMode) && boomskill_global->BridgeMode != ""
+			mode = boomskill_global->BridgeMode
+		)
 	)
 	when(readyFile && readyFile != ""
 		port = outfile(readyFile)
-		fprintf(port "ready\n")
+		fprintf(port "ready %s\n" mode)
 		close(port)
+	)
+)
+)
+procedure( boomskill_bridge_function_defined(sym)
+let((fn)
+	fn = nil
+	when(sym
+		fn = getd(sym)
+	)
+	if(fn then t else nil)
+)
+)
+procedure( boomskill_bridge_ipc_available()
+	and(boomskill_bridge_function_defined('ipcBeginProcess) boomskill_bridge_function_defined('ipcIsAliveProcess))
+)
+procedure( boomskill_bridge_is_watcher_alive()
+prog((cid ret)
+	unless(boundp('boomskill_global)
+		return(nil)
+	)
+	cid = boomskill_global->BridgeWatcherCid
+	unless(cid
+		return(nil)
+	)
+	unless(boundp('ipcIsAliveProcess)
+		return(t)
+	)
+	ret = errset(ipcIsAliveProcess(cid) t)
+	if(ret then
+		car(ret)
+	else
+		nil
 	)
 )
 )
@@ -195,6 +231,19 @@ let((msg)
 	)
 	msg
 )
+)
+procedure( boomskill_bridge_process_drain_cb(@optional window timerId elapsedTime)
+	when(boundp('boomskill_global)
+		boomskill_global->BridgeDrainTimerId = nil
+		boomskill_bridge_process_pending()
+	)
+)
+procedure( boomskill_bridge_schedule_drain()
+	when(boundp('boomskill_global)
+		unless(boomskill_global->BridgeDrainTimerId
+			boomskill_global->BridgeDrainTimerId = axlUIWTimerAdd(nil 10 t 'boomskill_bridge_process_drain_cb)
+		)
+	)
 )
 procedure( boomskill_bridge_process_once()
 prog((cmdFile port line reqId ackFile cmdExpr ackPort ret status)
@@ -257,6 +306,7 @@ prog((processed)
 	)
 	boomskill_global->BridgeProcessing = t
 	processed = nil
+	boomskill_global->BridgePending = nil
 	while(boomskill_bridge_process_once()
 		processed = t
 	)
@@ -271,17 +321,26 @@ prog((processed)
 )
 )
 procedure( boomskill_bridge_poll(@optional window timerId elapsedTime)
+prog((alive)
 	when(boundp('boomskill_global)
-		boomskill_bridge_write_ready()
-		boomskill_bridge_process_pending()
-		boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 200 t 'boomskill_bridge_poll)
+		boomskill_global->BridgeTimerId = nil
+		alive = boomskill_bridge_is_watcher_alive()
+		when(boomskill_global->BridgeCmdFile && isFile(boomskill_global->BridgeCmdFile)
+			boomskill_bridge_process_pending()
+		)
+		unless(alive
+			boomskill_bridge_write_ready()
+		)
+		boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
 	)
+)
 )
 procedure( boomskill_bridge_start_poll_fallback()
 	if(boundp('boomskill_global) then
 		unless(boomskill_global->BridgeTimerId
-			boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 200 t 'boomskill_bridge_poll)
+			boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
 		)
+		boomskill_global->BridgeMode = "timer"
 		boomskill_bridge_write_ready()
 		boomskill_bridge_process_pending()
 		printf(">>BoomSkill bridge fallback: timer mode enabled.\n")
@@ -298,7 +357,10 @@ let((line)
 			boomskill_bridge_write_ready()
 		)
 		when(rexMatchp("^REQUEST" line)
-			boomskill_bridge_process_pending()
+			when(boundp('boomskill_global)
+				boomskill_global->BridgePending = t
+			)
+			boomskill_bridge_schedule_drain()
 		)
 	)
 )
@@ -311,9 +373,30 @@ let((line)
 	)
 )
 )
+procedure( boomskill_bridge_restart_watcher_cb(@optional window timerId elapsedTime)
+	when(boundp('boomskill_global)
+		boomskill_global->BridgeRestartTimerId = nil
+		if(boomskill_bridge_start_watcher() then
+			printf(">>BoomSkill bridge watcher restarted.\n")
+		else
+			boomskill_bridge_start_poll_fallback()
+		)
+	)
+)
 procedure( boomskill_bridge_on_exit(@optional a b c)
 	when(boundp('boomskill_global)
 		boomskill_global->BridgeWatcherCid = nil
+		boomskill_global->BridgeMode = "timer"
+		unless(boomskill_global->BridgeTimerId
+			boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
+		)
+		boomskill_bridge_write_ready()
+		when(boomskill_global->BridgeCmdFile && isFile(boomskill_global->BridgeCmdFile)
+			boomskill_bridge_process_pending()
+		)
+		unless(boomskill_global->BridgeRestartTimerId
+			boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 500 t 'boomskill_bridge_restart_watcher_cb)
+		)
 	)
 	printf(">>BoomSkill bridge watcher exited.\n")
 )
@@ -326,9 +409,8 @@ let((port)
 	fprintf(port "if (-not (Test-Path -LiteralPath $BridgeDir)) { New-Item -ItemType Directory -Path $BridgeDir -Force | Out-Null }\n")
 	fprintf(port "$cmdPath = Join-Path $BridgeDir 'bridge.cmd'\n")
 	fprintf(port "$readyPath = Join-Path $BridgeDir 'bridge.ready'\n")
-	fprintf(port "[System.IO.File]::WriteAllText($readyPath, \"ready`n\")\n")
-	fprintf(port "[Console]::Out.WriteLine('READY')\n")
-	fprintf(port "[Console]::Out.Flush()\n")
+	fprintf(port "function Touch-Ready { [System.IO.File]::WriteAllText($readyPath, \"ready watcher`n\") }\n")
+	fprintf(port "Touch-Ready\n")
 	fprintf(port "$watcher = New-Object System.IO.FileSystemWatcher $BridgeDir, 'bridge.cmd'\n")
 	fprintf(port "$watcher.IncludeSubdirectories = $false\n")
 	fprintf(port "$watcher.NotifyFilter = [System.IO.NotifyFilters]'FileName,LastWrite,Size,CreationTime'\n")
@@ -336,13 +418,20 @@ let((port)
 	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Created -SourceIdentifier 'boomskill_bridge_created' | Out-Null\n")
 	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Changed -SourceIdentifier 'boomskill_bridge_changed' | Out-Null\n")
 	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Renamed -SourceIdentifier 'boomskill_bridge_renamed' | Out-Null\n")
+	fprintf(port "$nextReady = [DateTime]::UtcNow\n")
+	fprintf(port "$lastCmdStamp = 0\n")
 	fprintf(port "if (Test-Path -LiteralPath $cmdPath) { [Console]::Out.WriteLine('REQUEST'); [Console]::Out.Flush() }\n")
 	fprintf(port "while ($true) {\n")
-	fprintf(port "  $evt = Wait-Event -Timeout 2\n")
+	fprintf(port "  $evt = Wait-Event -Timeout 0.1\n")
 	fprintf(port "  if ($null -ne $evt) {\n")
 	fprintf(port "    Remove-Event -EventIdentifier $evt.EventIdentifier -ErrorAction SilentlyContinue | Out-Null\n")
 	fprintf(port "    if (Test-Path -LiteralPath $cmdPath) { [Console]::Out.WriteLine('REQUEST'); [Console]::Out.Flush() }\n")
-	fprintf(port "  } else { [Console]::Out.WriteLine('READY'); [Console]::Out.Flush() }\n")
+	fprintf(port "  }\n")
+	fprintf(port "  if (Test-Path -LiteralPath $cmdPath) {\n")
+	fprintf(port "    $cmdStamp = (Get-Item -LiteralPath $cmdPath).LastWriteTimeUtc.Ticks\n")
+	fprintf(port "    if ($cmdStamp -ne $lastCmdStamp) { $lastCmdStamp = $cmdStamp; [Console]::Out.WriteLine('REQUEST'); [Console]::Out.Flush() }\n")
+	fprintf(port "  } else { $lastCmdStamp = 0 }\n")
+	fprintf(port "  if ([DateTime]::UtcNow -ge $nextReady) { Touch-Ready; $nextReady = [DateTime]::UtcNow.AddSeconds(2) }\n")
 	fprintf(port "}\n")
 	close(port)
 )
@@ -352,18 +441,21 @@ prog((cmdLine ret cid)
 	unless(boundp('boomskill_global)
 		defvar(boomskill_global ncons(nil))
 	)
-	when(boomskill_global->BridgeWatcherCid
+	when(boomskill_bridge_is_watcher_alive()
 		return(t)
 	)
-	unless(boundp('ipcBeginProcess)
-		printf(">>BoomSkill bridge watcher unavailable, fallback to timer mode.\n")
+	when(boomskill_global->BridgeWatcherCid
+		boomskill_global->BridgeWatcherCid = nil
+	)
+	unless(boomskill_bridge_ipc_available()
+		printf(">>BoomSkill bridge watcher unavailable (ipcBeginProcess/ipcIsAliveProcess missing). Verify cdsServIpc is installed and in PATH.\n")
 		return(nil)
 	)
 	boomskill_bridge_write_watcher_script(boomskill_global->BridgeWatcherScript boomskill_global->BridgeDir)
 	cmdLine = sprintf(nil "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %L %L" boomskill_global->BridgeWatcherScript boomskill_global->BridgeDir)
-	ret = errset(ipcBeginProcess(cmdLine 'boomskill_bridge_on_stdout 'boomskill_bridge_on_stderr 'boomskill_bridge_on_exit) t)
+	ret = errset(ipcBeginProcess(cmdLine "" "boomskill_bridge_on_stdout" "boomskill_bridge_on_stderr" "boomskill_bridge_on_exit") t)
 	unless(ret
-		ret = errset(ipcBeginProcess(cmdLine "boomskill_bridge_on_stdout" "boomskill_bridge_on_stderr" "boomskill_bridge_on_exit") t)
+		ret = errset(ipcBeginProcess(cmdLine "" 'boomskill_bridge_on_stdout 'boomskill_bridge_on_stderr 'boomskill_bridge_on_exit) t)
 	)
 	cid = nil
 	when(ret
@@ -371,8 +463,14 @@ prog((cmdLine ret cid)
 	)
 	boomskill_global->BridgeWatcherCid = cid
 	when(cid
+		boomskill_global->BridgeMode = "watcher"
+		boomskill_global->BridgeRestartTimerId = nil
+		unless(boomskill_global->BridgeTimerId
+			boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
+		)
 		boomskill_bridge_write_ready()
-		boomskill_bridge_process_pending()
+		boomskill_global->BridgePending = t
+		boomskill_bridge_schedule_drain()
 		printf(">>BoomSkill bridge watcher started: %L\n" cid)
 		return(t)
 	)
@@ -385,11 +483,14 @@ prog((tmpRoot bridgeDir bridgeCmd bridgeReady bridgeScript)
 	unless(boundp('boomskill_global)
 		defvar(boomskill_global ncons(nil))
 	)
-	when(boomskill_global->BridgeWatcherCid
+	when(boomskill_bridge_is_watcher_alive()
 		return(t)
 	)
 	when(boomskill_global->BridgeTimerId
 		return(t)
+	)
+	when(boomskill_global->BridgeWatcherCid
+		boomskill_global->BridgeWatcherCid = nil
 	)
 	tmpRoot = boomskill_bridge_get_tempdir()
 	bridgeDir = strcat(tmpRoot "/boomskill_bridge")
@@ -406,7 +507,11 @@ prog((tmpRoot bridgeDir bridgeCmd bridgeReady bridgeScript)
 	boomskill_global->BridgeWatcherScript = bridgeScript
 	boomskill_global->BridgeProcessing = nil
 	boomskill_global->BridgePending = nil
+	boomskill_global->BridgeDrainTimerId = nil
+	boomskill_global->BridgeRestartTimerId = nil
 	boomskill_global->BridgeTimerId = nil
+	boomskill_global->BridgeMode = nil
+	boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
 	if(boomskill_bridge_start_watcher() then
 		printf(">>BoomSkill bridge ready: %s\n" bridgeDir)
 	else
@@ -2132,7 +2237,7 @@ let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun 
 
 	okRun = nil
 	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L" vbsfile "powershell.exe" psfile curFont curStyle retfile)
-	if(boundp('ipcBeginProcess) && boundp('ipcWait) then
+	if(boomskill_bridge_function_defined('ipcBeginProcess) && boomskill_bridge_function_defined('ipcWait) then
 		cid = ipcBeginProcess(cmdLine)
 		when(cid
 			ipcWait(cid)
@@ -2443,7 +2548,7 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 
 	okRun = nil
 	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx) previewfile "300" "120")
-	if(boundp('ipcBeginProcess) && boundp('ipcWait) then
+	if(boomskill_bridge_function_defined('ipcBeginProcess) && boomskill_bridge_function_defined('ipcWait) then
 		cid = ipcBeginProcess(cmdLine)
 		when(cid
 			ipcWait(cid)
@@ -2582,7 +2687,7 @@ let((fontpx txtfile bmpfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag
 	close(port)
 	okRun = nil
 	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx))
-	if(boundp('ipcBeginProcess) && boundp('ipcWait) then
+	if(boomskill_bridge_function_defined('ipcBeginProcess) && boomskill_bridge_function_defined('ipcWait) then
 		cid = ipcBeginProcess(cmdLine)
 		when(cid
 			ipcWait(cid)

@@ -41,6 +41,7 @@ const LAYER_SUBCLASS_OPTIONS = [
 
 const STARTUP_DIAGNOSE_DELAY_MS = 1200;
 const THEME_SWITCH_TRANSITION_MS = 100;
+const BRIDGE_STATUS_REFRESH_MS = 2000;
 
 function normalizeFontStyleToggles(style) {
   const asList = Array.isArray(style)
@@ -115,6 +116,35 @@ function resolveError(error, fallbackCode = "UNKNOWN_ERROR") {
           : "Unknown error",
     detail: meta && meta.detail ? meta.detail : ""
   };
+}
+
+function formatAgeLabel(ms) {
+  if (!Number.isFinite(ms) || ms < 0) {
+    return "--";
+  }
+  if (ms < 1000) {
+    return `${Math.round(ms)}ms`;
+  }
+  if (ms < 60000) {
+    return `${(ms / 1000).toFixed(1)}s`;
+  }
+  const minutes = Math.floor(ms / 60000);
+  const seconds = Math.floor((ms % 60000) / 1000);
+  return `${minutes}m ${seconds}s`;
+}
+
+function formatBridgeMode(mode) {
+  const normalized = String(mode || "").trim().toLowerCase();
+  if (normalized === "watcher") {
+    return "Trigger watcher";
+  }
+  if (normalized === "timer") {
+    return "Timer fallback";
+  }
+  if (normalized) {
+    return normalized;
+  }
+  return "Unknown";
 }
 
 function buildMonochromeBmpFromText({ text, font, style, sizeMm }) {
@@ -237,6 +267,7 @@ export default function App() {
   const [skillExecMode, setSkillExecMode] = useState("bridge");
   const [skillScript, setSkillScript] = useState("printf(\"Hello from bridge script.\\n\")");
   const [diagnostics, setDiagnostics] = useState([]);
+  const [bridgeStatus, setBridgeStatus] = useState(null);
   const [lastError, setLastError] = useState(null);
   const [silk, setSilk] = useState({
     mode: "text",
@@ -261,6 +292,7 @@ export default function App() {
 
   const generatedPreviewObjectUrlRef = useRef("");
   const startupDiagnoseTimerRef = useRef(null);
+  const bridgeStatusTimerRef = useRef(null);
   const themeTransitionTimerRef = useRef(null);
   const appendLog = useCallback((line) => {
     const stamp = new Date().toLocaleTimeString();
@@ -483,6 +515,24 @@ export default function App() {
     }
   }
 
+  const refreshBridgeStatus = useCallback(
+    async ({ silent = true } = {}) => {
+      try {
+        const status = await window.boomskillApi.getBridgeStatus();
+        setBridgeStatus(status || null);
+      } catch (error) {
+        if (!silent) {
+          const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
+          appendLog(`[error][${resolved.code}] ${resolved.message}`);
+          if (resolved.detail) {
+            appendLog(`[error-detail] ${resolved.detail}`);
+          }
+        }
+      }
+    },
+    [appendLog]
+  );
+
   function runInstall() {
     return runAction("Install", () => window.boomskillApi.runInstall());
   }
@@ -626,6 +676,7 @@ export default function App() {
         const settings = await loadSettings();
         await loadWindowState();
         await loadSystemFontFamilies();
+        await refreshBridgeStatus({ silent: true });
         if (!String(settings && settings.allegroExe ? settings.allegroExe : "").trim()) {
           await autoDetectAllegro({
             silent: false,
@@ -643,11 +694,18 @@ export default function App() {
     startupDiagnoseTimerRef.current = window.setTimeout(() => {
       runDiagnose({ background: true, persistSettings: false });
     }, STARTUP_DIAGNOSE_DELAY_MS);
+    bridgeStatusTimerRef.current = window.setInterval(() => {
+      refreshBridgeStatus({ silent: true });
+    }, BRIDGE_STATUS_REFRESH_MS);
 
     return () => {
       if (startupDiagnoseTimerRef.current) {
         window.clearTimeout(startupDiagnoseTimerRef.current);
         startupDiagnoseTimerRef.current = null;
+      }
+      if (bridgeStatusTimerRef.current) {
+        window.clearInterval(bridgeStatusTimerRef.current);
+        bridgeStatusTimerRef.current = null;
       }
       if (themeTransitionTimerRef.current) {
         window.clearTimeout(themeTransitionTimerRef.current);
@@ -659,7 +717,7 @@ export default function App() {
         disposeLogListener();
       }
     };
-  }, [appendLog, revokeGeneratedPreviewUrl]);
+  }, [appendLog, refreshBridgeStatus, revokeGeneratedPreviewUrl]);
 
   function toggleTheme() {
     document.documentElement.classList.add("theme-transitioning");
@@ -696,6 +754,21 @@ export default function App() {
     setSelectedToolId(toolId);
     setCurrentView("tool");
   }
+
+  const bridgeReady = Boolean(bridgeStatus && bridgeStatus.bridgeReady);
+  const bridgeModeLabel = formatBridgeMode(bridgeStatus && bridgeStatus.mode);
+  const sessionLabel = bridgeStatus
+    ? bridgeStatus.allegroRunning
+      ? "Allegro running"
+      : "Allegro not running"
+    : "Checking...";
+  const bridgeDetectedBy = bridgeStatus && bridgeStatus.detectedBy ? bridgeStatus.detectedBy : "--";
+  const readyAgeLabel = formatAgeLabel(bridgeStatus && bridgeStatus.readyAgeMs);
+  const cmdAgeLabel = formatAgeLabel(bridgeStatus && bridgeStatus.cmdAgeMs);
+  const readyText =
+    bridgeStatus && typeof bridgeStatus.readyText === "string" && bridgeStatus.readyText
+      ? bridgeStatus.readyText
+      : "(empty)";
 
   return (
     <main className="h-screen overflow-hidden">
@@ -758,6 +831,57 @@ export default function App() {
             layerClassOptions={LAYER_CLASS_OPTIONS}
             layerSubclassOptions={LAYER_SUBCLASS_OPTIONS}
           />
+
+          <div className="mt-4 rounded-xl border bg-card/70 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">Bridge Status</p>
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                  bridgeReady
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                }`}
+              >
+                {bridgeReady ? "ONLINE" : "OFFLINE"}
+              </span>
+            </div>
+
+            <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-md border p-2">
+                <p className="text-muted-foreground">Mode</p>
+                <p className="font-medium">{bridgeModeLabel}</p>
+              </div>
+              <div className="rounded-md border p-2">
+                <p className="text-muted-foreground">Session</p>
+                <p className="font-medium">{sessionLabel}</p>
+              </div>
+              <div className="rounded-md border p-2">
+                <p className="text-muted-foreground">Ready Age</p>
+                <p className="font-medium">{readyAgeLabel}</p>
+              </div>
+              <div className="rounded-md border p-2">
+                <p className="text-muted-foreground">Cmd Age</p>
+                <p className="font-medium">
+                  {bridgeStatus && bridgeStatus.cmdExists ? cmdAgeLabel : "--"}
+                </p>
+              </div>
+            </div>
+
+            <div className="text-muted-foreground mt-2 space-y-1 text-[11px] leading-4">
+              <p className="break-all" data-allow-select="true">
+                detectedBy: {bridgeDetectedBy}
+              </p>
+              <p className="break-all" data-allow-select="true">
+                readyText: {readyText}
+              </p>
+              <p className="break-all" data-allow-select="true">
+                readyPath: {bridgeStatus && bridgeStatus.readyPath ? bridgeStatus.readyPath : "--"}
+              </p>
+              <p className="break-all" data-allow-select="true">
+                cmdPath: {bridgeStatus && bridgeStatus.cmdPath ? bridgeStatus.cmdPath : "--"}
+              </p>
+            </div>
+          </div>
         </div>
       </ScrollArea>
     </main>
