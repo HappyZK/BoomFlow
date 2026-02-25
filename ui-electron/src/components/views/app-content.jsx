@@ -146,7 +146,6 @@ export function AppContent({
   setForm,
   pickExecutable,
   autoDetectAllegro,
-  pickFolder,
   saveSettings,
   runDiagnose,
   runInstall,
@@ -1010,7 +1009,7 @@ export function AppContent({
         <FieldGroup className="rounded-xl border p-6">
           <FieldSet>
             <FieldLegend variant="label">Runtime Settings</FieldLegend>
-            <FieldDescription>Configure Allegro executable and working directory.</FieldDescription>
+            <FieldDescription>Configure Allegro executable.</FieldDescription>
 
             <Field>
               <FieldLabel htmlFor="allegroExe">Allegro executable</FieldLabel>
@@ -1029,28 +1028,6 @@ export function AppContent({
                   Auto Detect
                 </Button>
                 <Button type="button" variant="outline" onClick={pickExecutable} disabled={busy}>
-                  <FolderOpen className="h-4 w-4" />
-                  Browse
-                </Button>
-              </div>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="workDir">Design working directory</FieldLabel>
-              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                <Input
-                  id="workDir"
-                  value={form.designWorkingDir}
-                  onChange={(event) =>
-                    setForm((previous) => ({
-                      ...previous,
-                      designWorkingDir: event.target.value
-                    }))
-                  }
-                  placeholder="E:\\PCB_Project\\board"
-                  disabled={busy}
-                />
-                <Button type="button" variant="outline" onClick={pickFolder} disabled={busy}>
                   <FolderOpen className="h-4 w-4" />
                   Browse
                 </Button>
@@ -1091,13 +1068,11 @@ export function AppContent({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="auto">Auto (bridge first)</SelectItem>
                   <SelectItem value="bridge">Bridge only</SelectItem>
-                  <SelectItem value="spawn">Spawn new Allegro</SelectItem>
                 </SelectContent>
               </Select>
               <FieldDescription>
-                Auto mode uses active session bridge first, then falls back to launching Allegro.
+                Commands are executed only in the currently opened Allegro session bridge.
               </FieldDescription>
             </Field>
 
@@ -1187,10 +1162,12 @@ export function AppContent({
             <FieldLegend variant="label">Status</FieldLegend>
 
             {lastError ? (
-              <Alert variant="destructive">
+              <Alert variant="destructive" className="overflow-hidden">
                 <AlertTriangle className="h-4 w-4" />
-                <AlertTitle data-allow-select="true">{lastError.code}</AlertTitle>
-                <AlertDescription data-allow-select="true">{lastError.message}</AlertDescription>
+                <AlertTitle className="break-all" data-allow-select="true">{lastError.code}</AlertTitle>
+                <AlertDescription className="break-all whitespace-pre-wrap" data-allow-select="true">
+                  {lastError.message}
+                </AlertDescription>
               </Alert>
             ) : null}
 
@@ -1201,10 +1178,10 @@ export function AppContent({
                   <div className="space-y-2 p-3">
                     {diagnostics.map((item) => (
                       <div key={item.key} className="rounded-md border p-2">
-                        <p className="text-sm font-medium" data-allow-select="true">
+                        <p className="text-sm font-medium break-all" data-allow-select="true">
                           {item.ok ? "OK" : "FAIL"} - {item.key}
                         </p>
-                        <p className="text-sm text-muted-foreground" data-allow-select="true">
+                        <p className="text-sm text-muted-foreground break-all whitespace-pre-wrap" data-allow-select="true">
                           {item.message}
                         </p>
                       </div>

@@ -226,8 +226,7 @@ export default function App() {
   const [currentView, setCurrentView] = useState("home");
   const [selectedToolId, setSelectedToolId] = useState("silk");
   const [form, setForm] = useState({
-    allegroExe: "",
-    designWorkingDir: ""
+    allegroExe: ""
   });
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState([]);
@@ -235,7 +234,7 @@ export default function App() {
   const [skillCommandParams, setSkillCommandParams] = useState("[]");
   const [skillTimeoutMs, setSkillTimeoutMs] = useState(45000);
   const [skillRunnerMode, setSkillRunnerMode] = useState("command");
-  const [skillExecMode, setSkillExecMode] = useState("auto");
+  const [skillExecMode, setSkillExecMode] = useState("bridge");
   const [skillScript, setSkillScript] = useState("printf(\"Hello from bridge script.\\n\")");
   const [diagnostics, setDiagnostics] = useState([]);
   const [lastError, setLastError] = useState(null);
@@ -327,8 +326,7 @@ export default function App() {
   async function loadSettings() {
     const settings = await window.boomskillApi.getSettings();
     setForm({
-      allegroExe: settings.allegroExe || "",
-      designWorkingDir: settings.designWorkingDir || ""
+      allegroExe: settings.allegroExe || ""
     });
     return settings;
   }
@@ -362,8 +360,7 @@ export default function App() {
 
   async function saveSettings() {
     await window.boomskillApi.saveSettings({
-      allegroExe: form.allegroExe.trim(),
-      designWorkingDir: form.designWorkingDir.trim()
+      allegroExe: form.allegroExe.trim()
     });
   }
 
@@ -387,13 +384,6 @@ export default function App() {
     const selected = await window.boomskillApi.pickExecutable();
     if (selected) {
       setForm((previous) => ({ ...previous, allegroExe: selected }));
-    }
-  }
-
-  async function pickFolder() {
-    const selected = await window.boomskillApi.pickFolder();
-    if (selected) {
-      setForm((previous) => ({ ...previous, designWorkingDir: selected }));
     }
   }
 
@@ -742,7 +732,6 @@ export default function App() {
             setForm={setForm}
             pickExecutable={pickExecutable}
             autoDetectAllegro={autoDetectAllegro}
-            pickFolder={pickFolder}
             saveSettings={saveSettings}
             runDiagnose={runDiagnose}
             runInstall={runInstall}

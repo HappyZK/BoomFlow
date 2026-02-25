@@ -1,3 +1,460 @@
+procedure( boomskill_ensure_runtime_loaded()
+	unless(boundp('boomskill_global)
+		defvar(boomskill_global ncons(nil))
+	)
+	unless(boomskill_global->InstallPath
+		boomskill_global->InstallPath = getWorkingDir()
+	)
+	unless(boomskill_global->RuntimeLoaded
+		boomskill_global->RuntimeLoaded = t
+	)
+	t
+)
+procedure( boomskill_call_runtime(funcName)
+prog((ret)
+	boomskill_ensure_runtime_loaded()
+	ret = errset(evalstring(sprintf(nil "%s()" funcName)) t)
+	if(ret then
+		car(ret)
+	else
+		nil
+	)
+)
+)
+procedure( boomskill_menu_cut_clines_lines_shapes()
+	boomskill_call_runtime("boomskill_CutClines_Lines_Shapes")
+)
+procedure( boomskill_menu_link_cline()
+	boomskill_call_runtime("boomskill_Cline_Cross")
+)
+procedure( boomskill_menu_create_pad()
+	boomskill_call_runtime("boomskill_create_pad")
+)
+procedure( boomskill_menu_auto_via()
+	boomskill_call_runtime("boomskill_AutoVia")
+)
+procedure( boomskill_menu_add_dyn_shape()
+	boomskill_call_runtime("boomskill_AddDynShape")
+)
+procedure( boomskill_menu_logo()
+	boomskill_call_runtime("boomskill_Logo")
+)
+procedure( boomskill_menu_calculator()
+	boomskill_call_runtime("boomskill_calculator_main")
+)
+procedure( boomskill_menu_export_symbols()
+	boomskill_call_runtime("boomskill_Export_Symbol")
+)
+procedure( boomskill_menu_load(@optional window timerId_lj elapsedTime)
+prog((port menuexit menuList tt menuListch chlist file line offset)
+	file = axlTempFile()
+	axlUIMenuDump(file)
+	port = infile(file)
+	menuexit = nil
+	while(gets(line port)
+		when(rexMatchp("https://github.com/whh5118/BoomSkill+" line)
+			menuexit = t
+		)
+	)
+	close(port)
+	deleteFile(file)
+	if(menuexit then
+		return(t)
+	else
+		timerId = axlUIWTimerAdd(nil 5000 t 'boomskill_menu_load)
+	)
+	menuList = '(
+		(popup "&BoomSkill")
+			("[Working Directory]" "filemgr")
+			("[Clean Directory]" "skill boomskill_Clean")
+			(separator)
+			(popup "Cut/Link")
+			   ("Cut Clines/Lines/Shapes" "skill boomskill_menu_cut_clines_lines_shapes")
+			   ("Link Cline" "skill boomskill_menu_link_cline")
+			(end)
+			(popup "Create")
+			   ("Pad" "skill boomskill_menu_create_pad")
+			   ("Gnd Vias" "skill boomskill_menu_auto_via")
+			   ("Dynamic Shapes" "skill boomskill_menu_add_dyn_shape")
+			   ("BMP Logo" "skill boomskill_menu_logo")
+			(end)
+			(popup "Utility Tools")
+			   ("Calculator" "skill boomskill_menu_calculator")
+			   ("Export Symbols" "skill boomskill_menu_export_symbols")
+			(end)
+			(separator)
+			("[Tool About]" "http https://github.com/whh5118/BoomSkill")
+		(end)
+	)
+	chlist = '(
+		"&BoomSkill" "\274\270\302\245\277\306\274\274"
+		"[Working Directory]" "[\344\257\300\300\304\277\302\274]"
+		"[Clean Directory]" "[\307\345\300\355\304\277\302\274]"
+		"[Tool About]" "[\271\330\323\332]"
+		"Cut/Link" "\307\320\270\356/\301\254\317\337"
+		"Cut Clines/Lines/Shapes" "\307\320\270\356\317\337\266\316/\315\255\306\244"
+		"Link Cline" "\327\324\266\257\301\254\317\337"
+		"Create" "\264\264\275\250"
+		"Pad" "\264\264\275\250\272\270\305\314"
+		"Gnd Vias" "\264\264\275\250Gnd\271\375\277\327"
+		"Dynamic Shapes" "\266\257\314\254\315\255\306\244"
+		"BMP Logo" "BMP\315\274\261\352"
+		"Utility Tools" "\312\265\323\303\271\244\276\337"
+		"Calculator" "\274\306\313\343\306\367"
+		"Export Symbols" "\265\274\263\366\267\342\327\260"
+	)
+	offset = "-1"
+	when(axlVersion('version) < 17
+		menuListch = nil
+		foreach(n0 menuList
+			tt = member(car(n0) chlist)
+			tt0 = member(cadr(n0) chlist)
+			if(tt then
+				menuListch = cons(list(cadr(tt) cadr(n0)) menuListch)
+			else
+				if(tt0 then
+					menuListch = cons(list(car(n0) cadr(tt0)) menuListch)
+				else
+					menuListch = cons(n0 menuListch)
+				)
+			)
+		)
+		menuList = reverse(menuListch)
+		offset = "100"
+		file = axlTempFile()
+		axlUIMenuDump(file)
+		axlUIMenuLoad(file)
+		deleteFile(file)
+	)
+	axlUIMenuFind(nil readstring(offset))
+	axlUIMenuInsert(nil menuList)
+)
+)
+procedure( boomskill_Clean()
+	shell("
+		del /f /s /q  *.log
+		del /f /s /q  *.dbk
+		del /f /s /q  *.opj
+		del /f /s /q  *.jrl
+		del /f /s /q  *.cnv
+		del /f /s /q  *.sav
+		del /f /s /q  *.ldf
+		del /f /s /q  *.csv
+		del /f /s /q  *.scr
+		del /f /s /q  *.xml
+		del /f /s /q  *.dml
+		del /f /s /q  *.dml,1
+		del /f /s /q  *.XRF
+		del /f /s /q  *.bdf
+		del /f /s /q  *.tag
+		del /f /s /q  *.form
+		rd /s /q Indesign
+		rd /s /q signoise.run
+	")
+)
+procedure( boomskill_bridge_get_tempdir()
+let((tt)
+	tt = getShellEnvVar("TEMP")
+	unless(tt && tt != ""
+		tt = getWorkingDir()
+	)
+	axlOSSlash(tt)
+)
+)
+procedure( boomskill_bridge_write_ready()
+let((readyFile port)
+	readyFile = nil
+	when(boundp('boomskill_global)
+		readyFile = boomskill_global->BridgeReadyFile
+	)
+	when(readyFile && readyFile != ""
+		port = outfile(readyFile)
+		fprintf(port "ready\n")
+		close(port)
+	)
+)
+)
+procedure( boomskill_bridge_extract_message(@optional a b c)
+let((msg)
+	msg = nil
+	when(stringp(c)
+		msg = c
+	)
+	unless(msg
+		when(stringp(b)
+			msg = b
+		)
+	)
+	unless(msg
+		when(stringp(a)
+			msg = a
+		)
+	)
+	when(msg
+		msg = car(parseString(msg "\r\n"))
+	)
+	msg
+)
+)
+procedure( boomskill_bridge_process_once()
+prog((cmdFile port line reqId ackFile cmdExpr ackPort ret status)
+	unless(boundp('boomskill_global)
+		return(nil)
+	)
+	cmdFile = boomskill_global->BridgeCmdFile
+	unless(cmdFile && isFile(cmdFile)
+		return(nil)
+	)
+	reqId = nil
+	ackFile = nil
+	cmdExpr = nil
+	port = infile(cmdFile)
+	when(gets(line port)
+		reqId = line
+	)
+	when(gets(line port)
+		ackFile = line
+	)
+	when(gets(line port)
+		cmdExpr = line
+		while(gets(line port)
+			cmdExpr = strcat(cmdExpr "\n" line)
+		)
+	)
+	close(port)
+	deleteFile(cmdFile)
+	status = "OK"
+	unless(cmdExpr && cmdExpr != ""
+		status = "ERROR:EMPTY_COMMAND"
+	)
+	when(equal(status "OK")
+		boomskill_ensure_runtime_loaded()
+		ret = errset(evalstring(cmdExpr) t)
+		unless(ret
+			status = "ERROR:EVAL_FAILED"
+		)
+		when(equal(status "OK")
+			status = sprintf(nil "OK:%L" car(ret))
+		)
+	)
+	when(ackFile && ackFile != ""
+		ackPort = outfile(ackFile)
+		fprintf(ackPort "%s\n" status)
+		close(ackPort)
+	)
+	boomskill_bridge_write_ready()
+	t
+)
+)
+procedure( boomskill_bridge_process_pending()
+prog((processed)
+	unless(boundp('boomskill_global)
+		return(nil)
+	)
+	when(boomskill_global->BridgeProcessing
+		boomskill_global->BridgePending = t
+		return(nil)
+	)
+	boomskill_global->BridgeProcessing = t
+	processed = nil
+	while(boomskill_bridge_process_once()
+		processed = t
+	)
+	boomskill_global->BridgeProcessing = nil
+	when(boomskill_global->BridgePending
+		boomskill_global->BridgePending = nil
+		while(boomskill_bridge_process_once()
+			processed = t
+		)
+	)
+	processed
+)
+)
+procedure( boomskill_bridge_poll(@optional window timerId elapsedTime)
+	when(boundp('boomskill_global)
+		boomskill_bridge_write_ready()
+		boomskill_bridge_process_pending()
+		boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 200 t 'boomskill_bridge_poll)
+	)
+)
+procedure( boomskill_bridge_start_poll_fallback()
+	if(boundp('boomskill_global) then
+		unless(boomskill_global->BridgeTimerId
+			boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 200 t 'boomskill_bridge_poll)
+		)
+		boomskill_bridge_write_ready()
+		boomskill_bridge_process_pending()
+		printf(">>BoomSkill bridge fallback: timer mode enabled.\n")
+		t
+	else
+		nil
+	)
+)
+procedure( boomskill_bridge_on_stdout(@optional a b c)
+let((line)
+	line = boomskill_bridge_extract_message(a b c)
+	when(line && line != ""
+		when(rexMatchp("^READY" line)
+			boomskill_bridge_write_ready()
+		)
+		when(rexMatchp("^REQUEST" line)
+			boomskill_bridge_process_pending()
+		)
+	)
+)
+)
+procedure( boomskill_bridge_on_stderr(@optional a b c)
+let((line)
+	line = boomskill_bridge_extract_message(a b c)
+	when(line && line != ""
+		printf(">>BoomSkill bridge stderr: %s\n" line)
+	)
+)
+)
+procedure( boomskill_bridge_on_exit(@optional a b c)
+	when(boundp('boomskill_global)
+		boomskill_global->BridgeWatcherCid = nil
+	)
+	printf(">>BoomSkill bridge watcher exited.\n")
+)
+procedure( boomskill_bridge_write_watcher_script(scriptFile bridgeDir)
+let((port)
+	port = outfile(scriptFile)
+	fprintf(port "param([string]$BridgeDir)\n")
+	fprintf(port "$ErrorActionPreference = 'SilentlyContinue'\n")
+	fprintf(port "if (-not $BridgeDir -or $BridgeDir -eq '') { exit 2 }\n")
+	fprintf(port "if (-not (Test-Path -LiteralPath $BridgeDir)) { New-Item -ItemType Directory -Path $BridgeDir -Force | Out-Null }\n")
+	fprintf(port "$cmdPath = Join-Path $BridgeDir 'bridge.cmd'\n")
+	fprintf(port "$readyPath = Join-Path $BridgeDir 'bridge.ready'\n")
+	fprintf(port "[System.IO.File]::WriteAllText($readyPath, \"ready`n\")\n")
+	fprintf(port "[Console]::Out.WriteLine('READY')\n")
+	fprintf(port "[Console]::Out.Flush()\n")
+	fprintf(port "$watcher = New-Object System.IO.FileSystemWatcher $BridgeDir, 'bridge.cmd'\n")
+	fprintf(port "$watcher.IncludeSubdirectories = $false\n")
+	fprintf(port "$watcher.NotifyFilter = [System.IO.NotifyFilters]'FileName,LastWrite,Size,CreationTime'\n")
+	fprintf(port "$watcher.EnableRaisingEvents = $true\n")
+	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Created -SourceIdentifier 'boomskill_bridge_created' | Out-Null\n")
+	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Changed -SourceIdentifier 'boomskill_bridge_changed' | Out-Null\n")
+	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Renamed -SourceIdentifier 'boomskill_bridge_renamed' | Out-Null\n")
+	fprintf(port "if (Test-Path -LiteralPath $cmdPath) { [Console]::Out.WriteLine('REQUEST'); [Console]::Out.Flush() }\n")
+	fprintf(port "while ($true) {\n")
+	fprintf(port "  $evt = Wait-Event -Timeout 2\n")
+	fprintf(port "  if ($null -ne $evt) {\n")
+	fprintf(port "    Remove-Event -EventIdentifier $evt.EventIdentifier -ErrorAction SilentlyContinue | Out-Null\n")
+	fprintf(port "    if (Test-Path -LiteralPath $cmdPath) { [Console]::Out.WriteLine('REQUEST'); [Console]::Out.Flush() }\n")
+	fprintf(port "  } else { [Console]::Out.WriteLine('READY'); [Console]::Out.Flush() }\n")
+	fprintf(port "}\n")
+	close(port)
+)
+)
+procedure( boomskill_bridge_start_watcher()
+prog((cmdLine ret cid)
+	unless(boundp('boomskill_global)
+		defvar(boomskill_global ncons(nil))
+	)
+	when(boomskill_global->BridgeWatcherCid
+		return(t)
+	)
+	unless(boundp('ipcBeginProcess)
+		printf(">>BoomSkill bridge watcher unavailable, fallback to timer mode.\n")
+		return(nil)
+	)
+	boomskill_bridge_write_watcher_script(boomskill_global->BridgeWatcherScript boomskill_global->BridgeDir)
+	cmdLine = sprintf(nil "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %L %L" boomskill_global->BridgeWatcherScript boomskill_global->BridgeDir)
+	ret = errset(ipcBeginProcess(cmdLine 'boomskill_bridge_on_stdout 'boomskill_bridge_on_stderr 'boomskill_bridge_on_exit) t)
+	unless(ret
+		ret = errset(ipcBeginProcess(cmdLine "boomskill_bridge_on_stdout" "boomskill_bridge_on_stderr" "boomskill_bridge_on_exit") t)
+	)
+	cid = nil
+	when(ret
+		cid = car(ret)
+	)
+	boomskill_global->BridgeWatcherCid = cid
+	when(cid
+		boomskill_bridge_write_ready()
+		boomskill_bridge_process_pending()
+		printf(">>BoomSkill bridge watcher started: %L\n" cid)
+		return(t)
+	)
+	printf(">>BoomSkill bridge watcher start failed.\n")
+	nil
+)
+)
+procedure( boomskill_bridge_init()
+prog((tmpRoot bridgeDir bridgeCmd bridgeReady bridgeScript)
+	unless(boundp('boomskill_global)
+		defvar(boomskill_global ncons(nil))
+	)
+	when(boomskill_global->BridgeWatcherCid
+		return(t)
+	)
+	when(boomskill_global->BridgeTimerId
+		return(t)
+	)
+	tmpRoot = boomskill_bridge_get_tempdir()
+	bridgeDir = strcat(tmpRoot "/boomskill_bridge")
+	bridgeCmd = strcat(bridgeDir "/bridge.cmd")
+	bridgeReady = strcat(bridgeDir "/bridge.ready")
+	bridgeScript = strcat(bridgeDir "/bridge_watcher.ps1")
+	shell(sprintf(nil "cmd /c if not exist %L mkdir %L" bridgeDir bridgeDir))
+	when(isFile(bridgeReady)
+		deleteFile(bridgeReady)
+	)
+	boomskill_global->BridgeDir = bridgeDir
+	boomskill_global->BridgeCmdFile = bridgeCmd
+	boomskill_global->BridgeReadyFile = bridgeReady
+	boomskill_global->BridgeWatcherScript = bridgeScript
+	boomskill_global->BridgeProcessing = nil
+	boomskill_global->BridgePending = nil
+	boomskill_global->BridgeTimerId = nil
+	if(boomskill_bridge_start_watcher() then
+		printf(">>BoomSkill bridge ready: %s\n" bridgeDir)
+	else
+		boomskill_bridge_start_poll_fallback()
+	)
+)
+)
+procedure( boomskill_int()
+prog((file port InstallPath tt)
+	unless(boundp('boomskill_global)
+		defvar(boomskill_global ncons(nil))
+	)
+	InstallPath = nil
+	tt = setof(x0 getSkillPath() (isFile(strcat(x0 "/allegro.ilinit")) == t))
+	when(tt
+		file = strcat(axlOSSlash(car(tt)) "/allegro.ilinit")
+		port = infile(file)
+		while(gets(n0 port)
+			when(rexMatchp("load.*boomskill_bridge.il\")+" n0)
+				InstallPath = car(axlDMFileParts(cadr(parseString(n0 " ()\t\n\""))))
+				InstallPath = buildString(reverse(cdr(reverse(parseString(InstallPath "/\\")))) "/")
+			)
+		)
+		close(port)
+	)
+	unless(InstallPath
+		InstallPath = getWorkingDir()
+	)
+	boomskill_global->InstallPath = InstallPath
+	boomskill_global->RuntimeLoaded = t
+	boomskill_bridge_init()
+	timerId = axlUIWTimerAdd(nil 1000 t 'boomskill_menu_load)
+	printf("\n\n>>BoomSkill\262\313\265\245\316\264\274\323\324\330\243\254\307\353\312\344\310\353\243\272BoomSkill\n\n")
+	axlCmdRegister("BoomSkill" 'boomskill_menu_load ?cmdType "general")
+)
+)
+procedure( boomskill_install()
+let((tt file port)
+	tt = setof(x0 getSkillPath() (isFile(strcat(x0 "/allegro.ilinit")) == t))
+	when(tt
+		file = strcat(axlOSSlash(car(tt)) "/allegro.ilinit")
+		port = outfile(file "a")
+		fprintf(port "\nload(%L)" strcat(getWorkingDir() "/Code/boomskill_bridge.il"))
+		close(port)
+	)
+)
+)
+boomskill_int()
 ;------????????????--------------
 ;------??????
 procedure( boomskill_calculator_main()

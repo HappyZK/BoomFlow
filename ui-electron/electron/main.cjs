@@ -28,7 +28,7 @@ function getRendererIndexPath() {
 }
 
 function getBoomSkillMainPath() {
-  return path.join(getBoomSkillRoot(), "Code", "boomskill_main.il");
+  return path.join(getBoomSkillRoot(), "Code", "boomskill_bridge.il");
 }
 
 function getSettingsPath() {
@@ -37,8 +37,14 @@ function getSettingsPath() {
 
 function defaultSettings() {
   return {
-    allegroExe: "",
-    designWorkingDir: getBoomSkillRoot()
+    allegroExe: ""
+  };
+}
+
+function normalizeSettings(input) {
+  return {
+    ...defaultSettings(),
+    allegroExe: String(input && input.allegroExe ? input.allegroExe : "").trim()
   };
 }
 
@@ -50,7 +56,7 @@ function readSettings() {
 
   try {
     const raw = fs.readFileSync(settingsPath, "utf8");
-    return { ...defaultSettings(), ...JSON.parse(raw) };
+    return normalizeSettings(JSON.parse(raw));
   } catch (error) {
     sendLog(`[warn] Cannot parse settings: ${error.message}`);
     return defaultSettings();
@@ -58,10 +64,11 @@ function readSettings() {
 }
 
 function writeSettings(nextSettings) {
+  const normalizedSettings = normalizeSettings(nextSettings);
   const settingsPath = getSettingsPath();
   fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-  fs.writeFileSync(settingsPath, JSON.stringify(nextSettings, null, 2), "utf8");
-  return nextSettings;
+  fs.writeFileSync(settingsPath, JSON.stringify(normalizedSettings, null, 2), "utf8");
+  return normalizedSettings;
 }
 
 function isExistingFile(targetPath) {
@@ -411,14 +418,18 @@ function isBridgeReady(maxAgeMs = 30000) {
   }
   try {
     const stat = fs.statSync(readyPath);
-    return Date.now() - stat.mtimeMs <= maxAgeMs;
+    if (Date.now() - stat.mtimeMs > maxAgeMs) {
+      return false;
+    }
+    const text = String(fs.readFileSync(readyPath, "utf8") || "").trim().toLowerCase();
+    return !text || text.startsWith("ready");
   } catch {
     return false;
   }
 }
 
 async function getAllegroSessionState(settings = readSettings()) {
-  if (isBridgeReady()) {
+  if (isBridgeReady(30000)) {
     return {
       allegroRunning: true,
       bridgeReady: true,
@@ -685,11 +696,75 @@ async function querySystemFontFamilies(timeoutMs = 8000) {
   });
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function waitForFileCreate(targetPath, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const watchDir = path.dirname(targetPath);
+    const watchName = path.basename(targetPath).toLowerCase();
+    let watcher = null;
+    let timer = null;
+    let settled = false;
+
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (watcher) {
+        try {
+          watcher.close();
+        } catch {}
+        watcher = null;
+      }
+    };
+
+    const finish = (fn) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      fn();
+    };
+
+    const existsNow = () => isExistingFile(targetPath);
+
+    if (existsNow()) {
+      finish(() => resolve());
+      return;
+    }
+
+    try {
+      watcher = fs.watch(watchDir, (_eventType, fileName) => {
+        if (fileName) {
+          const normalized = path.basename(String(fileName)).toLowerCase();
+          if (normalized && normalized !== watchName) {
+            return;
+          }
+        }
+        if (existsNow()) {
+          finish(() => resolve());
+        }
+      });
+    } catch (error) {
+      finish(() => reject(error));
+      return;
+    }
+
+    watcher.on("error", (error) => {
+      finish(() => reject(error));
+    });
+
+    timer = setTimeout(() => {
+      finish(() => reject(new Error("wait_for_file_timeout")));
+    }, timeoutMs);
+
+    if (existsNow()) {
+      finish(() => resolve());
+    }
+  });
 }
 
-async function runViaBridge(commandExpr, { timeoutMs = 45000, pollMs = 200 } = {}) {
+async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
   ensureBridgeDir();
   const bridgeCmdPath = getBridgeCmdPath();
   if (isExistingFile(bridgeCmdPath)) {
@@ -721,50 +796,52 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000, pollMs = 200 } = {
   fs.renameSync(tmpCmdPath, bridgeCmdPath);
   sendLog(`[bridge] request queued: ${requestId}`);
 
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    if (isExistingFile(ackPath)) {
-      const text = String(fs.readFileSync(ackPath, "utf8") || "").trim();
-      try {
-        fs.unlinkSync(ackPath);
-      } catch {}
-      if (!text || text.toUpperCase() === "OK" || text.toUpperCase().startsWith("OK:")) {
-        sendLog(`[bridge] request done: ${requestId} (${text || "OK"})`);
-        return { ok: true, via: "bridge", status: text || "OK" };
+  try {
+    await waitForFileCreate(ackPath, timeoutMs);
+  } catch (error) {
+    try {
+      if (isExistingFile(bridgeCmdPath)) {
+        const firstLine = String(fs.readFileSync(bridgeCmdPath, "utf8") || "")
+          .split(/\r?\n/, 1)[0]
+          .trim();
+        if (firstLine === requestId) {
+          fs.unlinkSync(bridgeCmdPath);
+        }
       }
-      throw appError(
-        "BRIDGE_EXEC_FAILED",
-        "Execution in the current Allegro session failed.",
-        text
-      );
-    }
-    await sleep(pollMs);
+    } catch {}
+
+    throw appError(
+      "BRIDGE_TIMEOUT",
+      "Timed out waiting for the current Allegro session bridge.",
+      `Bridge did not acknowledge command. Ensure BoomSkill is loaded in the open Allegro session. (${error && error.message ? error.message : "unknown"})`
+    );
   }
 
+  const text = String(fs.readFileSync(ackPath, "utf8") || "").trim();
   try {
-    if (isExistingFile(bridgeCmdPath)) {
-      const firstLine = String(fs.readFileSync(bridgeCmdPath, "utf8") || "")
-        .split(/\r?\n/, 1)[0]
-        .trim();
-      if (firstLine === requestId) {
-        fs.unlinkSync(bridgeCmdPath);
-      }
-    }
+    fs.unlinkSync(ackPath);
   } catch {}
+  if (!text || text.toUpperCase() === "OK" || text.toUpperCase().startsWith("OK:")) {
+    sendLog(`[bridge] request done: ${requestId} (${text || "OK"})`);
+    return { ok: true, via: "bridge", status: text || "OK" };
+  }
 
   throw appError(
-    "BRIDGE_TIMEOUT",
-    "Timed out waiting for the current Allegro session bridge.",
-    "Bridge did not acknowledge command. Ensure BoomSkill is loaded in the open Allegro session."
+    "BRIDGE_EXEC_FAILED",
+    "Execution in the current Allegro session failed.",
+    text
   );
 }
 
 function normalizeExecutionMode(value) {
-  const normalized = String(value || "auto").trim().toLowerCase();
-  if (normalized === "auto" || normalized === "bridge" || normalized === "spawn") {
-    return normalized;
+  const normalized = String(value || "bridge").trim().toLowerCase();
+  if (normalized === "bridge" || normalized === "auto") {
+    return "bridge";
   }
-  return "auto";
+  if (normalized === "spawn") {
+    return "spawn";
+  }
+  return "bridge";
 }
 
 function createInlineSkillFile(scriptText) {
@@ -813,7 +890,6 @@ async function executeSkillRequest(payload = {}) {
   const settings = readSettings();
   const executionMode = normalizeExecutionMode(payload.executionMode);
   const target = String(payload.target || "command").trim().toLowerCase();
-  const loadMain = payload.loadMain !== false;
   const timeoutMs = Math.max(
     1000,
     toFiniteNumber(
@@ -821,15 +897,20 @@ async function executeSkillRequest(payload = {}) {
       45000
     )
   );
-  const spawnCwd =
-    String(payload.cwd || "").trim() || settings.designWorkingDir || getBoomSkillRoot();
   const ilPath = toSkillPath(getBoomSkillMainPath());
 
   let cleanupInlineScript = null;
   let bridgeExpr = "";
-  let spawnLine = "";
 
   try {
+    if (executionMode === "spawn") {
+      throw appError(
+        "SPAWN_DISABLED",
+        "Launching a new Allegro process from BoomSkill is disabled.",
+        "Please open Allegro manually and load boomskill_bridge.il in that session."
+      );
+    }
+
     if (target === "command") {
       const command = String(payload.command || "").trim();
       const normalizedCommand = command.replace(/^skill\s+/i, "").trim();
@@ -839,7 +920,6 @@ async function executeSkillRequest(payload = {}) {
       }
       const builtExpr = buildSkillCallExpression(normalizedCommand, params);
       if (builtExpr) {
-        spawnLine = `skill ${builtExpr}`;
         bridgeExpr = builtExpr;
       } else {
         if (params.length) {
@@ -849,7 +929,6 @@ async function executeSkillRequest(payload = {}) {
             `Received command: ${command}`
           );
         }
-        spawnLine = `skill ${command}`;
         bridgeExpr = toBridgeExpressionFromCommand(command);
       }
     } else if (target === "expression") {
@@ -857,7 +936,6 @@ async function executeSkillRequest(payload = {}) {
       if (!expression) {
         throw appError("EMPTY_EXPRESSION", "SKILL expression is empty.");
       }
-      spawnLine = `skill ${expression}`;
       bridgeExpr = expression;
     } else if (target === "script") {
       let scriptPath = String(payload.scriptPath || "").trim();
@@ -874,76 +952,45 @@ async function executeSkillRequest(payload = {}) {
         cleanupInlineScript = inline.cleanup;
         scriptPath = inline.filePath;
       }
-      spawnLine = `skill load("${toSkillPath(scriptPath)}")`;
       bridgeExpr = `load(${toSkillPathLiteral(scriptPath)})`;
     } else {
       throw appError("INVALID_TARGET", "Unsupported execution target.", target);
     }
 
-    const runSpawn = async () => {
-      const scriptLines = [];
-      if (loadMain) {
-        scriptLines.push(`skill load("${ilPath}")`);
-        scriptLines.push("skill boomskill_ensure_runtime_loaded()");
-      }
-      scriptLines.push(spawnLine);
-      scriptLines.push("exit");
-      const result = await runAllegro({
-        scriptLines,
-        cwd: spawnCwd
-      });
-      return { ...result, via: "spawn", target };
-    };
-
-    if (executionMode === "spawn") {
-      sendLog(`[bridge-api] Execute ${target} via spawn mode.`);
-      return runSpawn();
-    }
-
     const sessionState = await getAllegroSessionState(settings);
-    if (sessionState.allegroRunning) {
-      sendLog(
-        sessionState.detectedBy === "bridge"
-          ? "[session] Detected active Allegro session via bridge."
-          : "[session] Detected running Allegro process."
-      );
-      if (sessionState.bridgeReady) {
-        if (bridgeExpr) {
-          sendLog(`[bridge-api] Execute ${target} in current Allegro session.`);
-          const result = await runViaBridge(bridgeExpr, { timeoutMs });
-          return { ...result, target };
-        }
-        if (executionMode === "bridge") {
-          throw appError(
-            "BRIDGE_EXPR_UNSUPPORTED",
-            "This command cannot be converted to bridge expression.",
-            "Use expression format (for example: my_func()) or switch to spawn mode."
-          );
-        }
-        sendLog("[bridge-api] Command is not bridge-safe; fallback to spawn mode.");
-        return runSpawn();
-      }
-      if (executionMode === "bridge") {
-        throw appError(
-          "SESSION_BRIDGE_OFFLINE",
-          "Allegro is already open, but the current session bridge is offline.",
-          `In the open Allegro session, load ${toSkillPath(getBoomSkillMainPath())} first, then retry.`
-        );
-      }
-      sendLog("[bridge-api] Session bridge offline; fallback to spawn mode.");
-      return runSpawn();
-    }
-
-    if (executionMode === "bridge") {
+    if (!sessionState.allegroRunning) {
       throw appError(
-        "NO_ACTIVE_BRIDGE_SESSION",
-        "No active Allegro bridge session found.",
-        "Start Allegro and load boomskill_main.il, or switch execution mode to Auto/Spawn."
+        "NO_ACTIVE_ALLEGRO",
+        "Allegro is not running.",
+        `Please start Allegro manually, then run: skill load("${ilPath}")`
       );
     }
 
-    sendLog("[bridge-api] No active Allegro session; execute via spawn mode.");
-    return runSpawn();
+    sendLog(
+      sessionState.detectedBy === "bridge"
+        ? "[session] Detected active Allegro session via bridge."
+        : "[session] Detected running Allegro process."
+    );
+
+    if (!sessionState.bridgeReady) {
+      throw appError(
+        "SESSION_BRIDGE_OFFLINE",
+        "Allegro is running, but the current session bridge is offline.",
+        `In the open Allegro session, run: skill load("${ilPath}")`
+      );
+    }
+
+    if (!bridgeExpr) {
+      throw appError(
+        "BRIDGE_EXPR_UNSUPPORTED",
+        "This command cannot be converted to bridge expression.",
+        "Use expression format (for example: my_func())."
+      );
+    }
+
+    sendLog(`[bridge-api] Execute ${target} in current Allegro session.`);
+    const result = await runViaBridge(bridgeExpr, { timeoutMs });
+    return { ...result, target };
   } finally {
     if (cleanupInlineScript) {
       cleanupInlineScript();
@@ -997,7 +1044,6 @@ function invokeResult(fn, fallbackCode) {
 async function diagnoseEnvironment(customSettings = readSettings()) {
   const checks = [];
   const allegroExe = String(customSettings.allegroExe || "").trim();
-  const designWorkingDir = String(customSettings.designWorkingDir || "").trim();
   const boomskillMainPath = getBoomSkillMainPath();
   const rendererIndex = getRendererIndexPath();
   const inDevMode = Boolean(process.env.VITE_DEV_SERVER_URL);
@@ -1036,16 +1082,6 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
   });
 
   checks.push({
-    key: "designWorkingDir",
-    ok: isExistingDirectory(designWorkingDir),
-    message: designWorkingDir
-      ? isExistingDirectory(designWorkingDir)
-        ? `Design working directory exists: ${designWorkingDir}`
-        : `Design working directory does not exist: ${designWorkingDir}`
-      : "Design working directory is empty."
-  });
-
-  checks.push({
     key: "rendererIndex",
     ok: inDevMode || isExistingFile(rendererIndex),
     message: inDevMode
@@ -1071,7 +1107,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
     message: allegroRunning
       ? bridgeReady
         ? `Bridge is online: ${getBridgeDir()}`
-        : `Bridge is offline. In the open Allegro session, load boomskill_main.il first.`
+        : `Bridge is offline. In the open Allegro session, load boomskill_bridge.il first.`
       : "Bridge check skipped (Allegro not running)."
   });
 
@@ -1083,7 +1119,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
 
 async function validateRunEnvironment(settings) {
   const diagnostic = await diagnoseEnvironment(settings);
-  const requiredChecks = ["allegroExe", "boomskillMainIl", "designWorkingDir"];
+  const requiredChecks = ["allegroExe", "boomskillMainIl"];
   const failed = diagnostic.checks.find((item) => requiredChecks.includes(item.key) && !item.ok);
   if (failed) {
     throw appError("ENV_INVALID", `Environment check failed: ${failed.key}`, failed.message);
@@ -1137,7 +1173,7 @@ async function runAllegro({ scriptLines, cwd }) {
   const settings = readSettings();
   await validateRunEnvironment(settings);
 
-  const spawnCwd = cwd || settings.designWorkingDir || getBoomSkillRoot();
+  const spawnCwd = cwd || getBoomSkillRoot();
   if (!isExistingDirectory(spawnCwd)) {
     throw appError("INVALID_CWD", "Spawn working directory does not exist.", spawnCwd);
   }
@@ -1283,7 +1319,7 @@ ipcMain.handle("settings:get", async () => readSettings());
 ipcMain.handle("settings:save", async (_event, patch) => {
   const merged = {
     ...readSettings(),
-    ...patch
+    ...(patch && typeof patch === "object" ? patch : {})
   };
   return writeSettings(merged);
 });
@@ -1386,16 +1422,6 @@ ipcMain.handle("dialog:pick-bmp", async () => {
   return result.filePaths[0];
 });
 
-ipcMain.handle("dialog:pick-folder", async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    properties: ["openDirectory"]
-  });
-  if (result.canceled || result.filePaths.length === 0) {
-    return null;
-  }
-  return result.filePaths[0];
-});
-
 ipcMain.handle(
   "silk:save-temp-bmp",
   invokeResult(async (_event, payload = {}) => {
@@ -1428,9 +1454,12 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:install",
   invokeResult(async () => {
-    const ilPath = toSkillPath(getBoomSkillMainPath());
-    const lines = [`skill load("${ilPath}")`, "skill boomskill_install", "exit"];
-    return runAllegro({ scriptLines: lines, cwd: getBoomSkillRoot() });
+    return executeSkillRequest({
+      target: "expression",
+      expression: "boomskill_install()",
+      executionMode: "bridge",
+      timeoutMs: 45000
+    });
   }, "INSTALL_FAILED")
 );
 
@@ -1438,12 +1467,22 @@ ipcMain.handle(
   "allegro:load",
   invokeResult(async () => {
     const ilPath = toSkillPath(getBoomSkillMainPath());
-    const settings = readSettings();
-    const lines = [`skill load("${ilPath}")`, "exit"];
-    return runAllegro({
-      scriptLines: lines,
-      cwd: settings.designWorkingDir || getBoomSkillRoot()
-    });
+    const sessionState = await getAllegroSessionState(readSettings());
+    if (!sessionState.allegroRunning) {
+      throw appError(
+        "NO_ACTIVE_ALLEGRO",
+        "Allegro is not running.",
+        `Please start Allegro manually, then run: skill load("${ilPath}")`
+      );
+    }
+    if (sessionState.bridgeReady) {
+      return { ok: true, via: "bridge", status: "ALREADY_LOADED" };
+    }
+    throw appError(
+      "LOAD_MANUAL_REQUIRED",
+      "Bridge is offline for the current Allegro session.",
+      `In the open Allegro session, run: skill load("${ilPath}")`
+    );
   }, "LOAD_FAILED")
 );
 
@@ -1463,7 +1502,7 @@ ipcMain.handle(
     return executeSkillRequest({
       target: "command",
       command,
-      executionMode: "auto",
+      executionMode: "bridge",
       loadMain: true
     });
   }, "RUN_SKILL_FAILED")
@@ -1515,7 +1554,7 @@ ipcMain.handle(
     const execResult = await executeSkillRequest({
       target: "expression",
       expression: commandExpr,
-      executionMode: "auto",
+      executionMode: "bridge",
       loadMain: true,
       bridgeTimeoutMs: placeMode === "pick" ? 300000 : 45000
     });
