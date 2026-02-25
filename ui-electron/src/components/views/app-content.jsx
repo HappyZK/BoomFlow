@@ -642,22 +642,17 @@ export function AppContent({
             isBackToHomeTransition ? "tool-view-back-exit" : "tool-view-reveal tool-view-reveal-body"
           }`}
         >
-          <FieldSet className="gap-3">
-            <FieldLegend variant="label" className="flex items-center gap-2">
-              <ImageIcon className="h-4 w-4" />
-              Silk Import Tool
-            </FieldLegend>
-            <FieldDescription>Text to BMP or direct BMP import.</FieldDescription>
-
+          <FieldSet>
             <Tabs
               value={silk.mode}
               onValueChange={(value) => setSilk((previous) => ({ ...previous, mode: value }))}
+              className="gap-6"
             >
               <TabsList className="w-full">
                 <TabsTrigger value="text">Text</TabsTrigger>
                 <TabsTrigger value="bmp">BMP</TabsTrigger>
               </TabsList>
-              <Field className="mt-4 rounded-md border p-2">
+              <Field className="rounded-md border p-2">
                 <FieldLabel>Preview</FieldLabel>
                 {bmpPreviewSrc ? (
                   <div className="rounded-md border p-2">
@@ -679,8 +674,8 @@ export function AppContent({
                   <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
                 ) : null}
               </Field>
-              <TabsContent value="text" className="space-y-3">
-                <FieldGroup className="gap-3">
+              <TabsContent value="text">
+                <FieldGroup className="gap-6">
                   <Field>
                     <FieldLabel htmlFor="silkText">Silk text</FieldLabel>
                     <Input
@@ -807,7 +802,7 @@ export function AppContent({
                   </div>
                 </FieldGroup>
               </TabsContent>
-              <TabsContent value="bmp" className="space-y-2">
+              <TabsContent value="bmp">
                 <Field>
                   <FieldLabel htmlFor="silkBmp">BMP path</FieldLabel>
                   <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
@@ -883,7 +878,7 @@ export function AppContent({
               </Label>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-6 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Layer class</FieldLabel>
                 <Select
@@ -947,7 +942,7 @@ export function AppContent({
             </Field>
 
             {silk.placeMode === "xy" ? (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-6 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="silkX">X (mm)</FieldLabel>
                   <Input
@@ -996,7 +991,7 @@ export function AppContent({
             isBackToHomeTransition ? "tool-view-back-exit" : "tool-view-reveal tool-view-reveal-body"
           }`}
         >
-          <FieldSet className="gap-3">
+          <FieldSet>
             <FieldLegend variant="label">{selectedTool?.title || "Tool Detail"}</FieldLegend>
             <FieldDescription>
               This tool detail page is reserved and will be implemented next.
