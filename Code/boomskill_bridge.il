@@ -320,35 +320,6 @@ prog((processed)
 	processed
 )
 )
-procedure( boomskill_bridge_poll(@optional window timerId elapsedTime)
-prog((alive)
-	when(boundp('boomskill_global)
-		boomskill_global->BridgeTimerId = nil
-		alive = boomskill_bridge_is_watcher_alive()
-		when(boomskill_global->BridgeCmdFile && isFile(boomskill_global->BridgeCmdFile)
-			boomskill_bridge_process_pending()
-		)
-		unless(alive
-			boomskill_bridge_write_ready()
-		)
-		boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
-	)
-)
-)
-procedure( boomskill_bridge_start_poll_fallback()
-	if(boundp('boomskill_global) then
-		unless(boomskill_global->BridgeTimerId
-			boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
-		)
-		boomskill_global->BridgeMode = "timer"
-		boomskill_bridge_write_ready()
-		boomskill_bridge_process_pending()
-		printf(">>BoomSkill bridge fallback: timer mode enabled.\n")
-		t
-	else
-		nil
-	)
-)
 procedure( boomskill_bridge_on_stdout(@optional a b c)
 let((line)
 	line = boomskill_bridge_extract_message(a b c)
@@ -379,20 +350,19 @@ procedure( boomskill_bridge_restart_watcher_cb(@optional window timerId elapsedT
 		if(boomskill_bridge_start_watcher() then
 			printf(">>BoomSkill bridge watcher restarted.\n")
 		else
-			boomskill_bridge_start_poll_fallback()
+			printf(">>BoomSkill bridge watcher restart failed, retrying.\n")
+			unless(boomskill_global->BridgeRestartTimerId
+				boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 1000 t 'boomskill_bridge_restart_watcher_cb)
+			)
 		)
 	)
 )
 procedure( boomskill_bridge_on_exit(@optional a b c)
 	when(boundp('boomskill_global)
 		boomskill_global->BridgeWatcherCid = nil
-		boomskill_global->BridgeMode = "timer"
-		unless(boomskill_global->BridgeTimerId
-			boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
-		)
-		boomskill_bridge_write_ready()
-		when(boomskill_global->BridgeCmdFile && isFile(boomskill_global->BridgeCmdFile)
-			boomskill_bridge_process_pending()
+		boomskill_global->BridgeMode = nil
+		when(boomskill_global->BridgeReadyFile && isFile(boomskill_global->BridgeReadyFile)
+			deleteFile(boomskill_global->BridgeReadyFile)
 		)
 		unless(boomskill_global->BridgeRestartTimerId
 			boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 500 t 'boomskill_bridge_restart_watcher_cb)
@@ -465,9 +435,6 @@ prog((cmdLine ret cid)
 	when(cid
 		boomskill_global->BridgeMode = "watcher"
 		boomskill_global->BridgeRestartTimerId = nil
-		unless(boomskill_global->BridgeTimerId
-			boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
-		)
 		boomskill_bridge_write_ready()
 		boomskill_global->BridgePending = t
 		boomskill_bridge_schedule_drain()
@@ -484,9 +451,6 @@ prog((tmpRoot bridgeDir bridgeCmd bridgeReady bridgeScript)
 		defvar(boomskill_global ncons(nil))
 	)
 	when(boomskill_bridge_is_watcher_alive()
-		return(t)
-	)
-	when(boomskill_global->BridgeTimerId
 		return(t)
 	)
 	when(boomskill_global->BridgeWatcherCid
@@ -509,13 +473,14 @@ prog((tmpRoot bridgeDir bridgeCmd bridgeReady bridgeScript)
 	boomskill_global->BridgePending = nil
 	boomskill_global->BridgeDrainTimerId = nil
 	boomskill_global->BridgeRestartTimerId = nil
-	boomskill_global->BridgeTimerId = nil
 	boomskill_global->BridgeMode = nil
-	boomskill_global->BridgeTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_bridge_poll)
 	if(boomskill_bridge_start_watcher() then
 		printf(">>BoomSkill bridge ready: %s\n" bridgeDir)
 	else
-		boomskill_bridge_start_poll_fallback()
+		printf(">>BoomSkill bridge watcher start failed, waiting for retry.\n")
+		unless(boomskill_global->BridgeRestartTimerId
+			boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 1000 t 'boomskill_bridge_restart_watcher_cb)
+		)
 	)
 )
 )

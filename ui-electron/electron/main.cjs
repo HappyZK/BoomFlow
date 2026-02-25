@@ -462,7 +462,7 @@ function parseBridgeModeFromReadyText(readyText) {
     return { isReadyPayload: false, mode: "unknown" };
   }
   const modeToken = String(tokens[1] || "").trim();
-  if (modeToken === "watcher" || modeToken === "timer") {
+  if (modeToken === "watcher") {
     return { isReadyPayload: true, mode: modeToken };
   }
   return { isReadyPayload: true, mode: "unknown" };

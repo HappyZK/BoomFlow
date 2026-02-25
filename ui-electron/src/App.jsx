@@ -138,9 +138,6 @@ function formatBridgeMode(mode) {
   if (normalized === "watcher") {
     return "Trigger watcher";
   }
-  if (normalized === "timer") {
-    return "Timer fallback";
-  }
   if (normalized) {
     return normalized;
   }
