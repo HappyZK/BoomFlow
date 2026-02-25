@@ -438,9 +438,9 @@ prog((file port InstallPath tt)
 	boomskill_global->InstallPath = InstallPath
 	boomskill_global->RuntimeLoaded = t
 	boomskill_bridge_init()
-	timerId = axlUIWTimerAdd(nil 1000 t 'boomskill_menu_load)
-	printf("\n\n>>BoomSkill\262\313\265\245\316\264\274\323\324\330\243\254\307\353\312\344\310\353\243\272BoomSkill\n\n")
 	axlCmdRegister("BoomSkill" 'boomskill_menu_load ?cmdType "general")
+	boomskill_menu_load()
+	printf("\n\n>>BoomSkill loaded. If menu is not visible, run command: BoomSkill\n\n")
 )
 )
 procedure( boomskill_install()
