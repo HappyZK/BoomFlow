@@ -395,6 +395,322 @@ async function discoverAllegroExecutables({ preferredPath = "", timeoutMs = 9000
   };
 }
 
+function toPcbenvIlinitPath(basePath) {
+  const base = normalizeWindowsPath(basePath);
+  if (!base) {
+    return "";
+  }
+  const pcbenvDir =
+    path.basename(base).toLowerCase() === "pcbenv"
+      ? base
+      : normalizeWindowsPath(path.join(base, "pcbenv"));
+  if (!pcbenvDir) {
+    return "";
+  }
+  return normalizeWindowsPath(path.join(pcbenvDir, "allegro.ilinit"));
+}
+
+function addPcbenvIlinitCandidates(basePath, targetSet) {
+  const base = normalizeWindowsPath(basePath);
+  if (!base) {
+    return;
+  }
+
+  const direct = toPcbenvIlinitPath(base);
+  if (direct) {
+    targetSet.add(direct);
+  }
+
+  if (/^SPB[_-]?\d+(?:\.\d+)?$/i.test(path.basename(base))) {
+    targetSet.add(
+      normalizeWindowsPath(path.join(path.dirname(base), "SPB_Data", "pcbenv", "allegro.ilinit"))
+    );
+  }
+}
+
+function getHomePcbenvIlinitPath() {
+  return toPcbenvIlinitPath(process.env.HOME || "");
+}
+
+function getUserPcbenvIlinitPath() {
+  return toPcbenvIlinitPath(os.homedir());
+}
+
+function collectLikelyAllegroRoots(allegroExePath) {
+  const exePath = normalizeWindowsPath(allegroExePath);
+  if (!exePath) {
+    return [];
+  }
+
+  const roots = new Set();
+  const exeDir = normalizeWindowsPath(path.dirname(exePath));
+  if (exeDir) {
+    roots.add(exeDir);
+    roots.add(normalizeWindowsPath(path.dirname(exeDir)));
+    roots.add(normalizeWindowsPath(path.dirname(path.dirname(exeDir))));
+  }
+
+  const segments = exePath.split(/[\\/]+/).filter(Boolean);
+  for (let index = 0; index < segments.length; index += 1) {
+    if (/^SPB[_-]?\d+(?:\.\d+)?$/i.test(segments[index])) {
+      roots.add(normalizeWindowsPath(segments.slice(0, index + 1).join("\\")));
+      break;
+    }
+  }
+
+  return Array.from(roots).filter(Boolean);
+}
+
+function addIlinitCandidatesFromRoot(rootPath, targetSet) {
+  const root = normalizeWindowsPath(rootPath);
+  if (!root) {
+    return;
+  }
+  const relativeCandidates = [
+    ["share", "local", "pcb", "skill", "allegro.ilinit"],
+    ["share", "pcb", "skill", "allegro.ilinit"],
+    ["share", "local", "pcb", "text", "allegro.ilinit"],
+    ["share", "pcb", "text", "allegro.ilinit"],
+    ["share", "local", "pcb", "etc", "allegro.ilinit"],
+    ["share", "pcb", "etc", "allegro.ilinit"],
+    ["tools", "pcb", "skill", "allegro.ilinit"],
+    ["tools", "pcb", "text", "allegro.ilinit"],
+    ["tools", "pcb", "etc", "allegro.ilinit"],
+    ["allegro.ilinit"]
+  ];
+  for (const relativeParts of relativeCandidates) {
+    targetSet.add(normalizeWindowsPath(path.join(root, ...relativeParts)));
+  }
+}
+
+function collectAllegroIlinitCandidates(allegroExePath) {
+  const candidateSet = new Set();
+  const homeIlinitPath = getHomePcbenvIlinitPath();
+  if (homeIlinitPath) {
+    candidateSet.add(homeIlinitPath);
+  }
+
+  addPcbenvIlinitCandidates(process.env.CDSROOT || "", candidateSet);
+  addPcbenvIlinitCandidates(process.env.CDSHOME || "", candidateSet);
+
+  for (const rootPath of collectLikelyAllegroRoots(allegroExePath)) {
+    addPcbenvIlinitCandidates(rootPath, candidateSet);
+    addIlinitCandidatesFromRoot(rootPath, candidateSet);
+  }
+  const userIlinitPath = getUserPcbenvIlinitPath();
+  if (userIlinitPath) {
+    candidateSet.add(userIlinitPath);
+  }
+  return Array.from(candidateSet).filter(Boolean);
+}
+
+function pickOfflineInstallIlinitPath(candidates) {
+  const normalizedCandidates = Array.isArray(candidates)
+    ? candidates.map((item) => normalizeWindowsPath(item)).filter(Boolean)
+    : [];
+  if (!normalizedCandidates.length) {
+    throw appError(
+      "ILINIT_NOT_FOUND",
+      "Cannot locate allegro.ilinit.",
+      "Set a valid Allegro executable path first."
+    );
+  }
+
+  const existing = normalizedCandidates.filter((item) => isExistingFile(item));
+  if (existing.length) {
+    return existing[0];
+  }
+
+  const userIlinitPath = getUserPcbenvIlinitPath();
+  if (userIlinitPath) {
+    return userIlinitPath;
+  }
+
+  const withExistingParent = normalizedCandidates.find((item) =>
+    isExistingDirectory(path.dirname(item))
+  );
+  if (withExistingParent) {
+    return withExistingParent;
+  }
+
+  return normalizedCandidates[0];
+}
+
+function normalizeLineForCompare(line) {
+  return String(line || "")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+function buildBoomSkillLoadLine(boomskillMainPath) {
+  const normalizedSkillPath = toSkillPath(boomskillMainPath).replace(/"/g, '\\"');
+  return `load("${normalizedSkillPath}")`;
+}
+
+function upsertBoomSkillIlinit(ilinitPath, boomskillMainPath) {
+  const targetPath = normalizeWindowsPath(ilinitPath);
+  if (!targetPath) {
+    throw appError("ILINIT_PATH_INVALID", "Target allegro.ilinit path is invalid.");
+  }
+
+  const loadLine = buildBoomSkillLoadLine(boomskillMainPath);
+  const normalizedTargetLine = normalizeLineForCompare(loadLine);
+  const bridgeLoadPattern = /load\s*\([^)\r\n]*boomskill_bridge\.il[^)\r\n]*\)/i;
+  let previousText = "";
+  let exists = false;
+
+  try {
+    exists = isExistingFile(targetPath);
+    if (exists) {
+      previousText = String(fs.readFileSync(targetPath, "utf8"));
+    }
+  } catch (error) {
+    throw appError(
+      "ILINIT_READ_FAILED",
+      "Cannot read allegro.ilinit.",
+      `${targetPath}: ${error.message}`
+    );
+  }
+
+  const sourceText = previousText.replace(/\r\n/g, "\n");
+  const lines = sourceText.split("\n");
+  let matchedBridgeLineCount = 0;
+  let matchedExactLineCount = 0;
+  for (const line of lines) {
+    if (!bridgeLoadPattern.test(line)) {
+      continue;
+    }
+    matchedBridgeLineCount += 1;
+    if (normalizeLineForCompare(line) === normalizedTargetLine) {
+      matchedExactLineCount += 1;
+    }
+  }
+
+  if (matchedBridgeLineCount === 1 && matchedExactLineCount === 1) {
+    return {
+      changed: false,
+      status: "already_configured",
+      targetPath
+    };
+  }
+
+  const nextLines = [];
+  for (const line of lines) {
+    if (bridgeLoadPattern.test(line)) {
+      continue;
+    }
+    nextLines.push(line);
+  }
+  while (nextLines.length && !String(nextLines[nextLines.length - 1] || "").trim()) {
+    nextLines.pop();
+  }
+  nextLines.push(loadLine);
+
+  const lineEnding = /\r\n/.test(previousText) ? "\r\n" : "\n";
+  const nextText = `${nextLines.join("\n")}\n`.replace(/\n/g, lineEnding);
+
+  try {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, nextText, "utf8");
+  } catch (error) {
+    throw appError(
+      "ILINIT_WRITE_FAILED",
+      "Cannot write allegro.ilinit.",
+      `${targetPath}: ${error.message}`
+    );
+  }
+
+  return {
+    changed: true,
+    status: matchedBridgeLineCount > 0 ? "updated" : exists ? "appended" : "created",
+    targetPath
+  };
+}
+
+async function resolveInstallAllegroExe(settings = readSettings()) {
+  const configuredPath = normalizeWindowsPath(settings && settings.allegroExe ? settings.allegroExe : "");
+  if (
+    configuredPath &&
+    path.basename(configuredPath).toLowerCase() === "allegro.exe" &&
+    isExistingFile(configuredPath)
+  ) {
+    return { path: configuredPath, autoDetected: false };
+  }
+
+  const detected = await discoverAllegroExecutables({
+    preferredPath: configuredPath,
+    timeoutMs: 7000
+  });
+  if (detected && detected.found && detected.path) {
+    return { path: detected.path, autoDetected: true };
+  }
+
+  return { path: "", autoDetected: false };
+}
+
+async function installBoomSkillOffline() {
+  const boomskillMainPath = getBoomSkillMainPath();
+  if (!isExistingFile(boomskillMainPath)) {
+    throw appError("SKILL_MAIN_MISSING", "Missing boomskill_bridge.il.", boomskillMainPath);
+  }
+
+  const settings = readSettings();
+  const resolvedExe = await resolveInstallAllegroExe(settings);
+  const allegroExePath = normalizeWindowsPath(resolvedExe.path);
+
+  if (resolvedExe.autoDetected && allegroExePath) {
+    writeSettings({ ...settings, allegroExe: allegroExePath });
+    sendLog(`[install] Allegro executable auto-detected: ${allegroExePath}`);
+  }
+
+  sendLog("[install] Offline install mode: updating allegro.ilinit only.");
+  if (allegroExePath) {
+    sendLog(`[install] Allegro executable: ${allegroExePath}`);
+  } else {
+    sendLog("[install] Allegro executable not resolved. Will use HOME/CDSROOT/user pcbenv candidates.");
+  }
+  const homeIlinitPath = getHomePcbenvIlinitPath();
+  if (homeIlinitPath) {
+    sendLog(`[install] HOME pcbenv candidate: ${homeIlinitPath}`);
+  }
+
+  const ilinitCandidates = collectAllegroIlinitCandidates(allegroExePath);
+  const ilinitPath = pickOfflineInstallIlinitPath(ilinitCandidates);
+  let installResult = null;
+  try {
+    installResult = upsertBoomSkillIlinit(ilinitPath, boomskillMainPath);
+  } catch (error) {
+    const fallbackPath = getUserPcbenvIlinitPath();
+    const canFallback =
+      fallbackPath &&
+      normalizeWindowsPath(fallbackPath) !== normalizeWindowsPath(ilinitPath) &&
+      (error.code === "ILINIT_READ_FAILED" || error.code === "ILINIT_WRITE_FAILED");
+    if (!canFallback) {
+      throw error;
+    }
+    sendLog(
+      `[install][warn] Failed to update ${ilinitPath}. Falling back to ${fallbackPath}.`
+    );
+    installResult = upsertBoomSkillIlinit(fallbackPath, boomskillMainPath);
+  }
+  sendLog(`[install] allegro.ilinit: ${installResult.targetPath}`);
+
+  if (installResult.status === "already_configured") {
+    sendLog("[install] BoomSkill load entry already configured.");
+  } else {
+    sendLog(`[install] BoomSkill load entry ${installResult.status}.`);
+  }
+  sendLog("[install] Restart Allegro to apply ilinit changes.");
+
+  return {
+    ok: true,
+    via: "offline-ilinit",
+    status: installResult.status,
+    ilinitPath: installResult.targetPath,
+    allegroExe: allegroExePath
+  };
+}
+
 function getBridgeDir() {
   return path.join(os.tmpdir(), "boomskill_bridge");
 }
@@ -1563,12 +1879,7 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:install",
   invokeResult(async () => {
-    return executeSkillRequest({
-      target: "expression",
-      expression: "boomskill_install()",
-      executionMode: "bridge",
-      timeoutMs: 45000
-    });
+    return installBoomSkillOffline();
   }, "INSTALL_FAILED")
 );
 

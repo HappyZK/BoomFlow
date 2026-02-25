@@ -35,7 +35,7 @@ Build optimization in this branch:
 
 ## Actions in UI
 
-- `Install BoomSkill`: loads `boomskill_bridge.il` then runs `boomskill_install`.
+- `Install BoomSkill`: offline install (updates `allegro.ilinit` directly, no active Allegro session required).
 - `Load BoomSkill`: loads `boomskill_bridge.il` only.
 - SKILL packaging is now a single entry file: `boomskill_bridge.il` (contains bridge + all tool/runtime functions).
 - `Run skill`: supports `Command` and inline `Script` modes.
