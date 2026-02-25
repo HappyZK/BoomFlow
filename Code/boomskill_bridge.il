@@ -10,6 +10,24 @@ procedure( boomskill_ensure_runtime_loaded()
 	)
 	t
 )
+unless(boundp('boomskill_logo_max_bmp_bytes)
+	boomskill_logo_max_bmp_bytes = 20971520
+)
+
+procedure( boomskill_form_file_exists(formFile @optional featureName)
+let((ok name)
+	ok = isFile(formFile)
+	unless(ok
+		name = featureName
+		when(name == nil || name == ""
+			name = "unknown"
+		)
+		printf(">>BoomSkill form file missing (%L): %L\n" name formFile)
+	)
+	ok
+)
+)
+
 procedure( boomskill_call_runtime(funcName)
 prog((ret)
 	boomskill_ensure_runtime_loaded()
@@ -161,6 +179,18 @@ let((tt)
 	axlOSSlash(tt)
 )
 )
+procedure( boomskill_temp_file_path(prefix suffix)
+let((tmpRoot tag)
+	tmpRoot = boomskill_bridge_get_tempdir()
+	unless(boundp('boomskill_tmp_counter)
+		boomskill_tmp_counter = 0
+	)
+	boomskill_tmp_counter = boomskill_tmp_counter + 1
+	tag = sprintf(nil "%d" boomskill_tmp_counter)
+	strcat(tmpRoot "/" prefix "_" tag suffix)
+)
+)
+
 procedure( boomskill_bridge_write_ready()
 let((readyFile port mode)
 	readyFile = nil
@@ -530,8 +560,10 @@ boomskill_int()
 procedure( boomskill_calculator_main()
 prog((form)
 	form = boomskill_calculator_createform()
-	boomskill_calculator_int_var(form)
-	boomskill_calculator_update_form(form)
+	when(form
+		boomskill_calculator_int_var(form)
+		boomskill_calculator_update_form(form)
+	)
 )
 )
 
@@ -540,12 +572,15 @@ prog((form)
 procedure( boomskill_calculator_createform()
 let((file port form)
 	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_calculator.form")
-	when(boundp('calculator_form)
-		when(axlIsFormType(eval('calculator_form))
-			axlFormClose(eval('calculator_form))
+	form = nil
+	when(boomskill_form_file_exists(file "calculator")
+		when(boundp('calculator_form)
+			when(axlIsFormType(eval('calculator_form))
+				axlFormClose(eval('calculator_form))
+			)
 		)
+		form = axlFormCreate('calculator_form file nil 'boomskill_calculator_CB t)
 	)
-	form = axlFormCreate('calculator_form file nil 'boomskill_calculator_CB t)
 	form
 )
 )
@@ -620,14 +655,16 @@ let((tt update)
 
 ;---------???????--------
 ;	2019-09-13?????
-;	2019-05-15?????¡ê?????§Þ???????????
+; 2019-05-15 maintenance notes
 ;---------
 procedure( boomskill_Export_Symbol()
 let((form)
 
 	form = boomskill_Export_Symbol_createform()
-	boomskill_Export_Symbol_int_var(form)
-	boomskill_Export_Symbol_update_form(form)
+	when(form
+		boomskill_Export_Symbol_int_var(form)
+		boomskill_Export_Symbol_update_form(form)
+	)
 
 )
 )
@@ -635,12 +672,15 @@ let((form)
 procedure( boomskill_Export_Symbol_createform()
 let((file form)
 	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_Export_Symbol.form")
-	when(boundp('exportsymbol_form)
-		when(axlIsFormType(eval('exportsymbol_form))
-			axlFormClose(eval('exportsymbol_form))
+	form = nil
+	when(boomskill_form_file_exists(file "export_symbol")
+		when(boundp('exportsymbol_form)
+			when(axlIsFormType(eval('exportsymbol_form))
+				axlFormClose(eval('exportsymbol_form))
+			)
 		)
+		form = axlFormCreate('exportsymbol_form file nil 'boomskill_Export_Symbol_CB t)
 	)
-	form = axlFormCreate('exportsymbol_form file nil 'boomskill_Export_Symbol_CB t)
 	form
 
 )
@@ -703,7 +743,7 @@ let((tt)
 
 
 ;--------????????--------
-;	2019-05-15?????
+; 2019-05-15 maintenance notes
 
 ;---------------
 
@@ -713,8 +753,10 @@ procedure( boomskill_create_pad()
 let((form)
 
 	form = boomskill_create_pad_createform()
-	boomskill_create_pad_int_var(form)
-	boomskill_create_pad_update_form(form)
+	when(form
+		boomskill_create_pad_int_var(form)
+		boomskill_create_pad_update_form(form)
+	)
 
 )
 )
@@ -723,12 +765,15 @@ let((form)
 procedure( boomskill_create_pad_createform()
 let((file form)
 	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_create_pad.form")
-	when(boundp('createpad_form)
-		when(axlIsFormType(eval('createpad_form))
-			axlFormClose(eval('createpad_form))
+	form = nil
+	when(boomskill_form_file_exists(file "create_pad")
+		when(boundp('createpad_form)
+			when(axlIsFormType(eval('createpad_form))
+				axlFormClose(eval('createpad_form))
+			)
 		)
+		form = axlFormCreate('createpad_form file nil 'boomskill_create_pad_CB t)
 	)
-	form = axlFormCreate('createpad_form file nil 'boomskill_create_pad_CB t)
 	form
 	
 )
@@ -1325,8 +1370,10 @@ procedure( boomskill_AutoVia()
 let((form)
 
 	form = boomskill_AutoVia_createform()
-	boomskill_AutoVia_int_var(form)
-	boomskill_AutoVia_update_form(form)
+	when(form
+		boomskill_AutoVia_int_var(form)
+		boomskill_AutoVia_update_form(form)
+	)
 
 )
 )
@@ -1334,15 +1381,18 @@ let((form)
 
 
 procedure( boomskill_AutoVia_createform()
-let((form)
+let((file form)
 	
 	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_AutoVia.form")
-	when(boundp('AutoVia_form)
-		when(axlIsFormType(eval('AutoVia_form))
-			axlFormClose(eval('AutoVia_form))
+	form = nil
+	when(boomskill_form_file_exists(file "auto_via")
+		when(boundp('AutoVia_form)
+			when(axlIsFormType(eval('AutoVia_form))
+				axlFormClose(eval('AutoVia_form))
+			)
 		)
+		form = axlFormCreate('AutoVia_form file nil 'boomskill_AutoVia_CB t)
 	)
-	form = axlFormCreate('AutoVia_form file nil 'boomskill_AutoVia_CB t)
 	form
 )
 )
@@ -1759,8 +1809,10 @@ procedure( boomskill_AddDynShape()
 let((form)
 
 	form = boomskill_AddDynShape_createform()
-	boomskill_AddDynShape_int_var(form)
-	boomskill_AddDynShape_update_form(form)
+	when(form
+		boomskill_AddDynShape_int_var(form)
+		boomskill_AddDynShape_update_form(form)
+	)
 
 )
 )
@@ -1768,15 +1820,18 @@ let((form)
 
 
 procedure( boomskill_AddDynShape_createform()
-let((form)
+let((file form)
 	
 	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_AddDynShape.form")
-	when(boundp('AddDynShape_form)
-		when(axlIsFormType(eval('AddDynShape_form))
-			axlFormClose(eval('AddDynShape_form))
+	form = nil
+	when(boomskill_form_file_exists(file "add_dyn_shape")
+		when(boundp('AddDynShape_form)
+			when(axlIsFormType(eval('AddDynShape_form))
+				axlFormClose(eval('AddDynShape_form))
+			)
 		)
+		form = axlFormCreate('AddDynShape_form file nil 'boomskill_AddDynShape_CB t)
 	)
-	form = axlFormCreate('AddDynShape_form file nil 'boomskill_AddDynShape_CB t)
 	form
 )
 )
@@ -1880,7 +1935,10 @@ let((selbox mypath poly0 poly1 sels)
 
 procedure( boomskill_RunScrFile(mode @optional setting)
 let((cmd port file)
-	file = "./scrfile.scr"
+	file = boomskill_temp_file_path("boomskill_scrfile" ".scr")
+	when(isFile(file)
+		deleteFile(file)
+	)
 	port = outfile(file)
 	fprintf(port "version 16.6\n")
 	case(mode
@@ -1905,11 +1963,13 @@ let((cmd port file)
 axlCmdRegister("boomskill_Logo" 'boomskill_Logo ?cmdType "interactive")
 procedure( boomskill_Logo()
 let((form)
-	
+
 	axlShell("noappmode")
 	form = boomskill_Logo_Createform()
-	boomskill_Logo_Int_Var(form)
-	boomskill_Logo_Update_form(form)
+	when(form
+		boomskill_Logo_Int_Var(form)
+		boomskill_Logo_Update_form(form)
+	)
 )
 )
 
@@ -1919,13 +1979,15 @@ let((form)
 procedure( boomskill_Logo_Createform()
 let((file form)
 	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_Logo.form")
-	when('boomskill_Logoform && boundp('boomskill_Logoform)
-		when(axlIsFormType(eval('boomskill_Logoform))
-			axlFormClose(eval('boomskill_Logoform))
+	form = nil
+	when(boomskill_form_file_exists(file "logo")
+		when('boomskill_Logoform && boundp('boomskill_Logoform)
+			when(axlIsFormType(eval('boomskill_Logoform))
+				axlFormClose(eval('boomskill_Logoform))
+			)
 		)
+		form = axlFormCreate('boomskill_Logoform file nil 'boomskill_Logo_CB t)
 	)
-	
-	form = axlFormCreate('boomskill_Logoform file nil 'boomskill_Logo_CB t)
 	
 	form
 )
@@ -2117,18 +2179,26 @@ let((tt port bmpdate)
 	)
 	when(member(form->curField list("load" "txt2bmp")) && form->var->bmpinput
 		form->bmpsize = fileLength(form->var->bmpinput)
-		tt = form->var->bmpinput
-		when(form->preview_bmp_file && isFile(form->preview_bmp_file)
-			tt = form->preview_bmp_file
+		if(numberp(form->bmpsize) && form->bmpsize > 62 && form->bmpsize <= boomskill_logo_max_bmp_bytes then
+			tt = form->var->bmpinput
+			when(form->preview_bmp_file && isFile(form->preview_bmp_file)
+				tt = form->preview_bmp_file
+			)
+			axlFormSetField(form "bmp_show" tt)
+			port = infile(form->var->bmpinput)
+			declare(bmpdate[form->bmpsize])
+			for(i 0 form->bmpsize-1
+				bmpdate[i] = charToInt(getc(port))
+			)
+			close(port)
+			form->bmpdate = bmpdate
+		else
+			printf(">>Invalid or too large BMP: %L\n" form->var->bmpinput)
+			form->var->bmpinput = nil
+			form->bmpsize = nil
+			form->bmpdate = nil
+			axlFormSetField(form "bmp_show" "")
 		)
-		axlFormSetField(form "bmp_show" tt)
-		port = infile(form->var->bmpinput)
-		declare(bmpdate[form->bmpsize])
-		for(i 0 form->bmpsize-1
-			bmpdate[i] = charToInt(getc(port))
-		)
-		close(port)
-		form->bmpdate = bmpdate
 	)
 	if(form->var->bmpinput then
 		axlFormSetFieldEditable(form "place" t)
@@ -2142,7 +2212,7 @@ let((tt port bmpdate)
 )
 procedure( boomskill_Logo_PickFont(curFont @optional curStyle)
 let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun tt fontName fontStyle line)
-	tmpRoot = getWorkingDir()
+	tmpRoot = boomskill_bridge_get_tempdir()
 	unless(boundp('boomskill_logo_tmp_counter)
 		boomskill_logo_tmp_counter = 0
 	)
@@ -2260,6 +2330,10 @@ let((bmpsize port bmpdate)
 	bmpsize = fileLength(bmpFile)
 	unless(numberp(bmpsize) && bmpsize > 62
 		printf(">>Invalid BMP file: %L\n" bmpFile)
+		return(nil)
+	)
+	when(numberp(boomskill_logo_max_bmp_bytes) && bmpsize > boomskill_logo_max_bmp_bytes
+		printf(">>BMP file too large (max %L bytes): %L\n" boomskill_logo_max_bmp_bytes bmpFile)
 		return(nil)
 	)
 	port = infile(bmpFile)
@@ -2433,8 +2507,8 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 	; High-res source for placement quality. Preview uses a separate scaled bmp.
 	fontpx = fix(min(600 max(120 size_mm * 40)))
 
-	; Keep all temp artifacts in current project directory.
-	tmpRoot = getWorkingDir()
+	; Keep all temp artifacts under system temp directory.
+	tmpRoot = boomskill_bridge_get_tempdir()
 	unless(boundp('boomskill_logo_tmp_counter)
 		boomskill_logo_tmp_counter = 0
 	)
@@ -2588,7 +2662,7 @@ let((fontpx txtfile bmpfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag
 		size_mm = 1.0
 	)
 	fontpx = fix(min(600 max(120 size_mm * 40)))
-	tmpRoot = getWorkingDir()
+	tmpRoot = boomskill_bridge_get_tempdir()
 	unless(boundp('boomskill_logo_tmp_counter)
 		boomskill_logo_tmp_counter = 0
 	)
@@ -2932,85 +3006,6 @@ unless(boundp('boomskill_silk_bridge_cmd_registered)
 )
 axlCmdRegister("boomskill_Cline2Shape" 'boomskill_Cline2Shape ?cmdType "interactive")
 procedure( boomskill_Cline2Shape()
-let((form)
-	
-;	axlShell("noappmode")
-	form = boomskill_Cline2Shape_Createform()
-	boomskill_Cline2Shape_Int_Var(form)
-	boomskill_Cline2Shape_Update_form(form)
+	printf(">>boomskill_Cline2Shape is reserved and not implemented in this build.\n")
+	nil
 )
-)
-
-procedure( boomskill_Cline2Shape_Createform()
-let((file form)
-	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_Cline2Shape.form")
-	when('boomskill_Logoform && boundp('boomskill_Cline2Shapeform)
-		when(axlIsFormType(eval('boomskill_Cline2Shapeform))
-			axlFormClose(eval('boomskill_Cline2Shapeform))
-		)
-	)
-	
-	form = axlFormCreate('boomskill_Cline2Shapeform file nil 'boomskill_Cline2Shape_CB t)
-	
-)
-)
-
-procedure( boomskill_Cline2Shape_CB(form)
-let(()
-	println(form->curField)
-	case(form->curField
-		(
-		
-		)
-	)
-
-)
-)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

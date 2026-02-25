@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { AppHeader } from "@/components/layout/app-header";
 import { AppContent } from "@/components/views/app-content";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { boomskillApi } from "@/lib/boomskill-api";
 
 const FONT_STYLE_TOGGLE_ORDER = ["bold", "italic", "underline"];
 
@@ -353,7 +354,7 @@ export default function App() {
   }, [silk, revokeGeneratedPreviewUrl]);
 
   async function loadSettings() {
-    const settings = await window.boomskillApi.getSettings();
+    const settings = await boomskillApi.getSettings();
     setForm({
       allegroExe: settings.allegroExe || ""
     });
@@ -361,13 +362,13 @@ export default function App() {
   }
 
   async function loadWindowState() {
-    const state = await window.boomskillApi.getWindowState();
+    const state = await boomskillApi.getWindowState();
     setAlwaysOnTop(Boolean(state && state.alwaysOnTop));
   }
 
   async function loadSystemFontFamilies() {
     try {
-      const result = await window.boomskillApi.getSystemFontFamilies();
+      const result = await boomskillApi.getSystemFontFamilies();
       const systemFonts = result && Array.isArray(result.fonts) ? result.fonts : [];
       if (!systemFonts.length) {
         setFontFamilyOptions(FONT_FAMILY_OPTIONS);
@@ -388,14 +389,14 @@ export default function App() {
   }
 
   async function saveSettings() {
-    await window.boomskillApi.saveSettings({
+    await boomskillApi.saveSettings({
       allegroExe: form.allegroExe.trim()
     });
   }
 
   async function closeWindow() {
     try {
-      await window.boomskillApi.closeWindow();
+      await boomskillApi.closeWindow();
     } catch (error) {
       appendLog(`[error][WINDOW_CLOSE_ERROR] ${error.message || "Close failed."}`);
     }
@@ -403,14 +404,14 @@ export default function App() {
 
   async function minimizeWindow() {
     try {
-      await window.boomskillApi.minimizeWindow();
+      await boomskillApi.minimizeWindow();
     } catch (error) {
       appendLog(`[error][WINDOW_MINIMIZE_ERROR] ${error.message || "Minimize failed."}`);
     }
   }
 
   async function pickExecutable() {
-    const selected = await window.boomskillApi.pickExecutable();
+    const selected = await boomskillApi.pickExecutable();
     if (selected) {
       setForm((previous) => ({ ...previous, allegroExe: selected }));
     }
@@ -422,14 +423,14 @@ export default function App() {
     preferredPath = ""
   } = {}) {
     try {
-      const result = await window.boomskillApi.autoDetectAllegro({
+      const result = await boomskillApi.autoDetectAllegro({
         preferredPath: String(preferredPath || form.allegroExe || "").trim(),
         timeoutMs: 9000
       });
       if (result && result.found && result.path) {
         setForm((previous) => ({ ...previous, allegroExe: result.path }));
         if (persist) {
-          await window.boomskillApi.saveSettings({ allegroExe: result.path });
+          await boomskillApi.saveSettings({ allegroExe: result.path });
         }
         if (!silent) {
           appendLog(`[detect] Allegro executable detected: ${result.path}`);
@@ -451,7 +452,7 @@ export default function App() {
   }
 
   async function pickBmp() {
-    const selected = await window.boomskillApi.pickBmp();
+    const selected = await boomskillApi.pickBmp();
     if (selected) {
       setSilk((previous) => ({ ...previous, bmpPath: selected }));
     }
@@ -486,7 +487,7 @@ export default function App() {
       if (persistSettings) {
         await saveSettings();
       }
-      const result = await window.boomskillApi.diagnose();
+      const result = await boomskillApi.diagnose();
       const checks = result.checks || [];
       setDiagnostics(checks);
       if (result.ok) {
@@ -515,7 +516,7 @@ export default function App() {
   const refreshBridgeStatus = useCallback(
     async ({ silent = true } = {}) => {
       try {
-        const status = await window.boomskillApi.getBridgeStatus();
+        const status = await boomskillApi.getBridgeStatus();
         setBridgeStatus(status || null);
       } catch (error) {
         if (!silent) {
@@ -531,11 +532,11 @@ export default function App() {
   );
 
   function runInstall() {
-    return runAction("Install", () => window.boomskillApi.runInstall());
+    return runAction("Install", () => boomskillApi.runInstall());
   }
 
   function runLoad() {
-    return runAction("Load", () => window.boomskillApi.runLoad());
+    return runAction("Load", () => boomskillApi.runLoad());
   }
 
   function runSkillCommand() {
@@ -559,7 +560,7 @@ export default function App() {
         }
         params = parsed;
       }
-      return window.boomskillApi.bridgeExec({
+      return boomskillApi.bridgeExec({
         target: "command",
         command,
         params,
@@ -576,7 +577,7 @@ export default function App() {
       return;
     }
     return runAction("Run script", () =>
-      window.boomskillApi.bridgeExec({
+      boomskillApi.bridgeExec({
         target: "script",
         script,
         timeoutMs: Math.max(1000, toFiniteNumber(skillTimeoutMs, 45000)),
@@ -615,14 +616,14 @@ export default function App() {
           style: silk.style,
           sizeMm: silk.picSizeMm
         });
-        const saved = await window.boomskillApi.saveTempSilkBmp({ bytes });
+        const saved = await boomskillApi.saveTempSilkBmp({ bytes });
         bmpPath = saved.path;
         mode = "bmp";
         cleanupBmp = true;
         appendLog(`[silk] Generated temp BMP in renderer: ${bmpPath}`);
       }
 
-      await window.boomskillApi.placeSilk({
+      await boomskillApi.placeSilk({
         mode,
         bmpPath,
         cleanupBmp,
@@ -666,7 +667,7 @@ export default function App() {
   }, [updateBmpPreview]);
 
   useEffect(() => {
-    const disposeLogListener = window.boomskillApi.onLog((line) => appendLog(line));
+    const disposeLogListener = boomskillApi.onLog((line) => appendLog(line));
 
     async function bootstrap() {
       try {
@@ -732,7 +733,7 @@ export default function App() {
 
   async function toggleAlwaysOnTop() {
     try {
-      const state = await window.boomskillApi.setAlwaysOnTop(!alwaysOnTop);
+      const state = await boomskillApi.setAlwaysOnTop(!alwaysOnTop);
       setAlwaysOnTop(Boolean(state && state.alwaysOnTop));
     } catch (error) {
       appendLog(`[error][WINDOW_TOPMOST_ERROR] ${error.message || "Toggle always-on-top failed."}`);
@@ -884,3 +885,4 @@ export default function App() {
     </main>
   );
 }
+

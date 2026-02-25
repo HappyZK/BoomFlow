@@ -1,15 +1,17 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { fileURLToPath } = require("url");
 
 const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = "2026-02-17-dev-electron";
 const PROCESS_QUERY_TIMEOUT_MS = 2500;
 const ALLEGRO_PROCESS_CACHE_TTL_MS = 3000;
+const MAX_TEMP_BMP_BYTES = 20 * 1024 * 1024;
+const DEV_SERVER_PORT = "5173";
 let mainWindow = null;
-let activeProcess = null;
 let allegroProcessStateCache = {
   imageName: "",
   value: false,
@@ -105,6 +107,43 @@ function toSkillPathLiteral(inputPath) {
 function toFiniteNumber(value, fallback = 0) {
   const next = Number(value);
   return Number.isFinite(next) ? next : fallback;
+}
+
+function toBmpBufferFromRendererBytes(bytes) {
+  if (!Array.isArray(bytes) || bytes.length < 62) {
+    throw appError("BMP_BYTES_INVALID", "Invalid BMP byte array.");
+  }
+  if (bytes.length > MAX_TEMP_BMP_BYTES) {
+    throw appError(
+      "BMP_BYTES_TOO_LARGE",
+      "Temporary BMP is too large.",
+      `Max allowed size: ${MAX_TEMP_BMP_BYTES} bytes`
+    );
+  }
+
+  const normalizedBytes = new Uint8Array(bytes.length);
+  for (let index = 0; index < bytes.length; index += 1) {
+    const value = Number(bytes[index]);
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      throw appError("BMP_BYTES_INVALID", "BMP data contains invalid byte values.", `Index: ${index}`);
+    }
+    normalizedBytes[index] = value;
+  }
+
+  if (normalizedBytes[0] !== 0x42 || normalizedBytes[1] !== 0x4d) {
+    throw appError("BMP_HEADER_INVALID", "Temporary BMP header is invalid.");
+  }
+
+  const headerFileSize = new DataView(normalizedBytes.buffer).getUint32(2, true);
+  if (headerFileSize > normalizedBytes.length) {
+    throw appError(
+      "BMP_HEADER_INVALID",
+      "Temporary BMP file size header is invalid.",
+      `Header size: ${headerFileSize}, payload size: ${normalizedBytes.length}`
+    );
+  }
+
+  return Buffer.from(normalizedBytes);
 }
 
 function normalizeWindowsPath(inputPath) {
@@ -393,6 +432,78 @@ async function discoverAllegroExecutables({ preferredPath = "", timeoutMs = 9000
     path: bestPath,
     candidates: orderedCandidates
   };
+}
+
+function isTrustedDevServerUrl(inputUrl) {
+  const value = String(inputUrl || "").trim();
+  if (!value) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    const hostname = String(parsed.hostname || "").toLowerCase();
+    return (
+      parsed.protocol === "http:" &&
+      (hostname === "127.0.0.1" || hostname === "localhost") &&
+      String(parsed.port || "") === DEV_SERVER_PORT
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedExternalNavigationUrl(inputUrl) {
+  const value = String(inputUrl || "").trim();
+  if (!value) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "mailto:";
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedRendererNavigationUrl(inputUrl) {
+  const value = String(inputUrl || "").trim();
+  if (!value) {
+    return false;
+  }
+
+  const devUrl = String(process.env.VITE_DEV_SERVER_URL || "").trim();
+  if (devUrl && isTrustedDevServerUrl(devUrl) && value.startsWith(devUrl)) {
+    return true;
+  }
+
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "file:") {
+      return false;
+    }
+    const targetPath = normalizeWindowsPath(fileURLToPath(parsed));
+    const rendererRoot = normalizeWindowsPath(path.dirname(getRendererIndexPath()));
+    if (!targetPath || !rendererRoot) {
+      return false;
+    }
+    const normalizedTarget = targetPath.toLowerCase();
+    const normalizedRoot = rendererRoot.toLowerCase();
+    return (
+      normalizedTarget === normalizedRoot ||
+      normalizedTarget.startsWith(`${normalizedRoot}${path.sep}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function openExternalUrlSafely(targetUrl) {
+  if (!isAllowedExternalNavigationUrl(targetUrl)) {
+    return;
+  }
+  shell.openExternal(targetUrl).catch((error) => {
+    sendLog(`[warn] Failed to open external url: ${error.message}`);
+  });
 }
 
 function toPcbenvIlinitPath(basePath) {
@@ -1535,101 +1646,6 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
   };
 }
 
-async function validateRunEnvironment(settings) {
-  const diagnostic = await diagnoseEnvironment(settings);
-  const requiredChecks = ["allegroExe", "boomskillMainIl"];
-  const failed = diagnostic.checks.find((item) => requiredChecks.includes(item.key) && !item.ok);
-  if (failed) {
-    throw appError("ENV_INVALID", `Environment check failed: ${failed.key}`, failed.message);
-  }
-}
-
-function attachStreamLogger(stream, prefix) {
-  let remain = "";
-
-  stream.on("data", (chunk) => {
-    remain += chunk.toString();
-    const lines = remain.split(/\r?\n/);
-    remain = lines.pop() || "";
-    for (const line of lines) {
-      if (line.trim()) {
-        sendLog(`${prefix}${line}`);
-      }
-    }
-  });
-
-  stream.on("end", () => {
-    if (remain.trim()) {
-      sendLog(`${prefix}${remain}`);
-    }
-  });
-}
-
-function createSkillScript(lines) {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "boomskill-"));
-  const scriptPath = path.join(tempDir, "run.scr");
-  const scriptContent = `${lines.join("\n")}\n`;
-  fs.writeFileSync(scriptPath, scriptContent, "utf8");
-
-  return {
-    scriptPath,
-    cleanup: () => {
-      try {
-        fs.rmSync(tempDir, { recursive: true, force: true });
-      } catch (error) {
-        sendLog(`[warn] temp cleanup failed: ${error.message}`);
-      }
-    }
-  };
-}
-
-async function runAllegro({ scriptLines, cwd }) {
-  if (activeProcess) {
-    throw appError("ALLEGRO_BUSY", "Another Allegro process is already running.");
-  }
-
-  const settings = readSettings();
-  await validateRunEnvironment(settings);
-
-  const spawnCwd = cwd || getBoomSkillRoot();
-  if (!isExistingDirectory(spawnCwd)) {
-    throw appError("INVALID_CWD", "Spawn working directory does not exist.", spawnCwd);
-  }
-
-  const { scriptPath, cleanup } = createSkillScript(scriptLines);
-  const args = ["-s", scriptPath];
-
-  sendLog(`[run] ${settings.allegroExe} ${args.join(" ")} (cwd: ${spawnCwd})`);
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(settings.allegroExe, args, {
-      cwd: spawnCwd,
-      windowsHide: true
-    });
-    activeProcess = child;
-
-    attachStreamLogger(child.stdout, "[stdout] ");
-    attachStreamLogger(child.stderr, "[stderr] ");
-
-    child.on("error", (error) => {
-      activeProcess = null;
-      cleanup();
-      reject(appError("ALLEGRO_SPAWN_FAILED", "Unable to start Allegro process.", error.message));
-    });
-
-    child.on("close", (code) => {
-      activeProcess = null;
-      cleanup();
-      if (code === 0) {
-        sendLog("[done] Allegro exited with code 0.");
-        resolve({ ok: true });
-        return;
-      }
-      reject(appError("ALLEGRO_EXIT_NONZERO", `Allegro exited with code ${code}.`, `Exit code: ${code}`));
-    });
-  });
-}
-
 function showUiLoadError(title, detail) {
   const content = detail || "Unknown startup error.";
   sendLog(`[fatal] ${title}: ${content}`);
@@ -1682,8 +1698,33 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: Boolean(process.env.VITE_DEV_SERVER_URL)
     }
+  });
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalUrlSafely(url);
+    return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-attach-webview", (event) => {
+    event.preventDefault();
+    sendLog("[security] Blocked webview attachment.");
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, targetUrl) => {
+    if (isTrustedRendererNavigationUrl(targetUrl)) {
+      return;
+    }
+    event.preventDefault();
+    openExternalUrlSafely(targetUrl);
+    sendLog(`[security] Blocked navigation: ${targetUrl}`);
   });
 
   mainWindow.webContents.on(
@@ -1711,6 +1752,14 @@ function createWindow() {
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {
+    if (!isTrustedDevServerUrl(devUrl)) {
+      const detail =
+        `Untrusted VITE_DEV_SERVER_URL:\n${devUrl}\n\n` +
+        `Expected local dev server on http://127.0.0.1:${DEV_SERVER_PORT}.`;
+      showUiLoadError("Blocked untrusted dev server URL.", detail);
+      loadFallbackHtml("Blocked untrusted dev server URL.", detail);
+      return;
+    }
     mainWindow.loadURL(devUrl);
     return;
   }
@@ -1844,13 +1893,7 @@ ipcMain.handle(
   "silk:save-temp-bmp",
   invokeResult(async (_event, payload = {}) => {
     const bytes = payload && Array.isArray(payload.bytes) ? payload.bytes : null;
-    if (!bytes || bytes.length < 62) {
-      throw appError("BMP_BYTES_INVALID", "Invalid BMP byte array.");
-    }
-    const asBuffer = Buffer.from(bytes);
-    if (asBuffer[0] !== 0x42 || asBuffer[1] !== 0x4d) {
-      throw appError("BMP_HEADER_INVALID", "Temporary BMP header is invalid.");
-    }
+    const asBuffer = toBmpBufferFromRendererBytes(bytes);
 
     const dir = path.join(getBridgeDir(), "renderer_bmp");
     fs.mkdirSync(dir, { recursive: true });
@@ -2011,12 +2054,6 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
-  }
-});
-
-app.on("before-quit", () => {
-  if (activeProcess && !activeProcess.killed) {
-    activeProcess.kill();
   }
 });
 
