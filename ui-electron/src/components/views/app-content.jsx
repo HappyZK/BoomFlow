@@ -1,6 +1,7 @@
 
 import { useCallback } from "react";
 import { ChevronLeft } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemTitle, ItemDescription } from "@/components/ui/item";
@@ -9,6 +10,20 @@ import { HomeView } from "@/components/views/home-view";
 import { SilkToolView } from "@/components/views/silk-tool-view";
 import { SettingsView } from "@/components/views/settings-view";
 import { GenericToolView } from "@/components/views/generic-tool-view";
+
+const PAGE_TRANSITION = {
+  initial: { opacity: 0, y: 10 },
+  animate: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+  },
+  exit: {
+    opacity: 0,
+    y: -8,
+    transition: { duration: 0.16, ease: [0.4, 0, 1, 1] }
+  }
+};
 
 export function AppContent({
   currentView,
@@ -79,34 +94,22 @@ export function AppContent({
 
   const shouldRenderHome = currentView === "home";
   const isInteractionLocked = busy;
+  const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
 
-  return (
-    <div className="relative space-y-4">
-      {currentView !== "home" ? (
-        <Item variant="outline" className="relative z-10 rounded-xl">
-          <ItemContent>
-            <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
-            <ItemDescription>{currentDescription}</ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <Button variant="outline" type="button" onClick={handleBackNavigation} disabled={isInteractionLocked}>
-              <ChevronLeft className="h-4 w-4" />
-              Back
-            </Button>
-          </ItemActions>
-        </Item>
-      ) : null}
-
-      {shouldRenderHome ? (
+  const renderPageBody = () => {
+    if (shouldRenderHome) {
+      return (
         <div className="space-y-3">
-           <HomeView
-              openTool={openTool}
-              busy={busy}
-           />
+          <HomeView
+            openTool={openTool}
+            busy={busy}
+          />
         </div>
-      ) : null}
+      );
+    }
 
-      {currentView === "tool" && selectedToolId === "silk" ? (
+    if (currentView === "tool" && selectedToolId === "silk") {
+      return (
         <SilkToolView
           silk={silk}
           setSilk={setSilk}
@@ -122,46 +125,79 @@ export function AppContent({
           layerClassOptions={layerClassOptions}
           layerSubclassOptions={layerSubclassOptions}
         />
-      ) : null}
+      );
+    }
 
-      {currentView === "tool" && selectedToolId !== "silk" ? (
+    if (currentView === "tool") {
+      return (
         <GenericToolView
-           title={selectedTool?.title}
+          title={selectedTool?.title}
         />
-      ) : null}
+      );
+    }
 
-      {currentView === "settings" ? (
-        <SettingsView
-          form={form}
-          setForm={setForm}
-          busy={busy}
-          autoDetectAllegro={autoDetectAllegro}
-          pickExecutable={pickExecutable}
-          saveSettings={saveSettings}
-          runDiagnose={runDiagnose}
-          runInstall={runInstall}
-          runLoad={runLoad}
-          skillCommand={skillCommand}
-          setSkillCommand={setSkillCommand}
-          skillCommandParams={skillCommandParams}
-          setSkillCommandParams={setSkillCommandParams}
-          skillTimeoutMs={skillTimeoutMs}
-          setSkillTimeoutMs={setSkillTimeoutMs}
-          skillRunnerMode={skillRunnerMode}
-          setSkillRunnerMode={setSkillRunnerMode}
-          skillExecMode={skillExecMode}
-          setSkillExecMode={setSkillExecMode}
-          skillScript={skillScript}
-          setSkillScript={setSkillScript}
-          runSkillCommand={runSkillCommand}
-          runSkillScript={runSkillScript}
-          lastError={lastError}
-          diagnostics={diagnostics}
-          logs={logs}
-          clearLogs={clearLogs}
-          toFiniteNumber={toFiniteNumber}
-        />
-      ) : null}
+    return (
+      <SettingsView
+        form={form}
+        setForm={setForm}
+        busy={busy}
+        autoDetectAllegro={autoDetectAllegro}
+        pickExecutable={pickExecutable}
+        saveSettings={saveSettings}
+        runDiagnose={runDiagnose}
+        runInstall={runInstall}
+        runLoad={runLoad}
+        skillCommand={skillCommand}
+        setSkillCommand={setSkillCommand}
+        skillCommandParams={skillCommandParams}
+        setSkillCommandParams={setSkillCommandParams}
+        skillTimeoutMs={skillTimeoutMs}
+        setSkillTimeoutMs={setSkillTimeoutMs}
+        skillRunnerMode={skillRunnerMode}
+        setSkillRunnerMode={setSkillRunnerMode}
+        skillExecMode={skillExecMode}
+        setSkillExecMode={setSkillExecMode}
+        skillScript={skillScript}
+        setSkillScript={setSkillScript}
+        runSkillCommand={runSkillCommand}
+        runSkillScript={runSkillScript}
+        lastError={lastError}
+        diagnostics={diagnostics}
+        logs={logs}
+        clearLogs={clearLogs}
+        toFiniteNumber={toFiniteNumber}
+      />
+    );
+  };
+
+  return (
+    <div className="relative space-y-4">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={pageKey}
+          initial={PAGE_TRANSITION.initial}
+          animate={PAGE_TRANSITION.animate}
+          exit={PAGE_TRANSITION.exit}
+          className="space-y-4"
+        >
+          {currentView !== "home" ? (
+            <Item variant="outline" className="relative z-10 rounded-xl">
+              <ItemContent>
+                <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
+                <ItemDescription>{currentDescription}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button variant="outline" type="button" onClick={handleBackNavigation} disabled={isInteractionLocked}>
+                  <ChevronLeft className="h-4 w-4" />
+                  Back
+                </Button>
+              </ItemActions>
+            </Item>
+          ) : null}
+
+          {renderPageBody()}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
