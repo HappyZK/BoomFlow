@@ -22,7 +22,13 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tabs,
+  TabsContent,
+  TabsContents,
+  TabsList,
+  TabsTrigger
+} from "@/components/animate-ui/components/animate/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const STYLE_TOGGLE_ORDER = ["bold", "italic", "underline"];
@@ -236,158 +242,160 @@ export function SilkToolView({
             ) : (
               <FieldDescription>{bmpPreviewHint}</FieldDescription>
             )}
-            {bmpPreviewError ? (
-              <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
-            ) : null}
+          {bmpPreviewError ? (
+            <FieldDescription className="text-destructive">{bmpPreviewError}</FieldDescription>
+          ) : null}
           </Field>
-          <TabsContent value="text">
-            <FieldGroup className="gap-6">
-              <Field>
-                <FieldLabel htmlFor="silkText">Silk text</FieldLabel>
-                <Input
-                  id="silkText"
-                  value={silk.text}
-                  onChange={(event) =>
-                    setSilk((previous) => ({ ...previous, text: event.target.value }))
-                  }
-                  placeholder="Enter silk text..."
-                  disabled={busy}
-                />
-              </Field>
-              <div className="flex w-full min-w-0 flex-nowrap items-end gap-2">
-                <div className="min-w-0 flex-1">
-                  <Field className="w-auto min-w-0">
-                    <FieldLabel htmlFor="silkFont">Font</FieldLabel>
-                    <Select
-                      value={silk.font}
-                      onOpenChange={(open) => {
-                        setFontSelectOpen(open);
-                        if (!open) {
-                          setFontViewportScrollTop(0);
-                        }
-                      }}
-                      onValueChange={(value) =>
-                        setSilk((previous) => ({ ...previous, font: value }))
-                      }
-                      disabled={busy}
-                    >
-                      <SelectTrigger
-                        id="silkFont"
-                        className="w-full min-w-0"
-                        style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
-                      >
-                        <SelectValue placeholder="Select font">
-                          {silk.font ? (
-                            <span
-                              className="block truncate"
-                              style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
-                            >
-                              {silk.font}
-                            </span>
-                          ) : null}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent
-                        position="popper"
-                        align="start"
-                        sideOffset={4}
-                        forceMount={fontSelectPreloaded}
-                        withScrollButtons={!shouldVirtualizeFontList}
-                        className={
-                          shouldVirtualizeFontList
-                            ? "w-[var(--radix-select-trigger-width)] overflow-hidden"
-                            : "w-[var(--radix-select-trigger-width)]"
-                        }
-                        viewportRef={shouldVirtualizeFontList ? fontViewportRef : undefined}
-                        onViewportScroll={
-                          shouldVirtualizeFontList ? handleFontViewportScroll : undefined
-                        }
-                        viewportStyle={
-                          shouldVirtualizeFontList
-                            ? { maxHeight: `${FONT_VIEWPORT_HEIGHT_PX}px`, height: `${FONT_VIEWPORT_HEIGHT_PX}px` }
-                            : undefined
-                        }
-                        viewportClassName={
-                          shouldVirtualizeFontList ? "overflow-y-auto p-1" : undefined
-                        }
-                      >
-                        {shouldVirtualizeFontList && virtualizedFontWindow.topPaddingPx > 0 ? (
-                          <div
-                            aria-hidden="true"
-                            style={{ height: `${virtualizedFontWindow.topPaddingPx}px` }}
-                          />
-                        ) : null}
-                        {virtualizedFontWindow.visibleOptions.map((option) => (
-                          <SelectItem
-                            key={option}
-                            value={option}
-                            className={shouldVirtualizeFontList ? "h-10 py-0" : "py-2"}
-                          >
-                            <span
-                              className="block truncate"
-                              style={{ fontFamily: resolveFontFamilyStyle(option) }}
-                            >
-                              {option}
-                            </span>
-                          </SelectItem>
-                        ))}
-                        {shouldVirtualizeFontList && virtualizedFontWindow.bottomPaddingPx > 0 ? (
-                          <div
-                            aria-hidden="true"
-                            style={{ height: `${virtualizedFontWindow.bottomPaddingPx}px` }}
-                          />
-                        ) : null}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                </div>
-                <div className="shrink-0">
-                  <ToggleGroup
-                    variant="outline"
-                    type="multiple"
-                    disabled={busy}
-                    value={styleToggleValues}
-                    onValueChange={(values) =>
-                      setSilk((previous) => ({
-                        ...previous,
-                        style: formatFontStyleFromToggles(values)
-                      }))
+          <TabsContents>
+            <TabsContent value="text">
+              <FieldGroup className="gap-6">
+                <Field>
+                  <FieldLabel htmlFor="silkText">Silk text</FieldLabel>
+                  <Input
+                    id="silkText"
+                    value={silk.text}
+                    onChange={(event) =>
+                      setSilk((previous) => ({ ...previous, text: event.target.value }))
                     }
-                  >
-                    <ToggleGroupItem value="bold" aria-label="Toggle bold">
-                      <Bold className="h-4 w-4" />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="italic" aria-label="Toggle italic">
-                      <Italic className="h-4 w-4" />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="underline" aria-label="Toggle underline">
-                      <Underline className="h-4 w-4" />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
+                    placeholder="Enter silk text..."
+                    disabled={busy}
+                  />
+                </Field>
+                <div className="flex w-full min-w-0 flex-nowrap items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Field className="w-auto min-w-0">
+                      <FieldLabel htmlFor="silkFont">Font</FieldLabel>
+                      <Select
+                        value={silk.font}
+                        onOpenChange={(open) => {
+                          setFontSelectOpen(open);
+                          if (!open) {
+                            setFontViewportScrollTop(0);
+                          }
+                        }}
+                        onValueChange={(value) =>
+                          setSilk((previous) => ({ ...previous, font: value }))
+                        }
+                        disabled={busy}
+                      >
+                        <SelectTrigger
+                          id="silkFont"
+                          className="w-full min-w-0"
+                          style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
+                        >
+                          <SelectValue placeholder="Select font">
+                            {silk.font ? (
+                              <span
+                                className="block truncate"
+                                style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
+                              >
+                                {silk.font}
+                              </span>
+                            ) : null}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent
+                          position="popper"
+                          align="start"
+                          sideOffset={4}
+                          forceMount={fontSelectPreloaded}
+                          withScrollButtons={!shouldVirtualizeFontList}
+                          className={
+                            shouldVirtualizeFontList
+                              ? "w-[var(--radix-select-trigger-width)] overflow-hidden"
+                              : "w-[var(--radix-select-trigger-width)]"
+                          }
+                          viewportRef={shouldVirtualizeFontList ? fontViewportRef : undefined}
+                          onViewportScroll={
+                            shouldVirtualizeFontList ? handleFontViewportScroll : undefined
+                          }
+                          viewportStyle={
+                            shouldVirtualizeFontList
+                              ? { maxHeight: `${FONT_VIEWPORT_HEIGHT_PX}px`, height: `${FONT_VIEWPORT_HEIGHT_PX}px` }
+                              : undefined
+                          }
+                          viewportClassName={
+                            shouldVirtualizeFontList ? "overflow-y-auto p-1" : undefined
+                          }
+                        >
+                          {shouldVirtualizeFontList && virtualizedFontWindow.topPaddingPx > 0 ? (
+                            <div
+                              aria-hidden="true"
+                              style={{ height: `${virtualizedFontWindow.topPaddingPx}px` }}
+                            />
+                          ) : null}
+                          {virtualizedFontWindow.visibleOptions.map((option) => (
+                            <SelectItem
+                              key={option}
+                              value={option}
+                              className={shouldVirtualizeFontList ? "h-10 py-0" : "py-2"}
+                            >
+                              <span
+                                className="block truncate"
+                                style={{ fontFamily: resolveFontFamilyStyle(option) }}
+                              >
+                                {option}
+                              </span>
+                            </SelectItem>
+                          ))}
+                          {shouldVirtualizeFontList && virtualizedFontWindow.bottomPaddingPx > 0 ? (
+                            <div
+                              aria-hidden="true"
+                              style={{ height: `${virtualizedFontWindow.bottomPaddingPx}px` }}
+                            />
+                          ) : null}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                  <div className="shrink-0">
+                    <ToggleGroup
+                      variant="outline"
+                      type="multiple"
+                      disabled={busy}
+                      value={styleToggleValues}
+                      onValueChange={(values) =>
+                        setSilk((previous) => ({
+                          ...previous,
+                          style: formatFontStyleFromToggles(values)
+                        }))
+                      }
+                    >
+                      <ToggleGroupItem value="bold" aria-label="Toggle bold">
+                        <Bold className="h-4 w-4" />
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="italic" aria-label="Toggle italic">
+                        <Italic className="h-4 w-4" />
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="underline" aria-label="Toggle underline">
+                        <Underline className="h-4 w-4" />
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                  </div>
                 </div>
-              </div>
-            </FieldGroup>
-          </TabsContent>
-          <TabsContent value="bmp">
-            <Field>
-              <FieldLabel htmlFor="silkBmp">BMP path</FieldLabel>
-              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-                <Input
-                  id="silkBmp"
-                  value={silk.bmpPath}
-                  onChange={(event) =>
-                    setSilk((previous) => ({ ...previous, bmpPath: event.target.value }))
-                  }
-                  placeholder="E:\\silk.bmp"
-                  disabled={busy}
-                />
-                <Button type="button" variant="outline" onClick={pickBmp} disabled={busy}>
-                  <FolderOpen className="h-4 w-4" />
-                  Browse
-                </Button>
-              </div>
-            </Field>
-          </TabsContent>
+              </FieldGroup>
+            </TabsContent>
+            <TabsContent value="bmp">
+              <Field>
+                <FieldLabel htmlFor="silkBmp">BMP path</FieldLabel>
+                <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                  <Input
+                    id="silkBmp"
+                    value={silk.bmpPath}
+                    onChange={(event) =>
+                      setSilk((previous) => ({ ...previous, bmpPath: event.target.value }))
+                    }
+                    placeholder="E:\\silk.bmp"
+                    disabled={busy}
+                  />
+                  <Button type="button" variant="outline" onClick={pickBmp} disabled={busy}>
+                    <FolderOpen className="h-4 w-4" />
+                    Browse
+                  </Button>
+                </div>
+              </Field>
+            </TabsContent>
+          </TabsContents>
         </Tabs>
 
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">

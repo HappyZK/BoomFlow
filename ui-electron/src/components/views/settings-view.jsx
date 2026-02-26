@@ -21,7 +21,13 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tabs,
+  TabsContent,
+  TabsContents,
+  TabsList,
+  TabsTrigger
+} from "@/components/animate-ui/components/animate/tabs";
 
 export function SettingsView({
   form,
@@ -145,62 +151,64 @@ export function SettingsView({
             <TabsTrigger value="script">Script</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="command" className="space-y-3">
-            <Field>
-              <FieldLabel htmlFor="skillCmdMain">Command</FieldLabel>
-              <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <TabsContents>
+            <TabsContent value="command" className="space-y-3">
+              <Field>
+                <FieldLabel htmlFor="skillCmdMain">Command</FieldLabel>
+                <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                  <Input
+                    id="skillCmdMain"
+                    value={skillCommand}
+                    onChange={(event) => setSkillCommand(event.target.value)}
+                    placeholder="boomskill_calculator_main()"
+                    disabled={busy}
+                  />
+                  <Button type="button" onClick={runSkillCommand} disabled={busy}>
+                    Run
+                  </Button>
+                </div>
+                <FieldDescription>
+                  Command supports function name with params. Example command: boomskill_calculator_main
+                </FieldDescription>
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="skillCmdParams">Params (JSON array)</FieldLabel>
                 <Input
-                  id="skillCmdMain"
-                  value={skillCommand}
-                  onChange={(event) => setSkillCommand(event.target.value)}
-                  placeholder="boomskill_calculator_main()"
+                  id="skillCmdParams"
+                  value={skillCommandParams}
+                  onChange={(event) => setSkillCommandParams(event.target.value)}
+                  placeholder='["arg1", 123, true]'
                   disabled={busy}
                 />
-                <Button type="button" onClick={runSkillCommand} disabled={busy}>
-                  Run
-                </Button>
-              </div>
-              <FieldDescription>
-                Command supports function name with params. Example command: boomskill_calculator_main
-              </FieldDescription>
-            </Field>
+                <FieldDescription>
+                  Parameters are converted to SKILL values in order.
+                </FieldDescription>
+              </Field>
+            </TabsContent>
 
-            <Field>
-              <FieldLabel htmlFor="skillCmdParams">Params (JSON array)</FieldLabel>
-              <Input
-                id="skillCmdParams"
-                value={skillCommandParams}
-                onChange={(event) => setSkillCommandParams(event.target.value)}
-                placeholder='["arg1", 123, true]'
-                disabled={busy}
-              />
-              <FieldDescription>
-                Parameters are converted to SKILL values in order.
-              </FieldDescription>
-            </Field>
-          </TabsContent>
-
-          <TabsContent value="script" className="space-y-3">
-            <Field>
-              <FieldLabel htmlFor="skillScriptMain">SKILL Script</FieldLabel>
-              <textarea
-                id="skillScriptMain"
-                value={skillScript}
-                onChange={(event) => setSkillScript(event.target.value)}
-                placeholder={'printf("Hello from inline SKILL.\\n")'}
-                className="border-input dark:bg-input/30 h-36 w-full rounded-md border bg-transparent px-3 py-2 text-sm leading-5 shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-                data-allow-select="true"
-                spellCheck={false}
-                disabled={busy}
-              />
-              <FieldDescription>
-                Script mode sends inline SKILL text through bridge API by temporary loading.
-              </FieldDescription>
-            </Field>
-            <Button type="button" onClick={runSkillScript} disabled={busy}>
-              Run Script
-            </Button>
-          </TabsContent>
+            <TabsContent value="script" className="space-y-3">
+              <Field>
+                <FieldLabel htmlFor="skillScriptMain">SKILL Script</FieldLabel>
+                <textarea
+                  id="skillScriptMain"
+                  value={skillScript}
+                  onChange={(event) => setSkillScript(event.target.value)}
+                  placeholder={'printf("Hello from inline SKILL.\\n")'}
+                  className="border-input dark:bg-input/30 h-36 w-full rounded-md border bg-transparent px-3 py-2 text-sm leading-5 shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+                  data-allow-select="true"
+                  spellCheck={false}
+                  disabled={busy}
+                />
+                <FieldDescription>
+                  Script mode sends inline SKILL text through bridge API by temporary loading.
+                </FieldDescription>
+              </Field>
+              <Button type="button" onClick={runSkillScript} disabled={busy}>
+                Run Script
+              </Button>
+            </TabsContent>
+          </TabsContents>
         </Tabs>
       </FieldSet>
 
