@@ -15,7 +15,7 @@ createRoot(document.getElementById("app")).render(
       storageKey="theme"
     >
       <App />
-      <Toaster />
+      <Toaster position="top-center" />
     </ThemeProvider>
   </React.StrictMode>
 );
