@@ -104,7 +104,7 @@ export function HomeView({
                 onPressedChange={(next) => handleHomeFilterToggle(filterItem.id, next)}
                 disabled={isInteractionLocked}
               >
-                <FilterIcon className="mr-2 h-4 w-4" />
+                <FilterIcon className="h-4 w-4" />
                 {filterItem.label}
               </Toggle>
             );
