@@ -1,5 +1,5 @@
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ChevronLeft } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 
@@ -12,18 +12,34 @@ import { SettingsView } from "@/components/views/settings-view";
 import { GenericToolView } from "@/components/views/generic-tool-view";
 
 const PAGE_TRANSITION = {
-  initial: { opacity: 0, y: 10 },
+  initial: (direction = 1) => ({
+    opacity: 0,
+    y: direction > 0 ? 10 : -10
+  }),
   animate: {
     opacity: 1,
     y: 0,
     transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
   },
-  exit: {
+  exit: (direction = 1) => ({
     opacity: 0,
-    y: -8,
+    y: direction > 0 ? -8 : 8,
     transition: { duration: 0.16, ease: [0.4, 0, 1, 1] }
-  }
+  })
 };
+
+function getViewRank(view) {
+  if (view === "home") {
+    return 0;
+  }
+  if (view === "settings") {
+    return 1;
+  }
+  if (view === "tool") {
+    return 2;
+  }
+  return 1;
+}
 
 export function AppContent({
   currentView,
@@ -95,6 +111,18 @@ export function AppContent({
   const shouldRenderHome = currentView === "home";
   const isInteractionLocked = busy;
   const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
+  const currentViewRank = getViewRank(currentView);
+  const previousViewRankRef = useRef(currentViewRank);
+  const transitionDirection =
+    currentViewRank > previousViewRankRef.current
+      ? 1
+      : currentViewRank < previousViewRankRef.current
+        ? -1
+        : 1;
+
+  useEffect(() => {
+    previousViewRankRef.current = currentViewRank;
+  }, [currentViewRank]);
 
   const renderPageBody = () => {
     if (shouldRenderHome) {
@@ -172,12 +200,14 @@ export function AppContent({
 
   return (
     <div className="relative space-y-4">
-      <AnimatePresence mode="wait" initial={false}>
+      <AnimatePresence mode="wait" initial={false} custom={transitionDirection}>
         <motion.div
           key={pageKey}
-          initial={PAGE_TRANSITION.initial}
-          animate={PAGE_TRANSITION.animate}
-          exit={PAGE_TRANSITION.exit}
+          variants={PAGE_TRANSITION}
+          custom={transitionDirection}
+          initial="initial"
+          animate="animate"
+          exit="exit"
           className="space-y-4"
         >
           {currentView !== "home" ? (
