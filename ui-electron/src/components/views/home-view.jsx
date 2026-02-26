@@ -76,9 +76,6 @@ export function HomeView({
     <div className="space-y-4">
       <div className="space-y-2">
         <InputGroup>
-          <InputGroupAddon>
-            <SearchIcon className="h-4 w-4" />
-          </InputGroupAddon>
           <InputGroupInput
             ref={homeSearchInputRef}
             placeholder="Search tools..."
@@ -86,8 +83,12 @@ export function HomeView({
             onChange={(event) => setHomeSearchKeyword(event.target.value)}
             disabled={isInteractionLocked}
           />
+          <InputGroupAddon>
+            <SearchIcon className="h-4 w-4" />
+          </InputGroupAddon>
           <InputGroupAddon align="inline-end">
-            <Kbd>Ctrl+K</Kbd>
+            <Kbd>Ctrl</Kbd>
+            <Kbd>K</Kbd>
           </InputGroupAddon>
         </InputGroup>
         <div className="flex flex-wrap items-center gap-2">

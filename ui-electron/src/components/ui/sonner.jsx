@@ -1,34 +1,39 @@
-import { useTheme } from "@/components/theme-provider";
+import {
+  CircleCheckIcon,
+  InfoIcon,
+  Loader2Icon,
+  OctagonXIcon,
+  TriangleAlertIcon,
+} from "lucide-react"
+import { useTheme } from "next-themes"
 import { Toaster as Sonner } from "sonner";
 
-function Toaster(props) {
-  const { resolvedTheme } = useTheme();
+const Toaster = ({
+  ...props
+}) => {
+  const { theme = "system" } = useTheme()
 
   return (
     <Sonner
-      theme={resolvedTheme === "dark" ? "dark" : "light"}
-      position="top-center"
-      richColors
+      theme={theme}
       className="toaster group"
-      toastOptions={{
-        classNames: {
-          toast:
-            "group toast group-[.toaster]:border-border group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:shadow-lg",
-          description: "group-[.toast]:text-muted-foreground",
-          actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
-          cancelButton: "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
-          info: "group-[.toaster]:border-blue-500/40 group-[.toaster]:bg-blue-500/10 group-[.toaster]:text-blue-700 dark:group-[.toaster]:text-blue-300",
-          success:
-            "group-[.toaster]:border-emerald-500/40 group-[.toaster]:bg-emerald-500/10 group-[.toaster]:text-emerald-700 dark:group-[.toaster]:text-emerald-300",
-          warning:
-            "group-[.toaster]:border-amber-500/40 group-[.toaster]:bg-amber-500/10 group-[.toaster]:text-amber-700 dark:group-[.toaster]:text-amber-300",
-          error:
-            "group-[.toaster]:border-rose-500/40 group-[.toaster]:bg-rose-500/10 group-[.toaster]:text-rose-700 dark:group-[.toaster]:text-rose-300"
-        }
+      icons={{
+        success: <CircleCheckIcon className="size-4" />,
+        info: <InfoIcon className="size-4" />,
+        warning: <TriangleAlertIcon className="size-4" />,
+        error: <OctagonXIcon className="size-4" />,
+        loading: <Loader2Icon className="size-4 animate-spin" />,
       }}
-      {...props}
-    />
+      style={
+        {
+          "--normal-bg": "var(--popover)",
+          "--normal-text": "var(--popover-foreground)",
+          "--normal-border": "var(--border)",
+          "--border-radius": "var(--radius)"
+        }
+      }
+      {...props} />
   );
 }
 
-export { Toaster };
+export { Toaster }
