@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme-provider";
 import { toast } from "sonner";
 
 import { AppHeader } from "@/components/layout/app-header";
@@ -42,7 +42,6 @@ const LAYER_SUBCLASS_OPTIONS = [
 ];
 
 const STARTUP_DIAGNOSE_DELAY_MS = 1200;
-const THEME_SWITCH_TRANSITION_MS = 100;
 const BRIDGE_STATUS_REFRESH_MS = 2000;
 
 function normalizeFontStyleToggles(style) {
@@ -292,7 +291,6 @@ export default function App() {
   const generatedPreviewObjectUrlRef = useRef("");
   const startupDiagnoseTimerRef = useRef(null);
   const bridgeStatusTimerRef = useRef(null);
-  const themeTransitionTimerRef = useRef(null);
   const appendLog = useCallback((line) => {
     const stamp = new Date().toLocaleTimeString();
     setLogs((previous) => {
@@ -706,11 +704,6 @@ export default function App() {
         window.clearInterval(bridgeStatusTimerRef.current);
         bridgeStatusTimerRef.current = null;
       }
-      if (themeTransitionTimerRef.current) {
-        window.clearTimeout(themeTransitionTimerRef.current);
-        themeTransitionTimerRef.current = null;
-      }
-      document.documentElement.classList.remove("theme-transitioning");
       revokeGeneratedPreviewUrl();
       if (disposeLogListener) {
         disposeLogListener();
@@ -719,15 +712,6 @@ export default function App() {
   }, [appendLog, refreshBridgeStatus, revokeGeneratedPreviewUrl]);
 
   function toggleTheme() {
-    document.documentElement.classList.add("theme-transitioning");
-    if (themeTransitionTimerRef.current) {
-      window.clearTimeout(themeTransitionTimerRef.current);
-    }
-    themeTransitionTimerRef.current = window.setTimeout(() => {
-      document.documentElement.classList.remove("theme-transitioning");
-      themeTransitionTimerRef.current = null;
-    }, THEME_SWITCH_TRANSITION_MS);
-
     const next = resolvedTheme === "dark" ? "light" : "dark";
     setTheme(next);
   }

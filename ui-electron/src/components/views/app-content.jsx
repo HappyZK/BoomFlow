@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 import { ChevronLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -9,9 +9,6 @@ import { HomeView } from "@/components/views/home-view";
 import { SilkToolView } from "@/components/views/silk-tool-view";
 import { SettingsView } from "@/components/views/settings-view";
 import { GenericToolView } from "@/components/views/generic-tool-view";
-
-const TOOL_SWITCH_CARD_DURATION_MS = 320;
-const BACK_TO_HOME_DURATION_MS = 320;
 
 export function AppContent({
   currentView,
@@ -58,12 +55,6 @@ export function AppContent({
   layerClassOptions,
   layerSubclassOptions
 }) {
-  const contentRootRef = useRef(null);
-  const toolOpenTimerRef = useRef(null);
-  const [homeHiddenToolId, setHomeHiddenToolId] = useState("");
-  const [toolSwitchTransition, setToolSwitchTransition] = useState(null);
-  const [isBackToHomeTransition, setIsBackToHomeTransition] = useState(false);
-
   const selectedTool = SKILL_TOOL_ITEMS.find((tool) => tool.id === selectedToolId) || null;
   const currentTitle =
     currentView === "settings"
@@ -79,65 +70,20 @@ export function AppContent({
         : "Select a SKILL tool to open its detail page.";
 
   const handleBackNavigation = useCallback(() => {
-    if (busy || toolSwitchTransition || isBackToHomeTransition) {
+    if (busy) {
       return;
     }
 
-    if (currentView !== "tool") {
-      goHome();
-      return;
-    }
+    goHome();
+  }, [busy, goHome]);
 
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (prefersReducedMotion) {
-      goHome();
-      return;
-    }
-
-    setIsBackToHomeTransition(true);
-
-    if (toolOpenTimerRef.current !== null) {
-      window.clearTimeout(toolOpenTimerRef.current);
-    }
-
-    toolOpenTimerRef.current = window.setTimeout(() => {
-      goHome();
-      setIsBackToHomeTransition(false);
-      setHomeHiddenToolId("");
-      toolOpenTimerRef.current = null;
-    }, BACK_TO_HOME_DURATION_MS);
-  }, [busy, currentView, goHome, isBackToHomeTransition, toolSwitchTransition]);
-
-  useEffect(() => {
-    return () => {
-      if (toolOpenTimerRef.current !== null) {
-        window.clearTimeout(toolOpenTimerRef.current);
-        toolOpenTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const shouldRenderHome = currentView === "home" || isBackToHomeTransition;
-  const isInteractionLocked = busy || Boolean(toolSwitchTransition) || isBackToHomeTransition;
-  const toolBackExitClass = currentView === "tool" && isBackToHomeTransition ? "tool-view-back-exit" : "";
-  const homeBackEnterOverlayClass =
-    currentView === "tool" && isBackToHomeTransition
-      ? "absolute inset-x-0 top-0 z-0 !mt-0 pointer-events-none home-view-back-enter"
-      : "";
+  const shouldRenderHome = currentView === "home";
+  const isInteractionLocked = busy;
 
   return (
-    <div ref={contentRootRef} className="relative space-y-4">
+    <div className="relative space-y-4">
       {currentView !== "home" ? (
-        <Item
-          variant="outline"
-          className={`relative z-10 rounded-xl ${
-            currentView === "tool" && !isBackToHomeTransition ? "tool-view-reveal tool-view-reveal-header" : ""
-          } ${toolBackExitClass}`}
-        >
+        <Item variant="outline" className="relative z-10 rounded-xl">
           <ItemContent>
             <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
             <ItemDescription>{currentDescription}</ItemDescription>
@@ -152,16 +98,10 @@ export function AppContent({
       ) : null}
 
       {shouldRenderHome ? (
-        <div className={`space-y-3 ${homeBackEnterOverlayClass}`}>
+        <div className="space-y-3">
            <HomeView
               openTool={openTool}
               busy={busy}
-              toolSwitchTransition={toolSwitchTransition}
-              isBackToHomeTransition={isBackToHomeTransition}
-              setHomeHiddenToolId={setHomeHiddenToolId}
-              setToolSwitchTransition={setToolSwitchTransition}
-              homeHiddenToolId={homeHiddenToolId}
-              TOOL_SWITCH_CARD_DURATION_MS={TOOL_SWITCH_CARD_DURATION_MS}
            />
         </div>
       ) : null}
@@ -181,14 +121,12 @@ export function AppContent({
           fontFamilyOptions={fontFamilyOptions}
           layerClassOptions={layerClassOptions}
           layerSubclassOptions={layerSubclassOptions}
-          isBackToHomeTransition={isBackToHomeTransition}
         />
       ) : null}
 
       {currentView === "tool" && selectedToolId !== "silk" ? (
         <GenericToolView
            title={selectedTool?.title}
-           isBackToHomeTransition={isBackToHomeTransition}
         />
       ) : null}
 
@@ -223,31 +161,6 @@ export function AppContent({
           clearLogs={clearLogs}
           toFiniteNumber={toFiniteNumber}
         />
-      ) : null}
-
-      {toolSwitchTransition ? (
-        <div
-          className="bg-background fixed z-50 rounded-xl border shadow-sm transition-all will-change-[transform,width,height,opacity]"
-          style={{
-            top: toolSwitchTransition.top,
-            left: toolSwitchTransition.left,
-            width: toolSwitchTransition.width,
-            height: "80px", // Approximate height of the card
-            opacity: toolSwitchTransition.moving ? 0 : 1,
-            pointerEvents: "none",
-            transform: toolSwitchTransition.moving
-              ? `translateY(${toolSwitchTransition.deltaY}px) scale(0.98)`
-              : "none",
-            transitionDuration: `${TOOL_SWITCH_CARD_DURATION_MS}ms`,
-            transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)"
-          }}
-        >
-            {/* Minimal content for the transition clone */}
-            <div className="flex h-full flex-col justify-center px-6">
-                 <p className="text-base font-semibold">{toolSwitchTransition.title}</p>
-                 <p className="text-muted-foreground text-sm line-clamp-2">{toolSwitchTransition.description}</p>
-            </div>
-        </div>
       ) : null}
     </div>
   );

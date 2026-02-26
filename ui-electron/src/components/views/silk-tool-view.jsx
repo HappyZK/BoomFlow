@@ -46,8 +46,7 @@ export function SilkToolView({
   toFiniteNumber,
   fontFamilyOptions,
   layerClassOptions,
-  layerSubclassOptions,
-  isBackToHomeTransition
+  layerSubclassOptions
 }) {
   const [fontSelectPreloaded, setFontSelectPreloaded] = useState(false);
   const [fontSelectOpen, setFontSelectOpen] = useState(false);
@@ -208,11 +207,7 @@ export function SilkToolView({
   ]);
 
   return (
-    <FieldGroup
-      className={`relative z-10 rounded-xl border p-6 ${
-        isBackToHomeTransition ? "tool-view-back-exit" : "tool-view-reveal tool-view-reveal-body"
-      }`}
-    >
+    <FieldGroup className="relative z-10 rounded-xl border p-6">
       <FieldSet>
         <Tabs
           value={silk.mode}

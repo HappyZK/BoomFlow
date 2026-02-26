@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, useEffect, useCallback } from "react";
 import { ChevronRight, SearchIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
@@ -11,21 +11,13 @@ import { SKILL_TOOL_ITEMS, HOME_TOOL_FILTER_ITEMS } from "@/lib/constants";
 
 export function HomeView({
   openTool,
-  busy,
-  toolSwitchTransition,
-  isBackToHomeTransition,
-  setHomeHiddenToolId,
-  setToolSwitchTransition,
-  homeHiddenToolId,
-  TOOL_SWITCH_CARD_DURATION_MS = 320
+  busy
 }) {
   const [homeSearchKeyword, setHomeSearchKeyword] = useState("");
   const [homeActiveFilters, setHomeActiveFilters] = useState([]);
   const homeSearchInputRef = useRef(null);
-  const contentRootRef = useRef(null);
-  const toolOpenTimerRef = useRef(null);
 
-  const isInteractionLocked = busy || Boolean(toolSwitchTransition) || isBackToHomeTransition;
+  const isInteractionLocked = busy;
 
   const normalizedHomeSearchKeyword = homeSearchKeyword.trim().toLowerCase();
 
@@ -54,69 +46,13 @@ export function HomeView({
   }, []);
 
   const handleToolCardOpen = useCallback(
-    (event, tool) => {
+    (tool) => {
       if (isInteractionLocked) {
         return;
       }
-
-      const prefersReducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-      if (prefersReducedMotion) {
-        openTool(tool.id);
-        return;
-      }
-
-      const cardElement = event.currentTarget.closest("[data-tool-item-card]");
-      const rootElement = contentRootRef.current;
-      if (!cardElement || !rootElement) {
-        openTool(tool.id);
-        return;
-      }
-
-      const cardRect = cardElement.getBoundingClientRect();
-      const rootRect = rootElement.getBoundingClientRect();
-      const scrollViewportElement = rootElement.closest("[data-slot='scroll-area-viewport']");
-      const scrollTop =
-        scrollViewportElement && typeof scrollViewportElement.scrollTop === "number"
-          ? scrollViewportElement.scrollTop
-          : 0;
-      const targetTop = rootRect.top + scrollTop;
-
-      setHomeHiddenToolId(tool.id);
-      setToolSwitchTransition({
-        id: tool.id,
-        title: tool.title,
-        description: tool.description,
-        top: cardRect.top,
-        left: cardRect.left,
-        width: cardRect.width,
-        deltaY: targetTop - cardRect.top,
-        moving: false
-      });
-
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          setToolSwitchTransition((previous) =>
-            previous && previous.id === tool.id ? { ...previous, moving: true } : previous
-          );
-        });
-      });
-
-      if (toolOpenTimerRef.current !== null) {
-        window.clearTimeout(toolOpenTimerRef.current);
-      }
-
-      toolOpenTimerRef.current = window.setTimeout(() => {
-        openTool(tool.id);
-        setToolSwitchTransition(null);
-        setHomeHiddenToolId("");
-        toolOpenTimerRef.current = null;
-      }, TOOL_SWITCH_CARD_DURATION_MS);
+      openTool(tool.id);
     },
-    [isInteractionLocked, openTool, setHomeHiddenToolId, setToolSwitchTransition, TOOL_SWITCH_CARD_DURATION_MS]
+    [isInteractionLocked, openTool]
   );
 
   useEffect(() => {
@@ -136,17 +72,8 @@ export function HomeView({
     };
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (toolOpenTimerRef.current !== null) {
-        window.clearTimeout(toolOpenTimerRef.current);
-        toolOpenTimerRef.current = null;
-      }
-    };
-  }, []);
-
   return (
-    <div ref={contentRootRef} className="space-y-4">
+    <div className="space-y-4">
       <div className="space-y-2">
         <InputGroup>
           <InputGroupAddon>
@@ -204,11 +131,8 @@ export function HomeView({
           visibleHomeToolItems.map((tool) => (
             <Card
               key={tool.id}
-              data-tool-item-card
-              className={`transition-all hover:border-primary/50 hover:shadow-md cursor-pointer gap-2 ${
-                homeHiddenToolId === tool.id ? "opacity-0" : "opacity-100"
-              }`}
-              onClick={(event) => handleToolCardOpen(event, tool)}
+              className="transition-all hover:border-primary/50 hover:shadow-md cursor-pointer gap-2 opacity-100"
+              onClick={() => handleToolCardOpen(tool)}
             >
               <CardHeader className="pb-0">
                 <CardTitle className="text-base">{tool.title}</CardTitle>
