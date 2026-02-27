@@ -44,6 +44,45 @@ const LAYER_SUBCLASS_OPTIONS = [
 const STARTUP_DIAGNOSE_DELAY_MS = 1200;
 const BRIDGE_STATUS_REFRESH_MS = 2000;
 
+function mergeFontFamilyOptions(systemFonts = []) {
+  const normalize = (value) => String(value || "").trim();
+  const seen = new Set();
+  const preferred = [];
+  const extras = [];
+
+  for (const fontName of FONT_FAMILY_OPTIONS) {
+    const normalized = normalize(fontName);
+    if (!normalized) {
+      continue;
+    }
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    preferred.push(normalized);
+  }
+
+  for (const fontName of Array.isArray(systemFonts) ? systemFonts : []) {
+    const normalized = normalize(fontName);
+    if (!normalized) {
+      continue;
+    }
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    extras.push(normalized);
+  }
+
+  extras.sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
+  );
+
+  return [...preferred, ...extras];
+}
+
 function normalizeFontStyleToggles(style) {
   const asList = Array.isArray(style)
     ? style
@@ -365,21 +404,10 @@ export default function App() {
     try {
       const result = await boomskillApi.getSystemFontFamilies();
       const systemFonts = result && Array.isArray(result.fonts) ? result.fonts : [];
-      if (!systemFonts.length) {
-        setFontFamilyOptions(FONT_FAMILY_OPTIONS);
-        return;
-      }
-      const mergedFonts = Array.from(
-        new Set(
-          [...systemFonts, ...FONT_FAMILY_OPTIONS]
-            .map((item) => String(item || "").trim())
-            .filter(Boolean)
-        )
-      ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-      setFontFamilyOptions(mergedFonts);
+      setFontFamilyOptions(mergeFontFamilyOptions(systemFonts));
     } catch (error) {
       appendLog("[warn] Cannot read system fonts. Fallback to default font list.");
-      setFontFamilyOptions(FONT_FAMILY_OPTIONS);
+      setFontFamilyOptions(mergeFontFamilyOptions());
     }
   }
 

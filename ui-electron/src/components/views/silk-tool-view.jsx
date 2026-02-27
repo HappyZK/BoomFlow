@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback } from "react";
 import { Bold, FolderOpen, Italic, Minus, Plus, Underline } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -34,10 +34,6 @@ import { Card } from "@/components/ui/card";
 const STYLE_TOGGLE_ORDER = ["bold", "italic", "underline"];
 const HEIGHT_STEP_MM = 0.1;
 const HEIGHT_MIN_MM = 0.1;
-const FONT_ITEM_HEIGHT_PX = 40;
-const FONT_VIEWPORT_HEIGHT_PX = 280;
-const FONT_VIRTUAL_OVERSCAN = 8;
-const FONT_VIRTUALIZE_THRESHOLD = 120;
 const HEIGHT_INPUT_CLASS_NAME =
   "[appearance:textfield] [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 const NEGATIVE_LABEL_CLASS_NAME =
@@ -60,11 +56,6 @@ export function SilkToolView({
   layerClassOptions,
   layerSubclassOptions
 }) {
-  const [fontSelectPreloaded, setFontSelectPreloaded] = useState(false);
-  const [fontSelectOpen, setFontSelectOpen] = useState(false);
-  const [fontViewportScrollTop, setFontViewportScrollTop] = useState(0);
-  const fontViewportRef = useRef(null);
-
   const parseFontStyleToggles = (styleValue) => {
     const tokens = String(styleValue || "")
       .toLowerCase()
@@ -99,39 +90,6 @@ export function SilkToolView({
       ? [silk.font, ...fontFamilyOptions]
       : fontFamilyOptions;
   const styleToggleValues = parseFontStyleToggles(silk.style);
-  const shouldVirtualizeFontList = availableFontFamilyOptions.length >= FONT_VIRTUALIZE_THRESHOLD;
-
-  const virtualizedFontWindow = useMemo(() => {
-    if (!shouldVirtualizeFontList) {
-      return {
-        visibleOptions: availableFontFamilyOptions,
-        topPaddingPx: 0,
-        bottomPaddingPx: 0
-      };
-    }
-
-    const total = availableFontFamilyOptions.length;
-    const visibleCount = Math.ceil(FONT_VIEWPORT_HEIGHT_PX / FONT_ITEM_HEIGHT_PX);
-    const startIndex = Math.max(
-      0,
-      Math.floor(fontViewportScrollTop / FONT_ITEM_HEIGHT_PX) - FONT_VIRTUAL_OVERSCAN
-    );
-    const endIndex = Math.min(total, startIndex + visibleCount + FONT_VIRTUAL_OVERSCAN * 2);
-
-    return {
-      visibleOptions: availableFontFamilyOptions.slice(startIndex, endIndex),
-      topPaddingPx: startIndex * FONT_ITEM_HEIGHT_PX,
-      bottomPaddingPx: Math.max(0, (total - endIndex) * FONT_ITEM_HEIGHT_PX)
-    };
-  }, [
-    availableFontFamilyOptions,
-    fontViewportScrollTop,
-    shouldVirtualizeFontList
-  ]);
-
-  const handleFontViewportScroll = useCallback((event) => {
-    setFontViewportScrollTop(event.currentTarget.scrollTop);
-  }, []);
 
   const updateSilkField = useCallback(
     (field, value) => {
@@ -167,63 +125,6 @@ export function SilkToolView({
     },
     [setSilk, toFiniteNumber]
   );
-
-  useEffect(() => {
-    let timeoutId = null;
-    let idleId = null;
-
-    const warmFontSelect = () => setFontSelectPreloaded(true);
-
-    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(warmFontSelect, { timeout: 1200 });
-    } else {
-      timeoutId = window.setTimeout(warmFontSelect, 120);
-    }
-
-    return () => {
-      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!fontSelectOpen || !shouldVirtualizeFontList) {
-      return;
-    }
-    if (!fontViewportRef.current) {
-      return;
-    }
-
-    const selectedIndex = availableFontFamilyOptions.indexOf(silk.font);
-    if (selectedIndex < 0) {
-      return;
-    }
-
-    const viewport = fontViewportRef.current;
-    const viewportHeight = viewport.clientHeight || FONT_VIEWPORT_HEIGHT_PX;
-    const selectedTop = selectedIndex * FONT_ITEM_HEIGHT_PX;
-    const selectedBottom = selectedTop + FONT_ITEM_HEIGHT_PX;
-    const currentTop = viewport.scrollTop;
-    const currentBottom = currentTop + viewportHeight;
-
-    if (selectedTop < currentTop || selectedBottom > currentBottom) {
-      const centeredTop = Math.max(
-        0,
-        selectedTop - Math.floor(viewportHeight / 2) + Math.floor(FONT_ITEM_HEIGHT_PX / 2)
-      );
-      viewport.scrollTop = centeredTop;
-      setFontViewportScrollTop(centeredTop);
-    }
-  }, [
-    availableFontFamilyOptions,
-    fontSelectOpen,
-    shouldVirtualizeFontList,
-    silk.font
-  ]);
 
   const renderPreviewField = () => (
     <Field>
@@ -458,12 +359,6 @@ export function SilkToolView({
                     <FieldLabel htmlFor="text-silkFont">Font</FieldLabel>
                     <Select
                       value={silk.font}
-                      onOpenChange={(open) => {
-                        setFontSelectOpen(open);
-                        if (!open) {
-                          setFontViewportScrollTop(0);
-                        }
-                      }}
                       onValueChange={(value) => updateSilkField("font", value)}
                       disabled={busy}
                     >
@@ -483,42 +378,9 @@ export function SilkToolView({
                           ) : null}
                         </SelectValue>
                       </SelectTrigger>
-                      <SelectContent
-                        position="popper"
-                        align="start"
-                        sideOffset={4}
-                        forceMount={fontSelectPreloaded}
-                        withScrollButtons={!shouldVirtualizeFontList}
-                        className={
-                          shouldVirtualizeFontList
-                            ? "w-[var(--radix-select-trigger-width)] overflow-hidden"
-                            : "w-[var(--radix-select-trigger-width)]"
-                        }
-                        viewportRef={shouldVirtualizeFontList ? fontViewportRef : undefined}
-                        onViewportScroll={
-                          shouldVirtualizeFontList ? handleFontViewportScroll : undefined
-                        }
-                        viewportStyle={
-                          shouldVirtualizeFontList
-                            ? { maxHeight: `${FONT_VIEWPORT_HEIGHT_PX}px`, height: `${FONT_VIEWPORT_HEIGHT_PX}px` }
-                            : undefined
-                        }
-                        viewportClassName={
-                          shouldVirtualizeFontList ? "overflow-y-auto p-1" : undefined
-                        }
-                      >
-                        {shouldVirtualizeFontList && virtualizedFontWindow.topPaddingPx > 0 ? (
-                          <div
-                            aria-hidden="true"
-                            style={{ height: `${virtualizedFontWindow.topPaddingPx}px` }}
-                          />
-                        ) : null}
-                        {virtualizedFontWindow.visibleOptions.map((option) => (
-                          <SelectItem
-                            key={option}
-                            value={option}
-                            className={shouldVirtualizeFontList ? "h-10 py-0" : "py-2"}
-                          >
+                      <SelectContent position="item-aligned" className="w-[var(--radix-select-trigger-width)]">
+                        {availableFontFamilyOptions.map((option) => (
+                          <SelectItem key={option} value={option} className="py-2">
                             <span
                               className="block truncate"
                               style={{ fontFamily: resolveFontFamilyStyle(option) }}
@@ -527,12 +389,6 @@ export function SilkToolView({
                             </span>
                           </SelectItem>
                         ))}
-                        {shouldVirtualizeFontList && virtualizedFontWindow.bottomPaddingPx > 0 ? (
-                          <div
-                            aria-hidden="true"
-                            style={{ height: `${virtualizedFontWindow.bottomPaddingPx}px` }}
-                          />
-                        ) : null}
                       </SelectContent>
                     </Select>
                   </Field>
