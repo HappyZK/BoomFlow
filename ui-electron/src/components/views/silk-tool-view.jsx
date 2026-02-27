@@ -436,7 +436,7 @@ export function SilkToolView({
         <TabsTrigger value="bmp">BMP</TabsTrigger>
       </TabsList>
 
-      <Card className="shadow-none py-0">
+      <Card className="py-0">
         <TabsContents>
           <TabsContent value="text">
             <FieldGroup className="gap-6 p-6">

@@ -19,12 +19,12 @@ const PAGE_TRANSITION = {
   animate: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+    transition: { duration: 0.5, ease: [0.2, 0.75, 0.5, 1] }
   },
   exit: (direction = 1) => ({
     opacity: 0,
-    y: direction > 0 ? -8 : 8,
-    transition: { duration: 0.16, ease: [0.4, 0, 1, 1] }
+    y: direction > 0 ? -10 : 10,
+    transition: { duration: 0.5, ease: [0.2, 0.75, 0.5, 1] }
   })
 };
 
@@ -200,7 +200,7 @@ export function AppContent({
 
   return (
     <div className="relative space-y-4">
-      <AnimatePresence mode="wait" initial={false} custom={transitionDirection}>
+      <AnimatePresence mode="popLayout" initial={false} custom={transitionDirection}>
         <motion.div
           key={pageKey}
           variants={PAGE_TRANSITION}
