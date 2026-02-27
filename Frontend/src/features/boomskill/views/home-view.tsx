@@ -2,9 +2,9 @@ import { useMemo, useRef, useState, useEffect, useCallback } from "react";
 import { ChevronRight, SearchIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardDescription, CardFooter, CardContent } from "@/components/ui/card";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
+import { MagicCard } from "@/components/ui/magic-card";
 import { Toggle } from "@/components/ui/toggle";
 import {
   HOME_TOOL_FILTER_ITEMS,
@@ -95,8 +95,7 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
             <SearchIcon className="h-4 w-4" />
           </InputGroupAddon>
           <InputGroupAddon align="inline-end">
-            <Kbd>Ctrl</Kbd>
-            <Kbd>K</Kbd>
+            <Kbd>Ctrl+K</Kbd>
           </InputGroupAddon>
         </InputGroup>
         <div className="flex flex-wrap items-center gap-2">
@@ -138,23 +137,21 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {visibleHomeToolItems.length ? (
           visibleHomeToolItems.map((tool) => (
-            <Card
-              key={tool.id}
-              className="transition-all hover:border-primary/50 hover:shadow-md cursor-pointer gap-2 opacity-100 w-full"
-              onClick={() => handleToolCardOpen(tool)}
-            >
-              <CardHeader>
-                <CardTitle>{tool.title}</CardTitle>
-                <CardDescription>{tool.description}</CardDescription>
-              </CardHeader>
-              <CardContent />
-              <CardFooter>
-                <Button variant="outline" className="w-full">
-                  Open Tool
-                  <ChevronRight />
-                </Button>
-              </CardFooter>
-            </Card>
+            <div key={tool.id} className="h-full w-full cursor-pointer" onClick={() => handleToolCardOpen(tool)}>
+              <MagicCard className="h-full w-full rounded-xl p-px transition-all hover:shadow-md">
+                <div className="flex h-full flex-col gap-2 rounded-[inherit] p-4">
+                  <div className="space-y-1.5">
+                    <h3 className="text-base font-semibold leading-none tracking-tight">{tool.title}</h3>
+                    <p className="text-sm text-muted-foreground">{tool.description}</p>
+                  </div>
+                  <div className="flex-1" />
+                  <Button variant="outline" className="w-full">
+                    Open Tool
+                    <ChevronRight />
+                  </Button>
+                </div>
+              </MagicCard>
+            </div>
           ))
         ) : (
           <div className="col-span-full py-8 text-center text-muted-foreground">
