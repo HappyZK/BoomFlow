@@ -121,11 +121,9 @@
   body {
     @apply bg-background text-foreground;
     }
-}
 
-
-/* 新增的内容 */
-body,
+  /* 新增的内容 */
+  body,
   body * {
     -webkit-user-select: none;
     user-select: none;
@@ -141,6 +139,7 @@ body,
   }
 }
 
+/* 新增的内容 */
 @layer base {
   /* Sonner type backgrounds: subtle grayscale-tinted palette */
   [data-sonner-toast][data-styled="true"][data-type="success"] {
