@@ -9,7 +9,9 @@ import {
   Field,
   FieldDescription,
   FieldGroup,
-  FieldLabel
+  FieldLabel,
+  FieldContent,
+  FieldTitle
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +21,9 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue
+  SelectValue,
+  SelectGroup,
+  SelectLabel
 } from "@/components/ui/select";
 import {
   Tabs,
@@ -199,17 +203,16 @@ export function SilkToolView({
             </Button>
           </ButtonGroup>
         </Field>
-
-        <Label htmlFor={negativeId} className={NEGATIVE_LABEL_CLASS_NAME}>
-          <Checkbox
-            id={negativeId}
-            checked={silk.neg}
-            onCheckedChange={(checked) => updateSilkField("neg", Boolean(checked))}
-            disabled={busy}
-            className={NEGATIVE_CHECKBOX_CLASS_NAME}
-          />
-          <span className="text-sm leading-none font-medium">Negative</span>
-        </Label>
+        <FieldLabel className="rounded-lg h-8 flex items-center justify-center">
+          <Field orientation="horizontal">
+            <Checkbox
+              id={negativeId}
+              checked={silk.neg}
+              onCheckedChange={(checked) => updateSilkField("neg", Boolean(checked))}
+              disabled={busy} />
+            Negative
+          </Field>
+        </FieldLabel>
       </div>
     );
   };
@@ -226,11 +229,13 @@ export function SilkToolView({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {layerClassOptions.map((option) => (
-              <SelectItem key={option} value={option}>
-                {option}
-              </SelectItem>
-            ))}
+            <SelectGroup>
+              {layerClassOptions.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {option}
+                </SelectItem>
+              ))}
+            </SelectGroup>
           </SelectContent>
         </Select>
       </Field>
@@ -244,11 +249,13 @@ export function SilkToolView({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {layerSubclassOptions.map((option) => (
-              <SelectItem key={option} value={option}>
-                {option}
-              </SelectItem>
-            ))}
+            <SelectGroup>
+              {layerSubclassOptions.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {option}
+                </SelectItem>
+              ))}
+            </SelectGroup>
           </SelectContent>
         </Select>
       </Field>
@@ -267,7 +274,7 @@ export function SilkToolView({
           onValueChange={(value) =>
             updateSilkField("placeMode", value as SilkState["placeMode"])
           }
-          className="flex items-center gap-4 rounded-md border p-3"
+          className="flex items-center gap-4 rounded-lg border p-3 h-8"
         >
           <div className="flex items-center gap-2">
             <RadioGroupItem value="pick" id={pickId} />
@@ -344,9 +351,8 @@ export function SilkToolView({
     <Tabs
       value={silk.mode}
       onValueChange={(value) => updateSilkField("mode", value as SilkState["mode"])}
-      className="gap-6"
     >
-      <TabsList className="w-full">
+      <TabsList className="w-full mt-2 mb-2">
         <TabsTrigger value="text">Text</TabsTrigger>
         <TabsTrigger value="bmp">BMP</TabsTrigger>
       </TabsList>
@@ -396,19 +402,21 @@ export function SilkToolView({
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent
-                      position="item-aligned"
-                      className="w-[var(--radix-select-trigger-width)]"
+                      position="popper"
+                      align="start"
                     >
-                      {availableFontFamilyOptions.map((option) => (
-                        <SelectItem key={option} value={option} className="py-2">
-                          <span
-                            className="block truncate"
-                            style={{ fontFamily: resolveFontFamilyStyle(option) }}
-                          >
-                            {option}
-                          </span>
-                        </SelectItem>
-                      ))}
+                      <SelectGroup>
+                        {availableFontFamilyOptions.map((option) => (
+                          <SelectItem key={option} value={option} className="py-2">
+                            <span
+                              className="block truncate"
+                              style={{ fontFamily: resolveFontFamilyStyle(option) }}
+                            >
+                              {option}
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
                     </SelectContent>
                   </Select>
                 </Field>
