@@ -438,6 +438,7 @@ export default function App() {
     if (selected) {
       setForm((previous) => ({ ...previous, allegroExe: selected }));
     }
+    return selected;
   }
 
   async function autoDetectAllegro({
@@ -485,8 +486,8 @@ export default function App() {
     setBusy(true);
     try {
       await saveSettings();
-      await fn();
-      return { ok: true };
+      const data = await fn();
+      return { ok: true, data };
     } catch (error) {
       const resolved = resolveError(error, "UNHANDLED_ERROR");
       appendLog(`[error][${resolved.code}] ${resolved.message}`);
@@ -509,21 +510,32 @@ export default function App() {
       }
       const result = await boomskillApi.diagnose();
       const checks = result.checks || [];
+      const failedChecks = checks.filter((item) => !item.ok);
       if (result.ok) {
         appendLog("[diagnose] All checks passed.");
       } else {
-        const failedChecks = checks.filter((item) => !item.ok);
         if (!failedChecks.length) {
           appendLog("[diagnose] Completed with warnings.");
         }
         failedChecks.forEach((item) => appendLog(`[diagnose-fail] ${item.key}: ${item.message}`));
       }
+      return {
+        ok: Boolean(result.ok),
+        checks,
+        failedChecks
+      };
     } catch (error) {
       const resolved = resolveError(error, "DIAGNOSE_ERROR");
       appendLog(`[error][${resolved.code}] ${resolved.message}`);
       if (resolved.detail) {
         appendLog(`[error-detail] ${resolved.detail}`);
       }
+      return {
+        ok: false,
+        checks: [],
+        failedChecks: [],
+        error: resolved
+      };
     } finally {
       if (!background) {
         setBusy(false);
@@ -551,6 +563,105 @@ export default function App() {
 
   function runInstall() {
     return runAction(() => boomskillApi.runInstall());
+  }
+
+  async function handleSettingsAutoDetect() {
+    const result = await autoDetectAllegro({
+      silent: false,
+      persist: true
+    });
+    if (result && result.found && result.path) {
+      toast.success("Allegro executable detected.", {
+        description: result.path
+      });
+      return;
+    }
+    if (result && result.found === false) {
+      toast.warning("No Allegro executable detected.");
+      return;
+    }
+    toast.error("Auto detect failed. Check Process Log for details.");
+  }
+
+  async function handleSettingsBrowseExecutable() {
+    try {
+      const selected = await pickExecutable();
+      if (selected) {
+        toast.success("Executable selected.", {
+          description: selected
+        });
+      } else {
+        toast.info("Executable selection cancelled.");
+      }
+    } catch (error) {
+      const resolved = resolveError(error, "PICK_EXECUTABLE_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      if (resolved.detail) {
+        appendLog(`[error-detail] ${resolved.detail}`);
+      }
+      toast.error("Failed to open executable picker.", {
+        description: resolved.message
+      });
+    }
+  }
+
+  async function handleSettingsSave() {
+    try {
+      await saveSettings();
+      toast.success("Settings saved.");
+    } catch (error) {
+      const resolved = resolveError(error, "SAVE_SETTINGS_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      if (resolved.detail) {
+        appendLog(`[error-detail] ${resolved.detail}`);
+      }
+      toast.error("Failed to save settings.", {
+        description: resolved.message
+      });
+    }
+  }
+
+  async function handleSettingsDiagnose() {
+    const result = await runDiagnose();
+    if (result && result.ok) {
+      toast.success("Diagnose passed.");
+      return;
+    }
+    if (result && result.error) {
+      toast.error("Diagnose failed.", {
+        description: result.error.message
+      });
+      return;
+    }
+    const failedCount =
+      result && Array.isArray(result.failedChecks) ? result.failedChecks.length : 0;
+    toast.warning("Diagnose completed with warnings.", {
+      description:
+        failedCount > 0
+          ? `${failedCount} checks failed. See Process Log for details.`
+          : "See Process Log for details."
+    });
+  }
+
+  async function handleSettingsInstall() {
+    const result = await runInstall();
+    if (result && result.ok) {
+      const installInfo =
+        result.data && typeof result.data === "object" ? result.data : {};
+      const status = installInfo.status ? String(installInfo.status) : "completed";
+      toast.success("Install completed.", {
+        description: installInfo.ilinitPath
+          ? `Status: ${status}. ${installInfo.ilinitPath}`
+          : `Status: ${status}.`
+      });
+      return;
+    }
+    toast.error("Install failed.", {
+      description:
+        result && result.error && result.error.message
+          ? result.error.message
+          : "Check Process Log for details."
+    });
   }
 
   async function runPlaceSilk() {
@@ -627,6 +738,12 @@ export default function App() {
 
   function clearLogs() {
     setLogs([]);
+  }
+
+  function handleSettingsClearLogs() {
+    const hadLogs = logs.length > 0;
+    clearLogs();
+    toast.info(hadLogs ? "Process logs cleared." : "No logs to clear.");
   }
 
   useEffect(() => {
@@ -742,13 +859,13 @@ export default function App() {
             toFiniteNumber={toFiniteNumber}
             form={form}
             setForm={setForm}
-            pickExecutable={pickExecutable}
-            autoDetectAllegro={autoDetectAllegro}
-            saveSettings={saveSettings}
-            runDiagnose={runDiagnose}
-            runInstall={runInstall}
+            pickExecutable={handleSettingsBrowseExecutable}
+            autoDetectAllegro={handleSettingsAutoDetect}
+            saveSettings={handleSettingsSave}
+            runDiagnose={handleSettingsDiagnose}
+            runInstall={handleSettingsInstall}
             logs={logs}
-            clearLogs={clearLogs}
+            clearLogs={handleSettingsClearLogs}
             fontFamilyOptions={fontFamilyOptions}
             layerClassOptions={LAYER_CLASS_OPTIONS}
             layerSubclassOptions={LAYER_SUBCLASS_OPTIONS}
