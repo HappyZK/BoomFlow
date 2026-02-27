@@ -1,0 +1,147 @@
+import type { Dispatch, SetStateAction } from "react";
+import type { LucideIcon } from "lucide-react";
+
+export type AppView = "home" | "settings" | "tool";
+export type ThemeMode = "light" | "dark";
+export type SilkMode = "text" | "bmp";
+export type SilkPlaceMode = "pick" | "xy";
+export type FontStyleToggle = "bold" | "italic" | "underline";
+export type FontStyleValue = string | FontStyleToggle[] | null | undefined;
+export type LogType = "stderr" | "stdout" | "system";
+export type StatusDotState = "online" | "offline" | "unknown";
+
+export interface AppFormState {
+  allegroExe: string;
+}
+
+export interface SilkState {
+  mode: SilkMode;
+  text: string;
+  bmpPath: string;
+  font: string;
+  style: string;
+  layerClass: string;
+  layerSubclass: string;
+  picSizeMm: number;
+  placeMode: SilkPlaceMode;
+  xMm: number;
+  yMm: number;
+  neg: boolean;
+}
+
+export interface BridgeStatus {
+  bridgeReady?: boolean;
+  allegroRunning?: boolean;
+  mode?: string;
+}
+
+export interface WindowState {
+  alwaysOnTop: boolean;
+}
+
+export interface LogEntry {
+  timestamp: number;
+  type: LogType;
+  message: string;
+}
+
+export interface ApiMeta {
+  code: string;
+  message: string;
+  detail: string;
+}
+
+export type ApiError = Error & {
+  meta?: ApiMeta;
+};
+
+export type ResolvedError = ApiMeta;
+
+export type SettingsState = AppFormState;
+
+export interface AutoDetectAllegroOptions {
+  preferredPath?: string;
+  timeoutMs?: number;
+}
+
+export interface AutoDetectAllegroResult {
+  found: boolean;
+  path?: string;
+}
+
+export interface SystemFontFamiliesResult {
+  fonts: string[];
+}
+
+export interface DiagnoseCheck {
+  key: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface DiagnoseResult {
+  ok: boolean;
+  checks: DiagnoseCheck[];
+}
+
+export interface InstallResult {
+  status?: string;
+  ilinitPath?: string;
+  [key: string]: unknown;
+}
+
+export interface SaveTempSilkBmpResult {
+  path: string;
+}
+
+export interface PlaceSilkPayload {
+  mode: SilkMode;
+  bmpPath: string;
+  cleanupBmp: boolean;
+  text: string;
+  font: string;
+  style: string;
+  layerClass: string;
+  layerSubclass: string;
+  picSizeMm: number;
+  placeMode: SilkPlaceMode;
+  xMm: number;
+  yMm: number;
+  neg: boolean;
+}
+
+export interface BmpTextRenderInput {
+  text: string;
+  font: string;
+  style: FontStyleValue;
+  sizeMm: number;
+}
+
+export type ActionResult<T = unknown> =
+  | { ok: true; data: T }
+  | { ok: false; error: ResolvedError };
+
+export type SkillToolTag =
+  | "import"
+  | "graphics"
+  | "automation"
+  | "management"
+  | "utility";
+
+export interface SkillToolItem {
+  id: string;
+  title: string;
+  description: string;
+  tags: SkillToolTag[];
+}
+
+export interface HomeToolFilterItem {
+  id: Exclude<SkillToolTag, "utility">;
+  label: string;
+  icon: LucideIcon;
+}
+
+export type SetFormState = Dispatch<SetStateAction<AppFormState>>;
+export type SetSilkState = Dispatch<SetStateAction<SilkState>>;
+export type SetStringState = Dispatch<SetStateAction<string>>;
+export type FiniteNumberResolver = (value: unknown, fallback?: number) => number;

@@ -1,0 +1,126 @@
+
+import { BookmarkIcon, FolderOpen, Image as ImageIcon, Terminal } from "lucide-react";
+
+import type {
+  FontStyleToggle,
+  HomeToolFilterItem,
+  SkillToolItem
+} from "@/features/boomskill/types";
+
+export const FONT_STYLE_TOGGLE_ORDER: FontStyleToggle[] = [
+  "bold",
+  "italic",
+  "underline"
+];
+
+export const DEFAULT_FONT_FAMILY_OPTIONS: string[] = [
+  "Arial",
+  "Calibri",
+  "Cambria",
+  "Candara",
+  "Consolas",
+  "Courier New",
+  "Segoe UI",
+  "Tahoma",
+  "Times New Roman",
+  "Trebuchet MS",
+  "Verdana",
+  "Microsoft YaHei",
+  "SimSun",
+  "SimHei",
+  "KaiTi",
+  "FangSong"
+];
+
+export const LAYER_CLASS_OPTIONS: string[] = [
+  "BOARD GEOMETRY",
+  "PACKAGE GEOMETRY",
+  "SILKSCREEN"
+];
+
+export const LAYER_SUBCLASS_OPTIONS: string[] = [
+  "DIMENSION",
+  "TOP",
+  "BOTTOM",
+  "SOLDERMASK_TOP",
+  "SOLDERMASK_BOTTOM",
+  "SILKSCREEN_TOP",
+  "SILKSCREEN_BOTTOM"
+];
+
+export const STARTUP_DIAGNOSE_DELAY_MS = 1200;
+export const BRIDGE_STATUS_REFRESH_MS = 2000;
+
+export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
+  {
+    id: "silk",
+    title: "Silk Import Tool",
+    description: "Text to BMP or direct BMP import.",
+    tags: ["import", "graphics"]
+  },
+  {
+    id: "calculator",
+    title: "Calculator",
+    description: "Quick PCB-related calculations.",
+    tags: ["utility"]
+  },
+  {
+    id: "autovia",
+    title: "Auto Via",
+    description: "Automatically place vias by rule.",
+    tags: ["automation"]
+  },
+  {
+    id: "create-pad",
+    title: "Create Pad",
+    description: "Generate pad definitions fast.",
+    tags: ["automation"]
+  },
+  {
+    id: "add-dyn-shape",
+    title: "Add Dynamic Shape",
+    description: "Add and tune dynamic copper shapes.",
+    tags: ["automation", "graphics"]
+  },
+  {
+    id: "export-symbol",
+    title: "Export Symbol",
+    description: "Export symbols for reuse.",
+    tags: ["management"]
+  },
+  {
+    id: "logo-import",
+    title: "Logo Import",
+    description: "Import monochrome logos into board design.",
+    tags: ["import", "graphics"]
+  },
+  {
+    id: "package-manager",
+    title: "Package Manager",
+    description: "Manage SKILL packages and updates.",
+    tags: ["management"]
+  }
+];
+
+export const HOME_TOOL_FILTER_ITEMS: HomeToolFilterItem[] = [
+  {
+    id: "import",
+    label: "Import",
+    icon: FolderOpen
+  },
+  {
+    id: "graphics",
+    label: "Graphics",
+    icon: ImageIcon
+  },
+  {
+    id: "automation",
+    label: "Automation",
+    icon: Terminal
+  },
+  {
+    id: "management",
+    label: "Management",
+    icon: BookmarkIcon
+  }
+];

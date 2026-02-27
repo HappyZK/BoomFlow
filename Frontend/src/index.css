@@ -122,3 +122,64 @@
     @apply bg-background text-foreground;
     }
 }
+
+
+/* 新增的内容 */
+body,
+  body * {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"],
+  [data-allow-select="true"],
+  [data-allow-select="true"] * {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+@layer base {
+  /* Sonner type backgrounds: subtle grayscale-tinted palette */
+  [data-sonner-toast][data-styled="true"][data-type="success"] {
+    --normal-bg: oklch(0.978 0.016 150);
+    --normal-border: oklch(0.922 0.022 150);
+  }
+
+  [data-sonner-toast][data-styled="true"][data-type="info"] {
+    --normal-bg: oklch(0.978 0.016 245);
+    --normal-border: oklch(0.922 0.022 245);
+  }
+
+  [data-sonner-toast][data-styled="true"][data-type="warning"] {
+    --normal-bg: oklch(0.978 0.018 80);
+    --normal-border: oklch(0.922 0.024 80);
+  }
+
+  [data-sonner-toast][data-styled="true"][data-type="error"] {
+    --normal-bg: oklch(0.975 0.016 20);
+    --normal-border: oklch(0.918 0.022 20);
+  }
+
+  .dark [data-sonner-toast][data-styled="true"][data-type="success"] {
+    --normal-bg: oklch(0.255 0.018 150);
+    --normal-border: oklch(0.325 0.024 150);
+  }
+
+  .dark [data-sonner-toast][data-styled="true"][data-type="info"] {
+    --normal-bg: oklch(0.255 0.018 245);
+    --normal-border: oklch(0.325 0.024 245);
+  }
+
+  .dark [data-sonner-toast][data-styled="true"][data-type="warning"] {
+    --normal-bg: oklch(0.258 0.019 80);
+    --normal-border: oklch(0.328 0.026 80);
+  }
+
+  .dark [data-sonner-toast][data-styled="true"][data-type="error"] {
+    --normal-bg: oklch(0.252 0.018 20);
+    --normal-border: oklch(0.322 0.024 20);
+  }
+}

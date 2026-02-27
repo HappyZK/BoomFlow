@@ -1,0 +1,159 @@
+import type {
+  ApiError,
+  ApiMeta,
+  AutoDetectAllegroOptions,
+  AutoDetectAllegroResult,
+  BridgeStatus,
+  DiagnoseResult,
+  InstallResult,
+  PlaceSilkPayload,
+  SaveTempSilkBmpResult,
+  SettingsState,
+  SystemFontFamiliesResult,
+  WindowState
+} from "@/features/boomskill/types";
+
+type ApiMethod = (...args: unknown[]) => unknown;
+type NativeApi = Record<string, ApiMethod>;
+
+type CallApiOptions<T> = {
+  fallbackValue?: T;
+  useFallback?: boolean;
+};
+
+export interface BoomskillApi {
+  getSettings: () => Promise<SettingsState>;
+  saveSettings: (value: SettingsState) => Promise<void>;
+  autoDetectAllegro: (
+    value: AutoDetectAllegroOptions
+  ) => Promise<AutoDetectAllegroResult>;
+  getSystemFontFamilies: () => Promise<SystemFontFamiliesResult>;
+  pickExecutable: () => Promise<string | null>;
+  pickBmp: () => Promise<string | null>;
+  getWindowState: () => Promise<WindowState>;
+  setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
+  minimizeWindow: () => Promise<void>;
+  closeWindow: () => Promise<void>;
+  saveTempSilkBmp: (value: { bytes: number[] }) => Promise<SaveTempSilkBmpResult>;
+  diagnose: () => Promise<DiagnoseResult>;
+  getBridgeStatus: () => Promise<BridgeStatus>;
+  runInstall: () => Promise<InstallResult>;
+  placeSilk: (value: PlaceSilkPayload) => Promise<void>;
+  onLog: (handler: (entry: unknown) => void) => () => void;
+}
+
+function createApiUnavailableError(methodName: string): ApiError {
+  const message =
+    "BoomSkill Electron API is unavailable. Run this UI inside the BoomSkill Electron app.";
+  const error = new Error(message) as ApiError;
+  const meta: ApiMeta = {
+    code: "ELECTRON_API_UNAVAILABLE",
+    message,
+    detail: `Missing API method: ${methodName}`
+  };
+  error.meta = meta;
+  return error;
+}
+
+function getNativeApi(): NativeApi | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const api = window.boomskillApi;
+  return api && typeof api === "object" ? api : null;
+}
+
+export function isNativeBridgeAvailable(): boolean {
+  return getNativeApi() !== null;
+}
+
+export function isApiUnavailableError(error: unknown): error is ApiError {
+  const meta = (error as ApiError | null | undefined)?.meta;
+  return meta?.code === "ELECTRON_API_UNAVAILABLE";
+}
+
+function callApi<T>(
+  methodName: string,
+  args: unknown[] = [],
+  { fallbackValue, useFallback = false }: CallApiOptions<T> = {}
+): Promise<T> {
+  const api = getNativeApi();
+  const target = api && typeof api[methodName] === "function" ? api[methodName] : null;
+  if (!target) {
+    if (useFallback) {
+      return Promise.resolve(fallbackValue as T);
+    }
+    return Promise.reject(createApiUnavailableError(methodName));
+  }
+
+  try {
+    return Promise.resolve(target(...args) as T);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+
+function bindApiMethod<Args extends unknown[], Return>(
+  methodName: string,
+  options: CallApiOptions<Return> = {}
+) {
+  return (...args: Args): Promise<Return> => callApi<Return>(methodName, args, options);
+}
+
+function bindSubscriptionMethod(methodName: string) {
+  return (handler: (entry: unknown) => void): (() => void) => {
+    const api = getNativeApi();
+    const target = api && typeof api[methodName] === "function" ? api[methodName] : null;
+    if (!target) {
+      return () => {};
+    }
+
+    try {
+      const dispose = target(handler);
+      return typeof dispose === "function" ? (dispose as () => void) : () => {};
+    } catch {
+      return () => {};
+    }
+  };
+}
+
+export const boomskillApi: BoomskillApi = {
+  getSettings: bindApiMethod<[], SettingsState>("getSettings", {
+    useFallback: true,
+    fallbackValue: { allegroExe: "" }
+  }),
+  saveSettings: bindApiMethod<[SettingsState], void>("saveSettings"),
+  autoDetectAllegro: bindApiMethod<[AutoDetectAllegroOptions], AutoDetectAllegroResult>(
+    "autoDetectAllegro"
+  ),
+  getSystemFontFamilies: bindApiMethod<[], SystemFontFamiliesResult>(
+    "getSystemFontFamilies",
+    {
+      useFallback: true,
+      fallbackValue: { fonts: [] }
+    }
+  ),
+  pickExecutable: bindApiMethod<[], string | null>("pickExecutable", {
+    useFallback: true,
+    fallbackValue: null
+  }),
+  pickBmp: bindApiMethod<[], string | null>("pickBmp", {
+    useFallback: true,
+    fallbackValue: null
+  }),
+  getWindowState: bindApiMethod<[], WindowState>("getWindowState", {
+    useFallback: true,
+    fallbackValue: { alwaysOnTop: false }
+  }),
+  setAlwaysOnTop: bindApiMethod<[boolean], WindowState>("setAlwaysOnTop"),
+  minimizeWindow: bindApiMethod<[], void>("minimizeWindow"),
+  closeWindow: bindApiMethod<[], void>("closeWindow"),
+  saveTempSilkBmp: bindApiMethod<[{ bytes: number[] }], SaveTempSilkBmpResult>(
+    "saveTempSilkBmp"
+  ),
+  diagnose: bindApiMethod<[], DiagnoseResult>("diagnose"),
+  getBridgeStatus: bindApiMethod<[], BridgeStatus>("getBridgeStatus"),
+  runInstall: bindApiMethod<[], InstallResult>("runInstall"),
+  placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
+  onLog: bindSubscriptionMethod("onLog")
+};

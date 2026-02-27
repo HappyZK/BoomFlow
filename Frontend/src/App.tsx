@@ -1,35 +1,724 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
-import './App.css'
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
-function App() {
-  const [count, setCount] = useState(0)
+import { useTheme } from "@/components/theme-provider";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  boomskillApi,
+  isNativeBridgeAvailable
+} from "@/features/boomskill/api/boomskill-api";
+import {
+  BRIDGE_STATUS_REFRESH_MS,
+  DEFAULT_FONT_FAMILY_OPTIONS,
+  LAYER_CLASS_OPTIONS,
+  LAYER_SUBCLASS_OPTIONS,
+  STARTUP_DIAGNOSE_DELAY_MS
+} from "@/features/boomskill/constants";
+import { AppFooter } from "@/features/boomskill/layout/app-footer";
+import { AppHeader } from "@/features/boomskill/layout/app-header";
+import type {
+  ActionResult,
+  AppFormState,
+  AppView,
+  AutoDetectAllegroResult,
+  BridgeStatus,
+  DiagnoseCheck,
+  InstallResult,
+  LogEntry,
+  ResolvedError,
+  SilkState,
+  ThemeMode
+} from "@/features/boomskill/types";
+import {
+  buildMonochromeBmpFromText,
+  mergeFontFamilyOptions,
+  normalizeLogEntry,
+  resolveError,
+  toFileUrl,
+  toFiniteNumber
+} from "@/features/boomskill/utils";
+import { AppContent } from "@/features/boomskill/views/app-content";
 
-  return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.tsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
-  )
+interface DiagnoseRunResult {
+  ok: boolean;
+  checks: DiagnoseCheck[];
+  failedChecks: DiagnoseCheck[];
+  error?: ResolvedError;
 }
 
-export default App
+const DEFAULT_SILK_STATE: SilkState = {
+  mode: "text",
+  text: "BoomSkill",
+  bmpPath: "",
+  font: "Arial",
+  style: "Regular",
+  layerClass: "BOARD GEOMETRY",
+  layerSubclass: "DIMENSION",
+  picSizeMm: 3,
+  placeMode: "pick",
+  xMm: 0,
+  yMm: 0,
+  neg: false
+};
+
+function createBridgeUnavailableError(actionLabel: string): ResolvedError {
+  return {
+    code: "ELECTRON_API_UNAVAILABLE",
+    message: `${actionLabel} requires BoomSkill Electron bridge.`,
+    detail: "Run this UI inside the BoomSkill Electron app."
+  };
+}
+
+export default function App() {
+  const [bridgeAvailable] = useState<boolean>(() => isNativeBridgeAvailable());
+  const [currentView, setCurrentView] = useState<AppView>("home");
+  const [selectedToolId, setSelectedToolId] = useState<string>("silk");
+  const [form, setForm] = useState<AppFormState>({ allegroExe: "" });
+  const [busy, setBusy] = useState(false);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus | null>(
+    bridgeAvailable
+      ? null
+      : {
+          bridgeReady: false,
+          allegroRunning: false,
+          mode: "Web Preview"
+        }
+  );
+  const [silk, setSilk] = useState<SilkState>(DEFAULT_SILK_STATE);
+  const [bmpPreviewSrc, setBmpPreviewSrc] = useState("");
+  const [bmpPreviewHint, setBmpPreviewHint] = useState("Preview from text-generated BMP.");
+  const [bmpPreviewError, setBmpPreviewError] = useState("");
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [fontFamilyOptions, setFontFamilyOptions] = useState(DEFAULT_FONT_FAMILY_OPTIONS);
+  const { resolvedTheme, setTheme } = useTheme();
+
+  const generatedPreviewObjectUrlRef = useRef("");
+  const startupDiagnoseTimerRef = useRef<number | null>(null);
+  const bridgeStatusTimerRef = useRef<number | null>(null);
+  const appendLog = useCallback((entry: unknown) => {
+    const normalized = normalizeLogEntry(entry);
+    setLogs((previous) => {
+      const next = [...previous, normalized];
+      if (next.length > 500) {
+        return next.slice(next.length - 500);
+      }
+      return next;
+    });
+  }, []);
+
+  function ensureBridgeOrNotify(actionLabel: string): boolean {
+    if (bridgeAvailable) {
+      return true;
+    }
+    const error = createBridgeUnavailableError(actionLabel);
+    appendLog(`[warn] ${error.message}`);
+    toast.info("Bridge unavailable", { description: error.message });
+    return false;
+  }
+
+  const revokeGeneratedPreviewUrl = useCallback(() => {
+    if (generatedPreviewObjectUrlRef.current) {
+      URL.revokeObjectURL(generatedPreviewObjectUrlRef.current);
+      generatedPreviewObjectUrlRef.current = "";
+    }
+  }, []);
+
+  const updateBmpPreview = useCallback(() => {
+    setBmpPreviewError("");
+    if (silk.mode === "text") {
+      const text = String(silk.text || "").trim();
+      if (!text) {
+        revokeGeneratedPreviewUrl();
+        setBmpPreviewSrc("");
+        setBmpPreviewHint("Enter text to generate BMP preview.");
+        return;
+      }
+
+      try {
+        const bytes = buildMonochromeBmpFromText({
+          text: silk.text,
+          font: silk.font,
+          style: silk.style,
+          sizeMm: silk.picSizeMm
+        });
+        revokeGeneratedPreviewUrl();
+        generatedPreviewObjectUrlRef.current = URL.createObjectURL(
+          new Blob([new Uint8Array(bytes)], { type: "image/bmp" })
+        );
+        setBmpPreviewSrc(generatedPreviewObjectUrlRef.current);
+        setBmpPreviewHint("Preview from text-generated BMP.");
+      } catch (error) {
+        const resolved = resolveError(error, "BMP_PREVIEW_ERROR");
+        revokeGeneratedPreviewUrl();
+        setBmpPreviewSrc("");
+        setBmpPreviewHint("Text preview is unavailable.");
+        setBmpPreviewError(resolved.message);
+      }
+      return;
+    }
+
+    revokeGeneratedPreviewUrl();
+    const bmpPath = String(silk.bmpPath || "").trim();
+    if (!bmpPath) {
+      setBmpPreviewSrc("");
+      setBmpPreviewHint("Choose a BMP file to preview.");
+      return;
+    }
+    setBmpPreviewSrc(toFileUrl(bmpPath));
+    setBmpPreviewHint("Preview from selected BMP file.");
+  }, [silk, revokeGeneratedPreviewUrl]);
+
+  async function loadSettings(): Promise<AppFormState> {
+    const settings = await boomskillApi.getSettings();
+    setForm({
+      allegroExe: settings.allegroExe || ""
+    });
+    return settings;
+  }
+
+  async function loadWindowState(): Promise<void> {
+    const state = await boomskillApi.getWindowState();
+    setAlwaysOnTop(Boolean(state.alwaysOnTop));
+  }
+
+  async function loadSystemFontFamilies(): Promise<void> {
+    try {
+      const result = await boomskillApi.getSystemFontFamilies();
+      setFontFamilyOptions(mergeFontFamilyOptions(result.fonts));
+    } catch {
+      appendLog("[warn] Cannot read system fonts. Fallback to default font list.");
+      setFontFamilyOptions(mergeFontFamilyOptions());
+    }
+  }
+
+  async function saveSettings(): Promise<void> {
+    await boomskillApi.saveSettings({
+      allegroExe: form.allegroExe.trim()
+    });
+  }
+
+  async function closeWindow(): Promise<void> {
+    if (!bridgeAvailable) {
+      return;
+    }
+    try {
+      await boomskillApi.closeWindow();
+    } catch (error) {
+      const resolved = resolveError(error, "WINDOW_CLOSE_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+    }
+  }
+
+  async function minimizeWindow(): Promise<void> {
+    if (!bridgeAvailable) {
+      return;
+    }
+    try {
+      await boomskillApi.minimizeWindow();
+    } catch (error) {
+      const resolved = resolveError(error, "WINDOW_MINIMIZE_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+    }
+  }
+
+  async function pickExecutable(): Promise<string | null> {
+    const selected = await boomskillApi.pickExecutable();
+    if (selected) {
+      setForm((previous) => ({ ...previous, allegroExe: selected }));
+    }
+    return selected;
+  }
+
+  async function autoDetectAllegro({
+    silent = false,
+    persist = true,
+    preferredPath = ""
+  }: {
+    silent?: boolean;
+    persist?: boolean;
+    preferredPath?: string;
+  } = {}): Promise<AutoDetectAllegroResult | null> {
+    try {
+      const result = await boomskillApi.autoDetectAllegro({
+        preferredPath: String(preferredPath || form.allegroExe || "").trim(),
+        timeoutMs: 9000
+      });
+      if (result.found && result.path) {
+        setForm((previous) => ({ ...previous, allegroExe: result.path ?? "" }));
+        if (persist) {
+          await boomskillApi.saveSettings({ allegroExe: result.path });
+        }
+        if (!silent) {
+          appendLog(`[detect] Allegro executable detected: ${result.path}`);
+        }
+      } else if (!silent) {
+        appendLog("[detect] No Allegro executable detected automatically.");
+      }
+      return result;
+    } catch (error) {
+      const resolved = resolveError(error, "AUTO_DETECT_ALLEGRO_ERROR");
+      if (!silent) {
+        appendLog(`[error][${resolved.code}] ${resolved.message}`);
+        if (resolved.detail) {
+          appendLog(`[error-detail] ${resolved.detail}`);
+        }
+      }
+      return null;
+    }
+  }
+
+  async function pickBmp(): Promise<void> {
+    const selected = await boomskillApi.pickBmp();
+    if (selected) {
+      setSilk((previous) => ({ ...previous, bmpPath: selected }));
+    }
+  }
+
+  async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+    setBusy(true);
+    try {
+      await saveSettings();
+      const data = await fn();
+      return { ok: true, data };
+    } catch (error) {
+      const resolved = resolveError(error, "UNHANDLED_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      if (resolved.detail) {
+        appendLog(`[error-detail] ${resolved.detail}`);
+      }
+      return { ok: false, error: resolved };
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runDiagnose({
+    background = false,
+    persistSettings = true
+  }: {
+    background?: boolean;
+    persistSettings?: boolean;
+  } = {}): Promise<DiagnoseRunResult> {
+    if (!bridgeAvailable) {
+      return {
+        ok: false,
+        checks: [],
+        failedChecks: [],
+        error: createBridgeUnavailableError("Diagnose")
+      };
+    }
+
+    if (!background) {
+      setBusy(true);
+    }
+    try {
+      if (persistSettings) {
+        await saveSettings();
+      }
+      const result = await boomskillApi.diagnose();
+      const checks = Array.isArray(result.checks) ? result.checks : [];
+      const failedChecks = checks.filter((item) => !item.ok);
+      if (result.ok) {
+        appendLog("[diagnose] All checks passed.");
+      } else {
+        if (!failedChecks.length) {
+          appendLog("[diagnose] Completed with warnings.");
+        }
+        failedChecks.forEach((item) => appendLog(`[diagnose-fail] ${item.key}: ${item.message}`));
+      }
+      return {
+        ok: Boolean(result.ok),
+        checks,
+        failedChecks
+      };
+    } catch (error) {
+      const resolved = resolveError(error, "DIAGNOSE_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      if (resolved.detail) {
+        appendLog(`[error-detail] ${resolved.detail}`);
+      }
+      return {
+        ok: false,
+        checks: [],
+        failedChecks: [],
+        error: resolved
+      };
+    } finally {
+      if (!background) {
+        setBusy(false);
+      }
+    }
+  }
+
+  const refreshBridgeStatus = useCallback(
+    async ({ silent = true }: { silent?: boolean } = {}): Promise<void> => {
+      if (!bridgeAvailable) {
+        setBridgeStatus({
+          bridgeReady: false,
+          allegroRunning: false,
+          mode: "Web Preview"
+        });
+        return;
+      }
+
+      try {
+        const status = await boomskillApi.getBridgeStatus();
+        setBridgeStatus(status || null);
+      } catch (error) {
+        if (!silent) {
+          const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
+          appendLog(`[error][${resolved.code}] ${resolved.message}`);
+          if (resolved.detail) {
+            appendLog(`[error-detail] ${resolved.detail}`);
+          }
+        }
+      }
+    },
+    [appendLog, bridgeAvailable]
+  );
+
+  function runInstall(): Promise<ActionResult<InstallResult>> {
+    return runAction(() => boomskillApi.runInstall());
+  }
+
+  async function handleSettingsAutoDetect(): Promise<void> {
+    if (!ensureBridgeOrNotify("Auto detect")) {
+      return;
+    }
+
+    const result = await autoDetectAllegro({
+      silent: false,
+      persist: true
+    });
+    if (result?.found && result.path) {
+      toast.success("Allegro executable detected.", {
+        description: result.path
+      });
+      return;
+    }
+    if (result?.found === false) {
+      toast.warning("No Allegro executable detected.");
+      return;
+    }
+    toast.error("Auto detect failed. Check Process Log for details.");
+  }
+
+  async function handleSettingsBrowseExecutable(): Promise<void> {
+    if (!ensureBridgeOrNotify("Executable picker")) {
+      return;
+    }
+
+    try {
+      const selected = await pickExecutable();
+      if (selected) {
+        toast.success("Executable selected.", {
+          description: selected
+        });
+      } else {
+        toast.info("Executable selection cancelled.");
+      }
+    } catch (error) {
+      const resolved = resolveError(error, "PICK_EXECUTABLE_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      if (resolved.detail) {
+        appendLog(`[error-detail] ${resolved.detail}`);
+      }
+      toast.error("Failed to open executable picker.", {
+        description: resolved.message
+      });
+    }
+  }
+
+  async function handleSettingsSave(): Promise<void> {
+    if (!ensureBridgeOrNotify("Save settings")) {
+      return;
+    }
+
+    try {
+      await saveSettings();
+      toast.success("Settings saved.");
+    } catch (error) {
+      const resolved = resolveError(error, "SAVE_SETTINGS_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      if (resolved.detail) {
+        appendLog(`[error-detail] ${resolved.detail}`);
+      }
+      toast.error("Failed to save settings.", {
+        description: resolved.message
+      });
+    }
+  }
+
+  async function handleSettingsDiagnose(): Promise<void> {
+    if (!ensureBridgeOrNotify("Diagnose")) {
+      return;
+    }
+
+    const result = await runDiagnose();
+    if (result.ok) {
+      toast.success("Diagnose passed.");
+      return;
+    }
+    if (result.error) {
+      toast.error("Diagnose failed.", {
+        description: result.error.message
+      });
+      return;
+    }
+    const failedCount = result.failedChecks.length;
+    toast.warning("Diagnose completed with warnings.", {
+      description:
+        failedCount > 0
+          ? `${failedCount} checks failed. See Process Log for details.`
+          : "See Process Log for details."
+    });
+  }
+
+  async function handleSettingsInstall(): Promise<void> {
+    if (!ensureBridgeOrNotify("Install")) {
+      return;
+    }
+
+    const result = await runInstall();
+    if (result.ok) {
+      const installInfo = result.data ?? {};
+      const status = installInfo.status ? String(installInfo.status) : "completed";
+      toast.success("Install completed.", {
+        description: installInfo.ilinitPath
+          ? `Status: ${status}. ${String(installInfo.ilinitPath)}`
+          : `Status: ${status}.`
+      });
+      return;
+    }
+    toast.error("Install failed.", {
+      description: result.error.message || "Check Process Log for details."
+    });
+  }
+
+  async function runPlaceSilk(): Promise<void> {
+    if (!ensureBridgeOrNotify("Place silk")) {
+      return;
+    }
+    if (silk.mode === "bmp" && !String(silk.bmpPath || "").trim()) {
+      appendLog("[warn] BMP path is empty.");
+      toast.error("BMP path is empty. Select a BMP file first.");
+      return;
+    }
+    if (silk.mode === "text" && !String(silk.text || "").trim()) {
+      appendLog("[warn] Silk text is empty.");
+      toast.error("Silk text is empty. Enter text first.");
+      return;
+    }
+    toast.info("Switch to Allegro to place silk.", {
+      description:
+        silk.placeMode === "pick"
+          ? "Left-click on Allegro canvas to place the silk."
+          : "Silk will be placed automatically at the configured XY coordinates."
+    });
+
+    const result = await runAction<void>(async () => {
+      let mode: SilkState["mode"] = silk.mode;
+      let bmpPath = silk.bmpPath;
+      let cleanupBmp = false;
+
+      if (silk.mode === "text") {
+        const bytes = buildMonochromeBmpFromText({
+          text: silk.text,
+          font: silk.font,
+          style: silk.style,
+          sizeMm: silk.picSizeMm
+        });
+        const saved = await boomskillApi.saveTempSilkBmp({ bytes });
+        bmpPath = saved.path;
+        mode = "bmp";
+        cleanupBmp = true;
+        appendLog(`[silk] Generated temp BMP in renderer: ${bmpPath}`);
+      }
+
+      await boomskillApi.placeSilk({
+        mode,
+        bmpPath,
+        cleanupBmp,
+        text: silk.text,
+        font: silk.font,
+        style: silk.style,
+        layerClass: silk.layerClass,
+        layerSubclass: silk.layerSubclass,
+        picSizeMm: silk.picSizeMm,
+        placeMode: silk.placeMode,
+        xMm: silk.xMm,
+        yMm: silk.yMm,
+        neg: silk.neg
+      });
+    });
+
+    if (result.ok) {
+      toast.success("Silk placed successfully.");
+      return;
+    }
+
+    if (result.error.code === "SILK_PLACE_CANCELLED") {
+      toast.warning("Silk placement was cancelled.");
+      return;
+    }
+
+    toast.error("Silk placement failed.", {
+      description: result.error.message || "Check Allegro state and logs, then retry."
+    });
+  }
+
+  function clearLogs(): void {
+    setLogs([]);
+  }
+
+  function handleSettingsClearLogs(): void {
+    const hadLogs = logs.length > 0;
+    clearLogs();
+    toast.info(hadLogs ? "Process logs cleared." : "No logs to clear.");
+  }
+
+  useEffect(() => {
+    updateBmpPreview();
+  }, [updateBmpPreview]);
+
+  useEffect(() => {
+    const disposeLogListener = boomskillApi.onLog((line) => appendLog(line));
+
+    async function bootstrap(): Promise<void> {
+      try {
+        const settings = await loadSettings();
+        await loadWindowState();
+        await loadSystemFontFamilies();
+        await refreshBridgeStatus({ silent: true });
+        if (!bridgeAvailable) {
+          appendLog("[info] Running in browser preview mode without Electron bridge.");
+          return;
+        }
+        if (!String(settings.allegroExe || "").trim()) {
+          await autoDetectAllegro({
+            silent: false,
+            persist: true,
+            preferredPath: ""
+          });
+        }
+      } catch (error) {
+        const resolved = resolveError(error, "BOOTSTRAP_ERROR");
+        appendLog(`[error][${resolved.code}] ${resolved.message}`);
+        if (resolved.detail) {
+          appendLog(`[error-detail] ${resolved.detail}`);
+        }
+      }
+    }
+
+    void bootstrap();
+
+    if (bridgeAvailable) {
+      startupDiagnoseTimerRef.current = window.setTimeout(() => {
+        void runDiagnose({ background: true, persistSettings: false });
+      }, STARTUP_DIAGNOSE_DELAY_MS);
+      bridgeStatusTimerRef.current = window.setInterval(() => {
+        void refreshBridgeStatus({ silent: true });
+      }, BRIDGE_STATUS_REFRESH_MS);
+    }
+
+    return () => {
+      if (startupDiagnoseTimerRef.current !== null) {
+        window.clearTimeout(startupDiagnoseTimerRef.current);
+        startupDiagnoseTimerRef.current = null;
+      }
+      if (bridgeStatusTimerRef.current !== null) {
+        window.clearInterval(bridgeStatusTimerRef.current);
+        bridgeStatusTimerRef.current = null;
+      }
+      revokeGeneratedPreviewUrl();
+      disposeLogListener();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appendLog, bridgeAvailable, refreshBridgeStatus, revokeGeneratedPreviewUrl]);
+
+  function toggleTheme(): void {
+    const next = resolvedTheme === "dark" ? "light" : "dark";
+    setTheme(next);
+  }
+
+  async function toggleAlwaysOnTop(): Promise<void> {
+    if (!bridgeAvailable) {
+      return;
+    }
+    try {
+      const state = await boomskillApi.setAlwaysOnTop(!alwaysOnTop);
+      setAlwaysOnTop(Boolean(state.alwaysOnTop));
+    } catch (error) {
+      const resolved = resolveError(error, "WINDOW_TOPMOST_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+    }
+  }
+
+  function toggleSettingsView(): void {
+    setCurrentView((previous) => (previous === "settings" ? "home" : "settings"));
+  }
+
+  function goHome(): void {
+    setCurrentView("home");
+  }
+
+  function openTool(toolId: string): void {
+    setSelectedToolId(toolId);
+    setCurrentView("tool");
+  }
+
+  const currentTheme: ThemeMode = resolvedTheme === "dark" ? "dark" : "light";
+
+  return (
+    <main className="flex h-screen flex-col overflow-hidden">
+      <AppHeader
+        currentView={currentView}
+        theme={currentTheme}
+        alwaysOnTop={alwaysOnTop}
+        showWindowControls={bridgeAvailable}
+        toggleAlwaysOnTop={toggleAlwaysOnTop}
+        toggleTheme={toggleTheme}
+        toggleSettingsView={toggleSettingsView}
+        minimizeWindow={minimizeWindow}
+        busy={busy}
+        closeWindow={closeWindow}
+      />
+
+      <ScrollArea className="flex-1 overflow-hidden">
+        <div className="mx-auto w-full max-w-5xl p-4">
+          <AppContent
+            currentView={currentView}
+            selectedToolId={selectedToolId}
+            goHome={goHome}
+            openTool={openTool}
+            silk={silk}
+            setSilk={setSilk}
+            busy={busy}
+            bridgeAvailable={bridgeAvailable}
+            pickBmp={pickBmp}
+            bmpPreviewSrc={bmpPreviewSrc}
+            bmpPreviewHint={bmpPreviewHint}
+            bmpPreviewError={bmpPreviewError}
+            setBmpPreviewError={setBmpPreviewError}
+            runPlaceSilk={runPlaceSilk}
+            toFiniteNumber={toFiniteNumber}
+            form={form}
+            setForm={setForm}
+            pickExecutable={handleSettingsBrowseExecutable}
+            autoDetectAllegro={handleSettingsAutoDetect}
+            saveSettings={handleSettingsSave}
+            runDiagnose={handleSettingsDiagnose}
+            runInstall={handleSettingsInstall}
+            logs={logs}
+            clearLogs={handleSettingsClearLogs}
+            fontFamilyOptions={fontFamilyOptions}
+            layerClassOptions={LAYER_CLASS_OPTIONS}
+            layerSubclassOptions={LAYER_SUBCLASS_OPTIONS}
+          />
+        </div>
+      </ScrollArea>
+      <AppFooter bridgeStatus={bridgeStatus} />
+    </main>
+  );
+}
