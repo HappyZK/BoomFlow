@@ -119,30 +119,34 @@ function resolveError(error, fallbackCode = "UNKNOWN_ERROR") {
   };
 }
 
-function formatAgeLabel(ms) {
-  if (!Number.isFinite(ms) || ms < 0) {
-    return "--";
+function normalizeLogEntry(entry) {
+  const fallbackTimestamp = Date.now();
+  if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+    const message = String(entry.message || entry.line || "").trim();
+    const rawType = String(entry.type || "").trim().toLowerCase();
+    const timestamp = toFiniteNumber(entry.timestamp, fallbackTimestamp);
+    return {
+      timestamp,
+      type:
+        rawType === "stderr" || rawType === "stdout" || rawType === "system"
+          ? rawType
+          : "system",
+      message: message || JSON.stringify(entry)
+    };
   }
-  if (ms < 1000) {
-    return `${Math.round(ms)}ms`;
-  }
-  if (ms < 60000) {
-    return `${(ms / 1000).toFixed(1)}s`;
-  }
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${minutes}m ${seconds}s`;
-}
 
-function formatBridgeMode(mode) {
-  const normalized = String(mode || "").trim().toLowerCase();
-  if (normalized === "watcher") {
-    return "Trigger watcher";
-  }
-  if (normalized) {
-    return normalized;
-  }
-  return "Unknown";
+  const message = String(entry || "").trim();
+  const lowered = message.toLowerCase();
+  return {
+    timestamp: fallbackTimestamp,
+    type:
+      lowered.includes("[error]") || lowered.includes("[error-detail]")
+        ? "stderr"
+        : lowered.includes("[warn]")
+          ? "system"
+          : "stdout",
+    message
+  };
 }
 
 function buildMonochromeBmpFromText({ text, font, style, sizeMm }) {
@@ -258,15 +262,7 @@ export default function App() {
   });
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState([]);
-  const [skillCommand, setSkillCommand] = useState("boomskill_calculator_main");
-  const [skillCommandParams, setSkillCommandParams] = useState("[]");
-  const [skillTimeoutMs, setSkillTimeoutMs] = useState(45000);
-  const [skillRunnerMode, setSkillRunnerMode] = useState("command");
-  const [skillExecMode, setSkillExecMode] = useState("bridge");
-  const [skillScript, setSkillScript] = useState("printf(\"Hello from bridge script.\\n\")");
-  const [diagnostics, setDiagnostics] = useState([]);
   const [bridgeStatus, setBridgeStatus] = useState(null);
-  const [lastError, setLastError] = useState(null);
   const [silk, setSilk] = useState({
     mode: "text",
     text: "BoomSkill",
@@ -291,10 +287,10 @@ export default function App() {
   const generatedPreviewObjectUrlRef = useRef("");
   const startupDiagnoseTimerRef = useRef(null);
   const bridgeStatusTimerRef = useRef(null);
-  const appendLog = useCallback((line) => {
-    const stamp = new Date().toLocaleTimeString();
+  const appendLog = useCallback((entry) => {
+    const normalized = normalizeLogEntry(entry);
     setLogs((previous) => {
-      const next = [...previous, `${stamp}  ${line}`];
+      const next = [...previous, normalized];
       if (next.length > 500) {
         return next.slice(next.length - 500);
       }
@@ -457,16 +453,14 @@ export default function App() {
     }
   }
 
-  async function runAction(label, fn) {
+  async function runAction(fn) {
     setBusy(true);
-    setLastError(null);
     try {
       await saveSettings();
       await fn();
       return { ok: true };
     } catch (error) {
       const resolved = resolveError(error, "UNHANDLED_ERROR");
-      setLastError(resolved);
       appendLog(`[error][${resolved.code}] ${resolved.message}`);
       if (resolved.detail) {
         appendLog(`[error-detail] ${resolved.detail}`);
@@ -480,7 +474,6 @@ export default function App() {
   async function runDiagnose({ background = false, persistSettings = true } = {}) {
     if (!background) {
       setBusy(true);
-      setLastError(null);
     }
     try {
       if (persistSettings) {
@@ -488,19 +481,17 @@ export default function App() {
       }
       const result = await boomskillApi.diagnose();
       const checks = result.checks || [];
-      setDiagnostics(checks);
       if (result.ok) {
         appendLog("[diagnose] All checks passed.");
       } else {
-        checks
-          .filter((item) => !item.ok)
-          .forEach((item) => appendLog(`[diagnose-fail] ${item.key}: ${item.message}`));
+        const failedChecks = checks.filter((item) => !item.ok);
+        if (!failedChecks.length) {
+          appendLog("[diagnose] Completed with warnings.");
+        }
+        failedChecks.forEach((item) => appendLog(`[diagnose-fail] ${item.key}: ${item.message}`));
       }
     } catch (error) {
       const resolved = resolveError(error, "DIAGNOSE_ERROR");
-      if (!background) {
-        setLastError(resolved);
-      }
       appendLog(`[error][${resolved.code}] ${resolved.message}`);
       if (resolved.detail) {
         appendLog(`[error-detail] ${resolved.detail}`);
@@ -531,58 +522,7 @@ export default function App() {
   );
 
   function runInstall() {
-    return runAction("Install", () => boomskillApi.runInstall());
-  }
-
-  function runLoad() {
-    return runAction("Load", () => boomskillApi.runLoad());
-  }
-
-  function runSkillCommand() {
-    const command = skillCommand.trim();
-    if (!command) {
-      appendLog("[warn] Skill command is empty.");
-      return;
-    }
-    return runAction("Run skill", () => {
-      const rawParams = String(skillCommandParams || "").trim();
-      let params = [];
-      if (rawParams) {
-        let parsed;
-        try {
-          parsed = JSON.parse(rawParams);
-        } catch {
-          throw new Error("Command params must be a valid JSON array.");
-        }
-        if (!Array.isArray(parsed)) {
-          throw new Error("Command params must be a JSON array.");
-        }
-        params = parsed;
-      }
-      return boomskillApi.bridgeExec({
-        target: "command",
-        command,
-        params,
-        timeoutMs: Math.max(1000, toFiniteNumber(skillTimeoutMs, 45000)),
-        executionMode: skillExecMode
-      });
-    });
-  }
-
-  function runSkillScript() {
-    const script = String(skillScript || "").trim();
-    if (!script) {
-      appendLog("[warn] Skill script is empty.");
-      return;
-    }
-    return runAction("Run script", () =>
-      boomskillApi.bridgeExec({
-        target: "script",
-        script,
-        timeoutMs: Math.max(1000, toFiniteNumber(skillTimeoutMs, 45000)),
-        executionMode: skillExecMode
-      })
-    );
+    return runAction(() => boomskillApi.runInstall());
   }
 
   async function runPlaceSilk() {
@@ -603,7 +543,7 @@ export default function App() {
           : "Silk will be placed automatically at the configured XY coordinates."
     });
 
-    const result = await runAction("Place Silk", async () => {
+    const result = await runAction(async () => {
       let mode = silk.mode;
       let bmpPath = silk.bmpPath;
       let cleanupBmp = false;
@@ -683,7 +623,10 @@ export default function App() {
         }
       } catch (error) {
         const resolved = resolveError(error, "BOOTSTRAP_ERROR");
-        setLastError(resolved);
+        appendLog(`[error][${resolved.code}] ${resolved.message}`);
+        if (resolved.detail) {
+          appendLog(`[error-detail] ${resolved.detail}`);
+        }
       }
     }
 
@@ -738,14 +681,6 @@ export default function App() {
     setCurrentView("tool");
   }
 
-  const bridgeReady = Boolean(bridgeStatus && bridgeStatus.bridgeReady);
-  const bridgeModeLabel = formatBridgeMode(bridgeStatus && bridgeStatus.mode);
-  const sessionLabel = bridgeStatus
-    ? bridgeStatus.allegroRunning
-      ? "Allegro running"
-      : "Allegro not running"
-    : "Checking...";
-
   return (
     <main className="h-screen overflow-hidden flex flex-col">
       <AppHeader
@@ -784,23 +719,6 @@ export default function App() {
             saveSettings={saveSettings}
             runDiagnose={runDiagnose}
             runInstall={runInstall}
-            runLoad={runLoad}
-            skillCommand={skillCommand}
-            setSkillCommand={setSkillCommand}
-            skillCommandParams={skillCommandParams}
-            setSkillCommandParams={setSkillCommandParams}
-            skillTimeoutMs={skillTimeoutMs}
-            setSkillTimeoutMs={setSkillTimeoutMs}
-            skillRunnerMode={skillRunnerMode}
-            setSkillRunnerMode={setSkillRunnerMode}
-            skillExecMode={skillExecMode}
-            setSkillExecMode={setSkillExecMode}
-            skillScript={skillScript}
-            setSkillScript={setSkillScript}
-            runSkillCommand={runSkillCommand}
-            runSkillScript={runSkillScript}
-            lastError={lastError}
-            diagnostics={diagnostics}
             logs={logs}
             clearLogs={clearLogs}
             fontFamilyOptions={fontFamilyOptions}

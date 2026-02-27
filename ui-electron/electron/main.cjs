@@ -1927,29 +1927,6 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  "allegro:load",
-  invokeResult(async () => {
-    const ilPath = toSkillPath(getBoomSkillMainPath());
-    const sessionState = await getAllegroSessionState(readSettings());
-    if (!sessionState.allegroRunning) {
-      throw appError(
-        "NO_ACTIVE_ALLEGRO",
-        "Allegro is not running.",
-        `Please start Allegro manually, then run: skill load("${ilPath}")`
-      );
-    }
-    if (sessionState.bridgeReady) {
-      return { ok: true, via: "bridge", status: "ALREADY_LOADED" };
-    }
-    throw appError(
-      "LOAD_MANUAL_REQUIRED",
-      "Bridge is offline for the current Allegro session.",
-      `In the open Allegro session, run: skill load("${ilPath}")`
-    );
-  }, "LOAD_FAILED")
-);
-
-ipcMain.handle(
   "allegro:bridge-exec",
   invokeResult(async (_event, payload = {}) => {
     return executeSkillRequest(payload);

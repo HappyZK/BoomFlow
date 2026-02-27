@@ -84,9 +84,6 @@ export const boomskillApi = {
   diagnose: bindApiMethod("diagnose"),
   getBridgeStatus: bindApiMethod("getBridgeStatus"),
   runInstall: bindApiMethod("runInstall"),
-  runLoad: bindApiMethod("runLoad"),
-  bridgeExec: bindApiMethod("bridgeExec"),
-  runSkill: bindApiMethod("runSkill"),
   placeSilk: bindApiMethod("placeSilk"),
   onLog: bindSubscriptionMethod("onLog")
 };

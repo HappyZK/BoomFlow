@@ -63,23 +63,6 @@ export function AppContent({
   saveSettings,
   runDiagnose,
   runInstall,
-  runLoad,
-  skillCommand,
-  setSkillCommand,
-  skillCommandParams,
-  setSkillCommandParams,
-  skillTimeoutMs,
-  setSkillTimeoutMs,
-  skillRunnerMode,
-  setSkillRunnerMode,
-  skillExecMode,
-  setSkillExecMode,
-  skillScript,
-  setSkillScript,
-  runSkillCommand,
-  runSkillScript,
-  lastError,
-  diagnostics,
   logs,
   clearLogs,
   fontFamilyOptions,
@@ -89,13 +72,13 @@ export function AppContent({
   const selectedTool = SKILL_TOOL_ITEMS.find((tool) => tool.id === selectedToolId) || null;
   const currentTitle =
     currentView === "settings"
-      ? "Setting"
+      ? "Settings"
       : currentView === "tool"
         ? selectedTool?.title || "Tool Detail"
         : "Skill Tools";
   const currentDescription =
     currentView === "settings"
-      ? "Configure runtime and SKILL execution options."
+      ? "Configure runtime options and review process logs."
       : currentView === "tool"
         ? selectedTool?.description || "Tool details."
         : "Select a SKILL tool to open its detail page.";
@@ -174,26 +157,8 @@ export function AppContent({
         saveSettings={saveSettings}
         runDiagnose={runDiagnose}
         runInstall={runInstall}
-        runLoad={runLoad}
-        skillCommand={skillCommand}
-        setSkillCommand={setSkillCommand}
-        skillCommandParams={skillCommandParams}
-        setSkillCommandParams={setSkillCommandParams}
-        skillTimeoutMs={skillTimeoutMs}
-        setSkillTimeoutMs={setSkillTimeoutMs}
-        skillRunnerMode={skillRunnerMode}
-        setSkillRunnerMode={setSkillRunnerMode}
-        skillExecMode={skillExecMode}
-        setSkillExecMode={setSkillExecMode}
-        skillScript={skillScript}
-        setSkillScript={setSkillScript}
-        runSkillCommand={runSkillCommand}
-        runSkillScript={runSkillScript}
-        lastError={lastError}
-        diagnostics={diagnostics}
         logs={logs}
         clearLogs={clearLogs}
-        toFiniteNumber={toFiniteNumber}
       />
     );
   };
