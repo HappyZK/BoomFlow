@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, useEffect, useCallback } from "react";
 import { ChevronRight, SearchIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle, CardDescription, CardFooter, CardContent } from "@/components/ui/card";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
@@ -131,16 +131,18 @@ export function HomeView({
         {visibleHomeToolItems.length ? (
           visibleHomeToolItems.map((tool) => (
             <Card
+              size="sm"
               key={tool.id}
-              className="transition-all hover:border-primary/50 hover:shadow-md cursor-pointer gap-2 opacity-100"
+              className="transition-all hover:border-primary/50 hover:shadow-md cursor-pointer gap-2 opacity-100 w-full"
               onClick={() => handleToolCardOpen(tool)}
             >
-              <CardHeader className="pb-0">
-                <CardTitle className="text-base">{tool.title}</CardTitle>
-                <CardDescription className="line-clamp-2 min-h-[2.5rem]">{tool.description}</CardDescription>
+              <CardHeader>
+                <CardTitle>{tool.title}</CardTitle>
+                <CardDescription >{tool.description}</CardDescription>
               </CardHeader>
-              <CardFooter className="pt-0 justify-end">
-                 <Button variant="secondary" className="pointer-events-none px-4">
+              <CardContent></CardContent>
+              <CardFooter>
+                 <Button variant="outline" className="w-full">
                     Open Tool
                     <ChevronRight/>
                  </Button>
