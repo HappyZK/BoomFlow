@@ -1,0 +1,2036 @@
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron");
+const { spawn } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { fileURLToPath } = require("url");
+
+const SETTINGS_FILE = "settings.json";
+const APP_BUILD_ID = "2026-02-17-dev-electron";
+const PROCESS_QUERY_TIMEOUT_MS = 2500;
+const ALLEGRO_PROCESS_CACHE_TTL_MS = 3000;
+const MAX_TEMP_BMP_BYTES = 20 * 1024 * 1024;
+const DEV_SERVER_PORT = "5173";
+let mainWindow = null;
+let allegroProcessStateCache = {
+  imageName: "",
+  value: false,
+  expiresAt: 0
+};
+
+function getBoomSkillRoot() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, "boomskill");
+  }
+  return path.resolve(__dirname, "..", "..");
+}
+
+function getRendererIndexPath() {
+  return path.join(__dirname, "..", "dist", "index.html");
+}
+
+function getBoomSkillMainPath() {
+  return path.join(getBoomSkillRoot(), "Code", "boomskill_bridge.il");
+}
+
+function getSettingsPath() {
+  return path.join(app.getPath("userData"), SETTINGS_FILE);
+}
+
+function defaultSettings() {
+  return {
+    allegroExe: ""
+  };
+}
+
+function normalizeSettings(input) {
+  return {
+    ...defaultSettings(),
+    allegroExe: String(input && input.allegroExe ? input.allegroExe : "").trim()
+  };
+}
+
+function readSettings() {
+  const settingsPath = getSettingsPath();
+  if (!fs.existsSync(settingsPath)) {
+    return defaultSettings();
+  }
+
+  try {
+    const raw = fs.readFileSync(settingsPath, "utf8");
+    return normalizeSettings(JSON.parse(raw));
+  } catch (error) {
+    sendLog(`[warn] Cannot parse settings: ${error.message}`);
+    return defaultSettings();
+  }
+}
+
+function writeSettings(nextSettings) {
+  const normalizedSettings = normalizeSettings(nextSettings);
+  const settingsPath = getSettingsPath();
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, JSON.stringify(normalizedSettings, null, 2), "utf8");
+  return normalizedSettings;
+}
+
+function isExistingFile(targetPath) {
+  try {
+    return fs.existsSync(targetPath) && fs.statSync(targetPath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function isExistingDirectory(targetPath) {
+  try {
+    return fs.existsSync(targetPath) && fs.statSync(targetPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function toSkillPath(inputPath) {
+  return inputPath.replace(/\\/g, "/");
+}
+
+function toSkillLiteral(value) {
+  const normalized = String(value ?? "")
+    .replace(/\r?\n/g, " ")
+    .replace(/"/g, '\\"');
+  return `"${normalized}"`;
+}
+
+function toSkillPathLiteral(inputPath) {
+  return toSkillLiteral(toSkillPath(inputPath));
+}
+
+function toFiniteNumber(value, fallback = 0) {
+  const next = Number(value);
+  return Number.isFinite(next) ? next : fallback;
+}
+
+function toBmpBufferFromRendererBytes(bytes) {
+  if (!Array.isArray(bytes) || bytes.length < 62) {
+    throw appError("BMP_BYTES_INVALID", "Invalid BMP byte array.");
+  }
+  if (bytes.length > MAX_TEMP_BMP_BYTES) {
+    throw appError(
+      "BMP_BYTES_TOO_LARGE",
+      "Temporary BMP is too large.",
+      `Max allowed size: ${MAX_TEMP_BMP_BYTES} bytes`
+    );
+  }
+
+  const normalizedBytes = new Uint8Array(bytes.length);
+  for (let index = 0; index < bytes.length; index += 1) {
+    const value = Number(bytes[index]);
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      throw appError("BMP_BYTES_INVALID", "BMP data contains invalid byte values.", `Index: ${index}`);
+    }
+    normalizedBytes[index] = value;
+  }
+
+  if (normalizedBytes[0] !== 0x42 || normalizedBytes[1] !== 0x4d) {
+    throw appError("BMP_HEADER_INVALID", "Temporary BMP header is invalid.");
+  }
+
+  const headerFileSize = new DataView(normalizedBytes.buffer).getUint32(2, true);
+  if (headerFileSize > normalizedBytes.length) {
+    throw appError(
+      "BMP_HEADER_INVALID",
+      "Temporary BMP file size header is invalid.",
+      `Header size: ${headerFileSize}, payload size: ${normalizedBytes.length}`
+    );
+  }
+
+  return Buffer.from(normalizedBytes);
+}
+
+function normalizeWindowsPath(inputPath) {
+  const raw = String(inputPath || "").trim();
+  if (!raw) {
+    return "";
+  }
+  try {
+    return path.normalize(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function tryReadDirectoryNames(baseDir) {
+  try {
+    return fs
+      .readdirSync(baseDir, { withFileTypes: true })
+      .filter((entry) => entry && entry.isDirectory && entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+function toVersionScoreFromPath(targetPath) {
+  const normalized = String(targetPath || "");
+  const match = normalized.match(/SPB[_-]?(\d+)(?:\.(\d+))?/i);
+  if (!match) {
+    return 0;
+  }
+  const major = toFiniteNumber(match[1], 0);
+  const minor = toFiniteNumber(match[2], 0);
+  return major * 100 + minor;
+}
+
+function compareCandidatePaths(leftPath, rightPath) {
+  const left = normalizeWindowsPath(leftPath);
+  const right = normalizeWindowsPath(rightPath);
+  const scoreDiff = toVersionScoreFromPath(right) - toVersionScoreFromPath(left);
+  if (scoreDiff !== 0) {
+    return scoreDiff;
+  }
+  return left.localeCompare(right);
+}
+
+function toSkillValueLiteral(value) {
+  if (value === null || value === undefined) {
+    return "nil";
+  }
+  if (typeof value === "boolean") {
+    return value ? "t" : "nil";
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      return "nil";
+    }
+    return `${value}`;
+  }
+  if (typeof value === "string") {
+    return toSkillLiteral(value);
+  }
+  if (Array.isArray(value)) {
+    if (!value.length) {
+      return "nil";
+    }
+    const items = value.map((item) => toSkillValueLiteral(item)).join(" ");
+    return `list(${items})`;
+  }
+  return toSkillLiteral(JSON.stringify(value));
+}
+
+function buildSkillCallExpression(commandName, params = []) {
+  const normalizedName = String(commandName || "").trim();
+  if (!normalizedName) {
+    return "";
+  }
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(normalizedName)) {
+    return "";
+  }
+  const normalizedParams = Array.isArray(params) ? params : [];
+  if (!normalizedParams.length) {
+    return `${normalizedName}()`;
+  }
+  const args = normalizedParams.map((item) => toSkillValueLiteral(item)).join(" ");
+  return `${normalizedName}(${args})`;
+}
+
+async function runPowershellScript(scriptText, { timeoutMs = 8000 } = {}) {
+  if (process.platform !== "win32") {
+    return "";
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdout = "";
+    let child = null;
+
+    const finish = (resultText) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(String(resultText || ""));
+    };
+
+    try {
+      child = spawn(
+        "powershell",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", scriptText],
+        { windowsHide: true }
+      );
+    } catch {
+      finish("");
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+      finish("");
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+      if (stdout.length > 1048576) {
+        stdout = stdout.slice(-1048576);
+      }
+    });
+
+    child.on("error", () => {
+      clearTimeout(timer);
+      finish("");
+    });
+
+    child.on("close", () => {
+      clearTimeout(timer);
+      finish(stdout.trim());
+    });
+  });
+}
+
+async function queryCadenceInstallRoots({ timeoutMs = 8000 } = {}) {
+  if (process.platform !== "win32") {
+    return [];
+  }
+  const psScript = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+    "$OutputEncoding = [Console]::OutputEncoding",
+    "$roots = @()",
+    '$uninstallRoots = @("HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*", "HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*", "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*")',
+    "foreach ($path in $uninstallRoots) {",
+    "  Get-ItemProperty -Path $path | ForEach-Object {",
+    "    $displayName = [string]$_.DisplayName",
+    '    if ($displayName -match "Cadence|OrCAD|Allegro|SPB") {',
+    "      $installLocation = [string]$_.InstallLocation",
+    "      if ($installLocation) { $roots += $installLocation }",
+    "      $displayIcon = [string]$_.DisplayIcon",
+    "      if ($displayIcon) {",
+    "        $iconDir = Split-Path -Path $displayIcon -Parent",
+    "        if ($iconDir) { $roots += $iconDir }",
+    "      }",
+    "    }",
+    "  }",
+    "}",
+    '$cadenceRoots = @("HKLM:\\SOFTWARE\\Cadence Design Systems", "HKLM:\\SOFTWARE\\WOW6432Node\\Cadence Design Systems")',
+    "foreach ($cadenceRoot in $cadenceRoots) {",
+    "  if (Test-Path $cadenceRoot) {",
+    "    Get-ChildItem -Path $cadenceRoot | ForEach-Object {",
+    "      $entry = Get-ItemProperty -Path $_.PSPath",
+    '      foreach ($propName in @("ROOT", "Root", "InstallPath", "InstallLocation", "Path", "CDSROOT")) {',
+    "        $value = [string]$entry.$propName",
+    "        if ($value) { $roots += $value }",
+    "      }",
+    "    }",
+    "  }",
+    "}",
+    "$roots = $roots | Where-Object { $_ -and $_.Trim() -ne '' } | ForEach-Object { $_.Trim('\" ') } | Sort-Object -Unique",
+    "$json = $roots | ConvertTo-Json -Compress",
+    "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))"
+  ].join("\n");
+
+  const encoded = await runPowershellScript(psScript, { timeoutMs });
+  if (!encoded) {
+    return [];
+  }
+  try {
+    const jsonText = Buffer.from(encoded, "base64").toString("utf8");
+    const parsed = JSON.parse(jsonText.replace(/^\uFEFF/, ""));
+    const values = Array.isArray(parsed) ? parsed : [parsed];
+    return Array.from(
+      new Set(
+        values
+          .map((item) => normalizeWindowsPath(item))
+          .filter(Boolean)
+      )
+    );
+  } catch {
+    return [];
+  }
+}
+
+function collectCommonCadenceRoots() {
+  const roots = new Set();
+  if (process.platform !== "win32") {
+    return [];
+  }
+  for (const drive of ["C", "D", "E", "F", "G", "H"]) {
+    roots.add(`${drive}:\\Cadence`);
+    roots.add(`${drive}:\\Cadence\\SPB_17.2`);
+    roots.add(`${drive}:\\Cadence\\SPB_17.4`);
+    roots.add(`${drive}:\\Cadence\\SPB_24.1`);
+  }
+  return Array.from(roots).filter((item) => isExistingDirectory(item));
+}
+
+function addAllegroExeCandidatesFromRoot(rootPath, targetSet) {
+  const normalizedRoot = normalizeWindowsPath(rootPath);
+  if (!normalizedRoot) {
+    return;
+  }
+
+  const addExecutablePath = (candidatePath) => {
+    const normalized = normalizeWindowsPath(candidatePath);
+    if (!normalized) {
+      return;
+    }
+    if (path.basename(normalized).toLowerCase() !== "allegro.exe") {
+      return;
+    }
+    if (isExistingFile(normalized)) {
+      targetSet.add(normalized);
+    }
+  };
+
+  if (isExistingFile(normalizedRoot)) {
+    addExecutablePath(normalizedRoot);
+    return;
+  }
+
+  if (!isExistingDirectory(normalizedRoot)) {
+    return;
+  }
+
+  addExecutablePath(path.join(normalizedRoot, "allegro.exe"));
+  addExecutablePath(path.join(normalizedRoot, "tools", "bin", "allegro.exe"));
+
+  for (const childName of tryReadDirectoryNames(normalizedRoot)) {
+    if (/^SPB[_-]?\d+/i.test(childName)) {
+      addExecutablePath(path.join(normalizedRoot, childName, "tools", "bin", "allegro.exe"));
+    }
+  }
+}
+
+async function discoverAllegroExecutables({ preferredPath = "", timeoutMs = 9000 } = {}) {
+  const candidateRoots = new Set();
+  const candidates = new Set();
+  const preferred = normalizeWindowsPath(preferredPath);
+
+  if (preferred) {
+    if (isExistingFile(preferred)) {
+      candidates.add(preferred);
+    }
+    candidateRoots.add(preferred);
+    candidateRoots.add(path.dirname(preferred));
+  }
+
+  for (const root of collectCommonCadenceRoots()) {
+    candidateRoots.add(root);
+  }
+
+  const registryRoots = await queryCadenceInstallRoots({ timeoutMs });
+  for (const root of registryRoots) {
+    candidateRoots.add(root);
+  }
+
+  for (const root of candidateRoots) {
+    addAllegroExeCandidatesFromRoot(root, candidates);
+  }
+
+  const orderedCandidates = Array.from(candidates).sort(compareCandidatePaths);
+  const bestPath = orderedCandidates.length ? orderedCandidates[0] : "";
+  return {
+    found: Boolean(bestPath),
+    path: bestPath,
+    candidates: orderedCandidates
+  };
+}
+
+function isTrustedDevServerUrl(inputUrl) {
+  const value = String(inputUrl || "").trim();
+  if (!value) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    const hostname = String(parsed.hostname || "").toLowerCase();
+    return (
+      parsed.protocol === "http:" &&
+      (hostname === "127.0.0.1" || hostname === "localhost") &&
+      String(parsed.port || "") === DEV_SERVER_PORT
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedExternalNavigationUrl(inputUrl) {
+  const value = String(inputUrl || "").trim();
+  if (!value) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "mailto:";
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedRendererNavigationUrl(inputUrl) {
+  const value = String(inputUrl || "").trim();
+  if (!value) {
+    return false;
+  }
+
+  const devUrl = String(process.env.VITE_DEV_SERVER_URL || "").trim();
+  if (devUrl && isTrustedDevServerUrl(devUrl) && value.startsWith(devUrl)) {
+    return true;
+  }
+
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "file:") {
+      return false;
+    }
+    const targetPath = normalizeWindowsPath(fileURLToPath(parsed));
+    const rendererRoot = normalizeWindowsPath(path.dirname(getRendererIndexPath()));
+    if (!targetPath || !rendererRoot) {
+      return false;
+    }
+    const normalizedTarget = targetPath.toLowerCase();
+    const normalizedRoot = rendererRoot.toLowerCase();
+    return (
+      normalizedTarget === normalizedRoot ||
+      normalizedTarget.startsWith(`${normalizedRoot}${path.sep}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function openExternalUrlSafely(targetUrl) {
+  if (!isAllowedExternalNavigationUrl(targetUrl)) {
+    return;
+  }
+  shell.openExternal(targetUrl).catch((error) => {
+    sendLog(`[warn] Failed to open external url: ${error.message}`);
+  });
+}
+
+function toPcbenvIlinitPath(basePath) {
+  const base = normalizeWindowsPath(basePath);
+  if (!base) {
+    return "";
+  }
+  const pcbenvDir =
+    path.basename(base).toLowerCase() === "pcbenv"
+      ? base
+      : normalizeWindowsPath(path.join(base, "pcbenv"));
+  if (!pcbenvDir) {
+    return "";
+  }
+  return normalizeWindowsPath(path.join(pcbenvDir, "allegro.ilinit"));
+}
+
+function addPcbenvIlinitCandidates(basePath, targetSet) {
+  const base = normalizeWindowsPath(basePath);
+  if (!base) {
+    return;
+  }
+
+  const direct = toPcbenvIlinitPath(base);
+  if (direct) {
+    targetSet.add(direct);
+  }
+
+  if (/^SPB[_-]?\d+(?:\.\d+)?$/i.test(path.basename(base))) {
+    targetSet.add(
+      normalizeWindowsPath(path.join(path.dirname(base), "SPB_Data", "pcbenv", "allegro.ilinit"))
+    );
+  }
+}
+
+function getHomePcbenvIlinitPath() {
+  return toPcbenvIlinitPath(process.env.HOME || "");
+}
+
+function getUserPcbenvIlinitPath() {
+  return toPcbenvIlinitPath(os.homedir());
+}
+
+function collectLikelyAllegroRoots(allegroExePath) {
+  const exePath = normalizeWindowsPath(allegroExePath);
+  if (!exePath) {
+    return [];
+  }
+
+  const roots = new Set();
+  const exeDir = normalizeWindowsPath(path.dirname(exePath));
+  if (exeDir) {
+    roots.add(exeDir);
+    roots.add(normalizeWindowsPath(path.dirname(exeDir)));
+    roots.add(normalizeWindowsPath(path.dirname(path.dirname(exeDir))));
+  }
+
+  const segments = exePath.split(/[\\/]+/).filter(Boolean);
+  for (let index = 0; index < segments.length; index += 1) {
+    if (/^SPB[_-]?\d+(?:\.\d+)?$/i.test(segments[index])) {
+      roots.add(normalizeWindowsPath(segments.slice(0, index + 1).join("\\")));
+      break;
+    }
+  }
+
+  return Array.from(roots).filter(Boolean);
+}
+
+function addIlinitCandidatesFromRoot(rootPath, targetSet) {
+  const root = normalizeWindowsPath(rootPath);
+  if (!root) {
+    return;
+  }
+  const relativeCandidates = [
+    ["share", "local", "pcb", "skill", "allegro.ilinit"],
+    ["share", "pcb", "skill", "allegro.ilinit"],
+    ["share", "local", "pcb", "text", "allegro.ilinit"],
+    ["share", "pcb", "text", "allegro.ilinit"],
+    ["share", "local", "pcb", "etc", "allegro.ilinit"],
+    ["share", "pcb", "etc", "allegro.ilinit"],
+    ["tools", "pcb", "skill", "allegro.ilinit"],
+    ["tools", "pcb", "text", "allegro.ilinit"],
+    ["tools", "pcb", "etc", "allegro.ilinit"],
+    ["allegro.ilinit"]
+  ];
+  for (const relativeParts of relativeCandidates) {
+    targetSet.add(normalizeWindowsPath(path.join(root, ...relativeParts)));
+  }
+}
+
+function collectAllegroIlinitCandidates(allegroExePath) {
+  const candidateSet = new Set();
+  const homeIlinitPath = getHomePcbenvIlinitPath();
+  if (homeIlinitPath) {
+    candidateSet.add(homeIlinitPath);
+  }
+
+  addPcbenvIlinitCandidates(process.env.CDSROOT || "", candidateSet);
+  addPcbenvIlinitCandidates(process.env.CDSHOME || "", candidateSet);
+
+  for (const rootPath of collectLikelyAllegroRoots(allegroExePath)) {
+    addPcbenvIlinitCandidates(rootPath, candidateSet);
+    addIlinitCandidatesFromRoot(rootPath, candidateSet);
+  }
+  const userIlinitPath = getUserPcbenvIlinitPath();
+  if (userIlinitPath) {
+    candidateSet.add(userIlinitPath);
+  }
+  return Array.from(candidateSet).filter(Boolean);
+}
+
+function pickOfflineInstallIlinitPath(candidates) {
+  const normalizedCandidates = Array.isArray(candidates)
+    ? candidates.map((item) => normalizeWindowsPath(item)).filter(Boolean)
+    : [];
+  if (!normalizedCandidates.length) {
+    throw appError(
+      "ILINIT_NOT_FOUND",
+      "Cannot locate allegro.ilinit.",
+      "Set a valid Allegro executable path first."
+    );
+  }
+
+  const existing = normalizedCandidates.filter((item) => isExistingFile(item));
+  if (existing.length) {
+    return existing[0];
+  }
+
+  const userIlinitPath = getUserPcbenvIlinitPath();
+  if (userIlinitPath) {
+    return userIlinitPath;
+  }
+
+  const withExistingParent = normalizedCandidates.find((item) =>
+    isExistingDirectory(path.dirname(item))
+  );
+  if (withExistingParent) {
+    return withExistingParent;
+  }
+
+  return normalizedCandidates[0];
+}
+
+function normalizeLineForCompare(line) {
+  return String(line || "")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+function buildBoomSkillLoadLine(boomskillMainPath) {
+  const normalizedSkillPath = toSkillPath(boomskillMainPath).replace(/"/g, '\\"');
+  return `load("${normalizedSkillPath}")`;
+}
+
+function upsertBoomSkillIlinit(ilinitPath, boomskillMainPath) {
+  const targetPath = normalizeWindowsPath(ilinitPath);
+  if (!targetPath) {
+    throw appError("ILINIT_PATH_INVALID", "Target allegro.ilinit path is invalid.");
+  }
+
+  const loadLine = buildBoomSkillLoadLine(boomskillMainPath);
+  const normalizedTargetLine = normalizeLineForCompare(loadLine);
+  const bridgeLoadPattern = /load\s*\([^)\r\n]*boomskill_bridge\.il[^)\r\n]*\)/i;
+  let previousText = "";
+  let exists = false;
+
+  try {
+    exists = isExistingFile(targetPath);
+    if (exists) {
+      previousText = String(fs.readFileSync(targetPath, "utf8"));
+    }
+  } catch (error) {
+    throw appError(
+      "ILINIT_READ_FAILED",
+      "Cannot read allegro.ilinit.",
+      `${targetPath}: ${error.message}`
+    );
+  }
+
+  const sourceText = previousText.replace(/\r\n/g, "\n");
+  const lines = sourceText.split("\n");
+  let matchedBridgeLineCount = 0;
+  let matchedExactLineCount = 0;
+  for (const line of lines) {
+    if (!bridgeLoadPattern.test(line)) {
+      continue;
+    }
+    matchedBridgeLineCount += 1;
+    if (normalizeLineForCompare(line) === normalizedTargetLine) {
+      matchedExactLineCount += 1;
+    }
+  }
+
+  if (matchedBridgeLineCount === 1 && matchedExactLineCount === 1) {
+    return {
+      changed: false,
+      status: "already_configured",
+      targetPath
+    };
+  }
+
+  const nextLines = [];
+  for (const line of lines) {
+    if (bridgeLoadPattern.test(line)) {
+      continue;
+    }
+    nextLines.push(line);
+  }
+  while (nextLines.length && !String(nextLines[nextLines.length - 1] || "").trim()) {
+    nextLines.pop();
+  }
+  nextLines.push(loadLine);
+
+  const lineEnding = /\r\n/.test(previousText) ? "\r\n" : "\n";
+  const nextText = `${nextLines.join("\n")}\n`.replace(/\n/g, lineEnding);
+
+  try {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, nextText, "utf8");
+  } catch (error) {
+    throw appError(
+      "ILINIT_WRITE_FAILED",
+      "Cannot write allegro.ilinit.",
+      `${targetPath}: ${error.message}`
+    );
+  }
+
+  return {
+    changed: true,
+    status: matchedBridgeLineCount > 0 ? "updated" : exists ? "appended" : "created",
+    targetPath
+  };
+}
+
+async function resolveInstallAllegroExe(settings = readSettings()) {
+  const configuredPath = normalizeWindowsPath(settings && settings.allegroExe ? settings.allegroExe : "");
+  if (
+    configuredPath &&
+    path.basename(configuredPath).toLowerCase() === "allegro.exe" &&
+    isExistingFile(configuredPath)
+  ) {
+    return { path: configuredPath, autoDetected: false };
+  }
+
+  const detected = await discoverAllegroExecutables({
+    preferredPath: configuredPath,
+    timeoutMs: 7000
+  });
+  if (detected && detected.found && detected.path) {
+    return { path: detected.path, autoDetected: true };
+  }
+
+  return { path: "", autoDetected: false };
+}
+
+async function installBoomSkillOffline() {
+  const boomskillMainPath = getBoomSkillMainPath();
+  if (!isExistingFile(boomskillMainPath)) {
+    throw appError("SKILL_MAIN_MISSING", "Missing boomskill_bridge.il.", boomskillMainPath);
+  }
+
+  const settings = readSettings();
+  const resolvedExe = await resolveInstallAllegroExe(settings);
+  const allegroExePath = normalizeWindowsPath(resolvedExe.path);
+
+  if (resolvedExe.autoDetected && allegroExePath) {
+    writeSettings({ ...settings, allegroExe: allegroExePath });
+    sendLog(`[install] Allegro executable auto-detected: ${allegroExePath}`);
+  }
+
+  sendLog("[install] Offline install mode: updating allegro.ilinit only.");
+  if (allegroExePath) {
+    sendLog(`[install] Allegro executable: ${allegroExePath}`);
+  } else {
+    sendLog("[install] Allegro executable not resolved. Will use HOME/CDSROOT/user pcbenv candidates.");
+  }
+  const homeIlinitPath = getHomePcbenvIlinitPath();
+  if (homeIlinitPath) {
+    sendLog(`[install] HOME pcbenv candidate: ${homeIlinitPath}`);
+  }
+
+  const ilinitCandidates = collectAllegroIlinitCandidates(allegroExePath);
+  const ilinitPath = pickOfflineInstallIlinitPath(ilinitCandidates);
+  let installResult = null;
+  try {
+    installResult = upsertBoomSkillIlinit(ilinitPath, boomskillMainPath);
+  } catch (error) {
+    const fallbackPath = getUserPcbenvIlinitPath();
+    const canFallback =
+      fallbackPath &&
+      normalizeWindowsPath(fallbackPath) !== normalizeWindowsPath(ilinitPath) &&
+      (error.code === "ILINIT_READ_FAILED" || error.code === "ILINIT_WRITE_FAILED");
+    if (!canFallback) {
+      throw error;
+    }
+    sendLog(
+      `[install][warn] Failed to update ${ilinitPath}. Falling back to ${fallbackPath}.`
+    );
+    installResult = upsertBoomSkillIlinit(fallbackPath, boomskillMainPath);
+  }
+  sendLog(`[install] allegro.ilinit: ${installResult.targetPath}`);
+
+  if (installResult.status === "already_configured") {
+    sendLog("[install] BoomSkill load entry already configured.");
+  } else {
+    sendLog(`[install] BoomSkill load entry ${installResult.status}.`);
+  }
+  sendLog("[install] Restart Allegro to apply ilinit changes.");
+
+  return {
+    ok: true,
+    via: "offline-ilinit",
+    status: installResult.status,
+    ilinitPath: installResult.targetPath,
+    allegroExe: allegroExePath
+  };
+}
+
+function getBridgeDir() {
+  return path.join(os.tmpdir(), "boomskill_bridge");
+}
+
+function getBridgeCmdPath() {
+  return path.join(getBridgeDir(), "bridge.cmd");
+}
+
+function getBridgeReadyPath() {
+  return path.join(getBridgeDir(), "bridge.ready");
+}
+
+function ensureBridgeDir() {
+  fs.mkdirSync(getBridgeDir(), { recursive: true });
+}
+
+function isBridgeReady(maxAgeMs = 30000) {
+  const readyPath = getBridgeReadyPath();
+  if (!isExistingFile(readyPath)) {
+    return false;
+  }
+  try {
+    const stat = fs.statSync(readyPath);
+    if (Date.now() - stat.mtimeMs > maxAgeMs) {
+      return false;
+    }
+    const text = String(fs.readFileSync(readyPath, "utf8") || "").trim().toLowerCase();
+    return !text || text.startsWith("ready");
+  } catch {
+    return false;
+  }
+}
+
+function getFileStatSafe(targetPath) {
+  try {
+    return fs.statSync(targetPath);
+  } catch {
+    return null;
+  }
+}
+
+function readTextFileSafe(targetPath) {
+  try {
+    return String(fs.readFileSync(targetPath, "utf8") || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function toFileAgeMs(stat, nowMs) {
+  if (!stat || !Number.isFinite(nowMs)) {
+    return null;
+  }
+  const ageMs = nowMs - stat.mtimeMs;
+  return Number.isFinite(ageMs) ? Math.max(0, ageMs) : null;
+}
+
+function parseBridgeModeFromReadyText(readyText) {
+  const normalized = String(readyText || "").trim().toLowerCase();
+  if (!normalized) {
+    return { isReadyPayload: true, mode: "unknown" };
+  }
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  if (!tokens.length || tokens[0] !== "ready") {
+    return { isReadyPayload: false, mode: "unknown" };
+  }
+  const modeToken = String(tokens[1] || "").trim();
+  if (modeToken === "watcher") {
+    return { isReadyPayload: true, mode: modeToken };
+  }
+  return { isReadyPayload: true, mode: "unknown" };
+}
+
+async function getBridgeStatus(settings = readSettings()) {
+  ensureBridgeDir();
+  const nowMs = Date.now();
+  const bridgeDir = getBridgeDir();
+  const cmdPath = getBridgeCmdPath();
+  const readyPath = getBridgeReadyPath();
+  const readyExists = isExistingFile(readyPath);
+  const cmdExists = isExistingFile(cmdPath);
+  const readyStat = readyExists ? getFileStatSafe(readyPath) : null;
+  const cmdStat = cmdExists ? getFileStatSafe(cmdPath) : null;
+  const readyAgeMs = toFileAgeMs(readyStat, nowMs);
+  const cmdAgeMs = toFileAgeMs(cmdStat, nowMs);
+  const readyText = readyExists ? readTextFileSafe(readyPath) : "";
+  const parsedReady = parseBridgeModeFromReadyText(readyText);
+  const readyFresh = Boolean(parsedReady.isReadyPayload && readyAgeMs !== null && readyAgeMs <= 30000);
+  const sessionState = await getAllegroSessionState(settings);
+  return {
+    nowMs,
+    bridgeDir,
+    cmdPath,
+    readyPath,
+    readyExists,
+    readyAgeMs,
+    readyText,
+    readyFresh,
+    cmdExists,
+    cmdAgeMs,
+    bridgeReady: Boolean(sessionState.bridgeReady),
+    allegroRunning: Boolean(sessionState.allegroRunning),
+    detectedBy: String(sessionState.detectedBy || ""),
+    mode: parsedReady.mode
+  };
+}
+
+async function getAllegroSessionState(settings = readSettings()) {
+  if (isBridgeReady(30000)) {
+    return {
+      allegroRunning: true,
+      bridgeReady: true,
+      detectedBy: "bridge"
+    };
+  }
+  return {
+    allegroRunning: await isAllegroProcessRunning(settings),
+    bridgeReady: false,
+    detectedBy: "tasklist"
+  };
+}
+
+function queryProcessListByImageName(imageName, timeoutMs = PROCESS_QUERY_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    let child = null;
+
+    const finish = (payload) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(payload);
+    };
+
+    try {
+      child = spawn("tasklist", ["/FI", `IMAGENAME eq ${imageName}`, "/FO", "CSV", "/NH"], {
+        windowsHide: true
+      });
+    } catch (error) {
+      finish({ ok: false, error });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+      finish({ ok: false, timeout: true, stdout, stderr });
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+      if (stdout.length > 131072) {
+        stdout = stdout.slice(-131072);
+      }
+    });
+
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > 32768) {
+        stderr = stderr.slice(-32768);
+      }
+    });
+
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      finish({ ok: false, error, stdout, stderr });
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      finish({ ok: code === 0, code, stdout, stderr });
+    });
+  });
+}
+
+async function isAllegroProcessRunning(settings = readSettings()) {
+  const exePath = String(settings.allegroExe || "").trim();
+  const imageName = path
+    .basename(exePath || "allegro.exe")
+    .trim()
+    .toLowerCase();
+  if (!imageName) {
+    return false;
+  }
+
+  const now = Date.now();
+  if (
+    allegroProcessStateCache.imageName === imageName &&
+    allegroProcessStateCache.expiresAt > now
+  ) {
+    return allegroProcessStateCache.value;
+  }
+
+  try {
+    const result = await queryProcessListByImageName(imageName);
+    if (!result.ok) {
+      allegroProcessStateCache = {
+        imageName,
+        value: false,
+        expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+      };
+      return false;
+    }
+
+    const rows = String(result.stdout || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim().toLowerCase())
+      .filter(Boolean);
+    const isRunning = rows.some((line) => line.startsWith(`"${imageName}"`));
+    allegroProcessStateCache = {
+      imageName,
+      value: isRunning,
+      expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+    };
+    return isRunning;
+  } catch {
+    allegroProcessStateCache = {
+      imageName,
+      value: false,
+      expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+    };
+    return false;
+  }
+}
+
+async function querySystemFontFamilies(timeoutMs = 8000) {
+  if (process.platform !== "win32") {
+    return [];
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    let child = null;
+
+    const finish = (callback) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      callback();
+    };
+
+    const psScript = [
+      "$ErrorActionPreference='Stop'",
+      "[Console]::InputEncoding = [System.Text.Encoding]::UTF8",
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+      "$OutputEncoding = [Console]::OutputEncoding",
+      "$names=@()",
+      "try {",
+      "  Add-Type -AssemblyName System.Drawing",
+      "  $names = (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }",
+      "} catch {",
+      "  $paths=@(",
+      "    'Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts',",
+      "    'Registry::HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts'",
+      "  )",
+      "  foreach($p in $paths){",
+      "    if(Test-Path $p){",
+      "      $props = (Get-ItemProperty -Path $p).PSObject.Properties |",
+      "        Where-Object { $_.Name -notin @('PSPath','PSParentPath','PSChildName','PSDrive','PSProvider') }",
+      "      foreach($prop in $props){",
+      "        $n = [string]$prop.Name",
+      "        $n = $n -replace '\\s*\\((TrueType|OpenType|All Res)\\)$',''",
+      "        $n = $n -replace '\\s+(Bold|Italic|Regular|Light|SemiBold|Medium|Black|Narrow|Condensed|Oblique)$',''",
+      "        $n = $n.Trim()",
+      "        if($n){ $names += $n }",
+      "      }",
+      "    }",
+      "  }",
+      "}",
+      "$names = $names | Where-Object { $_ } | Sort-Object -Unique",
+      "$json = $names | ConvertTo-Json -Compress",
+      "$bytes = [System.Text.Encoding]::UTF8.GetBytes($json)",
+      "[System.Convert]::ToBase64String($bytes)"
+    ].join("\n");
+
+    try {
+      child = spawn(
+        "powershell",
+        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psScript],
+        { windowsHide: true }
+      );
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+      finish(() =>
+        reject(
+          appError(
+            "SYSTEM_FONT_QUERY_TIMEOUT",
+            "Timed out while querying system fonts.",
+            `Timeout: ${timeoutMs}ms`
+          )
+        )
+      );
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+      if (stdout.length > 1048576) {
+        stdout = stdout.slice(-1048576);
+      }
+    });
+
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > 65536) {
+        stderr = stderr.slice(-65536);
+      }
+    });
+
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      finish(() => reject(error));
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        finish(() =>
+          reject(
+            appError(
+              "SYSTEM_FONT_QUERY_FAILED",
+              "Failed to query system fonts.",
+              (stderr || `Exit code: ${code}`).trim()
+            )
+          )
+        );
+        return;
+      }
+
+      const raw = String(stdout || "").trim();
+      if (!raw) {
+        finish(() => resolve([]));
+        return;
+      }
+
+      try {
+        const jsonText = Buffer.from(raw, "base64").toString("utf8");
+        const parsed = JSON.parse(jsonText.replace(/^\uFEFF/, ""));
+        const values = Array.isArray(parsed) ? parsed : [parsed];
+        const fonts = Array.from(
+          new Set(
+            values
+              .map((item) => String(item || "").trim())
+              .filter(Boolean)
+          )
+        ).sort((a, b) => a.localeCompare(b));
+        finish(() => resolve(fonts));
+      } catch {
+        finish(() =>
+          reject(
+            appError(
+              "SYSTEM_FONT_PARSE_FAILED",
+              "Failed to parse system fonts result.",
+              raw.slice(0, 500)
+            )
+          )
+        );
+      }
+    });
+  });
+}
+
+function waitForFileCreate(targetPath, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const watchDir = path.dirname(targetPath);
+    const watchName = path.basename(targetPath).toLowerCase();
+    let watcher = null;
+    let timer = null;
+    let settled = false;
+
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (watcher) {
+        try {
+          watcher.close();
+        } catch {}
+        watcher = null;
+      }
+    };
+
+    const finish = (fn) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      fn();
+    };
+
+    const existsNow = () => isExistingFile(targetPath);
+
+    if (existsNow()) {
+      finish(() => resolve());
+      return;
+    }
+
+    try {
+      watcher = fs.watch(watchDir, (_eventType, fileName) => {
+        if (fileName) {
+          const normalized = path.basename(String(fileName)).toLowerCase();
+          if (normalized && normalized !== watchName) {
+            return;
+          }
+        }
+        if (existsNow()) {
+          finish(() => resolve());
+        }
+      });
+    } catch (error) {
+      finish(() => reject(error));
+      return;
+    }
+
+    watcher.on("error", (error) => {
+      finish(() => reject(error));
+    });
+
+    timer = setTimeout(() => {
+      finish(() => reject(new Error("wait_for_file_timeout")));
+    }, timeoutMs);
+
+    if (existsNow()) {
+      finish(() => resolve());
+    }
+  });
+}
+
+async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
+  ensureBridgeDir();
+  const bridgeCmdPath = getBridgeCmdPath();
+  if (isExistingFile(bridgeCmdPath)) {
+    try {
+      const ageMs = Date.now() - fs.statSync(bridgeCmdPath).mtimeMs;
+      if (ageMs > 30000) {
+        fs.unlinkSync(bridgeCmdPath);
+        sendLog("[bridge] Removed stale bridge command file.");
+      }
+    } catch {}
+  }
+  if (isExistingFile(bridgeCmdPath)) {
+    throw appError(
+      "BRIDGE_BUSY",
+      "BoomSkill bridge is busy. Please wait a moment and retry.",
+      bridgeCmdPath
+    );
+  }
+
+  const requestId = `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  const ackPath = path.join(getBridgeDir(), `ack-${requestId}.txt`);
+  const tmpCmdPath = path.join(getBridgeDir(), `bridge-${requestId}.tmp`);
+  const payload =
+    `${requestId}\n` +
+    `${toSkillPath(ackPath)}\n` +
+    `${commandExpr}\n`;
+
+  fs.writeFileSync(tmpCmdPath, payload, "utf8");
+  fs.renameSync(tmpCmdPath, bridgeCmdPath);
+  sendLog(`[bridge] request queued: ${requestId}`);
+  let nudgeTimer = null;
+  let nudgeCount = 0;
+
+  const nudgeBridgeCommandFile = () => {
+    try {
+      if (!isExistingFile(bridgeCmdPath)) {
+        return;
+      }
+      const firstLine = String(fs.readFileSync(bridgeCmdPath, "utf8") || "")
+        .split(/\r?\n/, 1)[0]
+        .trim();
+      if (firstLine !== requestId) {
+        return;
+      }
+      const now = new Date();
+      fs.utimesSync(bridgeCmdPath, now, now);
+      nudgeCount += 1;
+      if (nudgeCount <= 2 || nudgeCount % 10 === 0) {
+        sendLog(`[bridge] nudge pending request: ${requestId} (#${nudgeCount})`);
+      }
+    } catch {}
+  };
+
+  try {
+    nudgeTimer = setInterval(nudgeBridgeCommandFile, 900);
+    await waitForFileCreate(ackPath, timeoutMs);
+  } catch (error) {
+    try {
+      if (isExistingFile(bridgeCmdPath)) {
+        const firstLine = String(fs.readFileSync(bridgeCmdPath, "utf8") || "")
+          .split(/\r?\n/, 1)[0]
+          .trim();
+        if (firstLine === requestId) {
+          fs.unlinkSync(bridgeCmdPath);
+        }
+      }
+    } catch {}
+
+    throw appError(
+      "BRIDGE_TIMEOUT",
+      "Timed out waiting for the current Allegro session bridge.",
+      `Bridge did not acknowledge command. Ensure BoomSkill is loaded in the open Allegro session. (${error && error.message ? error.message : "unknown"})`
+    );
+  } finally {
+    if (nudgeTimer) {
+      clearInterval(nudgeTimer);
+      nudgeTimer = null;
+    }
+  }
+
+  const text = String(fs.readFileSync(ackPath, "utf8") || "").trim();
+  try {
+    fs.unlinkSync(ackPath);
+  } catch {}
+  if (!text || text.toUpperCase() === "OK" || text.toUpperCase().startsWith("OK:")) {
+    sendLog(`[bridge] request done: ${requestId} (${text || "OK"})`);
+    return { ok: true, via: "bridge", status: text || "OK" };
+  }
+
+  throw appError(
+    "BRIDGE_EXEC_FAILED",
+    "Execution in the current Allegro session failed.",
+    text
+  );
+}
+
+function normalizeExecutionMode(value) {
+  const normalized = String(value || "bridge").trim().toLowerCase();
+  if (normalized === "bridge" || normalized === "auto") {
+    return "bridge";
+  }
+  if (normalized === "spawn") {
+    return "spawn";
+  }
+  return "bridge";
+}
+
+function createInlineSkillFile(scriptText) {
+  ensureBridgeDir();
+  const tempDir = fs.mkdtempSync(path.join(getBridgeDir(), "inline-skill-"));
+  const filePath = path.join(tempDir, "inline.il");
+  const normalizedScript = String(scriptText || "").replace(/\r\n/g, "\n");
+  fs.writeFileSync(filePath, `${normalizedScript}\n`, "utf8");
+  return {
+    filePath,
+    cleanup: () => {
+      try {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      } catch (error) {
+        sendLog(`[warn] inline script cleanup failed: ${error.message}`);
+      }
+    }
+  };
+}
+
+function toBridgeExpressionFromCommand(command) {
+  const raw = String(command || "").trim();
+  if (!raw) {
+    return "";
+  }
+  const withoutPrefix = raw.replace(/^skill\s+/i, "").trim();
+  if (!withoutPrefix || /[\r\n]/.test(withoutPrefix)) {
+    return "";
+  }
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(withoutPrefix)) {
+    return `${withoutPrefix}()`;
+  }
+  if (/^\(.*\)$/.test(withoutPrefix)) {
+    return withoutPrefix;
+  }
+  if (/^[A-Za-z_][A-Za-z0-9_]*\s*\(.*\)$/.test(withoutPrefix)) {
+    return withoutPrefix;
+  }
+  if (/^(load|evalstring)\s*\(.*\)$/i.test(withoutPrefix)) {
+    return withoutPrefix;
+  }
+  return "";
+}
+
+async function executeSkillRequest(payload = {}) {
+  const settings = readSettings();
+  const executionMode = normalizeExecutionMode(payload.executionMode);
+  const target = String(payload.target || "command").trim().toLowerCase();
+  const timeoutMs = Math.max(
+    1000,
+    toFiniteNumber(
+      payload.timeoutMs !== undefined ? payload.timeoutMs : payload.bridgeTimeoutMs,
+      45000
+    )
+  );
+  const ilPath = toSkillPath(getBoomSkillMainPath());
+
+  let cleanupInlineScript = null;
+  let bridgeExpr = "";
+
+  try {
+    if (executionMode === "spawn") {
+      throw appError(
+        "SPAWN_DISABLED",
+        "Launching a new Allegro process from BoomSkill is disabled.",
+        "Please open Allegro manually and load boomskill_bridge.il in that session."
+      );
+    }
+
+    if (target === "command") {
+      const command = String(payload.command || "").trim();
+      const normalizedCommand = command.replace(/^skill\s+/i, "").trim();
+      const params = Array.isArray(payload.params) ? payload.params : [];
+      if (!command) {
+        throw appError("EMPTY_COMMAND", "Command is empty.");
+      }
+      const builtExpr = buildSkillCallExpression(normalizedCommand, params);
+      if (builtExpr) {
+        bridgeExpr = builtExpr;
+      } else {
+        if (params.length) {
+          throw appError(
+            "COMMAND_PARAMS_INVALID",
+            "Command with parameters must be a function name like foo_bar.",
+            `Received command: ${command}`
+          );
+        }
+        bridgeExpr = toBridgeExpressionFromCommand(command);
+      }
+    } else if (target === "expression") {
+      const expression = String(payload.expression || "").trim();
+      if (!expression) {
+        throw appError("EMPTY_EXPRESSION", "SKILL expression is empty.");
+      }
+      bridgeExpr = expression;
+    } else if (target === "script") {
+      let scriptPath = String(payload.scriptPath || "").trim();
+      const inlineScript = String(payload.script || "");
+      if (scriptPath) {
+        if (!isExistingFile(scriptPath)) {
+          throw appError("SCRIPT_FILE_NOT_FOUND", "Script file does not exist.", scriptPath);
+        }
+      } else {
+        if (!inlineScript.trim()) {
+          throw appError("EMPTY_SCRIPT", "SKILL script is empty.");
+        }
+        const inline = createInlineSkillFile(inlineScript);
+        cleanupInlineScript = inline.cleanup;
+        scriptPath = inline.filePath;
+      }
+      bridgeExpr = `load(${toSkillPathLiteral(scriptPath)})`;
+    } else {
+      throw appError("INVALID_TARGET", "Unsupported execution target.", target);
+    }
+
+    const sessionState = await getAllegroSessionState(settings);
+    if (!sessionState.allegroRunning) {
+      throw appError(
+        "NO_ACTIVE_ALLEGRO",
+        "Allegro is not running.",
+        `Please start Allegro manually, then run: skill load("${ilPath}")`
+      );
+    }
+
+    sendLog(
+      sessionState.detectedBy === "bridge"
+        ? "[session] Detected active Allegro session via bridge."
+        : "[session] Detected running Allegro process."
+    );
+
+    if (!sessionState.bridgeReady) {
+      throw appError(
+        "SESSION_BRIDGE_OFFLINE",
+        "Allegro is running, but the current session bridge is offline.",
+        `In the open Allegro session, run: skill load("${ilPath}")`
+      );
+    }
+
+    if (!bridgeExpr) {
+      throw appError(
+        "BRIDGE_EXPR_UNSUPPORTED",
+        "This command cannot be converted to bridge expression.",
+        "Use expression format (for example: my_func())."
+      );
+    }
+
+    sendLog(`[bridge-api] Execute ${target} in current Allegro session.`);
+    const result = await runViaBridge(bridgeExpr, { timeoutMs });
+    return { ...result, target };
+  } finally {
+    if (cleanupInlineScript) {
+      cleanupInlineScript();
+    }
+  }
+}
+
+function sendLog(line) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("allegro:log", line);
+  }
+}
+
+function appError(code, message, detail) {
+  const error = new Error(message);
+  error.code = code;
+  error.detail = detail;
+  return error;
+}
+
+function normalizeError(error, fallbackCode = "UNKNOWN_ERROR") {
+  if (error && typeof error === "object") {
+    return {
+      code: error.code || fallbackCode,
+      message: error.message || "Unexpected error",
+      detail: error.detail || ""
+    };
+  }
+  return {
+    code: fallbackCode,
+    message: String(error || "Unexpected error"),
+    detail: ""
+  };
+}
+
+function invokeResult(fn, fallbackCode) {
+  return async (...args) => {
+    try {
+      return await fn(...args);
+    } catch (error) {
+      const normalized = normalizeError(error, fallbackCode);
+      sendLog(`[error][${normalized.code}] ${normalized.message}`);
+      if (normalized.detail) {
+        sendLog(`[error-detail] ${normalized.detail}`);
+      }
+      return { ok: false, error: normalized };
+    }
+  };
+}
+
+async function diagnoseEnvironment(customSettings = readSettings()) {
+  const checks = [];
+  const allegroExe = String(customSettings.allegroExe || "").trim();
+  const boomskillMainPath = getBoomSkillMainPath();
+  const rendererIndex = getRendererIndexPath();
+  const inDevMode = Boolean(process.env.VITE_DEV_SERVER_URL);
+  const sessionState = await getAllegroSessionState(customSettings);
+  const allegroRunning = sessionState.allegroRunning;
+  const bridgeReady = sessionState.bridgeReady;
+
+  const allegroExtensionOk = allegroExe.toLowerCase().endsWith(".exe");
+  const allegroFileOk = isExistingFile(allegroExe);
+  const autoDetectedAllegro =
+    allegroExtensionOk && allegroFileOk
+      ? null
+      : await discoverAllegroExecutables({ preferredPath: allegroExe, timeoutMs: 7000 });
+  checks.push({
+    key: "allegroExe",
+    ok: allegroExtensionOk && allegroFileOk,
+    message: allegroExe
+      ? allegroExtensionOk
+        ? allegroFileOk
+          ? `Allegro executable found: ${allegroExe}`
+          : autoDetectedAllegro && autoDetectedAllegro.found
+            ? `Allegro executable does not exist: ${allegroExe} (suggested: ${autoDetectedAllegro.path})`
+            : `Allegro executable does not exist: ${allegroExe}`
+        : `Allegro path must end with .exe: ${allegroExe}`
+      : autoDetectedAllegro && autoDetectedAllegro.found
+        ? `Allegro executable path is empty. Suggested: ${autoDetectedAllegro.path}`
+        : "Allegro executable path is empty."
+  });
+
+  checks.push({
+    key: "boomskillMainIl",
+    ok: isExistingFile(boomskillMainPath),
+    message: isExistingFile(boomskillMainPath)
+      ? `Found SKILL entry: ${boomskillMainPath}`
+      : `Missing SKILL entry: ${boomskillMainPath}`
+  });
+
+  checks.push({
+    key: "rendererIndex",
+    ok: inDevMode || isExistingFile(rendererIndex),
+    message: inDevMode
+      ? `Renderer loaded from dev server: ${process.env.VITE_DEV_SERVER_URL}`
+      : isExistingFile(rendererIndex)
+        ? `Renderer entry found: ${rendererIndex}`
+        : `Renderer entry missing: ${rendererIndex}`
+  });
+
+  checks.push({
+    key: "allegroRunning",
+    ok: true,
+    message: allegroRunning
+      ? sessionState.detectedBy === "bridge"
+        ? "Detected active Allegro session via BoomSkill bridge."
+        : "Detected running Allegro process."
+      : "No running Allegro process detected."
+  });
+
+  checks.push({
+    key: "sessionBridge",
+    ok: !allegroRunning || bridgeReady,
+    message: allegroRunning
+      ? bridgeReady
+        ? `Bridge is online: ${getBridgeDir()}`
+        : `Bridge is offline. In the open Allegro session, load boomskill_bridge.il first.`
+      : "Bridge check skipped (Allegro not running)."
+  });
+
+  return {
+    ok: checks.every((item) => item.ok),
+    checks
+  };
+}
+
+function showUiLoadError(title, detail) {
+  const content = detail || "Unknown startup error.";
+  sendLog(`[fatal] ${title}: ${content}`);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    dialog.showMessageBox(mainWindow, {
+      type: "error",
+      title,
+      message: title,
+      detail: content
+    });
+  } else {
+    dialog.showErrorBox(title, content);
+  }
+}
+
+function loadFallbackHtml(title, detail) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+  const html = `
+    <!doctype html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>BoomSkill Startup Error</title>
+        <style>
+          body { font-family: Segoe UI, sans-serif; background:#111d32; color:#d9ebff; padding:24px; }
+          h1 { margin:0 0 12px; font-size:22px; }
+          pre { background:#091426; border:1px solid #3f658f; border-radius:8px; padding:12px; white-space:pre-wrap; }
+        </style>
+      </head>
+      <body>
+        <h1>${title}</h1>
+        <pre>${detail}</pre>
+      </body>
+    </html>
+  `;
+  mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 460,
+    height: 920,
+    minWidth: 380,
+    minHeight: 680,
+    backgroundColor: "#1e232d",
+    frame: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: Boolean(process.env.VITE_DEV_SERVER_URL)
+    }
+  });
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternalUrlSafely(url);
+    return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-attach-webview", (event) => {
+    event.preventDefault();
+    sendLog("[security] Blocked webview attachment.");
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, targetUrl) => {
+    if (isTrustedRendererNavigationUrl(targetUrl)) {
+      return;
+    }
+    event.preventDefault();
+    openExternalUrlSafely(targetUrl);
+    sendLog(`[security] Blocked navigation: ${targetUrl}`);
+  });
+
+  mainWindow.webContents.on(
+    "did-fail-load",
+    (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame) {
+        return;
+      }
+      const detail =
+        `Code: ${errorCode}\n` +
+        `Description: ${errorDescription}\n` +
+        `URL: ${validatedURL || "(empty)"}`;
+      showUiLoadError("BoomSkill UI failed to load.", detail);
+      loadFallbackHtml("BoomSkill UI failed to load.", detail);
+    }
+  );
+
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    const detail =
+      `Reason: ${details.reason}\n` +
+      `Exit code: ${details.exitCode}`;
+    showUiLoadError("Renderer process crashed.", detail);
+    loadFallbackHtml("Renderer process crashed.", detail);
+  });
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    if (!isTrustedDevServerUrl(devUrl)) {
+      const detail =
+        `Untrusted VITE_DEV_SERVER_URL:\n${devUrl}\n\n` +
+        `Expected local dev server on http://127.0.0.1:${DEV_SERVER_PORT}.`;
+      showUiLoadError("Blocked untrusted dev server URL.", detail);
+      loadFallbackHtml("Blocked untrusted dev server URL.", detail);
+      return;
+    }
+    mainWindow.loadURL(devUrl);
+    return;
+  }
+
+  const rendererIndexPath = getRendererIndexPath();
+  if (!isExistingFile(rendererIndexPath)) {
+    const detail =
+      `Missing renderer entry file:\n${rendererIndexPath}\n\n` +
+      "Please rebuild or reinstall the application.";
+    showUiLoadError("Cannot find renderer files.", detail);
+    loadFallbackHtml("Cannot find renderer files.", detail);
+    return;
+  }
+
+  mainWindow.loadFile(rendererIndexPath).catch((error) => {
+    const detail = error && error.message ? error.message : String(error);
+    showUiLoadError("Failed to open renderer entry.", detail);
+    loadFallbackHtml("Failed to open renderer entry.", detail);
+  });
+}
+
+ipcMain.handle("settings:get", async () => readSettings());
+
+ipcMain.handle("settings:save", async (_event, patch) => {
+  const merged = {
+    ...readSettings(),
+    ...(patch && typeof patch === "object" ? patch : {})
+  };
+  return writeSettings(merged);
+});
+
+ipcMain.handle(
+  "settings:auto-detect-allegro",
+  invokeResult(async (_event, payload = {}) => {
+    const settings = readSettings();
+    const preferredPath =
+      String(payload.preferredPath || "").trim() || String(settings.allegroExe || "").trim();
+    const result = await discoverAllegroExecutables({
+      preferredPath,
+      timeoutMs: Math.max(1000, toFiniteNumber(payload.timeoutMs, 9000))
+    });
+    if (result.found) {
+      sendLog(`[detect] Allegro executable detected: ${result.path}`);
+    } else {
+      sendLog("[detect] Allegro executable not found by auto-detection.");
+    }
+    return result;
+  }, "AUTO_DETECT_ALLEGRO_FAILED")
+);
+
+ipcMain.handle(
+  "system:get-font-families",
+  invokeResult(async () => {
+    const fonts = await querySystemFontFamilies();
+    return { fonts };
+  }, "SYSTEM_FONT_LIST_FAILED")
+);
+
+ipcMain.handle(
+  "window:get-state",
+  invokeResult(async () => {
+    return {
+      alwaysOnTop: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop())
+    };
+  }, "WINDOW_STATE_FAILED")
+);
+
+ipcMain.handle(
+  "window:set-always-on-top",
+  invokeResult(async (_event, nextValue) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      throw appError("WINDOW_UNAVAILABLE", "Main window is not available.");
+    }
+    const next = Boolean(nextValue);
+    mainWindow.setAlwaysOnTop(next, "normal");
+    return { alwaysOnTop: mainWindow.isAlwaysOnTop() };
+  }, "WINDOW_TOPMOST_FAILED")
+);
+
+ipcMain.handle(
+  "window:minimize",
+  invokeResult(async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      throw appError("WINDOW_UNAVAILABLE", "Main window is not available.");
+    }
+    mainWindow.minimize();
+    return { ok: true };
+  }, "WINDOW_MINIMIZE_FAILED")
+);
+
+ipcMain.handle(
+  "window:close",
+  invokeResult(async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      throw appError("WINDOW_UNAVAILABLE", "Main window is not available.");
+    }
+    mainWindow.close();
+    return { ok: true };
+  }, "WINDOW_CLOSE_FAILED")
+);
+
+ipcMain.handle("dialog:pick-file", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openFile"],
+    filters: [
+      { name: "Executable", extensions: ["exe"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  if (result.canceled || result.filePaths.length === 0) {
+    return null;
+  }
+  return result.filePaths[0];
+});
+
+ipcMain.handle("dialog:pick-bmp", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openFile"],
+    filters: [
+      { name: "BMP Image", extensions: ["bmp"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  if (result.canceled || result.filePaths.length === 0) {
+    return null;
+  }
+  return result.filePaths[0];
+});
+
+ipcMain.handle(
+  "silk:save-temp-bmp",
+  invokeResult(async (_event, payload = {}) => {
+    const bytes = payload && Array.isArray(payload.bytes) ? payload.bytes : null;
+    const asBuffer = toBmpBufferFromRendererBytes(bytes);
+
+    const dir = path.join(getBridgeDir(), "renderer_bmp");
+    fs.mkdirSync(dir, { recursive: true });
+    const fileName = `silk_${Date.now()}_${Math.random().toString(16).slice(2, 10)}.bmp`;
+    const filePath = path.join(dir, fileName);
+    fs.writeFileSync(filePath, asBuffer);
+    return { path: filePath };
+  }, "SAVE_TEMP_SILK_BMP_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:diagnose",
+  invokeResult(async () => {
+    sendLog(`[build] ${APP_BUILD_ID}`);
+    return await diagnoseEnvironment();
+  }, "DIAGNOSE_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:bridge-status",
+  invokeResult(async () => {
+    return await getBridgeStatus();
+  }, "BRIDGE_STATUS_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:install",
+  invokeResult(async () => {
+    return installBoomSkillOffline();
+  }, "INSTALL_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:bridge-exec",
+  invokeResult(async (_event, payload = {}) => {
+    return executeSkillRequest(payload);
+  }, "BRIDGE_EXEC_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:run-skill",
+  invokeResult(async (_event, command) => {
+    if (!command || typeof command !== "string") {
+      throw appError("EMPTY_COMMAND", "Command is empty.");
+    }
+    return executeSkillRequest({
+      target: "command",
+      command,
+      executionMode: "bridge",
+      loadMain: true
+    });
+  }, "RUN_SKILL_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:silk-place",
+  invokeResult(async (_event, payload = {}) => {
+    const mode = String(payload.mode || "bmp").trim().toLowerCase();
+    const layerClass = String(payload.layerClass || "BOARD GEOMETRY").trim() || "BOARD GEOMETRY";
+    const layerSubclass = String(payload.layerSubclass || "DIMENSION").trim() || "DIMENSION";
+    const picSizeMm = toFiniteNumber(payload.picSizeMm, 3);
+    const xMm = toFiniteNumber(payload.xMm, 0);
+    const yMm = toFiniteNumber(payload.yMm, 0);
+    const negFlag = Boolean(payload.neg);
+    const placeMode = String(payload.placeMode || "pick").trim().toLowerCase() === "xy" ? "xy" : "pick";
+    const cleanupBmp = Boolean(payload.cleanupBmp);
+
+    const commonArgs =
+      `${toSkillLiteral(layerClass)} ` +
+      `${toSkillLiteral(layerSubclass)} ` +
+      `${picSizeMm} ` +
+      `${negFlag ? "t" : "nil"} ` +
+      `${xMm} ${yMm}`;
+
+    let commandExpr;
+    if (mode === "bmp") {
+      const bmpPath = String(payload.bmpPath || "").trim();
+      if (!bmpPath) {
+        throw appError("SILK_BMP_EMPTY", "BMP path is empty.");
+      }
+      if (!isExistingFile(bmpPath)) {
+        throw appError("SILK_BMP_NOT_FOUND", "BMP file does not exist.", bmpPath);
+      }
+      const cleanupArg = cleanupBmp ? ` ${toSkillPathLiteral(bmpPath)}` : "";
+      commandExpr =
+        `boomskill_Silk_PlaceBmp(` +
+        `${commonArgs} ${toSkillPathLiteral(bmpPath)} ${toSkillLiteral(placeMode)}${cleanupArg})`;
+    } else {
+      throw appError(
+        "SILK_TEXT_RUNTIME_DISABLED",
+        "Runtime text-to-BMP in Allegro is disabled to avoid console popup.",
+        "Please use the latest Electron UI (renderer JS text conversion) or BMP mode."
+      );
+    }
+    if (placeMode === "pick") {
+      sendLog("[session] Pick mode active: waiting for placement in Allegro.");
+    }
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: placeMode === "pick" ? 300000 : 45000
+    });
+
+    if (execResult && execResult.via === "bridge") {
+      const statusText = String(execResult.status || "").toUpperCase();
+      if (statusText.includes("CANCEL")) {
+        throw appError("SILK_PLACE_CANCELLED", "Silk placement was cancelled.");
+      }
+      if (
+        statusText.includes("NIL") ||
+        statusText.includes("NO_PENDING") ||
+        statusText.includes("FAILED")
+      ) {
+        throw appError("SILK_PLACE_RESULT_INVALID", "Silk placement failed in Allegro.", statusText);
+      }
+    }
+
+    return execResult;
+  }, "SILK_PLACE_FAILED")
+);
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  createWindow();
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
+    app.quit();
+  }
+});
+

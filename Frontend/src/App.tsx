@@ -638,7 +638,7 @@ export default function App() {
   }, [appendLog, bridgeAvailable, refreshBridgeStatus, revokeGeneratedPreviewUrl]);
 
   function toggleTheme(): void {
-    const next = resolvedTheme === "dark" ? "light" : "dark";
+    const next = currentTheme === "dark" ? "light" : "dark";
     setTheme(next);
   }
 
