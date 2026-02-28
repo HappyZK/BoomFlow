@@ -1,7 +1,15 @@
 import { useMemo, useRef, useState, useEffect, useCallback } from "react";
 import { ChevronRight, SearchIcon } from "lucide-react";
-
+import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import { MagicCard } from "@/components/ui/magic-card";
@@ -24,7 +32,7 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
   const [homeSearchKeyword, setHomeSearchKeyword] = useState("");
   const [homeActiveFilters, setHomeActiveFilters] = useState<HomeToolFilterItem["id"][]>([]);
   const homeSearchInputRef = useRef<HTMLInputElement | null>(null);
-
+  const { resolvedTheme } = useTheme();
   const isInteractionLocked = busy;
 
   const normalizedHomeSearchKeyword = homeSearchKeyword.trim().toLowerCase();
@@ -138,7 +146,7 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
         {visibleHomeToolItems.length ? (
           visibleHomeToolItems.map((tool) => (
             <div key={tool.id} className="h-full w-full cursor-pointer" onClick={() => handleToolCardOpen(tool)}>
-              <MagicCard className="h-full w-full rounded-xl p-px transition-all hover:shadow-md">
+              {/* <MagicCard className="h-full w-full rounded-xl p-px transition-all hover:shadow-md">
                 <div className="flex h-full flex-col gap-2 rounded-[inherit] p-4">
                   <div className="space-y-1.5">
                     <h3 className="text-base font-semibold leading-none tracking-tight">{tool.title}</h3>
@@ -150,7 +158,29 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
                     <ChevronRight />
                   </Button>
                 </div>
-              </MagicCard>
+              </MagicCard> */}
+
+              <Card className="p-0 ring-0">
+                <MagicCard
+                  gradientColor={resolvedTheme === "dark" ? "#262626" : "#d9d9d979"}
+                  className="p-px"
+                >
+                  <CardHeader className="p-4">
+                    <CardTitle>{tool.title}</CardTitle>
+                    <CardDescription>
+                      {tool.description}
+                    </CardDescription>
+                  </CardHeader>
+                  {/* <CardContent></CardContent> */}
+                  <CardFooter>
+                    <Button variant="outline" className="w-full" size="lg">
+                      Open Tool
+                      <ChevronRight />
+                    </Button>
+                  </CardFooter>
+                </MagicCard>
+              </Card>
+
             </div>
           ))
         ) : (
