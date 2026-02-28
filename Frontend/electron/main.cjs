@@ -1856,7 +1856,8 @@ ipcMain.handle(
     if (!mainWindow || mainWindow.isDestroyed()) {
       throw appError("WINDOW_UNAVAILABLE", "Main window is not available.");
     }
-    mainWindow.close();
+    // Force-destroy to avoid renderer unload delays when user clicks the custom "X" button.
+    mainWindow.destroy();
     return { ok: true };
   }, "WINDOW_CLOSE_FAILED")
 );
