@@ -1688,10 +1688,10 @@ function loadFallbackHtml(title, detail) {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 460,
+    width: 380,
     height: 920,
     minWidth: 380,
-    minHeight: 680,
+    minHeight: 640,
     backgroundColor: "#1e232d",
     frame: false,
     autoHideMenuBar: true,

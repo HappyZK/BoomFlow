@@ -9,9 +9,7 @@ import {
   Field,
   FieldDescription,
   FieldGroup,
-  FieldLabel,
-  FieldContent,
-  FieldTitle
+  FieldLabel
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,8 +20,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  SelectGroup,
-  SelectLabel
+  SelectGroup
 } from "@/components/ui/select";
 import {
   Tabs,
@@ -47,10 +44,6 @@ const HEIGHT_STEP_MM = 0.1;
 const HEIGHT_MIN_MM = 0.1;
 const HEIGHT_INPUT_CLASS_NAME =
   "[appearance:textfield] [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
-const NEGATIVE_LABEL_CLASS_NAME =
-  "hover:bg-accent/50 flex h-9 items-center gap-3 rounded-md border px-3 whitespace-nowrap has-[[aria-checked=true]]:border-blue-600 has-[[aria-checked=true]]:bg-blue-50 dark:has-[[aria-checked=true]]:border-blue-900 dark:has-[[aria-checked=true]]:bg-blue-950";
-const NEGATIVE_CHECKBOX_CLASS_NAME =
-  "data-[state=checked]:border-blue-600 data-[state=checked]:bg-blue-600 data-[state=checked]:text-white dark:data-[state=checked]:border-blue-700 dark:data-[state=checked]:bg-blue-700";
 
 interface SilkToolViewProps {
   silk: SilkState;
