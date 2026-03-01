@@ -1,0 +1,389 @@
+import { useState, useCallback, useEffect } from "react";
+import { Save, Eye } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import type { FiniteNumberResolver } from "@/features/boomskill/types";
+
+interface CreatePadViewProps {
+  busy: boolean;
+  bridgeAvailable: boolean;
+  runCreatePad: (params: CreatePadParams) => Promise<void>;
+  pickDirectory: () => Promise<string | null>;
+  toFiniteNumber: FiniteNumberResolver;
+}
+
+interface CreatePadParams {
+  padType: "smd" | "hole" | "via";
+  padShape: "rectangle" | "circle" | "oblong";
+  holeShape?: "circle" | "rectangle" | "oval";
+  padName: string;
+  unit: "mil" | "mm";
+  width: number;
+  height: number;
+  holeDiameter1?: number;
+  holeDiameter2?: number;
+  soldermaskExpansion: number;
+}
+
+export function CreatePadView({
+  busy,
+  bridgeAvailable,
+  runCreatePad,
+  pickDirectory,
+  toFiniteNumber
+}: CreatePadViewProps) {
+  const [padType, setPadType] = useState<"smd" | "hole" | "via">("smd");
+  const [padShape, setPadShape] = useState<"rectangle" | "circle" | "oblong">("rectangle");
+  const [holeShape, setHoleShape] = useState<"circle" | "rectangle" | "oval">("circle");
+  const [padName, setPadName] = useState("smd100_80");
+  const [unit, setUnit] = useState<"mil" | "mm">("mil");
+  const [width, setWidth] = useState("100");
+  const [height, setHeight] = useState("80");
+  const [holeDiameter1, setHoleDiameter1] = useState("40");
+  const [holeDiameter2, setHoleDiameter2] = useState("60");
+  const [soldermaskExpansion, setSoldermaskExpansion] = useState("4");
+  const [error, setError] = useState<string | null>(null);
+
+  const isInteractionLocked = busy || !bridgeAvailable;
+
+  // Update pad name when parameters change
+  useEffect(() => {
+    const w = toFiniteNumber(width, 100);
+    const h = toFiniteNumber(height, 80);
+    const prefix = padType === "smd" ? "smd" : padType === "via" ? "via" : "pad";
+    const shapeSuffix = padShape === "circle" ? "cir" : padShape === "oblong" ? "obl" : "";
+
+    if (padShape === "circle") {
+      setPadName(`${prefix}${shapeSuffix}${Math.round(w)}`);
+    } else {
+      setPadName(`${prefix}${shapeSuffix}${Math.round(w)}_${Math.round(h)}`);
+    }
+  }, [padType, padShape, width, height, toFiniteNumber]);
+
+  const handleUnitChange = useCallback((newUnit: "mil" | "mm") => {
+    const oldUnit = unit;
+    if (oldUnit === newUnit) return;
+
+    const convert = (value: string) => {
+      const num = toFiniteNumber(value, 0);
+      if (newUnit === "mm") {
+        // mil to mm
+        return (num * 0.0254).toFixed(3);
+      } else {
+        // mm to mil
+        return (num / 0.0254).toFixed(1);
+      }
+    };
+
+    setWidth(convert(width));
+    setHeight(convert(height));
+    setHoleDiameter1(convert(holeDiameter1));
+    setHoleDiameter2(convert(holeDiameter2));
+    setSoldermaskExpansion(convert(soldermaskExpansion));
+    setUnit(newUnit);
+  }, [unit, width, height, holeDiameter1, holeDiameter2, soldermaskExpansion, toFiniteNumber]);
+
+  const handlePreview = useCallback(() => {
+    // This would generate a preview of the pad
+    setError("Preview functionality will be implemented");
+  }, []);
+
+  const handleSave = useCallback(async () => {
+    if (!padName.trim()) {
+      setError("Please enter a pad name");
+      return;
+    }
+
+    const w = toFiniteNumber(width, 100);
+    const h = toFiniteNumber(height, 80);
+    const d1 = toFiniteNumber(holeDiameter1, 40);
+    const d2 = toFiniteNumber(holeDiameter2, 60);
+    const soldermask = toFiniteNumber(soldermaskExpansion, 4);
+
+    if (w <= 0 || h <= 0) {
+      setError("Width and height must be greater than 0");
+      return;
+    }
+
+    if ((padType === "hole" || padType === "via") && d1 <= 0) {
+      setError("Hole diameter must be greater than 0");
+      return;
+    }
+
+    const outputDir = await pickDirectory();
+    if (!outputDir) {
+      return;
+    }
+
+    setError(null);
+    await runCreatePad({
+      padType,
+      padShape,
+      holeShape: padType !== "smd" ? holeShape : undefined,
+      padName: padName.trim(),
+      unit,
+      width: w,
+      height: h,
+      holeDiameter1: padType !== "smd" ? d1 : undefined,
+      holeDiameter2: padType !== "smd" && holeShape !== "circle" ? d2 : undefined,
+      soldermaskExpansion: soldermask
+    });
+  }, [
+    padName,
+    padType,
+    padShape,
+    holeShape,
+    unit,
+    width,
+    height,
+    holeDiameter1,
+    holeDiameter2,
+    soldermaskExpansion,
+    toFiniteNumber,
+    pickDirectory,
+    runCreatePad
+  ]);
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Pad Configuration</CardTitle>
+          <CardDescription>
+            Create custom pad definitions for your PCB design
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+
+          <div className="space-y-2">
+            <Label>Pad Type</Label>
+            <RadioGroup
+              value={padType}
+              onValueChange={(value) => setPadType(value as "smd" | "hole" | "via")}
+              disabled={isInteractionLocked}
+            >
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="smd" id="type-smd" />
+                <Label htmlFor="type-smd" className="cursor-pointer font-normal">
+                  SMD (Surface Mount)
+                </Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="hole" id="type-hole" />
+                <Label htmlFor="type-hole" className="cursor-pointer font-normal">
+                  Through Hole
+                </Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="via" id="type-via" />
+                <Label htmlFor="type-via" className="cursor-pointer font-normal">
+                  Via
+                </Label>
+              </div>
+            </RadioGroup>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Pad Shape</Label>
+            <RadioGroup
+              value={padShape}
+              onValueChange={(value) => setPadShape(value as "rectangle" | "circle" | "oblong")}
+              disabled={isInteractionLocked || padType !== "smd"}
+            >
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="rectangle" id="shape-rect" />
+                <Label htmlFor="shape-rect" className="cursor-pointer font-normal">
+                  Rectangle
+                </Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="circle" id="shape-circle" />
+                <Label htmlFor="shape-circle" className="cursor-pointer font-normal">
+                  Circle
+                </Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <RadioGroupItem value="oblong" id="shape-oblong" />
+                <Label htmlFor="shape-oblong" className="cursor-pointer font-normal">
+                  Oblong
+                </Label>
+              </div>
+            </RadioGroup>
+          </div>
+
+          {padType !== "smd" && (
+            <div className="space-y-2">
+              <Label>Hole Shape</Label>
+              <RadioGroup
+                value={holeShape}
+                onValueChange={(value) => setHoleShape(value as "circle" | "rectangle" | "oval")}
+                disabled={isInteractionLocked}
+              >
+                <div className="flex items-center space-x-2">
+                  <RadioGroupItem value="circle" id="hole-circle" />
+                  <Label htmlFor="hole-circle" className="cursor-pointer font-normal">
+                    Circle
+                  </Label>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <RadioGroupItem value="rectangle" id="hole-rect" />
+                  <Label htmlFor="hole-rect" className="cursor-pointer font-normal">
+                    Rectangle
+                  </Label>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <RadioGroupItem value="oval" id="hole-oval" />
+                  <Label htmlFor="hole-oval" className="cursor-pointer font-normal">
+                    Oval
+                  </Label>
+                </div>
+              </RadioGroup>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <Label htmlFor="pad-name">Pad Name</Label>
+            <Input
+              id="pad-name"
+              value={padName}
+              onChange={(e) => setPadName(e.target.value)}
+              disabled={isInteractionLocked}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="unit">Unit</Label>
+            <Select
+              value={unit}
+              onValueChange={(value) => handleUnitChange(value as "mil" | "mm")}
+              disabled={isInteractionLocked}
+            >
+              <SelectTrigger id="unit">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="mil">mil</SelectItem>
+                <SelectItem value="mm">mm</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="width">Width ({unit})</Label>
+              <Input
+                id="width"
+                type="number"
+                step="0.1"
+                min="0.1"
+                value={width}
+                onChange={(e) => setWidth(e.target.value)}
+                disabled={isInteractionLocked}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="height">
+                {padShape === "circle" ? "Diameter" : "Height"} ({unit})
+              </Label>
+              <Input
+                id="height"
+                type="number"
+                step="0.1"
+                min="0.1"
+                value={height}
+                onChange={(e) => setHeight(e.target.value)}
+                disabled={isInteractionLocked || padShape === "circle"}
+              />
+            </div>
+          </div>
+
+          {padType !== "smd" && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="hole-d1">
+                  Hole {holeShape === "circle" ? "Diameter" : "Width"} ({unit})
+                </Label>
+                <Input
+                  id="hole-d1"
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  value={holeDiameter1}
+                  onChange={(e) => setHoleDiameter1(e.target.value)}
+                  disabled={isInteractionLocked}
+                />
+              </div>
+
+              {holeShape !== "circle" && (
+                <div className="space-y-2">
+                  <Label htmlFor="hole-d2">Hole Height ({unit})</Label>
+                  <Input
+                    id="hole-d2"
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    value={holeDiameter2}
+                    onChange={(e) => setHoleDiameter2(e.target.value)}
+                    disabled={isInteractionLocked}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <Label htmlFor="soldermask">Soldermask Expansion ({unit})</Label>
+            <Input
+              id="soldermask"
+              type="number"
+              step="0.1"
+              min="0"
+              value={soldermaskExpansion}
+              onChange={(e) => setSoldermaskExpansion(e.target.value)}
+              disabled={isInteractionLocked}
+            />
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              onClick={handlePreview}
+              disabled={isInteractionLocked}
+              variant="outline"
+              className="flex-1"
+            >
+              <Eye className="mr-2 h-4 w-4" />
+              Preview
+            </Button>
+
+            <Button
+              onClick={handleSave}
+              disabled={isInteractionLocked}
+              className="flex-1"
+            >
+              <Save className="mr-2 h-4 w-4" />
+              Save Pad
+            </Button>
+          </div>
+
+          {!bridgeAvailable && (
+            <p className="text-center text-sm text-muted-foreground">
+              Bridge not available. Please ensure Allegro is running.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

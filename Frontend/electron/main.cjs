@@ -1910,6 +1910,16 @@ ipcMain.handle("dialog:pick-bmp", async () => {
   return result.filePaths[0];
 });
 
+ipcMain.handle("dialog:pick-directory", async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ["openDirectory"]
+  });
+  if (result.canceled || result.filePaths.length === 0) {
+    return null;
+  }
+  return result.filePaths[0];
+});
+
 ipcMain.handle(
   "silk:save-temp-bmp",
   invokeResult(async (_event, payload = {}) => {
@@ -2036,6 +2046,314 @@ ipcMain.handle(
 
     return execResult;
   }, "SILK_PLACE_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:logo-place",
+  invokeResult(async (_event, payload = {}) => {
+    const bmpPath = String(payload.bmpPath || "").trim();
+    if (!bmpPath) {
+      throw appError("LOGO_BMP_EMPTY", "BMP path is empty.");
+    }
+    if (!isExistingFile(bmpPath)) {
+      throw appError("LOGO_BMP_NOT_FOUND", "BMP file does not exist.", bmpPath);
+    }
+
+    const layerClass = String(payload.layerClass || "BOARD GEOMETRY").trim();
+    const layerSubclass = String(payload.layerSubclass || "SILKSCREEN_TOP").trim();
+    const heightMm = toFiniteNumber(payload.heightMm, 5);
+    const negFlag = Boolean(payload.negative);
+
+    const commandExpr =
+      `boomskill_Logo_Import(` +
+      `${toSkillPathLiteral(bmpPath)} ` +
+      `${toSkillLiteral(layerClass)} ` +
+      `${toSkillLiteral(layerSubclass)} ` +
+      `${heightMm} ` +
+      `${negFlag ? "t" : "nil"})`;
+
+    sendLog("[logo] Placing logo...");
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 45000
+    });
+
+    return execResult;
+  }, "LOGO_PLACE_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:auto-via",
+  invokeResult(async (_event, payload = {}) => {
+    const netName = String(payload.netName || "").trim();
+    if (!netName) {
+      throw appError("AUTO_VIA_NET_EMPTY", "Net name is empty.");
+    }
+
+    const viaType = String(payload.viaType || "VIA").trim();
+    const spacingMils = toFiniteNumber(payload.spacingMils, 50);
+    const gridMils = toFiniteNumber(payload.gridMils, 100);
+    const layers = String(payload.layers || "1-2").trim();
+
+    const commandExpr =
+      `boomskill_AutoVia(` +
+      `${toSkillLiteral(netName)} ` +
+      `${toSkillLiteral(viaType)} ` +
+      `${spacingMils} ` +
+      `${gridMils} ` +
+      `${toSkillLiteral(layers)})`;
+
+    sendLog("[autovia] Running auto via placement...");
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 60000
+    });
+
+    return execResult;
+  }, "AUTO_VIA_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:add-dyn-shape",
+  invokeResult(async (_event, payload = {}) => {
+    const netName = String(payload.netName || "").trim();
+    if (!netName) {
+      throw appError("DYN_SHAPE_NET_EMPTY", "Net name is empty.");
+    }
+
+    const layer = String(payload.layer || "TOP").trim();
+    const shapeType = String(payload.shapeType || "RECTANGLE").trim();
+    const voidSpacingMils = toFiniteNumber(payload.voidSpacingMils, 10);
+    const thermalReliefWidth = toFiniteNumber(payload.thermalReliefWidth, 10);
+    const thermalReliefGap = toFiniteNumber(payload.thermalReliefGap, 10);
+    const fillType = String(payload.fillType || "SOLID").trim();
+    const priority = toFiniteNumber(payload.priority, 1);
+
+    const commandExpr =
+      `boomskill_AddDynShape(` +
+      `${toSkillLiteral(netName)} ` +
+      `${toSkillLiteral(layer)} ` +
+      `${toSkillLiteral(shapeType)} ` +
+      `${voidSpacingMils} ` +
+      `${thermalReliefWidth} ` +
+      `${thermalReliefGap} ` +
+      `${toSkillLiteral(fillType)} ` +
+      `${priority})`;
+
+    sendLog("[dynshape] Adding dynamic shape...");
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 45000
+    });
+
+    return execResult;
+  }, "ADD_DYN_SHAPE_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:create-pad",
+  invokeResult(async (_event, payload = {}) => {
+    const padName = String(payload.padName || "").trim();
+    if (!padName) {
+      throw appError("CREATE_PAD_NAME_EMPTY", "Pad name is empty.");
+    }
+
+    const padType = String(payload.padType || "smd").trim();
+    const padShape = String(payload.padShape || "rectangle").trim();
+    const holeShape = String(payload.holeShape || "circle").trim();
+    const unit = String(payload.unit || "mil").trim();
+    const width = toFiniteNumber(payload.width, 100);
+    const height = toFiniteNumber(payload.height, 80);
+    const holeDiameter1 = toFiniteNumber(payload.holeDiameter1, 40);
+    const holeDiameter2 = toFiniteNumber(payload.holeDiameter2, 60);
+    const soldermaskExpansion = toFiniteNumber(payload.soldermaskExpansion, 4);
+
+    const commandExpr =
+      `boomskill_CreatePad(` +
+      `${toSkillLiteral(padName)} ` +
+      `${toSkillLiteral(padType)} ` +
+      `${toSkillLiteral(padShape)} ` +
+      `${toSkillLiteral(holeShape)} ` +
+      `${toSkillLiteral(unit)} ` +
+      `${width} ` +
+      `${height} ` +
+      `${holeDiameter1} ` +
+      `${holeDiameter2} ` +
+      `${soldermaskExpansion})`;
+
+    sendLog("[createpad] Creating pad...");
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 45000
+    });
+
+    return execResult;
+  }, "CREATE_PAD_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:get-symbol-list",
+  invokeResult(async () => {
+    const commandExpr = `boomskill_GetSymbolList()`;
+
+    sendLog("[symbols] Getting symbol list...");
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 30000
+    });
+
+    if (execResult && execResult.result) {
+      try {
+        const symbols = JSON.parse(execResult.result);
+        return Array.isArray(symbols) ? symbols : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }, "GET_SYMBOL_LIST_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:export-symbols",
+  invokeResult(async (_event, payload = {}) => {
+    const symbols = Array.isArray(payload.symbols) ? payload.symbols : [];
+    const outputDir = String(payload.outputDir || "").trim();
+
+    if (!symbols.length) {
+      throw appError("EXPORT_SYMBOLS_EMPTY", "No symbols selected.");
+    }
+    if (!outputDir) {
+      throw appError("EXPORT_SYMBOLS_DIR_EMPTY", "Output directory is empty.");
+    }
+
+    const symbolsJson = JSON.stringify(symbols);
+    const commandExpr =
+      `boomskill_ExportSymbols(` +
+      `${toSkillLiteral(symbolsJson)} ` +
+      `${toSkillPathLiteral(outputDir)})`;
+
+    sendLog(`[export] Exporting ${symbols.length} symbol(s)...`);
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 120000
+    });
+
+    return execResult;
+  }, "EXPORT_SYMBOLS_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:get-packages",
+  invokeResult(async () => {
+    const commandExpr = `boomskill_GetInstalledPackages()`;
+
+    sendLog("[packages] Getting package list...");
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 30000
+    });
+
+    if (execResult && execResult.result) {
+      try {
+        const packages = JSON.parse(execResult.result);
+        return Array.isArray(packages) ? packages : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }, "GET_PACKAGES_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:install-package",
+  invokeResult(async (_event, payload = {}) => {
+    const packageId = String(payload.packageId || "").trim();
+    if (!packageId) {
+      throw appError("INSTALL_PACKAGE_ID_EMPTY", "Package ID is empty.");
+    }
+
+    const commandExpr = `boomskill_InstallPackage(${toSkillLiteral(packageId)})`;
+
+    sendLog(`[package] Installing package: ${packageId}...`);
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 120000
+    });
+
+    return execResult;
+  }, "INSTALL_PACKAGE_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:uninstall-package",
+  invokeResult(async (_event, payload = {}) => {
+    const packageId = String(payload.packageId || "").trim();
+    if (!packageId) {
+      throw appError("UNINSTALL_PACKAGE_ID_EMPTY", "Package ID is empty.");
+    }
+
+    const commandExpr = `boomskill_UninstallPackage(${toSkillLiteral(packageId)})`;
+
+    sendLog(`[package] Uninstalling package: ${packageId}...`);
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 60000
+    });
+
+    return execResult;
+  }, "UNINSTALL_PACKAGE_FAILED")
+);
+
+ipcMain.handle(
+  "allegro:update-package",
+  invokeResult(async (_event, payload = {}) => {
+    const packageId = String(payload.packageId || "").trim();
+    if (!packageId) {
+      throw appError("UPDATE_PACKAGE_ID_EMPTY", "Package ID is empty.");
+    }
+
+    const commandExpr = `boomskill_UpdatePackage(${toSkillLiteral(packageId)})`;
+
+    sendLog(`[package] Updating package: ${packageId}...`);
+    const execResult = await executeSkillRequest({
+      target: "expression",
+      expression: commandExpr,
+      executionMode: "bridge",
+      loadMain: true,
+      bridgeTimeoutMs: 120000
+    });
+
+    return execResult;
+  }, "UPDATE_PACKAGE_FAILED")
 );
 
 app.whenReady().then(() => {

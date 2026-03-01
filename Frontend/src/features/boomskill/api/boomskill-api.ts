@@ -30,6 +30,7 @@ export interface BoomskillApi {
   getSystemFontFamilies: () => Promise<SystemFontFamiliesResult>;
   pickExecutable: () => Promise<string | null>;
   pickBmp: () => Promise<string | null>;
+  pickDirectory: () => Promise<string | null>;
   getWindowState: () => Promise<WindowState>;
   setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
   minimizeWindow: () => Promise<void>;
@@ -39,6 +40,16 @@ export interface BoomskillApi {
   getBridgeStatus: () => Promise<BridgeStatus>;
   runInstall: () => Promise<InstallResult>;
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
+  placeLogo: (value: any) => Promise<void>;
+  autoVia: (value: any) => Promise<void>;
+  addDynShape: (value: any) => Promise<void>;
+  createPad: (value: any) => Promise<void>;
+  getSymbolList: () => Promise<string[]>;
+  exportSymbols: (value: { symbols: string[]; outputDir: string }) => Promise<void>;
+  getInstalledPackages: () => Promise<any[]>;
+  installPackage: (value: { packageId: string }) => Promise<void>;
+  uninstallPackage: (value: { packageId: string }) => Promise<void>;
+  updatePackage: (value: { packageId: string }) => Promise<void>;
   onLog: (handler: (entry: unknown) => void) => () => void;
 }
 
@@ -141,6 +152,10 @@ export const boomskillApi: BoomskillApi = {
     useFallback: true,
     fallbackValue: null
   }),
+  pickDirectory: bindApiMethod<[], string | null>("pickDirectory", {
+    useFallback: true,
+    fallbackValue: null
+  }),
   getWindowState: bindApiMethod<[], WindowState>("getWindowState", {
     useFallback: true,
     fallbackValue: { alwaysOnTop: false }
@@ -155,5 +170,21 @@ export const boomskillApi: BoomskillApi = {
   getBridgeStatus: bindApiMethod<[], BridgeStatus>("getBridgeStatus"),
   runInstall: bindApiMethod<[], InstallResult>("runInstall"),
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
+  placeLogo: bindApiMethod<[any], void>("placeLogo"),
+  autoVia: bindApiMethod<[any], void>("autoVia"),
+  addDynShape: bindApiMethod<[any], void>("addDynShape"),
+  createPad: bindApiMethod<[any], void>("createPad"),
+  getSymbolList: bindApiMethod<[], string[]>("getSymbolList", {
+    useFallback: true,
+    fallbackValue: []
+  }),
+  exportSymbols: bindApiMethod<[{ symbols: string[]; outputDir: string }], void>("exportSymbols"),
+  getInstalledPackages: bindApiMethod<[], any[]>("getInstalledPackages", {
+    useFallback: true,
+    fallbackValue: []
+  }),
+  installPackage: bindApiMethod<[{ packageId: string }], void>("installPackage"),
+  uninstallPackage: bindApiMethod<[{ packageId: string }], void>("uninstallPackage"),
+  updatePackage: bindApiMethod<[{ packageId: string }], void>("updatePackage"),
   onLog: bindSubscriptionMethod("onLog")
 };

@@ -268,11 +268,17 @@ export default function App() {
     }
   }
 
-  async function pickBmp(): Promise<void> {
+  async function pickBmp(): Promise<string | null> {
     const selected = await boomskillApi.pickBmp();
     if (selected) {
       setSilk((previous) => ({ ...previous, bmpPath: selected }));
     }
+    return selected;
+  }
+
+  async function pickDirectory(): Promise<string | null> {
+    const selected = await boomskillApi.pickDirectory();
+    return selected;
   }
 
   async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -568,6 +574,211 @@ export default function App() {
     });
   }
 
+  async function runPlaceLogo(params: any): Promise<void> {
+    if (!ensureBridgeOrNotify("Place logo")) {
+      return;
+    }
+    if (!String(params.bmpPath || "").trim()) {
+      appendLog("[warn] BMP path is empty.");
+      toast.error("BMP path is empty. Select a BMP file first.");
+      return;
+    }
+    toast.info("Placing logo...");
+
+    const result = await runAction<void>(async () => {
+      await boomskillApi.placeLogo(params);
+    });
+
+    if (result.ok) {
+      toast.success("Logo placed successfully.");
+      return;
+    }
+
+    toast.error("Logo placement failed.", {
+      description: result.error.message || "Check Allegro state and logs, then retry."
+    });
+  }
+
+  async function runAutoVia(params: any): Promise<void> {
+    if (!ensureBridgeOrNotify("Auto via")) {
+      return;
+    }
+    toast.info("Running auto via placement...");
+
+    const result = await runAction<void>(async () => {
+      await boomskillApi.autoVia(params);
+    });
+
+    if (result.ok) {
+      toast.success("Auto via completed successfully.");
+      return;
+    }
+
+    toast.error("Auto via failed.", {
+      description: result.error.message || "Check Allegro state and logs, then retry."
+    });
+  }
+
+  async function runAddDynShape(params: any): Promise<void> {
+    if (!ensureBridgeOrNotify("Add dynamic shape")) {
+      return;
+    }
+    toast.info("Adding dynamic shape...");
+
+    const result = await runAction<void>(async () => {
+      await boomskillApi.addDynShape(params);
+    });
+
+    if (result.ok) {
+      toast.success("Dynamic shape added successfully.");
+      return;
+    }
+
+    toast.error("Add dynamic shape failed.", {
+      description: result.error.message || "Check Allegro state and logs, then retry."
+    });
+  }
+
+  async function runCreatePad(params: any): Promise<void> {
+    if (!ensureBridgeOrNotify("Create pad")) {
+      return;
+    }
+    toast.info("Creating pad...");
+
+    const result = await runAction<void>(async () => {
+      await boomskillApi.createPad(params);
+    });
+
+    if (result.ok) {
+      toast.success("Pad created successfully.");
+      return;
+    }
+
+    toast.error("Create pad failed.", {
+      description: result.error.message || "Check Allegro state and logs, then retry."
+    });
+  }
+
+  async function getSymbolList(): Promise<string[]> {
+    if (!bridgeAvailable) {
+      toast.error("Bridge not available.");
+      return [];
+    }
+    try {
+      const symbols = await boomskillApi.getSymbolList();
+      return Array.isArray(symbols) ? symbols : [];
+    } catch (error) {
+      const resolved = resolveError(error, "GET_SYMBOL_LIST_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      toast.error("Failed to get symbol list.", {
+        description: resolved.message
+      });
+      return [];
+    }
+  }
+
+  async function exportSymbols(symbols: string[], outputDir: string): Promise<void> {
+    if (!ensureBridgeOrNotify("Export symbols")) {
+      return;
+    }
+    if (!symbols.length) {
+      toast.error("No symbols selected.");
+      return;
+    }
+    toast.info(`Exporting ${symbols.length} symbol(s)...`);
+
+    const result = await runAction<void>(async () => {
+      await boomskillApi.exportSymbols({ symbols, outputDir });
+    });
+
+    if (result.ok) {
+      toast.success("Symbols exported successfully.");
+      return;
+    }
+
+    toast.error("Export symbols failed.", {
+      description: result.error.message || "Check Allegro state and logs, then retry."
+    });
+  }
+
+  async function getInstalledPackages(): Promise<any[]> {
+    if (!bridgeAvailable) {
+      toast.error("Bridge not available.");
+      return [];
+    }
+    try {
+      const packages = await boomskillApi.getInstalledPackages();
+      return Array.isArray(packages) ? packages : [];
+    } catch (error) {
+      const resolved = resolveError(error, "GET_PACKAGES_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      toast.error("Failed to get package list.", {
+        description: resolved.message
+      });
+      return [];
+    }
+  }
+
+  async function installPackage(packageId: string): Promise<void> {
+    if (!ensureBridgeOrNotify("Install package")) {
+      return;
+    }
+    toast.info("Installing package...");
+
+    const result = await runAction<void>(async () => {
+      await boomskillApi.installPackage({ packageId });
+    });
+
+    if (result.ok) {
+      toast.success("Package installed successfully.");
+      return;
+    }
+
+    toast.error("Install package failed.", {
+      description: result.error.message || "Check logs for details."
+    });
+  }
+
+  async function uninstallPackage(packageId: string): Promise<void> {
+    if (!ensureBridgeOrNotify("Uninstall package")) {
+      return;
+    }
+    toast.info("Uninstalling package...");
+
+    const result = await runAction<void>(async () => {
+      await boomskillApi.uninstallPackage({ packageId });
+    });
+
+    if (result.ok) {
+      toast.success("Package uninstalled successfully.");
+      return;
+    }
+
+    toast.error("Uninstall package failed.", {
+      description: result.error.message || "Check logs for details."
+    });
+  }
+
+  async function updatePackage(packageId: string): Promise<void> {
+    if (!ensureBridgeOrNotify("Update package")) {
+      return;
+    }
+    toast.info("Updating package...");
+
+    const result = await runAction<void>(async () => {
+      await boomskillApi.updatePackage({ packageId });
+    });
+
+    if (result.ok) {
+      toast.success("Package updated successfully.");
+      return;
+    }
+
+    toast.error("Update package failed.", {
+      description: result.error.message || "Check logs for details."
+    });
+  }
+
   function clearLogs(): void {
     setLogs([]);
   }
@@ -697,11 +908,22 @@ export default function App() {
             busy={busy}
             bridgeAvailable={bridgeAvailable}
             pickBmp={pickBmp}
+            pickDirectory={pickDirectory}
             bmpPreviewSrc={bmpPreviewSrc}
             bmpPreviewHint={bmpPreviewHint}
             bmpPreviewError={bmpPreviewError}
             setBmpPreviewError={setBmpPreviewError}
             runPlaceSilk={runPlaceSilk}
+            runPlaceLogo={runPlaceLogo}
+            runAutoVia={runAutoVia}
+            runAddDynShape={runAddDynShape}
+            runCreatePad={runCreatePad}
+            getSymbolList={getSymbolList}
+            exportSymbols={exportSymbols}
+            getInstalledPackages={getInstalledPackages}
+            installPackage={installPackage}
+            uninstallPackage={uninstallPackage}
+            updatePackage={updatePackage}
             toFiniteNumber={toFiniteNumber}
             form={form}
             setForm={setForm}

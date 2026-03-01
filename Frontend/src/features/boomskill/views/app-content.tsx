@@ -25,6 +25,13 @@ import { GenericToolView } from "@/features/boomskill/views/generic-tool-view";
 import { HomeView } from "@/features/boomskill/views/home-view";
 import { SettingsView } from "@/features/boomskill/views/settings-view";
 import { SilkToolView } from "@/features/boomskill/views/silk-tool-view";
+import { CalculatorView } from "@/features/boomskill/views/calculator-view";
+import { LogoImportView } from "@/features/boomskill/views/logo-import-view";
+import { ExportSymbolView } from "@/features/boomskill/views/export-symbol-view";
+import { AutoViaView } from "@/features/boomskill/views/auto-via-view";
+import { AddDynShapeView } from "@/features/boomskill/views/add-dyn-shape-view";
+import { CreatePadView } from "@/features/boomskill/views/create-pad-view";
+import { PackageManagerView } from "@/features/boomskill/views/package-manager-view";
 
 interface AppContentProps {
   currentView: AppView;
@@ -35,12 +42,23 @@ interface AppContentProps {
   setSilk: SetSilkState;
   busy: boolean;
   bridgeAvailable: boolean;
-  pickBmp: () => Promise<void>;
+  pickBmp: () => Promise<string | null>;
+  pickDirectory: () => Promise<string | null>;
   bmpPreviewSrc: string;
   bmpPreviewHint: string;
   bmpPreviewError: string;
   setBmpPreviewError: SetStringState;
   runPlaceSilk: () => Promise<void>;
+  runPlaceLogo: (params: any) => Promise<void>;
+  runAutoVia: (params: any) => Promise<void>;
+  runAddDynShape: (params: any) => Promise<void>;
+  runCreatePad: (params: any) => Promise<void>;
+  getSymbolList: () => Promise<string[]>;
+  exportSymbols: (symbols: string[], outputDir: string) => Promise<void>;
+  getInstalledPackages: () => Promise<any[]>;
+  installPackage: (packageId: string) => Promise<void>;
+  uninstallPackage: (packageId: string) => Promise<void>;
+  updatePackage: (packageId: string) => Promise<void>;
   toFiniteNumber: FiniteNumberResolver;
   form: AppFormState;
   setForm: SetFormState;
@@ -66,11 +84,22 @@ export function AppContent({
   busy,
   bridgeAvailable,
   pickBmp,
+  pickDirectory,
   bmpPreviewSrc,
   bmpPreviewHint,
   bmpPreviewError,
   setBmpPreviewError,
   runPlaceSilk,
+  runPlaceLogo,
+  runAutoVia,
+  runAddDynShape,
+  runCreatePad,
+  getSymbolList,
+  exportSymbols,
+  getInstalledPackages,
+  installPackage,
+  uninstallPackage,
+  updatePackage,
   toFiniteNumber,
   form,
   setForm,
@@ -140,6 +169,84 @@ export function AppContent({
       );
     }
 
+    if (currentView === "tool" && selectedToolId === "calculator") {
+      return <CalculatorView busy={busy} />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "logo-import") {
+      return (
+        <LogoImportView
+          busy={busy}
+          bridgeAvailable={bridgeAvailable}
+          pickBmp={pickBmp}
+          runPlaceLogo={runPlaceLogo}
+          toFiniteNumber={toFiniteNumber}
+          fontFamilyOptions={fontFamilyOptions}
+          layerClassOptions={layerClassOptions}
+          layerSubclassOptions={layerSubclassOptions}
+        />
+      );
+    }
+
+    if (currentView === "tool" && selectedToolId === "export-symbol") {
+      return (
+        <ExportSymbolView
+          busy={busy}
+          bridgeAvailable={bridgeAvailable}
+          getSymbolList={getSymbolList}
+          exportSymbols={exportSymbols}
+          pickDirectory={pickDirectory}
+        />
+      );
+    }
+
+    if (currentView === "tool" && selectedToolId === "autovia") {
+      return (
+        <AutoViaView
+          busy={busy}
+          bridgeAvailable={bridgeAvailable}
+          runAutoVia={runAutoVia}
+          toFiniteNumber={toFiniteNumber}
+        />
+      );
+    }
+
+    if (currentView === "tool" && selectedToolId === "add-dyn-shape") {
+      return (
+        <AddDynShapeView
+          busy={busy}
+          bridgeAvailable={bridgeAvailable}
+          runAddDynShape={runAddDynShape}
+          toFiniteNumber={toFiniteNumber}
+        />
+      );
+    }
+
+    if (currentView === "tool" && selectedToolId === "create-pad") {
+      return (
+        <CreatePadView
+          busy={busy}
+          bridgeAvailable={bridgeAvailable}
+          runCreatePad={runCreatePad}
+          pickDirectory={pickDirectory}
+          toFiniteNumber={toFiniteNumber}
+        />
+      );
+    }
+
+    if (currentView === "tool" && selectedToolId === "package-manager") {
+      return (
+        <PackageManagerView
+          busy={busy}
+          bridgeAvailable={bridgeAvailable}
+          getInstalledPackages={getInstalledPackages}
+          installPackage={installPackage}
+          uninstallPackage={uninstallPackage}
+          updatePackage={updatePackage}
+        />
+      );
+    }
+
     if (currentView === "tool") {
       return <GenericToolView title={selectedTool?.title} />;
     }
@@ -173,12 +280,12 @@ export function AppContent({
           animate={{
             opacity: 1,
             y: 0,
-            transition: { duration: 0.5, ease: [0.2, 0.75, 0.5, 1] }
+            transition: { duration: 0.25, ease: [0.2, 0.75, 0.5, 1] }
           }}
           exit={{
             opacity: 0,
             y: transitionDirection > 0 ? -10 : 10,
-            transition: { duration: 0.5, ease: [0.2, 0.75, 0.5, 1] }
+            transition: { duration: 0.25, ease: [0.2, 0.75, 0.5, 1] }
           }}
           className="space-y-4"
         >

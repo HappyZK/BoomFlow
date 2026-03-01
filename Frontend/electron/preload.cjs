@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   getSystemFontFamilies: () => invokeChecked("system:get-font-families"),
   pickExecutable: () => ipcRenderer.invoke("dialog:pick-file"),
   pickBmp: () => ipcRenderer.invoke("dialog:pick-bmp"),
+  pickDirectory: () => ipcRenderer.invoke("dialog:pick-directory"),
   getWindowState: () => invokeChecked("window:get-state"),
   setAlwaysOnTop: (nextValue) => invokeChecked("window:set-always-on-top", nextValue),
   minimizeWindow: () => invokeChecked("window:minimize"),
@@ -28,6 +29,16 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   bridgeExec: (payload) => invokeChecked("allegro:bridge-exec", payload),
   runSkill: (command) => invokeChecked("allegro:run-skill", command),
   placeSilk: (payload) => invokeChecked("allegro:silk-place", payload),
+  placeLogo: (payload) => invokeChecked("allegro:logo-place", payload),
+  autoVia: (payload) => invokeChecked("allegro:auto-via", payload),
+  addDynShape: (payload) => invokeChecked("allegro:add-dyn-shape", payload),
+  createPad: (payload) => invokeChecked("allegro:create-pad", payload),
+  getSymbolList: () => invokeChecked("allegro:get-symbol-list"),
+  exportSymbols: (payload) => invokeChecked("allegro:export-symbols", payload),
+  getInstalledPackages: () => invokeChecked("allegro:get-packages"),
+  installPackage: (payload) => invokeChecked("allegro:install-package", payload),
+  uninstallPackage: (payload) => invokeChecked("allegro:uninstall-package", payload),
+  updatePackage: (payload) => invokeChecked("allegro:update-package", payload),
   onLog: (handler) => {
     const wrapped = (_event, line) => handler(line);
     ipcRenderer.on("allegro:log", wrapped);
