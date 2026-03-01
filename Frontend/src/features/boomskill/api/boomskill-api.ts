@@ -40,7 +40,6 @@ export interface BoomskillApi {
   getBridgeStatus: () => Promise<BridgeStatus>;
   runInstall: () => Promise<InstallResult>;
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
-  placeLogo: (value: any) => Promise<void>;
   autoVia: (value: any) => Promise<void>;
   addDynShape: (value: any) => Promise<void>;
   createPad: (value: any) => Promise<void>;
@@ -170,7 +169,6 @@ export const boomskillApi: BoomskillApi = {
   getBridgeStatus: bindApiMethod<[], BridgeStatus>("getBridgeStatus"),
   runInstall: bindApiMethod<[], InstallResult>("runInstall"),
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
-  placeLogo: bindApiMethod<[any], void>("placeLogo"),
   autoVia: bindApiMethod<[any], void>("autoVia"),
   addDynShape: bindApiMethod<[any], void>("addDynShape"),
   createPad: bindApiMethod<[any], void>("createPad"),

@@ -89,12 +89,6 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     tags: ["management"]
   },
   {
-    id: "logo-import",
-    title: "Logo Import",
-    description: "Import monochrome logos into board design.",
-    tags: ["import", "graphics"]
-  },
-  {
     id: "package-manager",
     title: "Package Manager",
     description: "Manage SKILL packages and updates.",

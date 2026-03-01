@@ -574,31 +574,6 @@ export default function App() {
     });
   }
 
-  async function runPlaceLogo(params: any): Promise<void> {
-    if (!ensureBridgeOrNotify("Place logo")) {
-      return;
-    }
-    if (!String(params.bmpPath || "").trim()) {
-      appendLog("[warn] BMP path is empty.");
-      toast.error("BMP path is empty. Select a BMP file first.");
-      return;
-    }
-    toast.info("Placing logo...");
-
-    const result = await runAction<void>(async () => {
-      await boomskillApi.placeLogo(params);
-    });
-
-    if (result.ok) {
-      toast.success("Logo placed successfully.");
-      return;
-    }
-
-    toast.error("Logo placement failed.", {
-      description: result.error.message || "Check Allegro state and logs, then retry."
-    });
-  }
-
   async function runAutoVia(params: any): Promise<void> {
     if (!ensureBridgeOrNotify("Auto via")) {
       return;
@@ -914,7 +889,6 @@ export default function App() {
             bmpPreviewError={bmpPreviewError}
             setBmpPreviewError={setBmpPreviewError}
             runPlaceSilk={runPlaceSilk}
-            runPlaceLogo={runPlaceLogo}
             runAutoVia={runAutoVia}
             runAddDynShape={runAddDynShape}
             runCreatePad={runCreatePad}

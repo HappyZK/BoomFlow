@@ -26,7 +26,6 @@ import { HomeView } from "@/features/boomskill/views/home-view";
 import { SettingsView } from "@/features/boomskill/views/settings-view";
 import { SilkToolView } from "@/features/boomskill/views/silk-tool-view";
 import { CalculatorView } from "@/features/boomskill/views/calculator-view";
-import { LogoImportView } from "@/features/boomskill/views/logo-import-view";
 import { ExportSymbolView } from "@/features/boomskill/views/export-symbol-view";
 import { AutoViaView } from "@/features/boomskill/views/auto-via-view";
 import { AddDynShapeView } from "@/features/boomskill/views/add-dyn-shape-view";
@@ -49,7 +48,6 @@ interface AppContentProps {
   bmpPreviewError: string;
   setBmpPreviewError: SetStringState;
   runPlaceSilk: () => Promise<void>;
-  runPlaceLogo: (params: any) => Promise<void>;
   runAutoVia: (params: any) => Promise<void>;
   runAddDynShape: (params: any) => Promise<void>;
   runCreatePad: (params: any) => Promise<void>;
@@ -90,7 +88,6 @@ export function AppContent({
   bmpPreviewError,
   setBmpPreviewError,
   runPlaceSilk,
-  runPlaceLogo,
   runAutoVia,
   runAddDynShape,
   runCreatePad,
@@ -171,21 +168,6 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "calculator") {
       return <CalculatorView busy={busy} />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "logo-import") {
-      return (
-        <LogoImportView
-          busy={busy}
-          bridgeAvailable={bridgeAvailable}
-          pickBmp={pickBmp}
-          runPlaceLogo={runPlaceLogo}
-          toFiniteNumber={toFiniteNumber}
-          fontFamilyOptions={fontFamilyOptions}
-          layerClassOptions={layerClassOptions}
-          layerSubclassOptions={layerSubclassOptions}
-        />
-      );
     }
 
     if (currentView === "tool" && selectedToolId === "export-symbol") {

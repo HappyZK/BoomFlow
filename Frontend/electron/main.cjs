@@ -2049,43 +2049,6 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  "allegro:logo-place",
-  invokeResult(async (_event, payload = {}) => {
-    const bmpPath = String(payload.bmpPath || "").trim();
-    if (!bmpPath) {
-      throw appError("LOGO_BMP_EMPTY", "BMP path is empty.");
-    }
-    if (!isExistingFile(bmpPath)) {
-      throw appError("LOGO_BMP_NOT_FOUND", "BMP file does not exist.", bmpPath);
-    }
-
-    const layerClass = String(payload.layerClass || "BOARD GEOMETRY").trim();
-    const layerSubclass = String(payload.layerSubclass || "SILKSCREEN_TOP").trim();
-    const heightMm = toFiniteNumber(payload.heightMm, 5);
-    const negFlag = Boolean(payload.negative);
-
-    const commandExpr =
-      `boomskill_Logo_Import(` +
-      `${toSkillPathLiteral(bmpPath)} ` +
-      `${toSkillLiteral(layerClass)} ` +
-      `${toSkillLiteral(layerSubclass)} ` +
-      `${heightMm} ` +
-      `${negFlag ? "t" : "nil"})`;
-
-    sendLog("[logo] Placing logo...");
-    const execResult = await executeSkillRequest({
-      target: "expression",
-      expression: commandExpr,
-      executionMode: "bridge",
-      loadMain: true,
-      bridgeTimeoutMs: 45000
-    });
-
-    return execResult;
-  }, "LOGO_PLACE_FAILED")
-);
-
-ipcMain.handle(
   "allegro:auto-via",
   invokeResult(async (_event, payload = {}) => {
     const netName = String(payload.netName || "").trim();

@@ -29,7 +29,6 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   bridgeExec: (payload) => invokeChecked("allegro:bridge-exec", payload),
   runSkill: (command) => invokeChecked("allegro:run-skill", command),
   placeSilk: (payload) => invokeChecked("allegro:silk-place", payload),
-  placeLogo: (payload) => invokeChecked("allegro:logo-place", payload),
   autoVia: (payload) => invokeChecked("allegro:auto-via", payload),
   addDynShape: (payload) => invokeChecked("allegro:add-dyn-shape", payload),
   createPad: (payload) => invokeChecked("allegro:create-pad", payload),
