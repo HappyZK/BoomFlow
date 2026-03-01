@@ -2984,3 +2984,131 @@ procedure( boomskill_Cline2Shape()
 	printf(">>boomskill_Cline2Shape is reserved and not implemented in this build.\n")
 	nil
 )
+
+; ============================================================================
+; Wrapper functions for Electron Bridge API
+; ============================================================================
+
+; Export Symbol - Get list of symbols in current design
+procedure( boomskill_GetSymbolList()
+let((symbolList dbid jsonStr first)
+	symbolList = nil
+
+	; Check if design is open
+	unless(axlDBGetDesign()
+		printf(">>No design is open.\n")
+		return("[]")
+	)
+
+	; Collect symbol names
+	foreach(dbid axlDBGetDesign()->symbols
+		when(dbid->name
+			symbolList = cons(dbid->name symbolList)
+		)
+	)
+	symbolList = reverse(symbolList)
+
+	printf(">>Found %d symbols\n" length(symbolList))
+
+	; Build JSON array string
+	jsonStr = "["
+	first = t
+	foreach(sym symbolList
+		if(first then
+			first = nil
+		else
+			jsonStr = strcat(jsonStr ",")
+		)
+		jsonStr = strcat(jsonStr "\"" sym "\"")
+	)
+	jsonStr = strcat(jsonStr "]")
+
+	printf(">>JSON result: %s\n" jsonStr)
+	jsonStr
+)  ; end let
+)  ; end procedure
+
+; Export Symbol - Export symbols to directory
+procedure( boomskill_ExportSymbols(symbolsJson outputDir)
+let((symbols symbolList success count i len symbolName)
+	symbols = nil
+	symbolList = list()
+	count = 0
+
+	; Parse JSON array manually (simple parser for ["sym1","sym2"])
+	when(symbolsJson && symbolsJson != ""
+		; Remove brackets and quotes, split by comma
+		symbolsJson = substring(symbolsJson 2 strlen(symbolsJson) - 1)
+		symbols = parseString(symbolsJson ",")
+		foreach(s symbols
+			; Remove quotes and whitespace
+			s = substring(s 2 strlen(s) - 1)
+			symbolList = append1(symbolList s)
+		)
+	)
+
+	unless(symbolList
+		printf(">>No symbols specified for export.\n")
+		return(nil)
+	)
+
+	unless(outputDir && outputDir != ""
+		printf(">>No output directory specified.\n")
+		return(nil)
+	)
+
+	unless(isDir(outputDir)
+		printf(">>Output directory does not exist: %s\n" outputDir)
+		return(nil)
+	)
+
+	unless(axlDBGetDesign()
+		printf(">>No design is open.\n")
+		return(nil)
+	)
+
+	; Export each symbol
+	foreach(symbolName symbolList
+		when(symbolName && symbolName != ""
+			success = axlDBExportSymbol(symbolName strcat(outputDir "/" symbolName ".dra"))
+			when(success
+				count = count + 1
+				printf(">>Exported symbol: %s\n" symbolName)
+			)
+		)
+	)
+
+	printf(">>Exported %d symbols to %s\n" count outputDir)
+	t
+)
+)
+
+; Package Manager - Get installed packages (placeholder)
+procedure( boomskill_GetInstalledPackages()
+let((packages)
+	packages = "[]"
+	printf(">>Package Manager API is not yet implemented.\n")
+	packages
+)
+)
+
+; Package Manager - Install package (placeholder)
+procedure( boomskill_InstallPackage(packageId)
+	printf(">>Install package: %s\n" packageId)
+	printf(">>Package Manager API is not yet implemented.\n")
+	nil
+)
+
+; Package Manager - Uninstall package (placeholder)
+procedure( boomskill_UninstallPackage(packageId)
+	printf(">>Uninstall package: %s\n" packageId)
+	printf(">>Package Manager API is not yet implemented.\n")
+	nil
+)
+
+; Package Manager - Update package (placeholder)
+procedure( boomskill_UpdatePackage(packageId)
+	printf(">>Update package: %s\n" packageId)
+	printf(">>Package Manager API is not yet implemented.\n")
+	nil
+)

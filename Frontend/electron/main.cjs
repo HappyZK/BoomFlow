@@ -1340,7 +1340,7 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
             const status = response.status || "OK";
             if (!status || status.toUpperCase() === "OK" || status.toUpperCase().startsWith("OK:")) {
               sendLog(`[tcp-bridge] Request done: ${requestId} (${status})`);
-              resolve({ ok: true, via: "tcp-bridge", status });
+              resolve({ ok: true, via: "tcp-bridge", status, result: response.result });
             } else {
               reject(appError(
                 "BRIDGE_EXEC_FAILED",
@@ -2051,25 +2051,10 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:auto-via",
   invokeResult(async (_event, payload = {}) => {
-    const netName = String(payload.netName || "").trim();
-    if (!netName) {
-      throw appError("AUTO_VIA_NET_EMPTY", "Net name is empty.");
-    }
+    // Call the interactive form version
+    const commandExpr = `boomskill_AutoVia()`;
 
-    const viaType = String(payload.viaType || "VIA").trim();
-    const spacingMils = toFiniteNumber(payload.spacingMils, 50);
-    const gridMils = toFiniteNumber(payload.gridMils, 100);
-    const layers = String(payload.layers || "1-2").trim();
-
-    const commandExpr =
-      `boomskill_AutoVia(` +
-      `${toSkillLiteral(netName)} ` +
-      `${toSkillLiteral(viaType)} ` +
-      `${spacingMils} ` +
-      `${gridMils} ` +
-      `${toSkillLiteral(layers)})`;
-
-    sendLog("[autovia] Running auto via placement...");
+    sendLog("[autovia] Opening Auto Via form...");
     const execResult = await executeSkillRequest({
       target: "expression",
       expression: commandExpr,
@@ -2085,31 +2070,10 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:add-dyn-shape",
   invokeResult(async (_event, payload = {}) => {
-    const netName = String(payload.netName || "").trim();
-    if (!netName) {
-      throw appError("DYN_SHAPE_NET_EMPTY", "Net name is empty.");
-    }
+    // Call the interactive form version
+    const commandExpr = `boomskill_AddDynShape()`;
 
-    const layer = String(payload.layer || "TOP").trim();
-    const shapeType = String(payload.shapeType || "RECTANGLE").trim();
-    const voidSpacingMils = toFiniteNumber(payload.voidSpacingMils, 10);
-    const thermalReliefWidth = toFiniteNumber(payload.thermalReliefWidth, 10);
-    const thermalReliefGap = toFiniteNumber(payload.thermalReliefGap, 10);
-    const fillType = String(payload.fillType || "SOLID").trim();
-    const priority = toFiniteNumber(payload.priority, 1);
-
-    const commandExpr =
-      `boomskill_AddDynShape(` +
-      `${toSkillLiteral(netName)} ` +
-      `${toSkillLiteral(layer)} ` +
-      `${toSkillLiteral(shapeType)} ` +
-      `${voidSpacingMils} ` +
-      `${thermalReliefWidth} ` +
-      `${thermalReliefGap} ` +
-      `${toSkillLiteral(fillType)} ` +
-      `${priority})`;
-
-    sendLog("[dynshape] Adding dynamic shape...");
+    sendLog("[dynshape] Opening Add Dynamic Shape form...");
     const execResult = await executeSkillRequest({
       target: "expression",
       expression: commandExpr,
@@ -2125,35 +2089,10 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:create-pad",
   invokeResult(async (_event, payload = {}) => {
-    const padName = String(payload.padName || "").trim();
-    if (!padName) {
-      throw appError("CREATE_PAD_NAME_EMPTY", "Pad name is empty.");
-    }
+    // Call the interactive form version
+    const commandExpr = `boomskill_create_pad()`;
 
-    const padType = String(payload.padType || "smd").trim();
-    const padShape = String(payload.padShape || "rectangle").trim();
-    const holeShape = String(payload.holeShape || "circle").trim();
-    const unit = String(payload.unit || "mil").trim();
-    const width = toFiniteNumber(payload.width, 100);
-    const height = toFiniteNumber(payload.height, 80);
-    const holeDiameter1 = toFiniteNumber(payload.holeDiameter1, 40);
-    const holeDiameter2 = toFiniteNumber(payload.holeDiameter2, 60);
-    const soldermaskExpansion = toFiniteNumber(payload.soldermaskExpansion, 4);
-
-    const commandExpr =
-      `boomskill_CreatePad(` +
-      `${toSkillLiteral(padName)} ` +
-      `${toSkillLiteral(padType)} ` +
-      `${toSkillLiteral(padShape)} ` +
-      `${toSkillLiteral(holeShape)} ` +
-      `${toSkillLiteral(unit)} ` +
-      `${width} ` +
-      `${height} ` +
-      `${holeDiameter1} ` +
-      `${holeDiameter2} ` +
-      `${soldermaskExpansion})`;
-
-    sendLog("[createpad] Creating pad...");
+    sendLog("[createpad] Opening Create Pad form...");
     const execResult = await executeSkillRequest({
       target: "expression",
       expression: commandExpr,
@@ -2177,13 +2116,16 @@ ipcMain.handle(
       expression: commandExpr,
       executionMode: "bridge",
       loadMain: true,
-      bridgeTimeoutMs: 30000
+      bridgeTimeoutMs: 120000
     });
 
     if (execResult && execResult.result) {
       try {
-        const symbols = JSON.parse(execResult.result);
-        return Array.isArray(symbols) ? symbols : [];
+        let parsed = JSON.parse(execResult.result);
+        if (typeof parsed === 'string') {
+          parsed = JSON.parse(parsed);
+        }
+        return Array.isArray(parsed) ? parsed : [];
       } catch {
         return [];
       }
@@ -2240,8 +2182,11 @@ ipcMain.handle(
 
     if (execResult && execResult.result) {
       try {
-        const packages = JSON.parse(execResult.result);
-        return Array.isArray(packages) ? packages : [];
+        let parsed = JSON.parse(execResult.result);
+        if (typeof parsed === 'string') {
+          parsed = JSON.parse(parsed);
+        }
+        return Array.isArray(parsed) ? parsed : [];
       } catch {
         return [];
       }

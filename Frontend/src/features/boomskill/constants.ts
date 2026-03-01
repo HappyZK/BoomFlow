@@ -65,33 +65,33 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     tags: ["utility"]
   },
   {
-    id: "autovia",
-    title: "Auto Via",
-    description: "Automatically place vias by rule.",
-    tags: ["automation"]
+    id: "export-symbol",
+    title: "Export Symbol",
+    description: "Export symbols from Allegro.",
+    tags: ["import", "management"]
   },
   {
-    id: "create-pad",
-    title: "Create Pad",
-    description: "Generate pad definitions fast.",
+    id: "auto-via",
+    title: "Auto Via",
+    description: "Automatically place vias on nets.",
     tags: ["automation"]
   },
   {
     id: "add-dyn-shape",
     title: "Add Dynamic Shape",
-    description: "Add and tune dynamic copper shapes.",
+    description: "Add dynamic copper shapes.",
     tags: ["automation", "graphics"]
   },
   {
-    id: "export-symbol",
-    title: "Export Symbol",
-    description: "Export symbols for reuse.",
+    id: "create-pad",
+    title: "Create Pad",
+    description: "Create custom pad definitions.",
     tags: ["management"]
   },
   {
     id: "package-manager",
     title: "Package Manager",
-    description: "Manage SKILL packages and updates.",
+    description: "Manage BoomSkill packages.",
     tags: ["management"]
   }
 ];

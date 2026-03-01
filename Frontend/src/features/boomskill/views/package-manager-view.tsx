@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Package, Download, RefreshCw, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -39,26 +39,42 @@ export function PackageManagerView({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+  const loadingRef = useRef(false);
+
   const isInteractionLocked = busy || !bridgeAvailable;
 
-  useEffect(() => {
-    if (bridgeAvailable) {
-      loadPackages();
-    }
-  }, [bridgeAvailable]);
-
   const loadPackages = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
     setError(null);
     try {
       const packageList = await getInstalledPackages();
+      if (!mountedRef.current) return;
       setPackages(packageList);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load packages");
     } finally {
-      setLoading(false);
+      loadingRef.current = false;
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [getInstalledPackages]);
+
+  // Fetch once on mount, cleanup on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    if (bridgeAvailable) {
+      loadPackages();
+    }
+    return () => {
+      mountedRef.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleInstall = useCallback(async (packageId: string, packageName: string) => {
     setError(null);
@@ -67,12 +83,16 @@ export function PackageManagerView({
 
     try {
       await installPackage(packageId);
+      if (!mountedRef.current) return;
       setSuccess(`Successfully installed ${packageName}`);
       await loadPackages();
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to install package");
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [installPackage, loadPackages]);
 
@@ -83,12 +103,16 @@ export function PackageManagerView({
 
     try {
       await uninstallPackage(packageId);
+      if (!mountedRef.current) return;
       setSuccess(`Successfully uninstalled ${packageName}`);
       await loadPackages();
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to uninstall package");
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [uninstallPackage, loadPackages]);
 
@@ -99,12 +123,16 @@ export function PackageManagerView({
 
     try {
       await updatePackage(packageId);
+      if (!mountedRef.current) return;
       setSuccess(`Successfully updated ${packageName}`);
       await loadPackages();
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to update package");
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [updatePackage, loadPackages]);
 

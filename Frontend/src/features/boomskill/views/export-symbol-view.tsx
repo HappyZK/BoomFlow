@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Download, Package } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -28,29 +28,45 @@ export function ExportSymbolView({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+  const loadingRef = useRef(false);
+
   const isInteractionLocked = busy || !bridgeAvailable;
 
-  useEffect(() => {
-    if (bridgeAvailable) {
-      loadSymbols();
-    }
-  }, [bridgeAvailable]);
-
   const loadSymbols = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
     setError(null);
     try {
       const symbolList = await getSymbolList();
+      if (!mountedRef.current) return;
       setSymbols(symbolList);
       if (symbolList.length === 0) {
         setError("No symbols found in the current design");
       }
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load symbols");
     } finally {
-      setLoading(false);
+      loadingRef.current = false;
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [getSymbolList]);
+
+  // Fetch once on mount, cleanup on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    if (bridgeAvailable) {
+      loadSymbols();
+    }
+    return () => {
+      mountedRef.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleToggleSymbol = useCallback((symbol: string, checked: boolean) => {
     setSelectedSymbols((prev) => {
@@ -89,11 +105,15 @@ export function ExportSymbolView({
 
     try {
       await exportSymbols(Array.from(selectedSymbols), outputDir);
+      if (!mountedRef.current) return;
       setSuccess(`Successfully exported ${selectedSymbols.size} symbol(s) to ${outputDir}`);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to export symbols");
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [selectedSymbols, pickDirectory, exportSymbols]);
 
