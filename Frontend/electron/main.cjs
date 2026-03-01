@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron");
 const { spawn } = require("child_process");
 const fs = require("fs");
+const net = require("net");
 const os = require("os");
 const path = require("path");
 const { fileURLToPath } = require("url");
@@ -838,21 +839,25 @@ function ensureBridgeDir() {
   fs.mkdirSync(getBridgeDir(), { recursive: true });
 }
 
-function isBridgeReady(maxAgeMs = 30000) {
+function getBridgeTcpPort() {
   const readyPath = getBridgeReadyPath();
   if (!isExistingFile(readyPath)) {
-    return false;
+    return null;
   }
   try {
-    const stat = fs.statSync(readyPath);
-    if (Date.now() - stat.mtimeMs > maxAgeMs) {
-      return false;
+    const text = String(fs.readFileSync(readyPath, "utf8") || "").trim();
+    const match = text.match(/^ready\s+tcp\s+(\d+)$/i);
+    if (match) {
+      return parseInt(match[1], 10);
     }
-    const text = String(fs.readFileSync(readyPath, "utf8") || "").trim().toLowerCase();
-    return !text || text.startsWith("ready");
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function isBridgeReady() {
+  return getBridgeTcpPort() !== null;
 }
 
 function getFileStatSafe(targetPath) {
@@ -909,7 +914,7 @@ async function getBridgeStatus(settings = readSettings()) {
   const cmdAgeMs = toFileAgeMs(cmdStat, nowMs);
   const readyText = readyExists ? readTextFileSafe(readyPath) : "";
   const parsedReady = parseBridgeModeFromReadyText(readyText);
-  const readyFresh = Boolean(parsedReady.isReadyPayload && readyAgeMs !== null && readyAgeMs <= 30000);
+  const readyFresh = Boolean(parsedReady.isReadyPayload && readyExists);
   const sessionState = await getAllegroSessionState(settings);
   return {
     nowMs,
@@ -930,7 +935,7 @@ async function getBridgeStatus(settings = readSettings()) {
 }
 
 async function getAllegroSessionState(settings = readSettings()) {
-  if (isBridgeReady(30000)) {
+  if (isBridgeReady()) {
     return {
       allegroRunning: true,
       bridgeReady: true,
@@ -1266,100 +1271,115 @@ function waitForFileCreate(targetPath, timeoutMs) {
 }
 
 async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
-  ensureBridgeDir();
-  const bridgeCmdPath = getBridgeCmdPath();
-  if (isExistingFile(bridgeCmdPath)) {
-    try {
-      const ageMs = Date.now() - fs.statSync(bridgeCmdPath).mtimeMs;
-      if (ageMs > 30000) {
-        fs.unlinkSync(bridgeCmdPath);
-        sendLog("[bridge] Removed stale bridge command file.");
-      }
-    } catch {}
-  }
-  if (isExistingFile(bridgeCmdPath)) {
+  const tcpPort = getBridgeTcpPort();
+  if (!tcpPort) {
     throw appError(
-      "BRIDGE_BUSY",
-      "BoomSkill bridge is busy. Please wait a moment and retry.",
-      bridgeCmdPath
+      "BRIDGE_OFFLINE",
+      "BoomSkill TCP bridge is offline.",
+      "Ensure BoomSkill is loaded in the open Allegro session."
     );
   }
 
   const requestId = `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
-  const ackPath = path.join(getBridgeDir(), `ack-${requestId}.txt`);
-  const tmpCmdPath = path.join(getBridgeDir(), `bridge-${requestId}.tmp`);
-  const payload =
-    `${requestId}\n` +
-    `${toSkillPath(ackPath)}\n` +
-    `${commandExpr}\n`;
+  sendLog(`[tcp-bridge] Sending request: ${requestId}`);
 
-  fs.writeFileSync(tmpCmdPath, payload, "utf8");
-  fs.renameSync(tmpCmdPath, bridgeCmdPath);
-  sendLog(`[bridge] request queued: ${requestId}`);
-  let nudgeTimer = null;
-  let nudgeCount = 0;
+  return new Promise((resolve, reject) => {
+    const client = net.connect(tcpPort, '127.0.0.1');
+    let responseBuffer = '';
+    let timer = null;
 
-  const nudgeBridgeCommandFile = () => {
-    try {
-      if (!isExistingFile(bridgeCmdPath)) {
-        return;
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
       }
-      const firstLine = String(fs.readFileSync(bridgeCmdPath, "utf8") || "")
-        .split(/\r?\n/, 1)[0]
-        .trim();
-      if (firstLine !== requestId) {
-        return;
-      }
-      const now = new Date();
-      fs.utimesSync(bridgeCmdPath, now, now);
-      nudgeCount += 1;
-      if (nudgeCount <= 2 || nudgeCount % 10 === 0) {
-        sendLog(`[bridge] nudge pending request: ${requestId} (#${nudgeCount})`);
-      }
-    } catch {}
-  };
+      client.destroy();
+    };
 
-  try {
-    nudgeTimer = setInterval(nudgeBridgeCommandFile, 900);
-    await waitForFileCreate(ackPath, timeoutMs);
-  } catch (error) {
-    try {
-      if (isExistingFile(bridgeCmdPath)) {
-        const firstLine = String(fs.readFileSync(bridgeCmdPath, "utf8") || "")
-          .split(/\r?\n/, 1)[0]
-          .trim();
-        if (firstLine === requestId) {
-          fs.unlinkSync(bridgeCmdPath);
+    timer = setTimeout(() => {
+      cleanup();
+      reject(appError(
+        "BRIDGE_TIMEOUT",
+        "TCP bridge request timed out.",
+        `Request ${requestId} did not complete within ${timeoutMs}ms`
+      ));
+    }, timeoutMs);
+
+    client.on('connect', () => {
+      const request = JSON.stringify({
+        id: requestId,
+        command: commandExpr,
+        timeout: timeoutMs
+      }) + '\n';
+      client.write(request);
+    });
+
+    client.on('data', (chunk) => {
+      responseBuffer += chunk.toString();
+
+      const newlineIndex = responseBuffer.indexOf('\n');
+      if (newlineIndex !== -1) {
+        const line = responseBuffer.slice(0, newlineIndex);
+        responseBuffer = responseBuffer.slice(newlineIndex + 1);
+
+        try {
+          const response = JSON.parse(line);
+
+          if (response.error) {
+            cleanup();
+            reject(appError(
+              response.error,
+              "TCP bridge error",
+              response.message || "Unknown error"
+            ));
+            return;
+          }
+
+          if (response.id === requestId) {
+            cleanup();
+            const status = response.status || "OK";
+            if (!status || status.toUpperCase() === "OK" || status.toUpperCase().startsWith("OK:")) {
+              sendLog(`[tcp-bridge] Request done: ${requestId} (${status})`);
+              resolve({ ok: true, via: "tcp-bridge", status });
+            } else {
+              reject(appError(
+                "BRIDGE_EXEC_FAILED",
+                "Execution in Allegro session failed.",
+                status
+              ));
+            }
+          }
+        } catch (error) {
+          cleanup();
+          reject(appError(
+            "BRIDGE_PARSE_ERROR",
+            "Failed to parse TCP bridge response.",
+            error.message
+          ));
         }
       }
-    } catch {}
+    });
 
-    throw appError(
-      "BRIDGE_TIMEOUT",
-      "Timed out waiting for the current Allegro session bridge.",
-      `Bridge did not acknowledge command. Ensure BoomSkill is loaded in the open Allegro session. (${error && error.message ? error.message : "unknown"})`
-    );
-  } finally {
-    if (nudgeTimer) {
-      clearInterval(nudgeTimer);
-      nudgeTimer = null;
-    }
-  }
+    client.on('error', (error) => {
+      cleanup();
+      reject(appError(
+        "BRIDGE_CONNECTION_ERROR",
+        "Failed to connect to TCP bridge.",
+        error.message
+      ));
+    });
 
-  const text = String(fs.readFileSync(ackPath, "utf8") || "").trim();
-  try {
-    fs.unlinkSync(ackPath);
-  } catch {}
-  if (!text || text.toUpperCase() === "OK" || text.toUpperCase().startsWith("OK:")) {
-    sendLog(`[bridge] request done: ${requestId} (${text || "OK"})`);
-    return { ok: true, via: "bridge", status: text || "OK" };
-  }
-
-  throw appError(
-    "BRIDGE_EXEC_FAILED",
-    "Execution in the current Allegro session failed.",
-    text
-  );
+    client.on('end', () => {
+      if (timer) {
+        cleanup();
+        reject(appError(
+          "BRIDGE_DISCONNECTED",
+          "TCP bridge disconnected unexpectedly.",
+          `Request ${requestId} was not completed`
+        ));
+      }
+    });
+  });
 }
 
 function normalizeExecutionMode(value) {

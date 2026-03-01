@@ -192,18 +192,26 @@ let((tmpRoot tag)
 )
 
 procedure( boomskill_bridge_write_ready()
-let((readyFile port mode)
+let((readyFile port mode tcpPort)
 	readyFile = nil
 	mode = "unknown"
+	tcpPort = nil
 	when(boundp('boomskill_global)
 		readyFile = boomskill_global->BridgeReadyFile
 		when(stringp(boomskill_global->BridgeMode) && boomskill_global->BridgeMode != ""
 			mode = boomskill_global->BridgeMode
 		)
+		when(boomskill_global->BridgeTcpPort
+			tcpPort = boomskill_global->BridgeTcpPort
+		)
 	)
 	when(readyFile && readyFile != ""
 		port = outfile(readyFile)
-		fprintf(port "ready %s\n" mode)
+		if(tcpPort then
+			fprintf(port "ready %s %d\n" mode tcpPort)
+		else
+			fprintf(port "ready %s\n" mode)
+		)
 		close(port)
 	)
 )
@@ -220,12 +228,12 @@ let((fn)
 procedure( boomskill_bridge_ipc_available()
 	and(boomskill_bridge_function_defined('ipcBeginProcess) boomskill_bridge_function_defined('ipcIsAliveProcess))
 )
-procedure( boomskill_bridge_is_watcher_alive()
+procedure( boomskill_bridge_is_tcp_server_alive()
 prog((cid ret)
 	unless(boundp('boomskill_global)
 		return(nil)
 	)
-	cid = boomskill_global->BridgeWatcherCid
+	cid = boomskill_global->BridgeTcpServerCid
 	unless(cid
 		return(nil)
 	)
@@ -276,52 +284,37 @@ procedure( boomskill_bridge_schedule_drain()
 	)
 )
 procedure( boomskill_bridge_process_once()
-prog((cmdFile port line reqId ackFile cmdExpr ackPort ret status)
+prog((reqId cmdExpr ret status cid response)
 	unless(boundp('boomskill_global)
 		return(nil)
 	)
-	cmdFile = boomskill_global->BridgeCmdFile
-	unless(cmdFile && isFile(cmdFile)
+	reqId = boomskill_global->BridgeCurrentRequestId
+	cmdExpr = boomskill_global->BridgeCurrentCommand
+	cid = boomskill_global->BridgeTcpServerCid
+	unless(reqId && cmdExpr && cid
 		return(nil)
 	)
-	reqId = nil
-	ackFile = nil
-	cmdExpr = nil
-	port = infile(cmdFile)
-	when(gets(line port)
-		reqId = line
-	)
-	when(gets(line port)
-		ackFile = line
-	)
-	when(gets(line port)
-		cmdExpr = line
-		while(gets(line port)
-			cmdExpr = strcat(cmdExpr "\n" line)
-		)
-	)
-	close(port)
-	deleteFile(cmdFile)
 	status = "OK"
-	unless(cmdExpr && cmdExpr != ""
-		status = "ERROR:EMPTY_COMMAND"
+	boomskill_ensure_runtime_loaded()
+	ret = errset(evalstring(cmdExpr) t)
+	unless(ret
+		status = "ERROR:EVAL_FAILED"
 	)
 	when(equal(status "OK")
-		boomskill_ensure_runtime_loaded()
-		ret = errset(evalstring(cmdExpr) t)
-		unless(ret
-			status = "ERROR:EVAL_FAILED"
-		)
-		when(equal(status "OK")
-			status = sprintf(nil "OK:%L" car(ret))
-		)
+		status = sprintf(nil "OK:%L" car(ret))
 	)
-	when(ackFile && ackFile != ""
-		ackPort = outfile(ackFile)
-		fprintf(ackPort "%s\n" status)
-		close(ackPort)
+	; 通过 stdin 发送响应给 TCP Server
+	; 格式: RESPONSE:requestId:status:result
+	response = sprintf(nil "RESPONSE:%s:%s\n" reqId status)
+	ret = errset(ipcWriteProcess(cid response) t)
+	unless(ret
+		printf(">>BoomSkill TCP bridge: failed to send response for request %s\n" reqId)
 	)
-	boomskill_bridge_write_ready()
+	when(ret
+		printf(">>BoomSkill TCP bridge: sent response for request %s\n" reqId)
+	)
+	boomskill_global->BridgeCurrentRequestId = nil
+	boomskill_global->BridgeCurrentCommand = nil
 	t
 )
 )
@@ -351,17 +344,36 @@ prog((processed)
 )
 )
 procedure( boomskill_bridge_on_stdout(@optional a b c)
-let((line)
+let((line port tokens requestId command status result)
 	line = boomskill_bridge_extract_message(a b c)
 	when(line && line != ""
-		when(rexMatchp("^READY" line)
-			boomskill_bridge_write_ready()
-		)
-		when(rexMatchp("^REQUEST" line)
-			when(boundp('boomskill_global)
-				boomskill_global->BridgePending = t
+		; TCP Server 启动完成，格式: READY:port
+		when(rexMatchp("^READY:" line)
+			tokens = parseString(line ":")
+			when(length(tokens) >= 2
+				port = atoi(cadr(tokens))
+				when(boundp('boomskill_global)
+					boomskill_global->BridgeTcpPort = port
+					boomskill_global->BridgeMode = "tcp"
+				)
+				boomskill_bridge_write_ready()
+				printf(">>BoomSkill TCP bridge ready on port: %d\n" port)
 			)
-			boomskill_bridge_schedule_drain()
+		)
+		; TCP Server 收到请求，格式: REQUEST:requestId:command
+		when(rexMatchp("^REQUEST:" line)
+			tokens = parseString(line ":")
+			when(length(tokens) >= 3
+				requestId = cadr(tokens)
+				command = buildString(cddr(tokens) ":")
+				when(boundp('boomskill_global)
+					boomskill_global->BridgeCurrentRequestId = requestId
+					boomskill_global->BridgeCurrentCommand = command
+					boomskill_global->BridgePending = t
+				)
+				printf(">>BoomSkill TCP bridge: received request %s\n" requestId)
+				boomskill_bridge_schedule_drain()
+			)
 		)
 	)
 )
@@ -377,10 +389,10 @@ let((line)
 procedure( boomskill_bridge_restart_watcher_cb(@optional window timerId elapsedTime)
 	when(boundp('boomskill_global)
 		boomskill_global->BridgeRestartTimerId = nil
-		if(boomskill_bridge_start_watcher() then
-			printf(">>BoomSkill bridge watcher restarted.\n")
+		if(boomskill_bridge_start_tcp_server() then
+			printf(">>BoomSkill TCP bridge restarted.\n")
 		else
-			printf(">>BoomSkill bridge watcher restart failed, retrying.\n")
+			printf(">>BoomSkill TCP bridge restart failed, retrying.\n")
 			unless(boomskill_global->BridgeRestartTimerId
 				boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 1000 t 'boomskill_bridge_restart_watcher_cb)
 			)
@@ -389,7 +401,8 @@ procedure( boomskill_bridge_restart_watcher_cb(@optional window timerId elapsedT
 )
 procedure( boomskill_bridge_on_exit(@optional a b c)
 	when(boundp('boomskill_global)
-		boomskill_global->BridgeWatcherCid = nil
+		boomskill_global->BridgeTcpServerCid = nil
+		boomskill_global->BridgeTcpPort = nil
 		boomskill_global->BridgeMode = nil
 		when(boomskill_global->BridgeReadyFile && isFile(boomskill_global->BridgeReadyFile)
 			deleteFile(boomskill_global->BridgeReadyFile)
@@ -398,61 +411,29 @@ procedure( boomskill_bridge_on_exit(@optional a b c)
 			boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 500 t 'boomskill_bridge_restart_watcher_cb)
 		)
 	)
-	printf(">>BoomSkill bridge watcher exited.\n")
+	printf(">>BoomSkill TCP bridge exited.\n")
 )
-procedure( boomskill_bridge_write_watcher_script(scriptFile bridgeDir)
-let((port)
-	port = outfile(scriptFile)
-	fprintf(port "param([string]$BridgeDir)\n")
-	fprintf(port "$ErrorActionPreference = 'SilentlyContinue'\n")
-	fprintf(port "if (-not $BridgeDir -or $BridgeDir -eq '') { exit 2 }\n")
-	fprintf(port "if (-not (Test-Path -LiteralPath $BridgeDir)) { New-Item -ItemType Directory -Path $BridgeDir -Force | Out-Null }\n")
-	fprintf(port "$cmdPath = Join-Path $BridgeDir 'bridge.cmd'\n")
-	fprintf(port "$readyPath = Join-Path $BridgeDir 'bridge.ready'\n")
-	fprintf(port "function Touch-Ready { [System.IO.File]::WriteAllText($readyPath, \"ready watcher`n\") }\n")
-	fprintf(port "Touch-Ready\n")
-	fprintf(port "$watcher = New-Object System.IO.FileSystemWatcher $BridgeDir, 'bridge.cmd'\n")
-	fprintf(port "$watcher.IncludeSubdirectories = $false\n")
-	fprintf(port "$watcher.NotifyFilter = [System.IO.NotifyFilters]'FileName,LastWrite,Size,CreationTime'\n")
-	fprintf(port "$watcher.EnableRaisingEvents = $true\n")
-	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Created -SourceIdentifier 'boomskill_bridge_created' | Out-Null\n")
-	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Changed -SourceIdentifier 'boomskill_bridge_changed' | Out-Null\n")
-	fprintf(port "Register-ObjectEvent -InputObject $watcher -EventName Renamed -SourceIdentifier 'boomskill_bridge_renamed' | Out-Null\n")
-	fprintf(port "$nextReady = [DateTime]::UtcNow\n")
-	fprintf(port "$lastCmdStamp = 0\n")
-	fprintf(port "if (Test-Path -LiteralPath $cmdPath) { [Console]::Out.WriteLine('REQUEST'); [Console]::Out.Flush() }\n")
-	fprintf(port "while ($true) {\n")
-	fprintf(port "  $evt = Wait-Event -Timeout 0.1\n")
-	fprintf(port "  if ($null -ne $evt) {\n")
-	fprintf(port "    Remove-Event -EventIdentifier $evt.EventIdentifier -ErrorAction SilentlyContinue | Out-Null\n")
-	fprintf(port "    if (Test-Path -LiteralPath $cmdPath) { [Console]::Out.WriteLine('REQUEST'); [Console]::Out.Flush() }\n")
-	fprintf(port "  }\n")
-	fprintf(port "  if (Test-Path -LiteralPath $cmdPath) {\n")
-	fprintf(port "    $cmdStamp = (Get-Item -LiteralPath $cmdPath).LastWriteTimeUtc.Ticks\n")
-	fprintf(port "    if ($cmdStamp -ne $lastCmdStamp) { $lastCmdStamp = $cmdStamp; [Console]::Out.WriteLine('REQUEST'); [Console]::Out.Flush() }\n")
-	fprintf(port "  } else { $lastCmdStamp = 0 }\n")
-	fprintf(port "  if ([DateTime]::UtcNow -ge $nextReady) { Touch-Ready; $nextReady = [DateTime]::UtcNow.AddSeconds(2) }\n")
-	fprintf(port "}\n")
-	close(port)
-)
-)
-procedure( boomskill_bridge_start_watcher()
-prog((cmdLine ret cid)
+procedure( boomskill_bridge_start_tcp_server()
+prog((cmdLine ret cid scriptPath)
 	unless(boundp('boomskill_global)
 		defvar(boomskill_global ncons(nil))
 	)
-	when(boomskill_bridge_is_watcher_alive()
+	when(boomskill_bridge_is_tcp_server_alive()
 		return(t)
 	)
-	when(boomskill_global->BridgeWatcherCid
-		boomskill_global->BridgeWatcherCid = nil
+	when(boomskill_global->BridgeTcpServerCid
+		boomskill_global->BridgeTcpServerCid = nil
 	)
 	unless(boomskill_bridge_ipc_available()
-		printf(">>BoomSkill bridge watcher unavailable (ipcBeginProcess/ipcIsAliveProcess missing). Verify cdsServIpc is installed and in PATH.\n")
+		printf(">>BoomSkill TCP bridge unavailable (ipcBeginProcess/ipcIsAliveProcess missing). Verify cdsServIpc is installed and in PATH.\n")
 		return(nil)
 	)
-	boomskill_bridge_write_watcher_script(boomskill_global->BridgeWatcherScript boomskill_global->BridgeDir)
-	cmdLine = sprintf(nil "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %L %L" boomskill_global->BridgeWatcherScript boomskill_global->BridgeDir)
+	scriptPath = strcat(boomskill_global->InstallPath "/Code/tcp_bridge_server.js")
+	unless(isFile(scriptPath)
+		printf(">>BoomSkill TCP bridge server script not found: %s\n" scriptPath)
+		return(nil)
+	)
+	cmdLine = sprintf(nil "node %L" scriptPath)
 	ret = errset(ipcBeginProcess(cmdLine "" "boomskill_bridge_on_stdout" "boomskill_bridge_on_stderr" "boomskill_bridge_on_exit") t)
 	unless(ret
 		ret = errset(ipcBeginProcess(cmdLine "" 'boomskill_bridge_on_stdout 'boomskill_bridge_on_stderr 'boomskill_bridge_on_exit) t)
@@ -461,53 +442,47 @@ prog((cmdLine ret cid)
 	when(ret
 		cid = car(ret)
 	)
-	boomskill_global->BridgeWatcherCid = cid
+	boomskill_global->BridgeTcpServerCid = cid
 	when(cid
-		boomskill_global->BridgeMode = "watcher"
 		boomskill_global->BridgeRestartTimerId = nil
-		boomskill_bridge_write_ready()
-		boomskill_global->BridgePending = t
-		boomskill_bridge_schedule_drain()
-		printf(">>BoomSkill bridge watcher started: %L\n" cid)
+		printf(">>BoomSkill TCP bridge server started: %L\n" cid)
 		return(t)
 	)
-	printf(">>BoomSkill bridge watcher start failed.\n")
+	printf(">>BoomSkill TCP bridge server start failed.\n")
 	nil
 )
 )
 procedure( boomskill_bridge_init()
-prog((tmpRoot bridgeDir bridgeCmd bridgeReady bridgeScript)
+prog((tmpRoot bridgeDir bridgeReady)
 	unless(boundp('boomskill_global)
 		defvar(boomskill_global ncons(nil))
 	)
-	when(boomskill_bridge_is_watcher_alive()
+	when(boomskill_bridge_is_tcp_server_alive()
 		return(t)
 	)
-	when(boomskill_global->BridgeWatcherCid
-		boomskill_global->BridgeWatcherCid = nil
+	when(boomskill_global->BridgeTcpServerCid
+		boomskill_global->BridgeTcpServerCid = nil
 	)
 	tmpRoot = boomskill_bridge_get_tempdir()
 	bridgeDir = strcat(tmpRoot "/boomskill_bridge")
-	bridgeCmd = strcat(bridgeDir "/bridge.cmd")
 	bridgeReady = strcat(bridgeDir "/bridge.ready")
-	bridgeScript = strcat(bridgeDir "/bridge_watcher.ps1")
 	shell(sprintf(nil "cmd /c if not exist %L mkdir %L" bridgeDir bridgeDir))
 	when(isFile(bridgeReady)
 		deleteFile(bridgeReady)
 	)
 	boomskill_global->BridgeDir = bridgeDir
-	boomskill_global->BridgeCmdFile = bridgeCmd
 	boomskill_global->BridgeReadyFile = bridgeReady
-	boomskill_global->BridgeWatcherScript = bridgeScript
 	boomskill_global->BridgeProcessing = nil
 	boomskill_global->BridgePending = nil
 	boomskill_global->BridgeDrainTimerId = nil
 	boomskill_global->BridgeRestartTimerId = nil
 	boomskill_global->BridgeMode = nil
-	if(boomskill_bridge_start_watcher() then
-		printf(">>BoomSkill bridge ready: %s\n" bridgeDir)
+	boomskill_global->BridgeTcpPort = nil
+	boomskill_global->BridgeTcpServerCid = nil
+	if(boomskill_bridge_start_tcp_server() then
+		printf(">>BoomSkill TCP bridge ready: %s\n" bridgeDir)
 	else
-		printf(">>BoomSkill bridge watcher start failed, waiting for retry.\n")
+		printf(">>BoomSkill TCP bridge start failed, waiting for retry.\n")
 		unless(boomskill_global->BridgeRestartTimerId
 			boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 1000 t 'boomskill_bridge_restart_watcher_cb)
 		)
