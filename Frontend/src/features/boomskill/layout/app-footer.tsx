@@ -30,33 +30,42 @@ export function AppFooter({ bridgeStatus }: AppFooterProps) {
       : "unknown";
   const sessionLabel = bridgeStatus
     ? bridgeStatus.allegroRunning
-      ? "Allegro running"
-      : "Allegro not running"
+      ? "Running"
+      : "Not Running"
     : "Checking...";
 
-  const modeLabel = bridgeStatus?.mode || "Unknown";
+  const getModeDisplay = (mode?: string) => {
+    if (!mode || mode === "unknown") return "Unknown";
+    if (mode === "tcp") return "TCP";
+    // 浏览器预览模式
+    return mode;
+  };
+
+  const modeLabel = getModeDisplay(bridgeStatus?.mode);
 
   return (
     <footer className="bg-background/95 supports-[backdrop-filter]:bg-background/60 flex h-8 shrink-0 items-center justify-between border-t px-4 text-xs backdrop-blur select-none">
       <div className="flex items-center gap-3">
-        <div className="flex items-center gap-1.5" title="Bridge Status">
+        <div className="flex items-center gap-1.5" title="Bridge connection status">
           <StatusDot status={bridgeState} />
-          <span className={bridgeReady ? "text-foreground" : "text-muted-foreground"}>
-            Bridge: {bridgeReady ? "Online" : "Offline"}
+          <span className={bridgeReady ? "text-foreground font-medium" : "text-muted-foreground"}>
+            {bridgeReady ? "Connected" : "Disconnected"}
           </span>
         </div>
 
         <Separator orientation="vertical" className="h-3" />
 
-        <div className="text-muted-foreground flex items-center gap-1.5">
-          <span>Session: {sessionLabel}</span>
+        <div className="flex items-center gap-1.5" title="Allegro session status">
+          <span className="text-muted-foreground/70">Allegro:</span>
+          <span className={bridgeStatus?.allegroRunning ? "text-foreground" : "text-muted-foreground"}>
+            {sessionLabel}
+          </span>
         </div>
       </div>
 
-      <div className="text-muted-foreground flex items-center gap-3">
-        <div className="flex items-center gap-1.5">
-          <span>Mode: {modeLabel}</span>
-        </div>
+      <div className="flex items-center gap-1.5" title="Communication mode">
+        <span className="text-muted-foreground/70">Mode:</span>
+        <span className="text-foreground font-medium">{modeLabel}</span>
       </div>
     </footer>
   );
