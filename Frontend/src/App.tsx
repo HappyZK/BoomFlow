@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useTheme } from "@/components/theme-provider";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   boomskillApi,
   isNativeBridgeAvailable
@@ -871,8 +870,7 @@ export default function App() {
         closeWindow={closeWindow}
       />
 
-      <ScrollArea className="flex-1 overflow-hidden">
-        <div className="mx-auto w-full max-w-5xl p-4">
+      <div className="flex-1 overflow-hidden">
           <AppContent
             currentView={currentView}
             selectedToolId={selectedToolId}
@@ -912,8 +910,7 @@ export default function App() {
             layerClassOptions={LAYER_CLASS_OPTIONS}
             layerSubclassOptions={LAYER_SUBCLASS_OPTIONS}
           />
-        </div>
-      </ScrollArea>
+      </div>
       <AppFooter bridgeStatus={bridgeStatus} />
     </main>
   );

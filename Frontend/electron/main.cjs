@@ -827,10 +827,6 @@ function getBridgeDir() {
   return path.join(os.tmpdir(), "boomskill_bridge");
 }
 
-function getBridgeCmdPath() {
-  return path.join(getBridgeDir(), "bridge.cmd");
-}
-
 function getBridgeReadyPath() {
   return path.join(getBridgeDir(), "bridge.ready");
 }
@@ -860,28 +856,12 @@ function isBridgeReady() {
   return getBridgeTcpPort() !== null;
 }
 
-function getFileStatSafe(targetPath) {
-  try {
-    return fs.statSync(targetPath);
-  } catch {
-    return null;
-  }
-}
-
 function readTextFileSafe(targetPath) {
   try {
     return String(fs.readFileSync(targetPath, "utf8") || "").trim();
   } catch {
     return "";
   }
-}
-
-function toFileAgeMs(stat, nowMs) {
-  if (!stat || !Number.isFinite(nowMs)) {
-    return null;
-  }
-  const ageMs = nowMs - stat.mtimeMs;
-  return Number.isFinite(ageMs) ? Math.max(0, ageMs) : null;
 }
 
 function parseBridgeModeFromReadyText(readyText) {
@@ -901,35 +881,14 @@ function parseBridgeModeFromReadyText(readyText) {
 }
 
 async function getBridgeStatus(settings = readSettings()) {
-  ensureBridgeDir();
-  const nowMs = Date.now();
-  const bridgeDir = getBridgeDir();
-  const cmdPath = getBridgeCmdPath();
   const readyPath = getBridgeReadyPath();
   const readyExists = isExistingFile(readyPath);
-  const cmdExists = isExistingFile(cmdPath);
-  const readyStat = readyExists ? getFileStatSafe(readyPath) : null;
-  const cmdStat = cmdExists ? getFileStatSafe(cmdPath) : null;
-  const readyAgeMs = toFileAgeMs(readyStat, nowMs);
-  const cmdAgeMs = toFileAgeMs(cmdStat, nowMs);
   const readyText = readyExists ? readTextFileSafe(readyPath) : "";
   const parsedReady = parseBridgeModeFromReadyText(readyText);
-  const readyFresh = Boolean(parsedReady.isReadyPayload && readyExists);
   const sessionState = await getAllegroSessionState(settings);
   return {
-    nowMs,
-    bridgeDir,
-    cmdPath,
-    readyPath,
-    readyExists,
-    readyAgeMs,
-    readyText,
-    readyFresh,
-    cmdExists,
-    cmdAgeMs,
     bridgeReady: Boolean(sessionState.bridgeReady),
     allegroRunning: Boolean(sessionState.allegroRunning),
-    detectedBy: String(sessionState.detectedBy || ""),
     mode: parsedReady.mode
   };
 }
@@ -1199,74 +1158,6 @@ async function querySystemFontFamilies(timeoutMs = 8000) {
         );
       }
     });
-  });
-}
-
-function waitForFileCreate(targetPath, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const watchDir = path.dirname(targetPath);
-    const watchName = path.basename(targetPath).toLowerCase();
-    let watcher = null;
-    let timer = null;
-    let settled = false;
-
-    const cleanup = () => {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      if (watcher) {
-        try {
-          watcher.close();
-        } catch {}
-        watcher = null;
-      }
-    };
-
-    const finish = (fn) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      fn();
-    };
-
-    const existsNow = () => isExistingFile(targetPath);
-
-    if (existsNow()) {
-      finish(() => resolve());
-      return;
-    }
-
-    try {
-      watcher = fs.watch(watchDir, (_eventType, fileName) => {
-        if (fileName) {
-          const normalized = path.basename(String(fileName)).toLowerCase();
-          if (normalized && normalized !== watchName) {
-            return;
-          }
-        }
-        if (existsNow()) {
-          finish(() => resolve());
-        }
-      });
-    } catch (error) {
-      finish(() => reject(error));
-      return;
-    }
-
-    watcher.on("error", (error) => {
-      finish(() => reject(error));
-    });
-
-    timer = setTimeout(() => {
-      finish(() => reject(new Error("wait_for_file_timeout")));
-    }, timeoutMs);
-
-    if (existsNow()) {
-      finish(() => resolve());
-    }
   });
 }
 

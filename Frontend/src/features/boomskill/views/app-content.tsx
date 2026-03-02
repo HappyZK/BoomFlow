@@ -3,6 +3,7 @@ import { ChevronLeft } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Item,
   ItemActions,
@@ -10,6 +11,7 @@ import {
   ItemDescription,
   ItemTitle
 } from "@/components/ui/item";
+import { cn } from "@/lib/utils";
 import { SKILL_TOOL_ITEMS } from "@/features/boomskill/constants";
 import type {
   AppFormState,
@@ -134,17 +136,8 @@ export function AppContent({
 
   const shouldRenderHome = currentView === "home";
   const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
-  const transitionDirection = 1;
 
-  const renderPageBody = () => {
-    if (shouldRenderHome) {
-      return (
-        <div className="space-y-3">
-          <HomeView openTool={openTool} busy={busy} />
-        </div>
-      );
-    }
-
+  const renderToolBody = () => {
     if (currentView === "tool" && selectedToolId === "silk") {
       return (
         <SilkToolView
@@ -182,7 +175,7 @@ export function AppContent({
       );
     }
 
-    if (currentView === "tool" && selectedToolId === "autovia") {
+    if (currentView === "tool" && selectedToolId === "auto-via") {
       return (
         <AutoViaView
           busy={busy}
@@ -251,42 +244,53 @@ export function AppContent({
   };
 
   return (
-    <div className="relative space-y-4">
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div
-          key={pageKey}
-          initial={{
-            opacity: 0,
-            y: transitionDirection > 0 ? 10 : -10
-          }}
-          animate={{
-            opacity: 1,
-            y: 0,
-            transition: { duration: 0.25, ease: [0.2, 0.75, 0.5, 1] }
-          }}
-          exit={{
-            opacity: 0,
-            y: transitionDirection > 0 ? -10 : 10,
-            transition: { duration: 0.25, ease: [0.2, 0.75, 0.5, 1] }
-          }}
-          className="space-y-4"
-        >
-          {currentView !== "home" ? (
-            <Item variant="outline" className="relative z-10 rounded-xl">
-              <ItemContent>
-                <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
-                <ItemDescription>{currentDescription}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Button variant="outline" type="button" onClick={handleBackNavigation} disabled={busy}>
-                  <ChevronLeft className="h-4 w-4" />
-                  Back
-                </Button>
-              </ItemActions>
-            </Item>
-          ) : null}
-          {renderPageBody()}
-        </motion.div>
+    <div className="relative h-full">
+      {/* 首页始终挂载，自然保留滚动位置 */}
+      <div className={cn("absolute inset-0", !shouldRenderHome && "pointer-events-none")}>
+        <ScrollArea className="h-full">
+          <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
+            <HomeView openTool={openTool} busy={busy} />
+          </div>
+        </ScrollArea>
+      </div>
+
+      {/* 非首页视图，独立滚动容器 + 过渡动画 */}
+      <AnimatePresence initial={false}>
+        {!shouldRenderHome && (
+          <motion.div
+            key={pageKey}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{
+              opacity: 1,
+              y: 0,
+              transition: { duration: 0.25, ease: [0.2, 0.75, 0.5, 1] }
+            }}
+            exit={{
+              opacity: 0,
+              y: 10,
+              transition: { duration: 0.2, ease: [0.2, 0.75, 0.5, 1] }
+            }}
+            className="absolute inset-0 z-10 bg-background"
+          >
+            <ScrollArea className="h-full">
+              <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
+                <Item variant="outline" className="relative z-10 rounded-xl">
+                  <ItemContent>
+                    <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
+                    <ItemDescription>{currentDescription}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <Button variant="outline" type="button" onClick={handleBackNavigation} disabled={busy}>
+                      <ChevronLeft className="h-4 w-4" />
+                      Back
+                    </Button>
+                  </ItemActions>
+                </Item>
+                {renderToolBody()}
+              </div>
+            </ScrollArea>
+          </motion.div>
+        )}
       </AnimatePresence>
     </div>
   );

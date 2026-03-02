@@ -334,7 +334,7 @@ export function SilkToolView({
       {renderLayerFields()}
       {renderPlaceModeField(idPrefix)}
       {renderCoordinateFields(idPrefix)}
-      <Button type="button" onClick={() => void runPlaceSilk()} disabled={isActionLocked}>
+      <Button size="lg" type="button" onClick={() => void runPlaceSilk()} disabled={isActionLocked}>
         Place Silk
       </Button>
     </>

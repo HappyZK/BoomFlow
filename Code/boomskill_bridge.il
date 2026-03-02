@@ -2456,28 +2456,25 @@ procedure( boomskill_Logo_addshape(form pickxy)
 
 
 
-procedure( boomskill_Logo_TextToBmp(form)
-let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun)
-	textval = form->var->logo_text
+procedure( boomskill_Logo_TextToBmpCore(textval fontname fontstyle size_mm @optional previewMaxW previewMaxH)
+let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun includePreview)
 	when(textval == nil || textval == ""
 		printf(">>Please input text first.\n")
 		return(nil)
 	)
-	fontname = form->var->logo_font
 	when(fontname == nil || fontname == ""
 		fontname = "Arial"
 	)
-	fontstyle = form->logo_style
 	when(fontstyle == nil || fontstyle == ""
 		fontstyle = "Regular"
 	)
-	size_mm = form->var->pic_size
 	when(stringp(size_mm)
 		size_mm = atof(size_mm)
 	)
 	unless(numberp(size_mm) && size_mm > 0
 		size_mm = 1.0
 	)
+	includePreview = (numberp(previewMaxW) && previewMaxW > 0 && numberp(previewMaxH) && previewMaxH > 0)
 
 	; High-res source for placement quality. Preview uses a separate scaled bmp.
 	fontpx = fix(min(600 max(120 size_mm * 40)))
@@ -2491,22 +2488,21 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 	tmpTag = sprintf(nil "%d" boomskill_logo_tmp_counter)
 	txtfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".txt")
 	bmpfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_src.bmp")
-	previewfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_preview.bmp")
+	previewfile = when(includePreview strcat(tmpRoot "/boomskill_logo_" tmpTag "_preview.bmp"))
 	psfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".ps1")
 	vbsfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".vbs")
 
-	foreach(n0 list(txtfile bmpfile previewfile psfile vbsfile)
+	foreach(n0 remove(nil list(txtfile bmpfile previewfile psfile vbsfile))
 		when(isFile(n0)
 			deleteFile(n0)
 		)
 	)
 
-	form->preview_bmp_file = nil
-
 	port = outfile(txtfile)
 	fprintf(port "%s" textval)
 	close(port)
 
+	; Write PowerShell script for text-to-BMP conversion.
 	port = outfile(psfile)
 	fprintf(port "$ErrorActionPreference='Stop'\n")
 	fprintf(port "Add-Type -AssemblyName System.Drawing\n")
@@ -2515,9 +2511,11 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 	fprintf(port "$fontName = $args[2]\n")
 	fprintf(port "[single]$fontSize = [single]$args[3]\n")
 	fprintf(port "$fontStyleName = $args[4]\n")
-	fprintf(port "$previewBmp = $args[5]\n")
-	fprintf(port "$previewMaxW = [int]$args[6]\n")
-	fprintf(port "$previewMaxH = [int]$args[7]\n")
+	when(includePreview
+		fprintf(port "$previewBmp = $args[5]\n")
+		fprintf(port "$previewMaxW = [int]$args[6]\n")
+		fprintf(port "$previewMaxH = [int]$args[7]\n")
+	)
 	fprintf(port "$style = [System.Drawing.FontStyle]::Regular\n")
 	fprintf(port "switch($fontStyleName){ 'Bold'{$style=[System.Drawing.FontStyle]::Bold}; 'Italic'{$style=[System.Drawing.FontStyle]::Italic}; 'Underline'{$style=[System.Drawing.FontStyle]::Underline}; 'Strikeout'{$style=[System.Drawing.FontStyle]::Strikeout}; 'Bold, Italic'{$style=[System.Drawing.FontStyle]::Bold -bor [System.Drawing.FontStyle]::Italic}; default{$style=[System.Drawing.FontStyle]::Regular} }\n")
 	fprintf(port "$text = [System.IO.File]::ReadAllText($textFile, [System.Text.Encoding]::Default)\n")
@@ -2539,10 +2537,13 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 	fprintf(port "$fmt1 = [System.Drawing.Imaging.PixelFormat]::Format1bppIndexed\n")
 	fprintf(port "$bmp1 = $bmp24.Clone($rect,$fmt1)\n")
 	fprintf(port "$bmp1.Save($outBmp,[System.Drawing.Imaging.ImageFormat]::Bmp)\n")
-	fprintf(port "if($previewBmp -and $previewMaxW -gt 0 -and $previewMaxH -gt 0){$ratio = [Math]::Min([double]$previewMaxW/[double]$w,[double]$previewMaxH/[double]$h); if($ratio -gt 1){$ratio = 1}; $pw = [Math]::Max(1,[int][Math]::Floor($w*$ratio)); $ph = [Math]::Max(1,[int][Math]::Floor($h*$ratio)); $preview = New-Object System.Drawing.Bitmap($pw,$ph,$fmt24); $gp = [System.Drawing.Graphics]::FromImage($preview); $gp.Clear([System.Drawing.Color]::White); $gp.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor; $gp.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half; $gp.DrawImage($bmp24,0,0,$pw,$ph); $preview.Save($previewBmp,[System.Drawing.Imaging.ImageFormat]::Bmp); $gp.Dispose(); $preview.Dispose()}\n")
+	when(includePreview
+		fprintf(port "if($previewBmp -and $previewMaxW -gt 0 -and $previewMaxH -gt 0){$ratio = [Math]::Min([double]$previewMaxW/[double]$w,[double]$previewMaxH/[double]$h); if($ratio -gt 1){$ratio = 1}; $pw = [Math]::Max(1,[int][Math]::Floor($w*$ratio)); $ph = [Math]::Max(1,[int][Math]::Floor($h*$ratio)); $preview = New-Object System.Drawing.Bitmap($pw,$ph,$fmt24); $gp = [System.Drawing.Graphics]::FromImage($preview); $gp.Clear([System.Drawing.Color]::White); $gp.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor; $gp.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half; $gp.DrawImage($bmp24,0,0,$pw,$ph); $preview.Save($previewBmp,[System.Drawing.Imaging.ImageFormat]::Bmp); $gp.Dispose(); $preview.Dispose()}\n")
+	)
 	fprintf(port "$bmp1.Dispose(); $g.Dispose(); $bmp24.Dispose(); $gMeasure.Dispose(); $bmpMeasure.Dispose(); $font.Dispose()\n")
 	close(port)
 
+	; Write VBS wrapper to run PowerShell without visible console window.
 	port = outfile(vbsfile)
 	fprintf(port "Set WshShell = CreateObject(%L)\n" "WScript.Shell")
 	fprintf(port "q = Chr(34)\n")
@@ -2553,15 +2554,24 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 	fprintf(port "font = WScript.Arguments(4)\n")
 	fprintf(port "style = WScript.Arguments(5)\n")
 	fprintf(port "px = WScript.Arguments(6)\n")
-	fprintf(port "preview = WScript.Arguments(7)\n")
-	fprintf(port "maxw = WScript.Arguments(8)\n")
-	fprintf(port "maxh = WScript.Arguments(9)\n")
-	fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & txt & q & \" \" & q & bmp & q & \" \" & q & font & q & \" \" & q & px & q & \" \" & q & style & q & \" \" & q & preview & q & \" \" & q & maxw & q & \" \" & q & maxh & q\n")
+	if(includePreview then
+		fprintf(port "preview = WScript.Arguments(7)\n")
+		fprintf(port "maxw = WScript.Arguments(8)\n")
+		fprintf(port "maxh = WScript.Arguments(9)\n")
+		fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & txt & q & \" \" & q & bmp & q & \" \" & q & font & q & \" \" & q & px & q & \" \" & q & style & q & \" \" & q & preview & q & \" \" & q & maxw & q & \" \" & q & maxh & q\n")
+	else
+		fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & txt & q & \" \" & q & bmp & q & \" \" & q & font & q & \" \" & q & px & q & \" \" & q & style & q\n")
+	)
 	fprintf(port "rc = WshShell.Run(cmd, 0, True)\n")
 	close(port)
 
+	; Execute via best available method.
 	okRun = nil
-	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx) previewfile "300" "120")
+	if(includePreview then
+		cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx) previewfile sprintf(nil "%d" previewMaxW) sprintf(nil "%d" previewMaxH))
+	else
+		cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx))
+	)
 	if(boomskill_bridge_function_defined('ipcBeginProcess) && boomskill_bridge_function_defined('ipcWait) then
 		cid = ipcBeginProcess(cmdLine)
 		when(cid
@@ -2587,6 +2597,7 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 		okRun = t
 	)
 
+	; Cleanup temp scripts
 	when(isFile(vbsfile)
 		deleteFile(vbsfile)
 	)
@@ -2597,17 +2608,18 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 		deleteFile(txtfile)
 	)
 
+	; Return list(bmpfile previewfile) or nil
 	if(okRun && isFile(bmpfile) && fileLength(bmpfile) > 62 then
-		if(isFile(previewfile) && fileLength(previewfile) > 62 then
-			form->preview_bmp_file = previewfile
+		if(includePreview && previewfile && isFile(previewfile) && fileLength(previewfile) > 62 then
+			list(bmpfile previewfile)
 		else
-			when(isFile(previewfile)
+			when(previewfile && isFile(previewfile)
 				deleteFile(previewfile)
 			)
+			list(bmpfile nil)
 		)
-		bmpfile
 	else
-		when(isFile(previewfile)
+		when(previewfile && isFile(previewfile)
 			deleteFile(previewfile)
 		)
 		when(isFile(bmpfile)
@@ -2618,129 +2630,33 @@ let((textval fontname fontstyle size_mm fontpx txtfile bmpfile previewfile psfil
 )
 )
 
+; Form-based wrapper: extracts params from form, generates BMP with preview.
+procedure( boomskill_Logo_TextToBmp(form)
+let((result)
+	form->preview_bmp_file = nil
+	result = boomskill_Logo_TextToBmpCore(
+		form->var->logo_text
+		form->var->logo_font
+		form->logo_style
+		form->var->pic_size
+		300
+		120
+	)
+	when(result
+		when(cadr(result)
+			form->preview_bmp_file = cadr(result)
+		)
+		car(result)
+	)
+)
+)
+
+; Standalone wrapper: direct parameters, no preview.
 procedure( boomskill_Logo_TextToBmp_NoForm(textval @optional fontname fontstyle size_mm)
-let((fontpx txtfile bmpfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun)
-	when(textval == nil || textval == ""
-		printf(">>Please input text first.\n")
-		return(nil)
-	)
-	when(fontname == nil || fontname == ""
-		fontname = "Arial"
-	)
-	when(fontstyle == nil || fontstyle == ""
-		fontstyle = "Regular"
-	)
-	when(stringp(size_mm)
-		size_mm = atof(size_mm)
-	)
-	unless(numberp(size_mm) && size_mm > 0
-		size_mm = 1.0
-	)
-	fontpx = fix(min(600 max(120 size_mm * 40)))
-	tmpRoot = boomskill_bridge_get_tempdir()
-	unless(boundp('boomskill_logo_tmp_counter)
-		boomskill_logo_tmp_counter = 0
-	)
-	boomskill_logo_tmp_counter = boomskill_logo_tmp_counter + 1
-	tmpTag = sprintf(nil "%d" boomskill_logo_tmp_counter)
-	txtfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_text.txt")
-	bmpfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_src.bmp")
-	psfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_text.ps1")
-	vbsfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_text.vbs")
-	foreach(n0 list(txtfile bmpfile psfile vbsfile)
-		when(isFile(n0)
-			deleteFile(n0)
-		)
-	)
-	port = outfile(txtfile)
-	fprintf(port "%s" textval)
-	close(port)
-	port = outfile(psfile)
-	fprintf(port "$ErrorActionPreference='Stop'\n")
-	fprintf(port "Add-Type -AssemblyName System.Drawing\n")
-	fprintf(port "$textFile = $args[0]\n")
-	fprintf(port "$outBmp = $args[1]\n")
-	fprintf(port "$fontName = $args[2]\n")
-	fprintf(port "[single]$fontSize = [single]$args[3]\n")
-	fprintf(port "$fontStyleName = $args[4]\n")
-	fprintf(port "$style = [System.Drawing.FontStyle]::Regular\n")
-	fprintf(port "switch($fontStyleName){ 'Bold'{$style=[System.Drawing.FontStyle]::Bold}; 'Italic'{$style=[System.Drawing.FontStyle]::Italic}; 'Underline'{$style=[System.Drawing.FontStyle]::Underline}; 'Strikeout'{$style=[System.Drawing.FontStyle]::Strikeout}; 'Bold, Italic'{$style=[System.Drawing.FontStyle]::Bold -bor [System.Drawing.FontStyle]::Italic}; default{$style=[System.Drawing.FontStyle]::Regular} }\n")
-	fprintf(port "$text = [System.IO.File]::ReadAllText($textFile, [System.Text.Encoding]::Default)\n")
-	fprintf(port "$bmpMeasure = New-Object System.Drawing.Bitmap 1,1\n")
-	fprintf(port "$gMeasure = [System.Drawing.Graphics]::FromImage($bmpMeasure)\n")
-	fprintf(port "$font = New-Object System.Drawing.Font($fontName,$fontSize,$style,[System.Drawing.GraphicsUnit]::Pixel)\n")
-	fprintf(port "$gMeasure.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit\n")
-	fprintf(port "$margin = [Math]::Max(12,[int][Math]::Ceiling($fontSize*0.30))\n")
-	fprintf(port "$size = $gMeasure.MeasureString($text,$font)\n")
-	fprintf(port "$w = [Math]::Max(1,[int][Math]::Ceiling($size.Width)+$margin*2)\n")
-	fprintf(port "$h = [Math]::Max(1,[int][Math]::Ceiling($size.Height)+$margin*2)\n")
-	fprintf(port "$fmt24 = [System.Drawing.Imaging.PixelFormat]::Format24bppRgb\n")
-	fprintf(port "$bmp24 = New-Object System.Drawing.Bitmap($w,$h,$fmt24)\n")
-	fprintf(port "$g = [System.Drawing.Graphics]::FromImage($bmp24)\n")
-	fprintf(port "$g.Clear([System.Drawing.Color]::White)\n")
-	fprintf(port "$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit\n")
-	fprintf(port "$g.DrawString($text,$font,[System.Drawing.Brushes]::Black,[single]$margin,[single]$margin)\n")
-	fprintf(port "$rect = New-Object System.Drawing.Rectangle(0,0,$w,$h)\n")
-	fprintf(port "$fmt1 = [System.Drawing.Imaging.PixelFormat]::Format1bppIndexed\n")
-	fprintf(port "$bmp1 = $bmp24.Clone($rect,$fmt1)\n")
-	fprintf(port "$bmp1.Save($outBmp,[System.Drawing.Imaging.ImageFormat]::Bmp)\n")
-	fprintf(port "$bmp1.Dispose(); $g.Dispose(); $bmp24.Dispose(); $gMeasure.Dispose(); $bmpMeasure.Dispose(); $font.Dispose()\n")
-	close(port)
-	port = outfile(vbsfile)
-	fprintf(port "Set WshShell = CreateObject(%L)\n" "WScript.Shell")
-	fprintf(port "q = Chr(34)\n")
-	fprintf(port "ps = WScript.Arguments(0)\n")
-	fprintf(port "ps1 = WScript.Arguments(1)\n")
-	fprintf(port "txt = WScript.Arguments(2)\n")
-	fprintf(port "bmp = WScript.Arguments(3)\n")
-	fprintf(port "font = WScript.Arguments(4)\n")
-	fprintf(port "style = WScript.Arguments(5)\n")
-	fprintf(port "px = WScript.Arguments(6)\n")
-	fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & txt & q & \" \" & q & bmp & q & \" \" & q & font & q & \" \" & q & px & q & \" \" & q & style & q\n")
-	fprintf(port "rc = WshShell.Run(cmd, 0, True)\n")
-	close(port)
-	okRun = nil
-	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx))
-	if(boomskill_bridge_function_defined('ipcBeginProcess) && boomskill_bridge_function_defined('ipcWait) then
-		cid = ipcBeginProcess(cmdLine)
-		when(cid
-			ipcWait(cid)
-			okRun = t
-		)
-	)
-	unless(okRun
-		when(boundp('axlRunBatchDBProgram)
-			cmdFmt = strcat(cmdLine " \"%s\"")
-			runRet = axlRunBatchDBProgram("boomskill_text2bmp" cmdFmt)
-			when(runRet == t
-				okRun = t
-			)
-		)
-	)
-	unless(okRun
-		if(boundp('sh) then
-			sh(cmdLine)
-		else
-			shell(cmdLine)
-		)
-		okRun = t
-	)
-	when(isFile(vbsfile)
-		deleteFile(vbsfile)
-	)
-	when(isFile(psfile)
-		deleteFile(psfile)
-	)
-	when(isFile(txtfile)
-		deleteFile(txtfile)
-	)
-	if(okRun && isFile(bmpfile) && fileLength(bmpfile) > 62 then
-		bmpfile
-	else
-		when(isFile(bmpfile)
-			deleteFile(bmpfile)
-		)
-		nil
+let((result)
+	result = boomskill_Logo_TextToBmpCore(textval fontname fontstyle size_mm)
+	when(result
+		car(result)
 	)
 )
 )
@@ -2948,20 +2864,11 @@ let((bmpFile ret)
 
 ; Silk naming aliases for Electron/Desktop flow.
 procedure( boomskill_Silk_PlaceBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
-let((result placeMode)
+let((result)
 	result = boomskill_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode cleanupBmpFile)
-	placeMode = "pick"
-	when(place_mode != nil
-		if(stringp(place_mode) then
-			placeMode = lowerCase(place_mode)
-		else
-			placeMode = lowerCase(sprintf(nil "%L" place_mode))
-		)
-	)
-	when(!member(placeMode list("pick" "xy"))
-		placeMode = "pick"
-	)
-	when(equal(placeMode "pick") && equal(result "PENDING")
+	; "PENDING" is returned by ApplyBmp when pick mode is used via timer.
+	; Complete the placement synchronously for bridge callers.
+	when(equal(result "PENDING")
 		result = boomskill_Logo_BridgePlace()
 	)
 	result
@@ -2979,12 +2886,6 @@ unless(boundp('boomskill_silk_bridge_cmd_registered)
 	axlCmdRegister("boomskill_Silk_BridgePlace" 'boomskill_Logo_BridgePlace ?cmdType "interactive")
 	boomskill_silk_bridge_cmd_registered = t
 )
-axlCmdRegister("boomskill_Cline2Shape" 'boomskill_Cline2Shape ?cmdType "interactive")
-procedure( boomskill_Cline2Shape()
-	printf(">>boomskill_Cline2Shape is reserved and not implemented in this build.\n")
-	nil
-)
-
 ; ============================================================================
 ; Wrapper functions for Electron Bridge API
 ; ============================================================================
