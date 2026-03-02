@@ -10,10 +10,16 @@ const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = "2026-02-17-dev-electron";
 const PROCESS_QUERY_TIMEOUT_MS = 2500;
 const ALLEGRO_PROCESS_CACHE_TTL_MS = 3000;
+const CAPTURE_BRIDGE_DIR = "boomskill_capture_bridge";
 const MAX_TEMP_BMP_BYTES = 20 * 1024 * 1024;
 const DEV_SERVER_PORT = "5173";
 let mainWindow = null;
 let allegroProcessStateCache = {
+  imageName: "",
+  value: false,
+  expiresAt: 0
+};
+let captureProcessStateCache = {
   imageName: "",
   value: false,
   expiresAt: 0
@@ -40,14 +46,16 @@ function getSettingsPath() {
 
 function defaultSettings() {
   return {
-    allegroExe: ""
+    allegroExe: "",
+    captureExe: ""
   };
 }
 
 function normalizeSettings(input) {
   return {
     ...defaultSettings(),
-    allegroExe: String(input && input.allegroExe ? input.allegroExe : "").trim()
+    allegroExe: String(input && input.allegroExe ? input.allegroExe : "").trim(),
+    captureExe: String(input && input.captureExe ? input.captureExe : "").trim()
   };
 }
 
@@ -487,6 +495,81 @@ async function discoverAllegroExecutables({ preferredPath = "", timeoutMs = 9000
   };
 }
 
+function addCaptureExeCandidatesFromRoot(rootPath, targetSet) {
+  const normalizedRoot = normalizeWindowsPath(rootPath);
+  if (!normalizedRoot) {
+    return;
+  }
+
+  const addExecutablePath = (candidatePath) => {
+    const normalized = normalizeWindowsPath(candidatePath);
+    if (!normalized) {
+      return;
+    }
+    if (path.basename(normalized).toLowerCase() !== "capture.exe") {
+      return;
+    }
+    if (isExistingFile(normalized)) {
+      targetSet.add(normalized);
+    }
+  };
+
+  if (isExistingFile(normalizedRoot)) {
+    addExecutablePath(normalizedRoot);
+    return;
+  }
+
+  if (!isExistingDirectory(normalizedRoot)) {
+    return;
+  }
+
+  addExecutablePath(path.join(normalizedRoot, "capture.exe"));
+  addExecutablePath(path.join(normalizedRoot, "tools", "capture", "capture.exe"));
+  addExecutablePath(path.join(normalizedRoot, "tools", "bin", "capture.exe"));
+
+  for (const childName of tryReadDirectoryNames(normalizedRoot)) {
+    if (/^SPB[_-]?\d+/i.test(childName)) {
+      addExecutablePath(path.join(normalizedRoot, childName, "tools", "capture", "capture.exe"));
+      addExecutablePath(path.join(normalizedRoot, childName, "tools", "bin", "capture.exe"));
+    }
+  }
+}
+
+async function discoverCaptureExecutables({ preferredPath = "", timeoutMs = 9000 } = {}) {
+  const candidateRoots = new Set();
+  const candidates = new Set();
+  const preferred = normalizeWindowsPath(preferredPath);
+
+  if (preferred) {
+    if (isExistingFile(preferred)) {
+      candidates.add(preferred);
+    }
+    candidateRoots.add(preferred);
+    candidateRoots.add(path.dirname(preferred));
+  }
+
+  for (const root of collectCommonCadenceRoots()) {
+    candidateRoots.add(root);
+  }
+
+  const registryRoots = await queryCadenceInstallRoots({ timeoutMs });
+  for (const root of registryRoots) {
+    candidateRoots.add(root);
+  }
+
+  for (const root of candidateRoots) {
+    addCaptureExeCandidatesFromRoot(root, candidates);
+  }
+
+  const orderedCandidates = Array.from(candidates).sort(compareCandidatePaths);
+  const bestPath = orderedCandidates.length ? orderedCandidates[0] : "";
+  return {
+    found: Boolean(bestPath),
+    path: bestPath,
+    candidates: orderedCandidates
+  };
+}
+
 function isTrustedDevServerUrl(inputUrl) {
   const value = String(inputUrl || "").trim();
   if (!value) {
@@ -883,6 +966,14 @@ function getBridgeReadyPath() {
   return path.join(getBridgeDir(), "bridge.ready");
 }
 
+function getCaptureBridgeDir() {
+  return path.join(os.tmpdir(), CAPTURE_BRIDGE_DIR);
+}
+
+function getCaptureBridgeReadyPath() {
+  return path.join(getCaptureBridgeDir(), "bridge.ready");
+}
+
 function ensureBridgeDir() {
   fs.mkdirSync(getBridgeDir(), { recursive: true });
 }
@@ -906,6 +997,27 @@ function getBridgeTcpPort() {
 
 function isBridgeReady() {
   return getBridgeTcpPort() !== null;
+}
+
+function getCaptureBridgeTcpPort() {
+  const readyPath = getCaptureBridgeReadyPath();
+  if (!isExistingFile(readyPath)) {
+    return null;
+  }
+  try {
+    const text = String(fs.readFileSync(readyPath, "utf8") || "").trim();
+    const match = text.match(/^ready\s+tcp\s+(\d+)$/i);
+    if (match) {
+      return parseInt(match[1], 10);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isCaptureBridgeReady() {
+  return getCaptureBridgeTcpPort() !== null;
 }
 
 function readTextFileSafe(targetPath) {
@@ -941,6 +1053,18 @@ async function getBridgeStatus(settings = readSettings()) {
   return {
     bridgeReady: Boolean(sessionState.bridgeReady),
     allegroRunning: Boolean(sessionState.allegroRunning),
+    mode: parsedReady.mode
+  };
+}
+
+async function getCaptureBridgeStatus(settings = readSettings()) {
+  const readyPath = getCaptureBridgeReadyPath();
+  const readyExists = isExistingFile(readyPath);
+  const readyText = readyExists ? readTextFileSafe(readyPath) : "";
+  const parsedReady = parseBridgeModeFromReadyText(readyText);
+  return {
+    bridgeReady: isCaptureBridgeReady(),
+    captureRunning: await isCaptureProcessRunning(settings),
     mode: parsedReady.mode
   };
 }
@@ -1059,6 +1183,56 @@ async function isAllegroProcessRunning(settings = readSettings()) {
     return isRunning;
   } catch {
     allegroProcessStateCache = {
+      imageName,
+      value: false,
+      expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+    };
+    return false;
+  }
+}
+
+async function isCaptureProcessRunning(settings = readSettings()) {
+  const exePath = String(settings.captureExe || "").trim();
+  const imageName = path
+    .basename(exePath || "capture.exe")
+    .trim()
+    .toLowerCase();
+  if (!imageName) {
+    return false;
+  }
+
+  const now = Date.now();
+  if (
+    captureProcessStateCache.imageName === imageName &&
+    captureProcessStateCache.expiresAt > now
+  ) {
+    return captureProcessStateCache.value;
+  }
+
+  try {
+    const result = await queryProcessListByImageName(imageName);
+    if (!result.ok) {
+      captureProcessStateCache = {
+        imageName,
+        value: false,
+        expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+      };
+      return false;
+    }
+
+    const rows = String(result.stdout || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim().toLowerCase())
+      .filter(Boolean);
+    const isRunning = rows.some((line) => line.startsWith(`"${imageName}"`));
+    captureProcessStateCache = {
+      imageName,
+      value: isRunning,
+      expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
+    };
+    return isRunning;
+  } catch {
+    captureProcessStateCache = {
       imageName,
       value: false,
       expiresAt: Date.now() + ALLEGRO_PROCESS_CACHE_TTL_MS
@@ -1320,6 +1494,127 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
           "TCP bridge disconnected unexpectedly.",
           `Request ${requestId} was not completed`
         ));
+      }
+    });
+  });
+}
+
+async function runViaCaptureBridge(commandObj, { timeoutMs = 45000 } = {}) {
+  const tcpPort = getCaptureBridgeTcpPort();
+  if (!tcpPort) {
+    throw appError(
+      "CAPTURE_BRIDGE_OFFLINE",
+      "OrCAD Capture bridge is offline.",
+      "Please load capture_bridge.tcl in OrCAD Capture Command Window."
+    );
+  }
+
+  const requestId = `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  sendLog(`[capture-bridge] Sending request: ${requestId}`);
+
+  return new Promise((resolve, reject) => {
+    const client = net.connect(tcpPort, "127.0.0.1");
+    let responseBuffer = "";
+    let timer = null;
+
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      client.destroy();
+    };
+
+    timer = setTimeout(() => {
+      cleanup();
+      reject(
+        appError(
+          "CAPTURE_BRIDGE_TIMEOUT",
+          "Capture bridge request timed out.",
+          `Request ${requestId} did not complete within ${timeoutMs}ms`
+        )
+      );
+    }, timeoutMs);
+
+    client.on("connect", () => {
+      const request =
+        JSON.stringify({
+          id: requestId,
+          command: String(commandObj && commandObj.command ? commandObj.command : "").trim(),
+          params: commandObj && commandObj.params && typeof commandObj.params === "object"
+            ? commandObj.params
+            : {}
+        }) + "\n";
+      client.write(request);
+    });
+
+    client.on("data", (chunk) => {
+      responseBuffer += chunk.toString();
+
+      const newlineIndex = responseBuffer.indexOf("\n");
+      if (newlineIndex !== -1) {
+        const line = responseBuffer.slice(0, newlineIndex);
+        responseBuffer = responseBuffer.slice(newlineIndex + 1);
+
+        try {
+          const response = JSON.parse(line);
+
+          if (response.error) {
+            cleanup();
+            reject(
+              appError(
+                response.error,
+                "Capture bridge error",
+                response.message || "Unknown error"
+              )
+            );
+            return;
+          }
+
+          if (response.id === requestId) {
+            cleanup();
+            sendLog(`[capture-bridge] Request done: ${requestId}`);
+            resolve({
+              ok: true,
+              via: "capture-bridge",
+              status: response.status || "OK",
+              result: response.result
+            });
+          }
+        } catch (error) {
+          cleanup();
+          reject(
+            appError(
+              "CAPTURE_BRIDGE_PARSE_ERROR",
+              "Failed to parse Capture bridge response.",
+              error.message
+            )
+          );
+        }
+      }
+    });
+
+    client.on("error", (error) => {
+      cleanup();
+      reject(
+        appError(
+          "CAPTURE_BRIDGE_CONNECTION_ERROR",
+          "Failed to connect to Capture bridge.",
+          error.message
+        )
+      );
+    });
+
+    client.on("end", () => {
+      if (timer) {
+        cleanup();
+        reject(
+          appError(
+            "CAPTURE_BRIDGE_DISCONNECTED",
+            "Capture bridge disconnected unexpectedly.",
+            `Request ${requestId} was not completed`
+          )
+        );
       }
     });
   });
@@ -1665,7 +1960,7 @@ function loadFallbackHtml(title, detail) {
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 380,
-    height: 920,
+    height: 1000,
     minWidth: 380,
     minHeight: 640,
     backgroundColor: "#1e232d",
@@ -1787,6 +2082,25 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  "settings:auto-detect-capture",
+  invokeResult(async (_event, payload = {}) => {
+    const settings = readSettings();
+    const preferredPath =
+      String(payload.preferredPath || "").trim() || String(settings.captureExe || "").trim();
+    const result = await discoverCaptureExecutables({
+      preferredPath,
+      timeoutMs: Math.max(1000, toFiniteNumber(payload.timeoutMs, 9000))
+    });
+    if (result.found) {
+      sendLog(`[detect] Capture executable detected: ${result.path}`);
+    } else {
+      sendLog("[detect] Capture executable not found by auto-detection.");
+    }
+    return result;
+  }, "AUTO_DETECT_CAPTURE_FAILED")
+);
+
+ipcMain.handle(
   "system:get-font-families",
   invokeResult(async () => {
     const fonts = await querySystemFontFamilies();
@@ -1904,6 +2218,51 @@ ipcMain.handle(
   invokeResult(async () => {
     return await getBridgeStatus();
   }, "BRIDGE_STATUS_FAILED")
+);
+
+ipcMain.handle(
+  "capture:bridge-status",
+  invokeResult(async () => {
+    return await getCaptureBridgeStatus();
+  }, "CAPTURE_BRIDGE_STATUS_FAILED")
+);
+
+ipcMain.handle(
+  "capture:ping",
+  invokeResult(async () => {
+    return await runViaCaptureBridge({
+      command: "ping",
+      params: {}
+    });
+  }, "CAPTURE_PING_FAILED")
+);
+
+ipcMain.handle(
+  "capture:get-bom-data",
+  invokeResult(async (_event, payload = {}) => {
+    const bridgeResult = await runViaCaptureBridge({
+      command: "getBomData",
+      params: payload && typeof payload === "object" ? payload : {}
+    });
+    return bridgeResult && typeof bridgeResult.result === "object"
+      ? bridgeResult.result
+      : { items: [], totalParts: 0, designName: "", message: "Empty BOM result." };
+  }, "CAPTURE_GET_BOM_FAILED")
+);
+
+ipcMain.handle(
+  "capture:export-bom",
+  invokeResult(async (_event, payload = {}) => {
+    const params = payload && typeof payload === "object" ? payload : {};
+    const outputDir = String(params.outputDir || "").trim();
+    if (outputDir && !isExistingDirectory(outputDir)) {
+      throw appError("INVALID_OUTPUT_DIR", "Output directory does not exist.", outputDir);
+    }
+    return await runViaCaptureBridge({
+      command: "exportBom",
+      params
+    }, { timeoutMs: 120000 });
+  }, "CAPTURE_EXPORT_BOM_FAILED")
 );
 
 ipcMain.handle(

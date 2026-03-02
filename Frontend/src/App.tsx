@@ -77,7 +77,7 @@ export default function App() {
   const [bridgeAvailable] = useState<boolean>(() => isNativeBridgeAvailable());
   const [currentView, setCurrentView] = useState<AppView>("home");
   const [selectedToolId, setSelectedToolId] = useState<string>("silk");
-  const [form, setForm] = useState<AppFormState>({ allegroExe: "" });
+  const [form, setForm] = useState<AppFormState>({ allegroExe: "", captureExe: "" });
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus | null>(
@@ -176,7 +176,8 @@ export default function App() {
   async function loadSettings(): Promise<AppFormState> {
     const settings = await boomskillApi.getSettings();
     setForm({
-      allegroExe: settings.allegroExe || ""
+      allegroExe: settings.allegroExe || "",
+      captureExe: settings.captureExe || ""
     });
     return settings;
   }
@@ -198,7 +199,8 @@ export default function App() {
 
   async function saveSettings(): Promise<void> {
     await boomskillApi.saveSettings({
-      allegroExe: form.allegroExe.trim()
+      allegroExe: form.allegroExe.trim(),
+      captureExe: form.captureExe.trim()
     });
   }
 
@@ -262,6 +264,52 @@ export default function App() {
       return result;
     } catch (error) {
       const resolved = resolveError(error, "AUTO_DETECT_ALLEGRO_ERROR");
+      if (!silent) {
+        appendLog(`[error][${resolved.code}] ${resolved.message}`);
+        if (resolved.detail) {
+          appendLog(`[error-detail] ${resolved.detail}`);
+        }
+      }
+      return null;
+    }
+  }
+
+  async function pickCaptureExecutable(): Promise<string | null> {
+    const selected = await boomskillApi.pickExecutable();
+    if (selected) {
+      setForm((previous) => ({ ...previous, captureExe: selected }));
+    }
+    return selected;
+  }
+
+  async function autoDetectCapture({
+    silent = false,
+    persist = true,
+    preferredPath = ""
+  }: {
+    silent?: boolean;
+    persist?: boolean;
+    preferredPath?: string;
+  } = {}): Promise<AutoDetectAllegroResult | null> {
+    try {
+      const result = await boomskillApi.autoDetectCapture({
+        preferredPath: String(preferredPath || form.captureExe || "").trim(),
+        timeoutMs: 9000
+      });
+      if (result.found && result.path) {
+        setForm((previous) => ({ ...previous, captureExe: result.path ?? "" }));
+        if (persist) {
+          await boomskillApi.saveSettings({ captureExe: result.path });
+        }
+        if (!silent) {
+          appendLog(`[detect] Capture executable detected: ${result.path}`);
+        }
+      } else if (!silent) {
+        appendLog("[detect] No Capture executable detected automatically.");
+      }
+      return result;
+    } catch (error) {
+      const resolved = resolveError(error, "AUTO_DETECT_CAPTURE_ERROR");
       if (!silent) {
         appendLog(`[error][${resolved.code}] ${resolved.message}`);
         if (resolved.detail) {
@@ -414,6 +462,28 @@ export default function App() {
     toast.error("Auto detect failed. Check Process Log for details.");
   }
 
+  async function handleSettingsAutoDetectCapture(): Promise<void> {
+    if (!ensureBridgeOrNotify("Auto detect Capture")) {
+      return;
+    }
+
+    const result = await autoDetectCapture({
+      silent: false,
+      persist: true
+    });
+    if (result?.found && result.path) {
+      toast.success("Capture executable detected.", {
+        description: result.path
+      });
+      return;
+    }
+    if (result?.found === false) {
+      toast.warning("No Capture executable detected.");
+      return;
+    }
+    toast.error("Capture auto detect failed. Check Process Log for details.");
+  }
+
   async function handleSettingsBrowseExecutable(): Promise<void> {
     if (!ensureBridgeOrNotify("Executable picker")) {
       return;
@@ -435,6 +505,32 @@ export default function App() {
         appendLog(`[error-detail] ${resolved.detail}`);
       }
       toast.error("Failed to open executable picker.", {
+        description: resolved.message
+      });
+    }
+  }
+
+  async function handleSettingsBrowseCaptureExecutable(): Promise<void> {
+    if (!ensureBridgeOrNotify("Capture executable picker")) {
+      return;
+    }
+
+    try {
+      const selected = await pickCaptureExecutable();
+      if (selected) {
+        toast.success("Capture executable selected.", {
+          description: selected
+        });
+      } else {
+        toast.info("Capture executable selection cancelled.");
+      }
+    } catch (error) {
+      const resolved = resolveError(error, "PICK_CAPTURE_EXECUTABLE_ERROR");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      if (resolved.detail) {
+        appendLog(`[error-detail] ${resolved.detail}`);
+      }
+      toast.error("Failed to open Capture executable picker.", {
         description: resolved.message
       });
     }
@@ -917,7 +1013,9 @@ export default function App() {
             form={form}
             setForm={setForm}
             pickExecutable={handleSettingsBrowseExecutable}
+            pickCaptureExecutable={handleSettingsBrowseCaptureExecutable}
             autoDetectAllegro={handleSettingsAutoDetect}
+            autoDetectCapture={handleSettingsAutoDetectCapture}
             saveSettings={handleSettingsSave}
             runDiagnose={handleSettingsDiagnose}
             runInstall={handleSettingsInstall}

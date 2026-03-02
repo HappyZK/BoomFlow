@@ -12,6 +12,7 @@ export type StatusDotState = "online" | "offline" | "unknown";
 
 export interface AppFormState {
   allegroExe: string;
+  captureExe: string;
 }
 
 export interface SilkState {
@@ -32,6 +33,12 @@ export interface SilkState {
 export interface BridgeStatus {
   bridgeReady?: boolean;
   allegroRunning?: boolean;
+  mode?: string;
+}
+
+export interface CaptureBridgeStatus {
+  bridgeReady?: boolean;
+  captureRunning?: boolean;
   mode?: string;
 }
 
@@ -157,6 +164,30 @@ export interface CreatePadResult extends BridgeCommandResult {
   alreadyExists?: boolean;
 }
 
+export interface BomItem {
+  refdes: string;
+  value: string;
+  footprint: string;
+  partName: string;
+  quantity: number;
+  schematicPage: string;
+  properties: Record<string, string>;
+}
+
+export interface BomDataResult {
+  designName: string;
+  totalParts: number;
+  items: BomItem[];
+  message?: string;
+}
+
+export interface BomExportPayload {
+  outputDir?: string;
+  format?: "csv" | "xlsx" | "tsv";
+  groupBy?: "value" | "partName" | "footprint";
+  includeProperties?: string[];
+}
+
 export interface PackageInfo {
   id: string;
   name: string;
@@ -183,7 +214,8 @@ export type SkillToolTag =
   | "graphics"
   | "automation"
   | "management"
-  | "utility";
+  | "utility"
+  | "schematic";
 
 export interface SkillToolItem {
   id: string;

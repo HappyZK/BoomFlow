@@ -1,7 +1,10 @@
 import type {
   AddDynShapePayload,
   AutoViaPayload,
+  BomDataResult,
+  BomExportPayload,
   BridgeCommandResult,
+  CaptureBridgeStatus,
   CreatePadPayload,
   CreatePadResult,
   ApiError,
@@ -29,8 +32,11 @@ type CallApiOptions<T> = {
 
 export interface BoomskillApi {
   getSettings: () => Promise<SettingsState>;
-  saveSettings: (value: SettingsState) => Promise<void>;
+  saveSettings: (value: Partial<SettingsState>) => Promise<void>;
   autoDetectAllegro: (
+    value: AutoDetectAllegroOptions
+  ) => Promise<AutoDetectAllegroResult>;
+  autoDetectCapture: (
     value: AutoDetectAllegroOptions
   ) => Promise<AutoDetectAllegroResult>;
   getSystemFontFamilies: () => Promise<SystemFontFamiliesResult>;
@@ -44,7 +50,11 @@ export interface BoomskillApi {
   saveTempSilkBmp: (value: { bytes: number[] }) => Promise<SaveTempSilkBmpResult>;
   diagnose: () => Promise<DiagnoseResult>;
   getBridgeStatus: () => Promise<BridgeStatus>;
+  getCaptureBridgeStatus: () => Promise<CaptureBridgeStatus>;
   runInstall: () => Promise<InstallResult>;
+  capturePing: () => Promise<BridgeCommandResult>;
+  getCaptureBomData: (value?: Record<string, unknown>) => Promise<BomDataResult>;
+  exportCaptureBom: (value: BomExportPayload) => Promise<BridgeCommandResult>;
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
   autoVia: (value: AutoViaPayload) => Promise<BridgeCommandResult>;
   addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
@@ -136,11 +146,14 @@ function bindSubscriptionMethod(methodName: string) {
 export const boomskillApi: BoomskillApi = {
   getSettings: bindApiMethod<[], SettingsState>("getSettings", {
     useFallback: true,
-    fallbackValue: { allegroExe: "" }
+    fallbackValue: { allegroExe: "", captureExe: "" }
   }),
-  saveSettings: bindApiMethod<[SettingsState], void>("saveSettings"),
+  saveSettings: bindApiMethod<[Partial<SettingsState>], void>("saveSettings"),
   autoDetectAllegro: bindApiMethod<[AutoDetectAllegroOptions], AutoDetectAllegroResult>(
     "autoDetectAllegro"
+  ),
+  autoDetectCapture: bindApiMethod<[AutoDetectAllegroOptions], AutoDetectAllegroResult>(
+    "autoDetectCapture"
   ),
   getSystemFontFamilies: bindApiMethod<[], SystemFontFamiliesResult>(
     "getSystemFontFamilies",
@@ -173,7 +186,11 @@ export const boomskillApi: BoomskillApi = {
   ),
   diagnose: bindApiMethod<[], DiagnoseResult>("diagnose"),
   getBridgeStatus: bindApiMethod<[], BridgeStatus>("getBridgeStatus"),
+  getCaptureBridgeStatus: bindApiMethod<[], CaptureBridgeStatus>("getCaptureBridgeStatus"),
   runInstall: bindApiMethod<[], InstallResult>("runInstall"),
+  capturePing: bindApiMethod<[], BridgeCommandResult>("capturePing"),
+  getCaptureBomData: bindApiMethod<[Record<string, unknown>?], BomDataResult>("getCaptureBomData"),
+  exportCaptureBom: bindApiMethod<[BomExportPayload], BridgeCommandResult>("exportCaptureBom"),
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
   autoVia: bindApiMethod<[AutoViaPayload], BridgeCommandResult>("autoVia"),
   addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape"),

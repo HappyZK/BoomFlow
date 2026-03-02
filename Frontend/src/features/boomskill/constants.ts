@@ -1,5 +1,5 @@
 
-import { BookmarkIcon, FolderOpen, Image as ImageIcon, Terminal } from "lucide-react";
+import { BookmarkIcon, FileText, FolderOpen, Image as ImageIcon, Terminal } from "lucide-react";
 
 import type {
   FontStyleToggle,
@@ -93,6 +93,12 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     title: "Package Manager",
     description: "Manage BoomSkill packages.",
     tags: ["management"]
+  },
+  {
+    id: "capture-bom",
+    title: "Capture BOM",
+    description: "Read and export BOM from OrCAD Capture bridge.",
+    tags: ["schematic", "management"]
   }
 ];
 
@@ -116,5 +122,10 @@ export const HOME_TOOL_FILTER_ITEMS: HomeToolFilterItem[] = [
     id: "management",
     label: "Management",
     icon: BookmarkIcon
+  },
+  {
+    id: "schematic",
+    label: "Schematic",
+    icon: FileText
   }
 ];

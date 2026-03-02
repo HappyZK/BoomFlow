@@ -24,7 +24,9 @@ interface SettingsViewProps {
   busy: boolean;
   bridgeAvailable: boolean;
   autoDetectAllegro: () => Promise<void>;
+  autoDetectCapture: () => Promise<void>;
   pickExecutable: () => Promise<void>;
+  pickCaptureExecutable: () => Promise<void>;
   saveSettings: () => Promise<void>;
   runDiagnose: () => Promise<void>;
   runInstall: () => Promise<void>;
@@ -38,7 +40,9 @@ export function SettingsView({
   busy,
   bridgeAvailable,
   autoDetectAllegro,
+  autoDetectCapture,
   pickExecutable,
+  pickCaptureExecutable,
   saveSettings,
   runDiagnose,
   runInstall,
@@ -51,7 +55,7 @@ export function SettingsView({
     <FieldGroup className="rounded-xl border p-6">
       <FieldSet>
         <FieldLegend variant="label">Runtime Settings</FieldLegend>
-        <FieldDescription>Configure Allegro executable.</FieldDescription>
+        <FieldDescription>Configure Allegro and OrCAD Capture executables.</FieldDescription>
         {!bridgeAvailable ? (
           <FieldDescription className="text-muted-foreground">
             Electron bridge is unavailable in browser preview mode.
@@ -83,6 +87,39 @@ export function SettingsView({
               type="button"
               variant="outline"
               onClick={() => void pickExecutable()}
+              disabled={actionDisabled}
+            >
+              <FolderOpen className="h-4 w-4" />
+              Browse
+            </Button>
+          </div>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="captureExe">OrCAD Capture executable</FieldLabel>
+          <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+            <Input
+              id="captureExe"
+              value={form.captureExe}
+              onChange={(event) =>
+                setForm((previous) => ({ ...previous, captureExe: event.target.value }))
+              }
+              placeholder="C:\\Cadence\\SPB_17.4\\tools\\capture\\capture.exe"
+              disabled={actionDisabled}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void autoDetectCapture()}
+              disabled={actionDisabled}
+            >
+              <SearchIcon className="h-4 w-4" />
+              Auto Detect
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void pickCaptureExecutable()}
               disabled={actionDisabled}
             >
               <FolderOpen className="h-4 w-4" />

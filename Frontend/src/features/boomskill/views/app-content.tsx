@@ -37,6 +37,7 @@ import { AutoViaView } from "@/features/boomskill/views/auto-via-view";
 import { AddDynShapeView } from "@/features/boomskill/views/add-dyn-shape-view";
 import { CreatePadView } from "@/features/boomskill/views/create-pad-view";
 import { PackageManagerView } from "@/features/boomskill/views/package-manager-view";
+import { CaptureBomView } from "@/features/boomskill/views/capture-bom-view";
 
 interface AppContentProps {
   currentView: AppView;
@@ -67,7 +68,9 @@ interface AppContentProps {
   form: AppFormState;
   setForm: SetFormState;
   pickExecutable: () => Promise<void>;
+  pickCaptureExecutable: () => Promise<void>;
   autoDetectAllegro: () => Promise<void>;
+  autoDetectCapture: () => Promise<void>;
   saveSettings: () => Promise<void>;
   runDiagnose: () => Promise<void>;
   runInstall: () => Promise<void>;
@@ -107,7 +110,9 @@ export function AppContent({
   form,
   setForm,
   pickExecutable,
+  pickCaptureExecutable,
   autoDetectAllegro,
+  autoDetectCapture,
   saveSettings,
   runDiagnose,
   runInstall,
@@ -226,6 +231,16 @@ export function AppContent({
       );
     }
 
+    if (currentView === "tool" && selectedToolId === "capture-bom") {
+      return (
+        <CaptureBomView
+          busy={busy}
+          bridgeAvailable={bridgeAvailable}
+          pickDirectory={pickDirectory}
+        />
+      );
+    }
+
     if (currentView === "tool") {
       return <GenericToolView title={selectedTool?.title} />;
     }
@@ -237,7 +252,9 @@ export function AppContent({
         busy={busy}
         bridgeAvailable={bridgeAvailable}
         autoDetectAllegro={autoDetectAllegro}
+        autoDetectCapture={autoDetectCapture}
         pickExecutable={pickExecutable}
+        pickCaptureExecutable={pickCaptureExecutable}
         saveSettings={saveSettings}
         runDiagnose={runDiagnose}
         runInstall={runInstall}
