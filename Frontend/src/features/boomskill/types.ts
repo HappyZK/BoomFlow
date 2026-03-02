@@ -110,6 +110,63 @@ export interface PlaceSilkPayload {
   neg: boolean;
 }
 
+export interface AutoViaPayload {
+  netName: string;
+  viaType: string;
+  spacingMils: number;
+  gridMils: number;
+  layers: string;
+}
+
+export interface AddDynShapePayload {
+  netName: string;
+  layer: string;
+  shapeType: string;
+  voidSpacingMils: number;
+  thermalReliefWidth: number;
+  thermalReliefGap: number;
+  fillType: string;
+  priority: number;
+  createKeepout?: boolean;
+}
+
+export interface CreatePadPayload {
+  padType: "smd" | "hole" | "via";
+  padShape: "rectangle" | "circle" | "oblong";
+  holeShape?: "circle" | "rectangle" | "oval";
+  padName: string;
+  outputDir: string;
+  unit: "mil" | "mm";
+  width: number;
+  height: number;
+  holeDiameter1?: number;
+  holeDiameter2?: number;
+  soldermaskExpansion: number;
+}
+
+export interface BridgeCommandResult {
+  ok?: boolean;
+  via?: string;
+  status?: string;
+  result?: string;
+  [key: string]: unknown;
+}
+
+export interface CreatePadResult extends BridgeCommandResult {
+  filePath?: string;
+  alreadyExists?: boolean;
+}
+
+export interface PackageInfo {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  installed: boolean;
+  updateAvailable?: boolean;
+  newVersion?: string;
+}
+
 export interface BmpTextRenderInput {
   text: string;
   font: string;

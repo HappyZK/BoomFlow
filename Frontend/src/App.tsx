@@ -16,6 +16,10 @@ import {
 import { AppFooter } from "@/features/boomskill/layout/app-footer";
 import { AppHeader } from "@/features/boomskill/layout/app-header";
 import type {
+  AddDynShapePayload,
+  AutoViaPayload,
+  CreatePadPayload,
+  CreatePadResult,
   ActionResult,
   AppFormState,
   AppView,
@@ -24,6 +28,7 @@ import type {
   DiagnoseCheck,
   InstallResult,
   LogEntry,
+  PackageInfo,
   ResolvedError,
   SilkState,
   ThemeMode
@@ -573,7 +578,7 @@ export default function App() {
     });
   }
 
-  async function runAutoVia(params: any): Promise<void> {
+  async function runAutoVia(params: AutoViaPayload): Promise<void> {
     if (!ensureBridgeOrNotify("Auto via")) {
       return;
     }
@@ -593,7 +598,7 @@ export default function App() {
     });
   }
 
-  async function runAddDynShape(params: any): Promise<void> {
+  async function runAddDynShape(params: AddDynShapePayload): Promise<void> {
     if (!ensureBridgeOrNotify("Add dynamic shape")) {
       return;
     }
@@ -613,18 +618,30 @@ export default function App() {
     });
   }
 
-  async function runCreatePad(params: any): Promise<void> {
+  async function runCreatePad(params: CreatePadPayload): Promise<void> {
     if (!ensureBridgeOrNotify("Create pad")) {
       return;
     }
     toast.info("Creating pad...");
 
-    const result = await runAction<void>(async () => {
-      await boomskillApi.createPad(params);
-    });
+    const result = await runAction<CreatePadResult>(() => boomskillApi.createPad(params));
 
     if (result.ok) {
+      const detail = result.data;
+      if (detail.alreadyExists) {
+        toast.warning("Pad file already exists.", {
+          description: detail.filePath || "Use another pad name or output directory."
+        });
+        return;
+      }
       toast.success("Pad created successfully.");
+      return;
+    }
+
+    if (result.error.code === "CREATE_PAD_ALREADY_EXISTS") {
+      toast.warning("Pad file already exists.", {
+        description: result.error.detail || "Use another pad name or output directory."
+      });
       return;
     }
 
@@ -675,7 +692,7 @@ export default function App() {
     });
   }
 
-  async function getInstalledPackages(): Promise<any[]> {
+  async function getInstalledPackages(): Promise<PackageInfo[]> {
     if (!bridgeAvailable) {
       toast.error("Bridge not available.");
       return [];

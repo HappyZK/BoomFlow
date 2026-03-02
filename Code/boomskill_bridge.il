@@ -13,6 +13,39 @@ procedure( boomskill_ensure_runtime_loaded()
 unless(boundp('boomskill_logo_max_bmp_bytes)
 	boomskill_logo_max_bmp_bytes = 20971520
 )
+unless(boundp('boomskill_log_verbose)
+	boomskill_log_verbose = nil
+)
+
+procedure( boomskill_log_info(fmt @optional a b c d e)
+	when(boomskill_log_verbose
+		if(a == nil then
+			printf(fmt)
+		else
+			printf(fmt a b c d e)
+		)
+	)
+)
+
+procedure( boomskill_log_critical(fmt @optional a b c d e)
+	if(a == nil then
+		printf(fmt)
+	else
+		printf(fmt a b c d e)
+	)
+)
+
+procedure( boomskill_bridge_is_critical_stderr(line)
+let((text)
+	text = lowerCase(sprintf(nil "%L" line))
+	or(
+		rexMatchp("error" text)
+		rexMatchp("fail" text)
+		rexMatchp("exception" text)
+		rexMatchp("timeout" text)
+	)
+)
+)
 
 procedure( boomskill_form_file_exists(formFile @optional featureName)
 let((ok name)
@@ -308,10 +341,10 @@ prog((reqId cmdExpr ret status cid response)
 	response = sprintf(nil "RESPONSE:%s:%s\n" reqId status)
 	ret = errset(ipcWriteProcess(cid response) t)
 	unless(ret
-		printf(">>BoomSkill TCP bridge: failed to send response for request %s\n" reqId)
+		boomskill_log_critical(">>BoomSkill TCP bridge: failed to send response for request %s\n" reqId)
 	)
 	when(ret
-		printf(">>BoomSkill TCP bridge: sent response for request %s\n" reqId)
+		boomskill_log_info(">>BoomSkill TCP bridge: sent response for request %s\n" reqId)
 	)
 	boomskill_global->BridgeCurrentRequestId = nil
 	boomskill_global->BridgeCurrentCommand = nil
@@ -357,7 +390,7 @@ let((line port tokens requestId command status result)
 					boomskill_global->BridgeMode = "tcp"
 				)
 				boomskill_bridge_write_ready()
-				printf(">>BoomSkill TCP bridge ready on port: %d\n" port)
+				boomskill_log_info(">>BoomSkill TCP bridge ready on port: %d\n" port)
 			)
 		)
 		; TCP Server 收到请求，格式: REQUEST:requestId:command
@@ -371,7 +404,7 @@ let((line port tokens requestId command status result)
 					boomskill_global->BridgeCurrentCommand = command
 					boomskill_global->BridgePending = t
 				)
-				printf(">>BoomSkill TCP bridge: received request %s\n" requestId)
+				boomskill_log_info(">>BoomSkill TCP bridge: received request %s\n" requestId)
 				boomskill_bridge_schedule_drain()
 			)
 		)
@@ -382,7 +415,9 @@ procedure( boomskill_bridge_on_stderr(@optional a b c)
 let((line)
 	line = boomskill_bridge_extract_message(a b c)
 	when(line && line != ""
-		printf(">>BoomSkill bridge stderr: %s\n" line)
+		when(boomskill_log_verbose || boomskill_bridge_is_critical_stderr(line)
+			boomskill_log_critical(">>BoomSkill bridge stderr: %s\n" line)
+		)
 	)
 )
 )
@@ -390,9 +425,9 @@ procedure( boomskill_bridge_restart_watcher_cb(@optional window timerId elapsedT
 	when(boundp('boomskill_global)
 		boomskill_global->BridgeRestartTimerId = nil
 		if(boomskill_bridge_start_tcp_server() then
-			printf(">>BoomSkill TCP bridge restarted.\n")
+			boomskill_log_info(">>BoomSkill TCP bridge restarted.\n")
 		else
-			printf(">>BoomSkill TCP bridge restart failed, retrying.\n")
+			boomskill_log_critical(">>BoomSkill TCP bridge restart failed, retrying.\n")
 			unless(boomskill_global->BridgeRestartTimerId
 				boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 1000 t 'boomskill_bridge_restart_watcher_cb)
 			)
@@ -411,7 +446,7 @@ procedure( boomskill_bridge_on_exit(@optional a b c)
 			boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 500 t 'boomskill_bridge_restart_watcher_cb)
 		)
 	)
-	printf(">>BoomSkill TCP bridge exited.\n")
+	boomskill_log_critical(">>BoomSkill TCP bridge exited.\n")
 )
 procedure( boomskill_bridge_start_tcp_server()
 prog((cmdLine ret cid scriptPath)
@@ -425,12 +460,12 @@ prog((cmdLine ret cid scriptPath)
 		boomskill_global->BridgeTcpServerCid = nil
 	)
 	unless(boomskill_bridge_ipc_available()
-		printf(">>BoomSkill TCP bridge unavailable (ipcBeginProcess/ipcIsAliveProcess missing). Verify cdsServIpc is installed and in PATH.\n")
+		boomskill_log_critical(">>BoomSkill TCP bridge unavailable (ipcBeginProcess/ipcIsAliveProcess missing). Verify cdsServIpc is installed and in PATH.\n")
 		return(nil)
 	)
 	scriptPath = strcat(boomskill_global->InstallPath "/Code/tcp_bridge_server.js")
 	unless(isFile(scriptPath)
-		printf(">>BoomSkill TCP bridge server script not found: %s\n" scriptPath)
+		boomskill_log_critical(">>BoomSkill TCP bridge server script not found: %s\n" scriptPath)
 		return(nil)
 	)
 	cmdLine = sprintf(nil "node %L" scriptPath)
@@ -445,10 +480,10 @@ prog((cmdLine ret cid scriptPath)
 	boomskill_global->BridgeTcpServerCid = cid
 	when(cid
 		boomskill_global->BridgeRestartTimerId = nil
-		printf(">>BoomSkill TCP bridge server started: %L\n" cid)
+		boomskill_log_info(">>BoomSkill TCP bridge server started: %L\n" cid)
 		return(t)
 	)
-	printf(">>BoomSkill TCP bridge server start failed.\n")
+	boomskill_log_critical(">>BoomSkill TCP bridge server start failed.\n")
 	nil
 )
 )
@@ -480,9 +515,9 @@ prog((tmpRoot bridgeDir bridgeReady)
 	boomskill_global->BridgeTcpPort = nil
 	boomskill_global->BridgeTcpServerCid = nil
 	if(boomskill_bridge_start_tcp_server() then
-		printf(">>BoomSkill TCP bridge ready: %s\n" bridgeDir)
+		boomskill_log_info(">>BoomSkill TCP bridge ready: %s\n" bridgeDir)
 	else
-		printf(">>BoomSkill TCP bridge start failed, waiting for retry.\n")
+		boomskill_log_critical(">>BoomSkill TCP bridge start failed, waiting for retry.\n")
 		unless(boomskill_global->BridgeRestartTimerId
 			boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 1000 t 'boomskill_bridge_restart_watcher_cb)
 		)
@@ -2890,6 +2925,304 @@ unless(boundp('boomskill_silk_bridge_cmd_registered)
 ; Wrapper functions for Electron Bridge API
 ; ============================================================================
 
+; Create Pad - Runtime wrapper for Electron/Desktop flow
+procedure( boomskill_CreatePad(padType padShape holeShape padName units width height holeDiameter1 holeDiameter2 soldermaskExpansion outputDir)
+let((form generatedFile targetFile)
+	unless(axlDBGetDesign()
+		printf(">>CreatePad failed: no design is open.\n")
+		return(nil)
+	)
+
+	form = ncons(nil)
+	form->var = ncons(nil)
+
+	when(stringp(padType)
+		padType = lowerCase(padType)
+	)
+	when(stringp(padShape)
+		padShape = lowerCase(padShape)
+	)
+	when(stringp(holeShape)
+		holeShape = lowerCase(holeShape)
+	)
+	when(stringp(units)
+		units = lowerCase(units)
+	)
+	when(padName == nil
+		padName = ""
+	)
+	unless(stringp(padName)
+		padName = sprintf(nil "%L" padName)
+	)
+
+	when(stringp(width)
+		width = atof(width)
+	)
+	when(stringp(height)
+		height = atof(height)
+	)
+	when(stringp(holeDiameter1)
+		holeDiameter1 = atof(holeDiameter1)
+	)
+	when(stringp(holeDiameter2)
+		holeDiameter2 = atof(holeDiameter2)
+	)
+	when(stringp(soldermaskExpansion)
+		soldermaskExpansion = atof(soldermaskExpansion)
+	)
+	unless(numberp(width) && width > 0
+		printf(">>CreatePad invalid width: %L\n" width)
+		return(nil)
+	)
+	unless(numberp(height) && height > 0
+		printf(">>CreatePad invalid height: %L\n" height)
+		return(nil)
+	)
+	unless(numberp(holeDiameter1) && holeDiameter1 > 0
+		holeDiameter1 = 0.0
+	)
+	unless(numberp(holeDiameter2) && holeDiameter2 > 0
+		holeDiameter2 = 0.0
+	)
+	unless(numberp(soldermaskExpansion) && soldermaskExpansion >= 0
+		soldermaskExpansion = 0.0
+	)
+
+	unless(units == "mm" || units == "mil"
+		units = "mil"
+	)
+	form->var->unitsel = units
+	form->var->value_W = width
+	form->var->value_H = height
+	form->var->value_D1 = holeDiameter1
+	form->var->value_D2 = holeDiameter2
+	form->var->sold_val = soldermaskExpansion
+
+	form->var->padtype = "padtype_smd"
+	when(padType == "hole"
+		form->var->padtype = "padtype_hole"
+	)
+	when(padType == "via"
+		form->var->padtype = "padtype_via"
+	)
+
+	form->var->rec_pad = nil
+	form->var->cir_pad = nil
+	form->var->obl_pad = nil
+	form->var->cir_cir_hole = nil
+	form->var->cir_Rec_hole = nil
+	form->var->cir_oval_hole = nil
+	form->var->oval_oval_hole = nil
+	form->var->nth_hole = nil
+
+	case(form->var->padtype
+		("padtype_smd"
+			cond(
+				(padShape == "circle"
+					form->var->cir_pad = t
+				)
+				(padShape == "oblong"
+					form->var->obl_pad = t
+				)
+				(t
+					form->var->rec_pad = t
+				)
+			)
+		)
+		("padtype_hole"
+			cond(
+				(holeShape == "rectangle"
+					form->var->cir_Rec_hole = t
+				)
+				(holeShape == "oval"
+					form->var->cir_oval_hole = t
+				)
+				(t
+					form->var->cir_cir_hole = t
+				)
+			)
+		)
+		("padtype_via"
+			form->var->cir_cir_hole = t
+			form->var->sold_val = 0.0
+		)
+	)
+
+	when(form->var->padtype == "padtype_smd" && form->var->cir_pad
+		form->var->value_H = form->var->value_W
+	)
+	when(form->var->padtype != "padtype_smd"
+		unless(numberp(form->var->value_D1) && form->var->value_D1 > 0
+			printf(">>CreatePad invalid hole diameter D1: %L\n" form->var->value_D1)
+			return(nil)
+		)
+	)
+
+	when(padName != ""
+		form->var->pad_name = lowerCase(padName)
+	)
+	when(!form->var->pad_name || form->var->pad_name == ""
+		boomskill_create_pad_RenamePad(form)
+	)
+	unless(form->var->pad_name && form->var->pad_name != ""
+		printf(">>CreatePad pad name is empty.\n")
+		return(nil)
+	)
+
+	unless(outputDir && outputDir != "" && isDir(outputDir)
+		printf(">>CreatePad output directory invalid: %L\n" outputDir)
+		return(nil)
+	)
+
+	targetFile = strcat(outputDir "/" form->var->pad_name ".pad")
+	generatedFile = boomskill_create_pad_CreateAction(form)
+	unless(generatedFile && isFile(generatedFile)
+		when(isFile(targetFile)
+			return(strcat("EXISTS:" targetFile))
+		)
+		printf(">>CreatePad generation failed.\n")
+		return(nil)
+	)
+
+	when(isFile(targetFile)
+		deleteFile(generatedFile)
+		return(strcat("EXISTS:" targetFile))
+	)
+	unless(axlOSFileMove(generatedFile targetFile)
+		printf(">>CreatePad move failed: %L -> %L\n" generatedFile targetFile)
+		return(nil)
+	)
+	targetFile
+)
+)
+
+; Auto Via - Runtime wrapper for Electron/Desktop flow
+procedure( boomskill_AutoVia_Run(netName viaName spacingMils gridMils @optional layers)
+let((form matchedVia ret)
+	unless(axlDBGetDesign()
+		printf(">>AutoVia failed: no design is open.\n")
+		return(nil)
+	)
+
+	form = ncons(nil)
+	boomskill_AutoVia_int_var(form)
+	unless(form->var && form->pop
+		printf(">>AutoVia initialization failed.\n")
+		return(nil)
+	)
+
+	when(stringp(netName) && netName != ""
+		form->var->gndname = netName
+	)
+	when(stringp(viaName) && viaName != ""
+		matchedVia = nil
+		foreach(n0 form->pop->viasel
+			when(lowerCase(n0) == lowerCase(viaName)
+				matchedVia = n0
+			)
+		)
+		when(matchedVia
+			form->var->viasel = matchedVia
+		)
+	)
+	unless(form->var->viasel
+		printf(">>AutoVia failed: no via definition is available.\n")
+		return(nil)
+	)
+
+	when(stringp(spacingMils)
+		spacingMils = atof(spacingMils)
+	)
+	when(stringp(gridMils)
+		gridMils = atof(gridMils)
+	)
+	unless(numberp(spacingMils) && spacingMils > 0
+		spacingMils = 10.0
+	)
+	unless(numberp(gridMils) && gridMils > 0
+		gridMils = 100.0
+	)
+
+	form->var->unitsel = "mil"
+	form->var->via_svalue = spacingMils
+	form->var->via_space = gridMils
+	form->var->placetype = "matrixSel"
+
+	axlDBTransactionMark(form->mark)
+	ret = errset(axlDBCloak(boomskill_AutoVia_Matrix(form) 'shape) t)
+	if(ret then
+		axlDBTransactionCommit(form->mark)
+		t
+	else
+		axlDBTransactionOops(form->mark)
+		printf(">>AutoVia execution failed.\n")
+		nil
+	)
+)
+)
+
+; Add Dynamic Shape - Runtime wrapper for Electron/Desktop flow
+procedure( boomskill_AddDynShape_Run(netName layer thermalReliefWidth @optional fillType shapeType voidSpacingMils thermalReliefGap priority createKeepout)
+let((form matchedLayer ret)
+	unless(axlDBGetDesign()
+		printf(">>AddDynShape failed: no design is open.\n")
+		return(nil)
+	)
+
+	form = ncons(nil)
+	boomskill_AddDynShape_int_var(form)
+	unless(form->var && form->pop
+		printf(">>AddDynShape initialization failed.\n")
+		return(nil)
+	)
+
+	when(stringp(netName) && netName != ""
+		form->var->netname = netName
+	)
+	when(stringp(layer) && layer != ""
+		matchedLayer = nil
+		foreach(n0 form->pop->layersel
+			when(lowerCase(n0) == lowerCase(layer)
+				matchedLayer = n0
+			)
+		)
+		when(matchedLayer
+			form->var->layersel = matchedLayer
+		)
+	)
+
+	when(stringp(thermalReliefWidth)
+		thermalReliefWidth = atof(thermalReliefWidth)
+	)
+	unless(numberp(thermalReliefWidth) && thermalReliefWidth > 0
+		thermalReliefWidth = form->var->fix_therm_width
+	)
+	form->var->unitsel = "mil"
+	form->var->fix_therm_width = thermalReliefWidth
+
+	when(createKeepout != nil
+		if(stringp(createKeepout) then
+			if(member(lowerCase(createKeepout) list("t" "true" "1" "yes" "y")) then
+				form->var->create_keepout = t
+			else
+				form->var->create_keepout = nil
+			)
+		else
+			form->var->create_keepout = createKeepout
+		)
+	)
+
+	boomskill_RunScrFile('fix_therm_width form->var->fix_therm_width)
+	ret = errset(axlDBCloak(boomskill_AddDynShape_action(form) 'shape) t)
+	if(ret then
+		t
+	else
+		printf(">>AddDynShape execution failed.\n")
+		nil
+	)
+)
+)
+
 ; Export Symbol - Get list of symbols in current design
 procedure( boomskill_GetSymbolList()
 let((symbolList dbid jsonStr first)
@@ -2909,8 +3242,6 @@ let((symbolList dbid jsonStr first)
 	)
 	symbolList = reverse(symbolList)
 
-	printf(">>Found %d symbols\n" length(symbolList))
-
 	; Build JSON array string
 	jsonStr = "["
 	first = t
@@ -2923,8 +3254,6 @@ let((symbolList dbid jsonStr first)
 		jsonStr = strcat(jsonStr "\"" sym "\"")
 	)
 	jsonStr = strcat(jsonStr "]")
-
-	printf(">>JSON result: %s\n" jsonStr)
 	jsonStr
 )  ; end let
 )  ; end procedure
@@ -2974,12 +3303,9 @@ let((symbols symbolList success count i len symbolName)
 			success = axlDBExportSymbol(symbolName strcat(outputDir "/" symbolName ".dra"))
 			when(success
 				count = count + 1
-				printf(">>Exported symbol: %s\n" symbolName)
 			)
 		)
 	)
-
-	printf(">>Exported %d symbols to %s\n" count outputDir)
 	t
 )
 )
@@ -2988,28 +3314,21 @@ let((symbols symbolList success count i len symbolName)
 procedure( boomskill_GetInstalledPackages()
 let((packages)
 	packages = "[]"
-	printf(">>Package Manager API is not yet implemented.\n")
 	packages
 )
 )
 
 ; Package Manager - Install package (placeholder)
 procedure( boomskill_InstallPackage(packageId)
-	printf(">>Install package: %s\n" packageId)
-	printf(">>Package Manager API is not yet implemented.\n")
 	nil
 )
 
 ; Package Manager - Uninstall package (placeholder)
 procedure( boomskill_UninstallPackage(packageId)
-	printf(">>Uninstall package: %s\n" packageId)
-	printf(">>Package Manager API is not yet implemented.\n")
 	nil
 )
 
 ; Package Manager - Update package (placeholder)
 procedure( boomskill_UpdatePackage(packageId)
-	printf(">>Update package: %s\n" packageId)
-	printf(">>Package Manager API is not yet implemented.\n")
 	nil
 )

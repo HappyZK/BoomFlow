@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
+import type { PackageInfo } from "@/features/boomskill/types";
 
 interface PackageManagerViewProps {
   busy: boolean;
@@ -14,16 +15,6 @@ interface PackageManagerViewProps {
   installPackage: (packageId: string) => Promise<void>;
   uninstallPackage: (packageId: string) => Promise<void>;
   updatePackage: (packageId: string) => Promise<void>;
-}
-
-interface PackageInfo {
-  id: string;
-  name: string;
-  version: string;
-  description: string;
-  installed: boolean;
-  updateAvailable?: boolean;
-  newVersion?: string;
 }
 
 export function PackageManagerView({

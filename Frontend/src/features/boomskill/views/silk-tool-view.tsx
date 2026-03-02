@@ -54,7 +54,7 @@ interface SilkToolViewProps {
   bmpPreviewHint: string;
   bmpPreviewError: string;
   setBmpPreviewError: SetStringState;
-  pickBmp: () => Promise<void>;
+  pickBmp: () => Promise<string | null>;
   runPlaceSilk: () => Promise<void>;
   toFiniteNumber: FiniteNumberResolver;
   fontFamilyOptions: string[];

@@ -7,21 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import type { FiniteNumberResolver } from "@/features/boomskill/types";
+import type { AutoViaPayload, FiniteNumberResolver } from "@/features/boomskill/types";
 
 interface AutoViaViewProps {
   busy: boolean;
   bridgeAvailable: boolean;
-  runAutoVia: (params: AutoViaParams) => Promise<void>;
+  runAutoVia: (params: AutoViaPayload) => Promise<void>;
   toFiniteNumber: FiniteNumberResolver;
-}
-
-interface AutoViaParams {
-  netName: string;
-  viaType: string;
-  spacingMils: number;
-  gridMils: number;
-  layers: string;
 }
 
 export function AutoViaView({

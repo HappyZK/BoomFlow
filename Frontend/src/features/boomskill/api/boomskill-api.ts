@@ -1,4 +1,9 @@
 import type {
+  AddDynShapePayload,
+  AutoViaPayload,
+  BridgeCommandResult,
+  CreatePadPayload,
+  CreatePadResult,
   ApiError,
   ApiMeta,
   AutoDetectAllegroOptions,
@@ -6,6 +11,7 @@ import type {
   BridgeStatus,
   DiagnoseResult,
   InstallResult,
+  PackageInfo,
   PlaceSilkPayload,
   SaveTempSilkBmpResult,
   SettingsState,
@@ -40,12 +46,12 @@ export interface BoomskillApi {
   getBridgeStatus: () => Promise<BridgeStatus>;
   runInstall: () => Promise<InstallResult>;
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
-  autoVia: (value: any) => Promise<void>;
-  addDynShape: (value: any) => Promise<void>;
-  createPad: (value: any) => Promise<void>;
+  autoVia: (value: AutoViaPayload) => Promise<BridgeCommandResult>;
+  addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
+  createPad: (value: CreatePadPayload) => Promise<CreatePadResult>;
   getSymbolList: () => Promise<string[]>;
   exportSymbols: (value: { symbols: string[]; outputDir: string }) => Promise<void>;
-  getInstalledPackages: () => Promise<any[]>;
+  getInstalledPackages: () => Promise<PackageInfo[]>;
   installPackage: (value: { packageId: string }) => Promise<void>;
   uninstallPackage: (value: { packageId: string }) => Promise<void>;
   updatePackage: (value: { packageId: string }) => Promise<void>;
@@ -169,15 +175,15 @@ export const boomskillApi: BoomskillApi = {
   getBridgeStatus: bindApiMethod<[], BridgeStatus>("getBridgeStatus"),
   runInstall: bindApiMethod<[], InstallResult>("runInstall"),
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
-  autoVia: bindApiMethod<[any], void>("autoVia"),
-  addDynShape: bindApiMethod<[any], void>("addDynShape"),
-  createPad: bindApiMethod<[any], void>("createPad"),
+  autoVia: bindApiMethod<[AutoViaPayload], BridgeCommandResult>("autoVia"),
+  addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape"),
+  createPad: bindApiMethod<[CreatePadPayload], CreatePadResult>("createPad"),
   getSymbolList: bindApiMethod<[], string[]>("getSymbolList", {
     useFallback: true,
     fallbackValue: []
   }),
   exportSymbols: bindApiMethod<[{ symbols: string[]; outputDir: string }], void>("exportSymbols"),
-  getInstalledPackages: bindApiMethod<[], any[]>("getInstalledPackages", {
+  getInstalledPackages: bindApiMethod<[], PackageInfo[]>("getInstalledPackages", {
     useFallback: true,
     fallbackValue: []
   }),

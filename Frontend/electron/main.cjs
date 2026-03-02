@@ -233,6 +233,58 @@ function buildSkillCallExpression(commandName, params = []) {
   return `${normalizedName}(${args})`;
 }
 
+function normalizeKeyword(value, fallback = "") {
+  const normalized = String(value || "").trim().toLowerCase();
+  return normalized || fallback;
+}
+
+function isSkillNilLike(value) {
+  if (value === null || value === undefined) {
+    return true;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  return !normalized || normalized === "nil" || normalized === "null" || normalized === "false";
+}
+
+function normalizeSkillResultText(value) {
+  let text = String(value ?? "").trim();
+  if (!text) {
+    return "";
+  }
+
+  if (text.toUpperCase().startsWith("OK:")) {
+    text = text.slice(3).trim();
+  }
+
+  // Some SKILL string results arrive quoted (for example: "D:/foo/bar.pad"),
+  // and path.normalize() can turn that into .\"D:\foo\bar.pad if we don't strip quotes first.
+  text = text.replace(/^\\+(?=["'])/, "");
+  text = text.replace(/^\.\\(?=["'])/, "");
+  text = text.replace(/^\.\/(?=["'])/, "");
+  if (
+    (text.startsWith('\\"') && text.endsWith('\\"')) ||
+    (text.startsWith("\\'") && text.endsWith("\\'"))
+  ) {
+    text = text.slice(2, -2);
+  }
+  if (
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith("'") && text.endsWith("'"))
+  ) {
+    text = text.slice(1, -1);
+  }
+
+  return text.trim();
+}
+
+function normalizeSkillResultPath(value) {
+  const text = normalizeSkillResultText(value);
+  if (!text) {
+    return "";
+  }
+  return normalizeWindowsPath(text);
+}
+
 async function runPowershellScript(scriptText, { timeoutMs = 8000 } = {}) {
   if (process.platform !== "win32") {
     return "";
@@ -1330,6 +1382,7 @@ async function executeSkillRequest(payload = {}) {
   const settings = readSettings();
   const executionMode = normalizeExecutionMode(payload.executionMode);
   const target = String(payload.target || "command").trim().toLowerCase();
+  const shouldLoadMain = Boolean(payload.loadMain);
   const timeoutMs = Math.max(
     1000,
     toFiniteNumber(
@@ -1341,6 +1394,7 @@ async function executeSkillRequest(payload = {}) {
 
   let cleanupInlineScript = null;
   let bridgeExpr = "";
+  let loadGuardFunction = "boomskill_bridge_init";
 
   try {
     if (executionMode === "spawn") {
@@ -1355,6 +1409,9 @@ async function executeSkillRequest(payload = {}) {
       const command = String(payload.command || "").trim();
       const normalizedCommand = command.replace(/^skill\s+/i, "").trim();
       const params = Array.isArray(payload.params) ? payload.params : [];
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(normalizedCommand)) {
+        loadGuardFunction = normalizedCommand;
+      }
       if (!command) {
         throw appError("EMPTY_COMMAND", "Command is empty.");
       }
@@ -1426,6 +1483,14 @@ async function executeSkillRequest(payload = {}) {
         "This command cannot be converted to bridge expression.",
         "Use expression format (for example: my_func())."
       );
+    }
+
+    if (shouldLoadMain) {
+      bridgeExpr =
+        `progn(` +
+        `unless(getd('${loadGuardFunction}) ` +
+        `load(${toSkillPathLiteral(ilPath)})) ` +
+        `${bridgeExpr})`;
     }
 
     sendLog(`[bridge-api] Execute ${target} in current Allegro session.`);
@@ -1942,17 +2007,38 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:auto-via",
   invokeResult(async (_event, payload = {}) => {
-    // Call the interactive form version
-    const commandExpr = `boomskill_AutoVia()`;
+    const netName = String(payload.netName || "GND").trim() || "GND";
+    const viaType = String(payload.viaType || "").trim();
+    const spacingMils = toFiniteNumber(payload.spacingMils, 50);
+    const gridMils = toFiniteNumber(payload.gridMils, 100);
+    const layers = String(payload.layers || "").trim();
 
-    sendLog("[autovia] Opening Auto Via form...");
+    if (spacingMils <= 0) {
+      throw appError("AUTO_VIA_SPACING_INVALID", "Via spacing must be greater than 0.");
+    }
+    if (gridMils <= 0) {
+      throw appError("AUTO_VIA_GRID_INVALID", "Grid size must be greater than 0.");
+    }
+
+    sendLog(
+      `[autovia] Running auto via (net=${netName}, via=${viaType || "default"}, spacing=${spacingMils}mil, grid=${gridMils}mil${layers ? `, layers=${layers}` : ""}).`
+    );
     const execResult = await executeSkillRequest({
-      target: "expression",
-      expression: commandExpr,
+      target: "command",
+      command: "boomskill_AutoVia_Run",
+      params: [netName, viaType, spacingMils, gridMils, layers],
       executionMode: "bridge",
       loadMain: true,
-      bridgeTimeoutMs: 60000
+      bridgeTimeoutMs: 120000
     });
+
+    if (
+      execResult &&
+      Object.prototype.hasOwnProperty.call(execResult, "result") &&
+      isSkillNilLike(execResult.result)
+    ) {
+      throw appError("AUTO_VIA_RESULT_INVALID", "Auto via execution failed in Allegro.");
+    }
 
     return execResult;
   }, "AUTO_VIA_FAILED")
@@ -1961,17 +2047,55 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:add-dyn-shape",
   invokeResult(async (_event, payload = {}) => {
-    // Call the interactive form version
-    const commandExpr = `boomskill_AddDynShape()`;
+    const netName = String(payload.netName || "GND").trim() || "GND";
+    const layer = String(payload.layer || "TOP").trim() || "TOP";
+    const thermalReliefWidth = toFiniteNumber(payload.thermalReliefWidth, 10);
+    const fillType = String(payload.fillType || "SOLID").trim();
+    const shapeType = String(payload.shapeType || "RECTANGLE").trim();
+    const voidSpacingMils = toFiniteNumber(payload.voidSpacingMils, 10);
+    const thermalReliefGap = toFiniteNumber(payload.thermalReliefGap, 10);
+    const priority = toFiniteNumber(payload.priority, 1);
+    const createKeepout = payload.createKeepout === undefined ? true : Boolean(payload.createKeepout);
 
-    sendLog("[dynshape] Opening Add Dynamic Shape form...");
+    if (thermalReliefWidth <= 0) {
+      throw appError(
+        "DYN_SHAPE_THERMAL_WIDTH_INVALID",
+        "Thermal relief width must be greater than 0."
+      );
+    }
+    if (voidSpacingMils < 0) {
+      throw appError("DYN_SHAPE_VOID_SPACING_INVALID", "Void spacing must be non-negative.");
+    }
+
+    sendLog(
+      `[dynshape] Running dynamic shape (net=${netName}, layer=${layer}, thermal=${thermalReliefWidth}mil).`
+    );
     const execResult = await executeSkillRequest({
-      target: "expression",
-      expression: commandExpr,
+      target: "command",
+      command: "boomskill_AddDynShape_Run",
+      params: [
+        netName,
+        layer,
+        thermalReliefWidth,
+        fillType,
+        shapeType,
+        voidSpacingMils,
+        thermalReliefGap,
+        priority,
+        createKeepout
+      ],
       executionMode: "bridge",
       loadMain: true,
-      bridgeTimeoutMs: 45000
+      bridgeTimeoutMs: 90000
     });
+
+    if (
+      execResult &&
+      Object.prototype.hasOwnProperty.call(execResult, "result") &&
+      isSkillNilLike(execResult.result)
+    ) {
+      throw appError("ADD_DYN_SHAPE_RESULT_INVALID", "Dynamic shape creation failed in Allegro.");
+    }
 
     return execResult;
   }, "ADD_DYN_SHAPE_FAILED")
@@ -1980,19 +2104,119 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:create-pad",
   invokeResult(async (_event, payload = {}) => {
-    // Call the interactive form version
-    const commandExpr = `boomskill_create_pad()`;
+    const padType = normalizeKeyword(payload.padType, "smd");
+    const padShape = normalizeKeyword(payload.padShape, "rectangle");
+    const holeShape = normalizeKeyword(payload.holeShape, "circle");
+    const unit = normalizeKeyword(payload.unit, "mil");
+    const padName = String(payload.padName || "").trim();
+    const width = toFiniteNumber(payload.width, 100);
+    const height = toFiniteNumber(payload.height, 80);
+    const holeDiameter1 = toFiniteNumber(payload.holeDiameter1, 40);
+    const holeDiameter2 = toFiniteNumber(payload.holeDiameter2, 60);
+    const soldermaskExpansion = toFiniteNumber(payload.soldermaskExpansion, 4);
+    const outputDir = normalizeWindowsPath(payload.outputDir);
+    const outputDirSkill = toSkillPath(outputDir);
+    const isPadNameValid = !padName || /^[^\\/:*?"<>|]+$/.test(padName);
 
-    sendLog("[createpad] Opening Create Pad form...");
+    if (!["smd", "hole", "via"].includes(padType)) {
+      throw appError("CREATE_PAD_TYPE_INVALID", "Pad type is invalid.", `Received: ${padType}`);
+    }
+    if (!["mil", "mm"].includes(unit)) {
+      throw appError("CREATE_PAD_UNIT_INVALID", "Unit is invalid.", `Received: ${unit}`);
+    }
+    if (width <= 0 || height <= 0) {
+      throw appError("CREATE_PAD_SIZE_INVALID", "Pad width and height must be greater than 0.");
+    }
+    if ((padType === "hole" || padType === "via") && holeDiameter1 <= 0) {
+      throw appError("CREATE_PAD_HOLE_INVALID", "Hole diameter must be greater than 0.");
+    }
+    if (!isPadNameValid) {
+      throw appError(
+        "CREATE_PAD_NAME_INVALID",
+        "Pad name contains invalid characters.",
+        `Received: ${padName}`
+      );
+    }
+    if (!outputDir) {
+      throw appError("CREATE_PAD_OUTPUT_DIR_EMPTY", "Output directory is empty.");
+    }
+    if (!isExistingDirectory(outputDir)) {
+      throw appError("CREATE_PAD_OUTPUT_DIR_NOT_FOUND", "Output directory does not exist.", outputDir);
+    }
+
+    const expectedPadFilePath = padName
+      ? normalizeWindowsPath(path.join(outputDir, `${padName}.pad`))
+      : "";
+    if (expectedPadFilePath && isExistingFile(expectedPadFilePath)) {
+      sendLog(`[createpad] Pad file already exists: ${expectedPadFilePath}`);
+      return {
+        ok: true,
+        via: "local",
+        status: "EXISTS",
+        result: expectedPadFilePath,
+        filePath: expectedPadFilePath,
+        alreadyExists: true
+      };
+    }
+
+    sendLog(
+      `[createpad] Creating pad "${padName || "(auto)"}" (${padType}/${padShape}) in ${outputDir}.`
+    );
     const execResult = await executeSkillRequest({
-      target: "expression",
-      expression: commandExpr,
+      target: "command",
+      command: "boomskill_CreatePad",
+      params: [
+        padType,
+        padShape,
+        holeShape,
+        padName,
+        unit,
+        width,
+        height,
+        holeDiameter1,
+        holeDiameter2,
+        soldermaskExpansion,
+        outputDirSkill
+      ],
       executionMode: "bridge",
       loadMain: true,
-      bridgeTimeoutMs: 45000
+      bridgeTimeoutMs: 90000
     });
 
-    return execResult;
+    const rawResultPath =
+      execResult && Object.prototype.hasOwnProperty.call(execResult, "result")
+        ? execResult.result
+        : "";
+    const normalizedResultText = normalizeSkillResultText(rawResultPath);
+    const isExistingResult = normalizedResultText.toUpperCase().startsWith("EXISTS:");
+    const resultPathText = isExistingResult
+      ? normalizedResultText.slice("EXISTS:".length).trim()
+      : normalizedResultText;
+    const createdPath = normalizeSkillResultPath(resultPathText);
+    if (isSkillNilLike(normalizedResultText) || isSkillNilLike(createdPath)) {
+      throw appError(
+        "CREATE_PAD_RESULT_EMPTY",
+        "Pad creation did not return a generated file path."
+      );
+    }
+    if (isExistingResult) {
+      sendLog(`[createpad] Pad file already exists: ${createdPath}`);
+      return { ...execResult, filePath: createdPath, alreadyExists: true };
+    }
+    if (!isExistingFile(createdPath)) {
+      if (expectedPadFilePath && isExistingFile(expectedPadFilePath)) {
+        sendLog(`[createpad] Pad file already exists: ${expectedPadFilePath}`);
+        return { ...execResult, filePath: expectedPadFilePath, alreadyExists: true };
+      }
+      throw appError(
+        "CREATE_PAD_FILE_MISSING",
+        "Pad file was not found after creation.",
+        `resolved=${createdPath}; normalized=${normalizedResultText}; raw=${String(rawResultPath)}`
+      );
+    }
+
+    sendLog(`[createpad] Pad saved: ${createdPath}`);
+    return { ...execResult, filePath: createdPath };
   }, "CREATE_PAD_FAILED")
 );
 

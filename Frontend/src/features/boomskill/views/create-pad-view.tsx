@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { Save, Eye } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -8,27 +8,14 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import type { FiniteNumberResolver } from "@/features/boomskill/types";
+import type { CreatePadPayload, FiniteNumberResolver } from "@/features/boomskill/types";
 
 interface CreatePadViewProps {
   busy: boolean;
   bridgeAvailable: boolean;
-  runCreatePad: (params: CreatePadParams) => Promise<void>;
+  runCreatePad: (params: CreatePadPayload) => Promise<void>;
   pickDirectory: () => Promise<string | null>;
   toFiniteNumber: FiniteNumberResolver;
-}
-
-interface CreatePadParams {
-  padType: "smd" | "hole" | "via";
-  padShape: "rectangle" | "circle" | "oblong";
-  holeShape?: "circle" | "rectangle" | "oval";
-  padName: string;
-  unit: "mil" | "mm";
-  width: number;
-  height: number;
-  holeDiameter1?: number;
-  holeDiameter2?: number;
-  soldermaskExpansion: number;
 }
 
 export function CreatePadView({
@@ -42,6 +29,7 @@ export function CreatePadView({
   const [padShape, setPadShape] = useState<"rectangle" | "circle" | "oblong">("rectangle");
   const [holeShape, setHoleShape] = useState<"circle" | "rectangle" | "oval">("circle");
   const [padName, setPadName] = useState("smd100_80");
+  const [isCustomPadName, setIsCustomPadName] = useState(false);
   const [unit, setUnit] = useState<"mil" | "mm">("mil");
   const [width, setWidth] = useState("100");
   const [height, setHeight] = useState("80");
@@ -52,19 +40,19 @@ export function CreatePadView({
 
   const isInteractionLocked = busy || !bridgeAvailable;
 
-  // Update pad name when parameters change
-  useEffect(() => {
+  const suggestedPadName = useMemo(() => {
     const w = toFiniteNumber(width, 100);
     const h = toFiniteNumber(height, 80);
     const prefix = padType === "smd" ? "smd" : padType === "via" ? "via" : "pad";
     const shapeSuffix = padShape === "circle" ? "cir" : padShape === "oblong" ? "obl" : "";
 
     if (padShape === "circle") {
-      setPadName(`${prefix}${shapeSuffix}${Math.round(w)}`);
-    } else {
-      setPadName(`${prefix}${shapeSuffix}${Math.round(w)}_${Math.round(h)}`);
+      return `${prefix}${shapeSuffix}${Math.round(w)}`;
     }
+    return `${prefix}${shapeSuffix}${Math.round(w)}_${Math.round(h)}`;
   }, [padType, padShape, width, height, toFiniteNumber]);
+
+  const resolvedPadName = isCustomPadName ? padName : suggestedPadName;
 
   const handleUnitChange = useCallback((newUnit: "mil" | "mm") => {
     const oldUnit = unit;
@@ -95,7 +83,8 @@ export function CreatePadView({
   }, []);
 
   const handleSave = useCallback(async () => {
-    if (!padName.trim()) {
+    const trimmedPadName = resolvedPadName.trim();
+    if (!trimmedPadName) {
       setError("Please enter a pad name");
       return;
     }
@@ -126,7 +115,8 @@ export function CreatePadView({
       padType,
       padShape,
       holeShape: padType !== "smd" ? holeShape : undefined,
-      padName: padName.trim(),
+      padName: trimmedPadName,
+      outputDir,
       unit,
       width: w,
       height: h,
@@ -135,7 +125,7 @@ export function CreatePadView({
       soldermaskExpansion: soldermask
     });
   }, [
-    padName,
+    resolvedPadName,
     padType,
     padShape,
     holeShape,
@@ -253,14 +243,18 @@ export function CreatePadView({
           )}
 
           <div className="space-y-2">
-            <Label htmlFor="pad-name">Pad Name</Label>
-            <Input
-              id="pad-name"
-              value={padName}
-              onChange={(e) => setPadName(e.target.value)}
-              disabled={isInteractionLocked}
-            />
-          </div>
+              <Label htmlFor="pad-name">Pad Name</Label>
+              <Input
+                id="pad-name"
+                value={resolvedPadName}
+                onChange={(e) => {
+                  const nextValue = e.target.value;
+                  setPadName(nextValue);
+                  setIsCustomPadName(Boolean(nextValue.trim()) && nextValue !== suggestedPadName);
+                }}
+                disabled={isInteractionLocked}
+              />
+            </div>
 
           <div className="space-y-2">
             <Label htmlFor="unit">Unit</Label>

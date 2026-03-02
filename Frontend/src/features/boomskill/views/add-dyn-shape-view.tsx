@@ -7,25 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Checkbox } from "@/components/ui/checkbox";
-import type { FiniteNumberResolver } from "@/features/boomskill/types";
+import type { AddDynShapePayload, FiniteNumberResolver } from "@/features/boomskill/types";
 
 interface AddDynShapeViewProps {
   busy: boolean;
   bridgeAvailable: boolean;
-  runAddDynShape: (params: DynShapeParams) => Promise<void>;
+  runAddDynShape: (params: AddDynShapePayload) => Promise<void>;
   toFiniteNumber: FiniteNumberResolver;
-}
-
-interface DynShapeParams {
-  netName: string;
-  layer: string;
-  shapeType: string;
-  voidSpacingMils: number;
-  thermalReliefWidth: number;
-  thermalReliefGap: number;
-  fillType: string;
-  priority: number;
 }
 
 export function AddDynShapeView({

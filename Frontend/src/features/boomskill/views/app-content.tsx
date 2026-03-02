@@ -14,10 +14,14 @@ import {
 import { cn } from "@/lib/utils";
 import { SKILL_TOOL_ITEMS } from "@/features/boomskill/constants";
 import type {
+  AddDynShapePayload,
   AppFormState,
   AppView,
+  AutoViaPayload,
+  CreatePadPayload,
   FiniteNumberResolver,
   LogEntry,
+  PackageInfo,
   SetFormState,
   SetSilkState,
   SetStringState,
@@ -50,12 +54,12 @@ interface AppContentProps {
   bmpPreviewError: string;
   setBmpPreviewError: SetStringState;
   runPlaceSilk: () => Promise<void>;
-  runAutoVia: (params: any) => Promise<void>;
-  runAddDynShape: (params: any) => Promise<void>;
-  runCreatePad: (params: any) => Promise<void>;
+  runAutoVia: (params: AutoViaPayload) => Promise<void>;
+  runAddDynShape: (params: AddDynShapePayload) => Promise<void>;
+  runCreatePad: (params: CreatePadPayload) => Promise<void>;
   getSymbolList: () => Promise<string[]>;
   exportSymbols: (symbols: string[], outputDir: string) => Promise<void>;
-  getInstalledPackages: () => Promise<any[]>;
+  getInstalledPackages: () => Promise<PackageInfo[]>;
   installPackage: (packageId: string) => Promise<void>;
   uninstallPackage: (packageId: string) => Promise<void>;
   updatePackage: (packageId: string) => Promise<void>;
