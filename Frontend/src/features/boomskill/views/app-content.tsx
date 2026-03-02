@@ -39,6 +39,8 @@ import { CreatePadView } from "@/features/boomskill/views/create-pad-view";
 import { PackageManagerView } from "@/features/boomskill/views/package-manager-view";
 import { CaptureBomView } from "@/features/boomskill/views/capture-bom-view";
 
+import { ProgressiveBlur } from "@/components/ui/progressive-blur"
+
 interface AppContentProps {
   currentView: AppView;
   selectedToolId: string;
@@ -266,6 +268,7 @@ export function AppContent({
 
   return (
     <div className="relative h-full">
+      <ProgressiveBlur height="16px" position="top" />
       {/* 首页始终挂载，自然保留滚动位置 */}
       <div className={cn("absolute inset-0", !shouldRenderHome && "pointer-events-none")}>
         <ScrollArea className="h-full">
@@ -313,6 +316,7 @@ export function AppContent({
           </motion.div>
         )}
       </AnimatePresence>
+      <ProgressiveBlur height="16px" position="bottom" />
     </div>
   );
 }
