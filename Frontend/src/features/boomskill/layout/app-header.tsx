@@ -4,6 +4,8 @@ import type { CSSProperties } from "react";
 import type { AppView, ThemeMode } from "@/features/boomskill/types";
 import { Button } from "@/components/ui/button";
 
+import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler"
+
 const DRAG_STYLE = { WebkitAppRegion: "drag" } as CSSProperties;
 const NO_DRAG_STYLE = { WebkitAppRegion: "no-drag" } as CSSProperties;
 
@@ -46,9 +48,13 @@ export function AppHeader({
           <p className="select-none text-sm font-semibold">{appTitle}</p>
         </div>
         <div className="flex items-center gap-2" style={controlsStyle}>
-          <Button type="button" variant="outline" size="icon" onClick={toggleTheme} title="Toggle theme">
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+
+          <Button asChild type="button" variant="outline" size="icon" title="Toggle theme">
+            <AnimatedThemeToggler />
+            {/* <Button type="button" variant="outline" size="icon" onClick={toggleTheme} title="Toggle theme"> */}
+            {/* {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />} */}
           </Button>
+
           <Button
             type="button"
             variant="outline"

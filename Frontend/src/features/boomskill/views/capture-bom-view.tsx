@@ -10,11 +10,10 @@ import { Input } from "@/components/ui/input";
 
 interface CaptureBomViewProps {
   busy: boolean;
-  bridgeAvailable: boolean;
   pickDirectory: () => Promise<string | null>;
 }
 
-export function CaptureBomView({ busy, bridgeAvailable, pickDirectory }: CaptureBomViewProps) {
+export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
   const [statusText, setStatusText] = useState("Not checked");
   const [captureRunning, setCaptureRunning] = useState(false);
   const [bridgeReady, setBridgeReady] = useState(false);
@@ -27,7 +26,8 @@ export function CaptureBomView({ busy, bridgeAvailable, pickDirectory }: Capture
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const isInteractionLocked = busy || !bridgeAvailable;
+  // Capture BOM uses its own bridge status (bridgeReady), not the Allegro bridgeAvailable flag.
+  const isInteractionLocked = busy;
 
   const normalizedItems = useMemo(() => {
     if (!bomData || !Array.isArray(bomData.items)) {
@@ -37,9 +37,6 @@ export function CaptureBomView({ busy, bridgeAvailable, pickDirectory }: Capture
   }, [bomData]);
 
   const refreshStatus = useCallback(async () => {
-    if (!bridgeAvailable) {
-      return;
-    }
     setLoadingStatus(true);
     setError("");
     try {
@@ -56,7 +53,7 @@ export function CaptureBomView({ busy, bridgeAvailable, pickDirectory }: Capture
     } finally {
       setLoadingStatus(false);
     }
-  }, [bridgeAvailable]);
+  }, []);
 
   useEffect(() => {
     void refreshStatus();
@@ -243,7 +240,6 @@ export function CaptureBomView({ busy, bridgeAvailable, pickDirectory }: Capture
                   <th className="px-3 py-2">RefDes</th>
                   <th className="px-3 py-2">Value</th>
                   <th className="px-3 py-2">Footprint</th>
-                  <th className="px-3 py-2">Part</th>
                   <th className="px-3 py-2">Page</th>
                 </tr>
               </thead>
@@ -254,13 +250,12 @@ export function CaptureBomView({ busy, bridgeAvailable, pickDirectory }: Capture
                       <td className="px-3 py-2">{item.refdes || "-"}</td>
                       <td className="px-3 py-2">{item.value || "-"}</td>
                       <td className="px-3 py-2">{item.footprint || "-"}</td>
-                      <td className="px-3 py-2">{item.partName || "-"}</td>
                       <td className="px-3 py-2">{item.schematicPage || "-"}</td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td className="px-3 py-6 text-muted-foreground" colSpan={5}>
+                    <td className="px-3 py-6 text-muted-foreground" colSpan={4}>
                       No BOM items loaded yet.
                     </td>
                   </tr>

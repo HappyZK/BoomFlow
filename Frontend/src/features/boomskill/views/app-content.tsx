@@ -237,7 +237,6 @@ export function AppContent({
       return (
         <CaptureBomView
           busy={busy}
-          bridgeAvailable={bridgeAvailable}
           pickDirectory={pickDirectory}
         />
       );
@@ -268,7 +267,6 @@ export function AppContent({
 
   return (
     <div className="relative h-full">
-      <ProgressiveBlur height="16px" position="top" />
       {/* 首页始终挂载，自然保留滚动位置 */}
       <div className={cn("absolute inset-0", !shouldRenderHome && "pointer-events-none")}>
         <ScrollArea className="h-full">
@@ -277,7 +275,7 @@ export function AppContent({
           </div>
         </ScrollArea>
       </div>
-
+      <ProgressiveBlur height="16px" position="top" />
       {/* 非首页视图，独立滚动容器 + 过渡动画 */}
       <AnimatePresence initial={false}>
         {!shouldRenderHome && (

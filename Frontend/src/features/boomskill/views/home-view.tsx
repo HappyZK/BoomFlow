@@ -217,7 +217,7 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
 
                       <Card className="p-0 ring-0">
                         <MagicCard
-                          gradientColor={resolvedTheme === "dark" ? "#262626" : "#d9d9d979"}
+                          gradientColor={resolvedTheme === "dark" ? "#262626" : "#aaaaaa55"}
                           className="p-px"
                         >
                           <CardHeader className="p-4">

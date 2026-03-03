@@ -1031,7 +1031,7 @@ function readTextFileSafe(targetPath) {
 function parseBridgeModeFromReadyText(readyText) {
   const normalized = String(readyText || "").trim().toLowerCase();
   if (!normalized) {
-    return { isReadyPayload: true, mode: "unknown" };
+    return { isReadyPayload: false, mode: "unknown" };
   }
   const tokens = normalized.split(/\s+/).filter(Boolean);
   if (!tokens.length || tokens[0] !== "ready") {
@@ -1582,6 +1582,7 @@ async function runViaCaptureBridge(commandObj, { timeoutMs = 45000 } = {}) {
             });
           }
         } catch (error) {
+          sendLog(`[capture-bridge] Parse error for request ${requestId}: ${error.message}, line length=${line.length}, first 200 chars: ${line.slice(0, 200)}`);
           cleanup();
           reject(
             appError(

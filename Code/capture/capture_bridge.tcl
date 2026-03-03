@@ -8,14 +8,26 @@ namespace eval ::BoomSkillCapture {
     variable bridgePort 12346
     variable bridgeServer ""
     variable started 0
+    variable verbose 0
+    variable partPropsCache [dict create]
 }
 
 proc ::BoomSkillCapture::log {message} {
     puts "BoomSkill Capture Bridge: $message"
 }
 
+proc ::BoomSkillCapture::debugLog {message} {
+    variable verbose
+    if {!$verbose} {
+        return
+    }
+    ::BoomSkillCapture::log $message
+}
+
 proc ::BoomSkillCapture::jsonEscape {value} {
     set text [string map [list "\\" "\\\\" "\"" "\\\"" "\n" "\\n" "\r" "\\r" "\t" "\\t"] $value]
+    # Remove any remaining control characters (U+0000 - U+001F) that could break JSON
+    regsub -all {[\x00-\x08\x0b\x0c\x0e-\x1f]} $text "" text
     return $text
 }
 
@@ -109,13 +121,52 @@ proc ::BoomSkillCapture::isDboHandleText {text} {
     if {$value eq ""} {
         return 0
     }
-    if {[regexp -nocase {^_?[0-9a-f]+_p_Dbo[A-Za-z0-9_]+$} $value]} {
+    # Match SWIG-style handles: hex_p_DboClassName or _hex_p_ClassName
+    if {[regexp -nocase {^_?[0-9a-f]{6,}_p_Dbo[A-Za-z0-9_]+$} $value]} {
         return 1
     }
-    if {[regexp -nocase {^_?[0-9a-f]+_p_[A-Za-z0-9_]+$} $value]} {
+    if {[regexp -nocase {^_?[0-9a-f]{8,}_p_[A-Za-z][A-Za-z0-9_]+$} $value]} {
         return 1
     }
     return 0
+}
+
+proc ::BoomSkillCapture::getDboClassName {obj} {
+    set value [string trim "$obj"]
+    if {$value eq ""} {
+        return ""
+    }
+    if {[regexp -nocase {^_?[0-9a-f]{6,}_p_(Dbo[A-Za-z0-9_]+)$} $value _ className]} {
+        return $className
+    }
+    return ""
+}
+
+proc ::BoomSkillCapture::isDefinitionObjectClass {className} {
+    if {$className in {DboPart DboLibPart DboPackage DboDevice DboSymbol DboCachePart}} {
+        return 1
+    }
+    return 0
+}
+
+proc ::BoomSkillCapture::isLibraryContainerClass {className} {
+    if {$className in {DboLib DboCache DboPackage DboDevice DboSymbol}} {
+        return 1
+    }
+    return 0
+}
+
+proc ::BoomSkillCapture::isLikelyBomObjectClass {className} {
+    if {$className eq ""} {
+        return 1
+    }
+    if {[regexp -nocase {^Dbo(Net|Wire|Port|Pin|TitleBlock|OffPage|Graphic|Arc|Bezier|Box|CommentText|Ellipse|Fill|Line|Polygon|Polyline|BitMap|OleEmbed|Bus)} $className]} {
+        return 0
+    }
+    if {[regexp -nocase {^Dbo(Design|Schematic|Page|View|Sheet|Lib)$} $className]} {
+        return 0
+    }
+    return 1
 }
 
 proc ::BoomSkillCapture::sanitizeTextValue {text} {
@@ -155,6 +206,48 @@ proc ::BoomSkillCapture::invokeMethodWithOptionalStatus {obj method status} {
         }
     }
     return [list 1 ""]
+}
+
+proc ::BoomSkillCapture::getOccurrencesFromObject {obj status} {
+    set occObjs {}
+    set occCount 0
+
+    foreach countMethod {GetOccurrencesCount} {
+        lassign [::BoomSkillCapture::invokeMethod $obj $countMethod [list]] rc countVal
+        if {$rc == 0} {
+            if {[catch {set maybeCount [expr {int($countVal)}]}] == 0 && $maybeCount > 0} {
+                set occCount $maybeCount
+                break
+            }
+        }
+
+        lassign [::BoomSkillCapture::invokeMethod $obj $countMethod [list $status]] rc countVal
+        if {$rc == 0} {
+            if {[catch {set maybeCount [expr {int($countVal)}]}] == 0 && $maybeCount > 0} {
+                set occCount $maybeCount
+                break
+            }
+        }
+    }
+
+    if {$occCount <= 0} {
+        return $occObjs
+    }
+
+    for {set i 0} {$i < $occCount} {incr i} {
+        set occObj ""
+        foreach args [list [list $i $status] [list $i]] {
+            lassign [::BoomSkillCapture::invokeMethod $obj GetOccurrencesAtPos $args] rc candidate
+            if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                set occObj $candidate
+                break
+            }
+        }
+        if {![::BoomSkillCapture::isNullLike $occObj]} {
+            ::BoomSkillCapture::appendUniqueObject occObjs $occObj
+        }
+    }
+    return $occObjs
 }
 
 proc ::BoomSkillCapture::tryGetTextByMethod {obj method} {
@@ -217,31 +310,61 @@ proc ::BoomSkillCapture::tryGetPropertyValue {partObj propNames} {
     set status [::BoomSkillCapture::newDboState]
     foreach propName $propNames {
         set nameCString [::BoomSkillCapture::makeCString $propName]
-        foreach method {GetEffectivePropStringValue GetPropStringValue GetProperty} {
+
+        # Phase 1: Try string-value methods (return string directly)
+        foreach method {GetEffectivePropStringValue GetPropStringValue} {
+            # (name, outValue)
             set valueCString [::BoomSkillCapture::makeCString ""]
-            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $valueCString]] rc _
+            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $valueCString]] rc retVal
             if {$rc == 0} {
                 set propValue [::BoomSkillCapture::cstringToString $valueCString]
+                if {$propValue eq ""} {
+                    set propValue [::BoomSkillCapture::cstringToString $retVal]
+                }
                 if {$propValue ne ""} {
                     return $propValue
                 }
             }
 
+            # (name, outValue, status)
             set valueCString [::BoomSkillCapture::makeCString ""]
-            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $valueCString $status]] rc _
+            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $valueCString $status]] rc retVal
             if {$rc == 0} {
                 set propValue [::BoomSkillCapture::cstringToString $valueCString]
+                if {$propValue eq ""} {
+                    set propValue [::BoomSkillCapture::cstringToString $retVal]
+                }
                 if {$propValue ne ""} {
                     return $propValue
                 }
             }
 
+            # (name, status, outValue)
             set valueCString [::BoomSkillCapture::makeCString ""]
-            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $status $valueCString]] rc _
+            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $status $valueCString]] rc retVal
             if {$rc == 0} {
                 set propValue [::BoomSkillCapture::cstringToString $valueCString]
+                if {$propValue eq ""} {
+                    set propValue [::BoomSkillCapture::cstringToString $retVal]
+                }
                 if {$propValue ne ""} {
                     return $propValue
+                }
+            }
+        }
+
+        # Phase 2: Try GetProperty which returns a property OBJECT, then read value from it
+        foreach getMethod {GetProperty FindProperty} {
+            foreach getArgs [list [list $nameCString $status] [list $nameCString]] {
+                lassign [::BoomSkillCapture::invokeMethod $partObj $getMethod $getArgs] rc propObj
+                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $propObj]} {
+                    # propObj is a DboProperty/DboEffectiveProp — extract its string value
+                    foreach valueMethod {GetStringValue GetEffectiveStringValue GetValue GetDisplayValue} {
+                        set propValue [::BoomSkillCapture::tryGetTextByMethod $propObj $valueMethod]
+                        if {$propValue ne ""} {
+                            return $propValue
+                        }
+                    }
                 }
             }
         }
@@ -257,7 +380,11 @@ proc ::BoomSkillCapture::normalizeRefdesToken {value} {
     if {[regexp -nocase {\.normal$} $text]} {
         return ""
     }
-    if {[regexp -nocase {([A-Za-z]{1,4}[0-9]{1,4}[A-Za-z]?)\b} $text _ token]} {
+    # Keep unannotated prefixes like U?, IC?, R?, VR? — show them as-is
+    if {[regexp -nocase {^[A-Za-z_]+\?$} $text]} {
+        return $text
+    }
+    if {[regexp -nocase {([A-Za-z_]{1,10}[0-9]{1,6}[A-Za-z]?)\b} $text _ token]} {
         return $token
     }
     return $text
@@ -271,28 +398,80 @@ proc ::BoomSkillCapture::looksLikeFullRefdes {value} {
     if {[regexp -nocase {\.normal$} $text]} {
         return 0
     }
-    return [expr {[regexp -nocase {^[A-Za-z]{1,4}[0-9]{1,4}[A-Za-z]?$} $text] ? 1 : 0}]
+    # Unannotated prefixes (U?, IC?) are valid but not "full"
+    if {[regexp -nocase {^[A-Za-z_]+\?$} $text]} {
+        return 0
+    }
+    return [expr {[regexp -nocase {^[A-Za-z_]{1,10}[0-9]{1,6}[A-Za-z]?$} $text] ? 1 : 0}]
 }
 
-proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
-    set refdes [::BoomSkillCapture::tryGetPropertyValue $partObj {
+proc ::BoomSkillCapture::isClearlyInvalidRefdes {value} {
+    set text [string trim "$value"]
+    if {$text eq ""} {
+        return 1
+    }
+    if {[regexp -nocase {\.normal$} $text]} {
+        return 1
+    }
+    # File paths (dsn/opj/olb/lib) are never valid refdes.
+    if {[regexp {[/\\]} $text]} {
+        return 1
+    }
+    if {[regexp -nocase {\.(dsn|opj|olb|lib)$} $text]} {
+        return 1
+    }
+    if {[string length $text] > 32} {
+        return 1
+    }
+    if {[regexp {\s} $text]} {
+        return 1
+    }
+    return 0
+}
+
+proc ::BoomSkillCapture::isWeakRefdes {value} {
+    set text [string trim "$value"]
+    if {$text eq ""} {
+        return 1
+    }
+    if {[::BoomSkillCapture::isClearlyInvalidRefdes $text]} {
+        return 1
+    }
+    if {[regexp -nocase {^[A-Za-z_]+\?$} $text]} {
+        return 1
+    }
+    return 0
+}
+
+proc ::BoomSkillCapture::resolveRefdesOnObject {obj} {
+    set refdes [::BoomSkillCapture::tryGetPropertyValue $obj {
+        "Part Reference"
         "Reference Designator"
         "Ref Des"
         REFDES
         RefDes
         Refdes
-        "Part Reference"
+        "Instance Reference"
+        "Occurrence Reference"
+        "Placed Reference"
+        "Component Reference"
         Designator
         "Instance Name"
         Name
         Reference
     }]
     set refdes [::BoomSkillCapture::normalizeRefdesToken $refdes]
+    if {[::BoomSkillCapture::isClearlyInvalidRefdes $refdes]} {
+        set refdes ""
+    }
 
     set methodRefdes ""
     foreach method {GetRefDes GetRefdes GetReferenceDesignator GetReference GetInstanceName GetName GetDisplayName} {
-        set candidate [::BoomSkillCapture::normalizeRefdesToken [::BoomSkillCapture::tryGetTextByMethod $partObj $method]]
+        set candidate [::BoomSkillCapture::normalizeRefdesToken [::BoomSkillCapture::tryGetTextByMethod $obj $method]]
         if {$candidate eq ""} {
+            continue
+        }
+        if {[::BoomSkillCapture::isClearlyInvalidRefdes $candidate]} {
             continue
         }
         if {[::BoomSkillCapture::looksLikeFullRefdes $candidate]} {
@@ -311,7 +490,10 @@ proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
         return $methodRefdes
     }
 
-    set objectName [::BoomSkillCapture::normalizeRefdesToken [::BoomSkillCapture::tryGetObjectName $partObj]]
+    set objectName [::BoomSkillCapture::normalizeRefdesToken [::BoomSkillCapture::tryGetObjectName $obj]]
+    if {[::BoomSkillCapture::isClearlyInvalidRefdes $objectName]} {
+        set objectName ""
+    }
     if {[::BoomSkillCapture::looksLikeFullRefdes $objectName]} {
         return $objectName
     }
@@ -325,7 +507,70 @@ proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
     return $objectName
 }
 
-proc ::BoomSkillCapture::collectIteratorItems {parentObj status createMethodCandidates nextMethodCandidates} {
+proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
+    set bestRefdes [::BoomSkillCapture::resolveRefdesOnObject $partObj]
+    if {[::BoomSkillCapture::looksLikeFullRefdes $bestRefdes]} {
+        return $bestRefdes
+    }
+
+    set frontier [list $partObj]
+    set seenObjIds [dict create]
+    for {set depth 0} {$depth < 8 && [llength $frontier] > 0} {incr depth} {
+        set nextFrontier {}
+        foreach currentObj $frontier {
+            if {[::BoomSkillCapture::isNullLike $currentObj]} {
+                continue
+            }
+            set objId [string trim "$currentObj"]
+            if {$objId eq "" || [dict exists $seenObjIds $objId]} {
+                continue
+            }
+            dict set seenObjIds $objId 1
+
+            set candidateRefdes [::BoomSkillCapture::resolveRefdesOnObject $currentObj]
+            if {[::BoomSkillCapture::looksLikeFullRefdes $candidateRefdes]} {
+                return $candidateRefdes
+            }
+            if {$bestRefdes eq "" && $candidateRefdes ne ""} {
+                set bestRefdes $candidateRefdes
+            } elseif {[::BoomSkillCapture::isWeakRefdes $bestRefdes] && ![::BoomSkillCapture::isWeakRefdes $candidateRefdes]} {
+                set bestRefdes $candidateRefdes
+            }
+
+            foreach method {
+                GetOccurrence
+                GetOwnerOccurrence
+                GetRootOccurrence
+                GetInstOccurrence
+                GetPartInst
+                GetCompInst
+                GetPlacedInst
+                GetInst
+                GetInstance
+                GetPart
+                GetOwner
+                GetParent
+                GetContainer
+                GetObject
+            } {
+                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $currentObj $method [::BoomSkillCapture::newDboState]] rc candidate
+                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                    lappend nextFrontier $candidate
+                }
+            }
+
+            set occObjs [::BoomSkillCapture::getOccurrencesFromObject $currentObj [::BoomSkillCapture::newDboState]]
+            foreach occObj $occObjs {
+                lappend nextFrontier $occObj
+            }
+        }
+        set frontier $nextFrontier
+    }
+
+    return $bestRefdes
+}
+
+proc ::BoomSkillCapture::collectIteratorItems {parentObj status createMethodCandidates nextMethodCandidates {debugLabel ""}} {
     set hasIterator 0
     foreach createMethod $createMethodCandidates {
         foreach createArgs [list [list $status] [list]] {
@@ -336,15 +581,17 @@ proc ::BoomSkillCapture::collectIteratorItems {parentObj status createMethodCand
             set hasIterator 1
 
             set items {}
+            set usedNextMethod ""
             while {1} {
                 set hasNext 0
                 set nextObj ""
                 foreach nextMethod $nextMethodCandidates {
                     foreach nextArgs [list [list $status] [list]] {
                         lassign [::BoomSkillCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
-                        if {$nextRc == 0} {
+                        if {$nextRc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
                             set hasNext 1
                             set nextObj $candidate
+                            set usedNextMethod $nextMethod
                             break
                         }
                     }
@@ -357,15 +604,69 @@ proc ::BoomSkillCapture::collectIteratorItems {parentObj status createMethodCand
                 lappend items $nextObj
             }
 
+            if {$debugLabel ne ""} {
+                ::BoomSkillCapture::debugLog "collectIterator($debugLabel): $createMethod -> [llength $items] items (next=$usedNextMethod)"
+            }
+
             if {[llength $items] > 0} {
                 return $items
             }
         }
     }
-    if {$hasIterator} {
-        return {}
+    if {$debugLabel ne "" && !$hasIterator} {
+        ::BoomSkillCapture::debugLog "collectIterator($debugLabel): no working iterator found"
     }
     return {}
+}
+
+proc ::BoomSkillCapture::collectIteratorItemsAll {parentObj status createMethodCandidates nextMethodCandidates {debugLabel ""}} {
+    set hasIterator 0
+    set allItems {}
+    foreach createMethod $createMethodCandidates {
+        foreach createArgs [list [list $status] [list]] {
+            lassign [::BoomSkillCapture::invokeMethod $parentObj $createMethod $createArgs] createRc iterObj
+            if {$createRc != 0 || [::BoomSkillCapture::isNullLike $iterObj]} {
+                continue
+            }
+            set hasIterator 1
+
+            set items {}
+            set usedNextMethod ""
+            while {1} {
+                set hasNext 0
+                set nextObj ""
+                foreach nextMethod $nextMethodCandidates {
+                    foreach nextArgs [list [list $status] [list]] {
+                        lassign [::BoomSkillCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
+                        if {$nextRc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                            set hasNext 1
+                            set nextObj $candidate
+                            set usedNextMethod $nextMethod
+                            break
+                        }
+                    }
+                    if {$hasNext} { break }
+                }
+
+                if {!$hasNext || [::BoomSkillCapture::isNullLike $nextObj]} {
+                    break
+                }
+                lappend items $nextObj
+            }
+
+            if {$debugLabel ne ""} {
+                ::BoomSkillCapture::debugLog "collectIterator($debugLabel): $createMethod -> [llength $items] items (next=$usedNextMethod)"
+            }
+
+            foreach obj $items {
+                ::BoomSkillCapture::appendUniqueObject allItems $obj
+            }
+        }
+    }
+    if {$debugLabel ne "" && !$hasIterator} {
+        ::BoomSkillCapture::debugLog "collectIterator($debugLabel): no working iterator found"
+    }
+    return $allItems
 }
 
 proc ::BoomSkillCapture::getActiveDesignObject {sessionObj status} {
@@ -392,6 +693,67 @@ proc ::BoomSkillCapture::appendUniqueObject {varName obj} {
     }
 }
 
+proc ::BoomSkillCapture::summarizeObjectClasses {objList {maxClasses 8}} {
+    set counts [dict create]
+    foreach obj $objList {
+        set className [::BoomSkillCapture::getDboClassName $obj]
+        if {$className eq ""} {
+            set className "UnknownClass"
+        }
+        if {[dict exists $counts $className]} {
+            dict set counts $className [expr {[dict get $counts $className] + 1}]
+        } else {
+            dict set counts $className 1
+        }
+    }
+
+    set ranked {}
+    dict for {className classCount} $counts {
+        lappend ranked [list $classCount $className]
+    }
+    set ranked [lsort -decreasing -integer -index 0 $ranked]
+
+    set parts {}
+    set shown 0
+    foreach row $ranked {
+        lassign $row classCount className
+        lappend parts "$className=$classCount"
+        incr shown
+        if {$shown >= $maxClasses} {
+            break
+        }
+    }
+    return [join $parts ","]
+}
+
+proc ::BoomSkillCapture::normalizeBomCandidateObject {obj status} {
+    if {[::BoomSkillCapture::isNullLike $obj]} {
+        return ""
+    }
+
+    set objClass [::BoomSkillCapture::getDboClassName $obj]
+    if {$objClass ni {DboInstOccurrence DboOccurrence}} {
+        return $obj
+    }
+
+    foreach method {GetPartInst GetCompInst GetPlacedInst GetInstance GetInst GetObject GetParent} {
+        lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $obj $method $status] rc candidate
+        if {$rc != 0 || [::BoomSkillCapture::isNullLike $candidate]} {
+            continue
+        }
+        set candidateClass [::BoomSkillCapture::getDboClassName $candidate]
+        if {[::BoomSkillCapture::isDefinitionObjectClass $candidateClass]} {
+            continue
+        }
+        if {![::BoomSkillCapture::isLikelyBomObjectClass $candidateClass]} {
+            continue
+        }
+        return $candidate
+    }
+
+    return $obj
+}
+
 proc ::BoomSkillCapture::appendPartsWithPage {listVarName pageMapVarName partObjs pageName} {
     upvar 1 $listVarName partList
     upvar 1 $pageMapVarName partPageMap
@@ -399,11 +761,15 @@ proc ::BoomSkillCapture::appendPartsWithPage {listVarName pageMapVarName partObj
         if {[::BoomSkillCapture::isNullLike $partObj]} {
             continue
         }
+        set objClass [::BoomSkillCapture::getDboClassName $partObj]
+        if {[::BoomSkillCapture::isDefinitionObjectClass $objClass]} {
+            continue
+        }
         set key [string trim "$partObj"]
         if {$key eq ""} {
             continue
         }
-        if {[lsearch -exact $partList $key] >= 0} {
+        if {[dict exists $partPageMap $key]} {
             continue
         }
         lappend partList $key
@@ -411,13 +777,182 @@ proc ::BoomSkillCapture::appendPartsWithPage {listVarName pageMapVarName partObj
     }
 }
 
-proc ::BoomSkillCapture::getPartObjectsFromContainer {containerObj status} {
-    return [::BoomSkillCapture::collectIteratorItems \
-        $containerObj \
-        $status \
-        {NewPartInstsIter NewPartInstIter NewPartInstancesIter NewPlacedInstsIter NewPlacedInstIter NewPlacedInstancesIter NewPartsIter NewObjectsIter NewObjInstsIter NewInstancesIter} \
-        {NextPartInst NextPartInstance NextPlacedInst NextPart NextObject NextObjInst NextInstance Next} \
-    ]
+proc ::BoomSkillCapture::expandPartContainerCandidates {containerObj status} {
+    set candidateObjs {}
+    set frontier [list $containerObj]
+    set seenObjIds [dict create]
+
+    for {set depth 0} {$depth < 3 && [llength $frontier] > 0} {incr depth} {
+        set nextFrontier {}
+        foreach currentObj $frontier {
+            if {[::BoomSkillCapture::isNullLike $currentObj]} {
+                continue
+            }
+            set objId [string trim "$currentObj"]
+            if {$objId eq "" || [dict exists $seenObjIds $objId]} {
+                continue
+            }
+            dict set seenObjIds $objId 1
+            ::BoomSkillCapture::appendUniqueObject candidateObjs $currentObj
+
+            foreach method {
+                GetSchematic
+                GetRootSchematic
+                GetPage
+                GetContainingPage
+                GetSheet
+                GetContainingSheet
+                GetView
+                GetCurrentView
+                GetOwner
+                GetContainer
+                GetParent
+                GetObject
+            } {
+                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $currentObj $method $status] rc candidate
+                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                    lappend nextFrontier $candidate
+                }
+            }
+        }
+        set frontier $nextFrontier
+    }
+
+    return $candidateObjs
+}
+
+proc ::BoomSkillCapture::getPartObjectsFromContainer {containerObj status {debugLabel ""}} {
+    set containers [::BoomSkillCapture::expandPartContainerCandidates $containerObj $status]
+    set rawPartObjs {}
+    set candidateIndex 0
+    foreach candidateObj $containers {
+        set label $debugLabel
+        set containerClass [::BoomSkillCapture::getDboClassName $candidateObj]
+        if {$debugLabel ne ""} {
+            set className $containerClass
+            if {$className eq ""} {
+                set className "UnknownClass"
+            }
+            set label "$debugLabel#container$candidateIndex:$className"
+        }
+
+        set partObjs [::BoomSkillCapture::collectIteratorItemsAll \
+            $candidateObj \
+            $status \
+            {NewCompInstsIter NewCompInstIter NewComponentInstsIter NewPartInstsIter NewPartInstIter NewPartInstancesIter NewPlacedInstsIter NewPlacedInstIter NewPlacedInstancesIter NewOccInstsIter NewOccInstIter NewInstOccurrencesIter NewInstOccurrenceIter NewOccurrencesIter NewOccurrenceIter NewObjectsIter NewObjInstsIter NewInstancesIter NewPartsIter} \
+            {NextCompInst NextComponentInst NextPartInst NextPartInstance NextPlacedInst NextOccInst NextInstOccurrence NextOccurrence NextObject NextObjInst NextInstance NextPart Next} \
+            $label \
+        ]
+        foreach partObj $partObjs {
+            ::BoomSkillCapture::appendUniqueObject rawPartObjs $partObj
+        }
+        incr candidateIndex
+    }
+
+    if {[llength $rawPartObjs] == 0} {
+        return {}
+    }
+
+    if {$debugLabel ne ""} {
+        ::BoomSkillCapture::debugLog "collectParts($debugLabel): raw=[llength $rawPartObjs] classes=[::BoomSkillCapture::summarizeObjectClasses $rawPartObjs]"
+    }
+
+    set expandedPartObjs [::BoomSkillCapture::expandDefinitionPartsToInstances $rawPartObjs $status "${debugLabel}-expand-all"]
+    if {[llength $expandedPartObjs] == 0} {
+        return {}
+    }
+
+    if {$debugLabel ne ""} {
+        ::BoomSkillCapture::debugLog "collectParts($debugLabel): expanded=[llength $expandedPartObjs] classes=[::BoomSkillCapture::summarizeObjectClasses $expandedPartObjs]"
+    }
+
+    set filteredPartObjs {}
+    foreach obj $expandedPartObjs {
+        set objClass [::BoomSkillCapture::getDboClassName $obj]
+        if {[::BoomSkillCapture::isDefinitionObjectClass $objClass]} {
+            continue
+        }
+        if {![::BoomSkillCapture::isLikelyBomObjectClass $objClass]} {
+            continue
+        }
+        ::BoomSkillCapture::appendUniqueObject filteredPartObjs $obj
+    }
+
+    if {$debugLabel ne ""} {
+        ::BoomSkillCapture::debugLog "collectParts($debugLabel): filtered=[llength $filteredPartObjs] classes=[::BoomSkillCapture::summarizeObjectClasses $filteredPartObjs]"
+    }
+
+    if {[llength $filteredPartObjs] > 0} {
+        set normalizedPartObjs {}
+        foreach obj $filteredPartObjs {
+            set normalizedObj [::BoomSkillCapture::normalizeBomCandidateObject $obj $status]
+            if {[::BoomSkillCapture::isNullLike $normalizedObj]} {
+                continue
+            }
+            set normalizedClass [::BoomSkillCapture::getDboClassName $normalizedObj]
+            if {[::BoomSkillCapture::isDefinitionObjectClass $normalizedClass]} {
+                continue
+            }
+            if {![::BoomSkillCapture::isLikelyBomObjectClass $normalizedClass]} {
+                continue
+            }
+            ::BoomSkillCapture::appendUniqueObject normalizedPartObjs $normalizedObj
+        }
+        if {$debugLabel ne ""} {
+            ::BoomSkillCapture::debugLog "collectParts($debugLabel): normalized=[llength $normalizedPartObjs] classes=[::BoomSkillCapture::summarizeObjectClasses $normalizedPartObjs]"
+        }
+        if {[llength $normalizedPartObjs] > 0} {
+            return $normalizedPartObjs
+        }
+        return $filteredPartObjs
+    }
+    return {}
+}
+
+proc ::BoomSkillCapture::expandDefinitionPartsToInstances {partObjs status {debugLabel ""}} {
+    set expandedObjs {}
+    set idx 0
+    foreach partObj $partObjs {
+        if {[::BoomSkillCapture::isNullLike $partObj]} {
+            continue
+        }
+        set className [::BoomSkillCapture::getDboClassName $partObj]
+
+        # Definition objects tend to return template refdes (U?, R?, ...). Prefer instance/occurrence objects.
+        if {[::BoomSkillCapture::isDefinitionObjectClass $className]} {
+            set occObjs [::BoomSkillCapture::getOccurrencesFromObject $partObj $status]
+            if {[llength $occObjs] > 0} {
+                foreach occObj $occObjs {
+                    ::BoomSkillCapture::appendUniqueObject expandedObjs $occObj
+                }
+                incr idx
+                continue
+            }
+
+            set label ""
+            if {$debugLabel ne ""} {
+                set label "$debugLabel#$idx:$className"
+            }
+            set instObjs [::BoomSkillCapture::collectIteratorItems \
+                $partObj \
+                $status \
+                {NewCompInstsIter NewCompInstIter NewComponentInstsIter NewPartInstsIter NewPartInstIter NewPartInstancesIter NewPlacedInstsIter NewPlacedInstIter NewPlacedInstancesIter NewOccInstsIter NewOccInstIter NewInstOccurrencesIter NewInstOccurrenceIter NewOccurrencesIter NewOccurrenceIter NewInstancesIter} \
+                {NextCompInst NextComponentInst NextPartInst NextPartInstance NextPlacedInst NextOccInst NextInstOccurrence NextOccurrence NextInstance Next} \
+                $label \
+            ]
+            if {[llength $instObjs] > 0} {
+                foreach instObj $instObjs {
+                    ::BoomSkillCapture::appendUniqueObject expandedObjs $instObj
+                }
+                incr idx
+                continue
+            }
+        }
+
+        ::BoomSkillCapture::appendUniqueObject expandedObjs $partObj
+        incr idx
+    }
+    return $expandedObjs
 }
 
 proc ::BoomSkillCapture::isLikelyPageName {name} {
@@ -431,74 +966,383 @@ proc ::BoomSkillCapture::isLikelyPageName {name} {
     if {[regexp -nocase {\.dsn$} $text]} {
         return 0
     }
+    # Reject things that look like part numbers (IC names with mixed letters/digits)
+    if {[regexp -nocase {^[A-Z]{2,}[0-9]{3,}} $text]} {
+        return 0
+    }
+    # Reject SWIG handles
+    if {[::BoomSkillCapture::isDboHandleText $text]} {
+        return 0
+    }
     return 1
 }
 
+proc ::BoomSkillCapture::composeSchematicPageName {schematicName pageName} {
+    set schematic [string trim "$schematicName"]
+    set page [string trim "$pageName"]
+
+    if {$schematic eq "" || $schematic eq "Unknown Page"} {
+        return $page
+    }
+    if {$page eq "" || $page eq "Unknown Page"} {
+        return $schematic
+    }
+    if {[string equal -nocase $schematic $page]} {
+        return $schematic
+    }
+
+    # If page already starts with schematic prefix (SCHEMATIC1:xx / SCHEMATIC1/xx / SCHEMATIC1\xx),
+    # normalize it to SCHEMATIC1/xx.
+    set sLen [string length $schematic]
+    if {[string length $page] > $sLen && [string equal -nocase [string range $page 0 [expr {$sLen - 1}]] $schematic]} {
+        set sepChar [string index $page $sLen]
+        if {$sepChar in {":" "/" "\\"}} {
+            set suffix [string trim [string range $page [expr {$sLen + 1}] end]]
+            if {$suffix eq ""} {
+                return $schematic
+            }
+            return "$schematic/$suffix"
+        }
+    }
+
+    return "$schematic/$page"
+}
+
 proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
-    set pageName [::BoomSkillCapture::tryGetPropertyValue $partObj {
+    set schematicName ""
+    if {$fallbackPageName ne "" && $fallbackPageName ne "Unknown Page"} {
+        set schematicName [string trim "$fallbackPageName"]
+    }
+
+    # Try reading explicit page fields from part properties.
+    set explicitPageName [::BoomSkillCapture::tryGetPropertyValue $partObj {
         "Page Name"
         PageName
         "Schematic Page"
+        "Schematic Name"
         "Sheet Name"
         Sheet
         Page
+        "Page Path"
+        "Sheet Path"
     }]
-    if {$pageName ne ""} {
-        return $pageName
+    if {$explicitPageName ne "" && [::BoomSkillCapture::isLikelyPageName $explicitPageName]} {
+        return [::BoomSkillCapture::composeSchematicPageName $schematicName $explicitPageName]
     }
 
-    set partName [::BoomSkillCapture::tryGetObjectName $partObj]
-    set currentObj $partObj
-    set seenObjIds {}
-    for {set depth 0} {$depth < 8} {incr depth} {
-        if {[::BoomSkillCapture::isNullLike $currentObj]} {
-            break
+    # Fallback: scan all discovered properties for anything page/sheet-like.
+    set allProps [::BoomSkillCapture::getAllPartPropertiesCached $partObj]
+    if {[dict size $allProps] > 0} {
+        set propPageName [::BoomSkillCapture::lookupFromPropDict $allProps {
+            "Page Name"
+            PageName
+            "Schematic Page"
+            "Schematic Name"
+            "Sheet Name"
+            Sheet
+            Page
+            "Page Path"
+            "Sheet Path"
+        }]
+        if {$propPageName ne "" && [::BoomSkillCapture::isLikelyPageName $propPageName]} {
+            return [::BoomSkillCapture::composeSchematicPageName $schematicName $propPageName]
         }
-        set objId [string trim "$currentObj"]
-        if {[lsearch -exact $seenObjIds $objId] >= 0} {
-            break
-        }
-        lappend seenObjIds $objId
 
-        set maybeName [::BoomSkillCapture::tryGetObjectName $currentObj]
-        if {[::BoomSkillCapture::isLikelyPageName $maybeName] && $maybeName ne $partName} {
-            return $maybeName
-        }
-
-        set parentObj ""
-        foreach method {GetPage GetContainingPage GetOwner GetParent GetContainer GetSchematic} {
-            lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $currentObj $method [::BoomSkillCapture::newDboState]] rc candidate
-            if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
-                set parentObj $candidate
-                break
+        dict for {pKey pVal} $allProps {
+            if {$pVal eq ""} {
+                continue
+            }
+            if {![regexp -nocase {(page|sheet)} $pKey]} {
+                continue
+            }
+            if {[::BoomSkillCapture::isLikelyPageName $pVal]} {
+                return [::BoomSkillCapture::composeSchematicPageName $schematicName $pVal]
             }
         }
-        if {[::BoomSkillCapture::isNullLike $parentObj]} {
-            break
-        }
-        set currentObj $parentObj
     }
 
+    # Walk related owner/container links to find the nearest page-like object.
+    set partName [::BoomSkillCapture::tryGetObjectName $partObj]
+    set frontier [list $partObj]
+    set seenObjIds [dict create]
+    set firstChainName ""
+    set specificChainName ""
+    for {set depth 0} {$depth < 8 && [llength $frontier] > 0} {incr depth} {
+        set nextFrontier {}
+        foreach currentObj $frontier {
+            if {[::BoomSkillCapture::isNullLike $currentObj]} {
+                continue
+            }
+            set objId [string trim "$currentObj"]
+            if {$objId eq "" || [dict exists $seenObjIds $objId]} {
+                continue
+            }
+            dict set seenObjIds $objId 1
+
+            set maybeName [::BoomSkillCapture::tryGetObjectName $currentObj]
+            if {[::BoomSkillCapture::isLikelyPageName $maybeName] && $maybeName ne $partName} {
+                if {$schematicName ne ""} {
+                    if {[string equal -nocase $schematicName $maybeName]} {
+                        # Keep searching for a more specific child page name.
+                    } else {
+                        set specificChainName $maybeName
+                    }
+                }
+                if {$schematicName eq "" && $firstChainName eq ""} {
+                    set firstChainName $maybeName
+                } elseif {$schematicName eq "" && ![string equal -nocase $firstChainName $maybeName]} {
+                    return [::BoomSkillCapture::composeSchematicPageName $firstChainName $maybeName]
+                }
+            }
+
+            foreach method {
+                GetPage
+                GetContainingPage
+                GetSheet
+                GetContainingSheet
+                GetView
+                GetCurrentView
+                GetOwner
+                GetParent
+                GetContainer
+                GetSchematic
+                GetRootSchematic
+                GetOccurrence
+                GetOwnerOccurrence
+                GetRootOccurrence
+            } {
+                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $currentObj $method [::BoomSkillCapture::newDboState]] rc candidate
+                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                    lappend nextFrontier $candidate
+                }
+            }
+        }
+        set frontier $nextFrontier
+    }
+
+    if {$schematicName ne "" && $specificChainName ne ""} {
+        return [::BoomSkillCapture::composeSchematicPageName $schematicName $specificChainName]
+    }
+    if {$schematicName ne ""} {
+        return $schematicName
+    }
+    if {$firstChainName ne ""} {
+        return $firstChainName
+    }
     return $fallbackPageName
+}
+
+proc ::BoomSkillCapture::getAllPartProperties {partObj} {
+    set propDict [dict create]
+    set status [::BoomSkillCapture::newDboState]
+
+    # Iterate all properties using NewPropsIter/NextProp pattern
+    foreach createMethod {NewPropsIter NewPropIter NewDisplayPropsIter NewEffectivePropsIter NewUserPropsIter} {
+        foreach createArgs [list [list $status] [list]] {
+            lassign [::BoomSkillCapture::invokeMethod $partObj $createMethod $createArgs] createRc iterObj
+            if {$createRc != 0 || [::BoomSkillCapture::isNullLike $iterObj]} {
+                continue
+            }
+
+            set iterCount 0
+            while {$iterCount < 200} {
+                incr iterCount
+                set hasNext 0
+                set propObj ""
+                foreach nextMethod {NextProp NextDisplayProp NextEffectiveProp NextUserProp Next} {
+                    foreach nextArgs [list [list $status] [list]] {
+                        lassign [::BoomSkillCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
+                        if {$nextRc == 0} {
+                            set hasNext 1
+                            set propObj $candidate
+                            break
+                        }
+                    }
+                    if {$hasNext} { break }
+                }
+
+                if {!$hasNext || [::BoomSkillCapture::isNullLike $propObj]} {
+                    break
+                }
+
+                # Extract property name
+                set pName ""
+                foreach nameMethod {GetName GetDisplayName GetId} {
+                    set nameVal [::BoomSkillCapture::tryGetTextByMethod $propObj $nameMethod]
+                    if {$nameVal ne ""} {
+                        set pName $nameVal
+                        break
+                    }
+                }
+                if {$pName eq ""} {
+                    continue
+                }
+
+                # Extract property value
+                set pValue ""
+                foreach valueMethod {GetStringValue GetEffectiveStringValue GetValue GetDisplayValue} {
+                    set valueVal [::BoomSkillCapture::tryGetTextByMethod $propObj $valueMethod]
+                    if {$valueVal ne ""} {
+                        set pValue $valueVal
+                        break
+                    }
+                }
+
+                # Filter: if value equals the property name, it's likely returning
+                # the name instead of the value (common Dbo API misinterpretation)
+                if {$pValue eq $pName || [string tolower $pValue] eq [string tolower $pName]} {
+                    set pValue ""
+                }
+
+                if {$pName ne "" && $pValue ne ""} {
+                    dict set propDict $pName $pValue
+                }
+            }
+
+            if {[dict size $propDict] > 0} {
+                return $propDict
+            }
+        }
+    }
+    return $propDict
+}
+
+proc ::BoomSkillCapture::clearPartPropsCache {} {
+    variable partPropsCache
+    set partPropsCache [dict create]
+}
+
+proc ::BoomSkillCapture::getAllPartPropertiesCached {partObj} {
+    variable partPropsCache
+
+    set key [string trim "$partObj"]
+    if {$key eq ""} {
+        return [dict create]
+    }
+    if {[dict exists $partPropsCache $key]} {
+        return [dict get $partPropsCache $key]
+    }
+
+    set props [::BoomSkillCapture::getAllPartProperties $partObj]
+    dict set partPropsCache $key $props
+    return $props
+}
+
+proc ::BoomSkillCapture::lookupFromPropDict {propDict candidates} {
+    foreach name $candidates {
+        if {[dict exists $propDict $name]} {
+            set v [dict get $propDict $name]
+            if {$v ne ""} {
+                return $v
+            }
+        }
+    }
+    # Case-insensitive fallback
+    foreach name $candidates {
+        set lowerName [string tolower $name]
+        dict for {key val} $propDict {
+            if {[string tolower $key] eq $lowerName && $val ne ""} {
+                return $val
+            }
+        }
+    }
+    return ""
+}
+
+proc ::BoomSkillCapture::cleanPartName {name} {
+    set text [string trim "$name"]
+    if {$text eq ""} {
+        return ""
+    }
+    set removedNormalSuffix 0
+
+    # Remove OrCAD internal instance suffixes like _0.Normal, _1.Normal, .Normal.
+    if {[regexp -nocase {_[0-9]+\.Normal$} $text]} {
+        set removedNormalSuffix 1
+        regsub -nocase {_[0-9]+\.Normal$} $text "" text
+    } elseif {[regexp -nocase {\.Normal$} $text]} {
+        set removedNormalSuffix 1
+        regsub -nocase {\.Normal$} $text "" text
+    }
+
+    # Only strip trailing _0/_1... after a Normal suffix was observed.
+    if {$removedNormalSuffix} {
+        regsub {_[0-9]+$} $text "" text
+    }
+    return [string trim $text]
 }
 
 proc ::BoomSkillCapture::buildBomItemJson {pageName partObj} {
     set refdes [::BoomSkillCapture::resolvePartRefdes $partObj]
+    if {[::BoomSkillCapture::isClearlyInvalidRefdes $refdes]} {
+        set refdes ""
+    }
 
     set value [::BoomSkillCapture::tryGetPropertyValue $partObj {Value VALUE}]
     set footprint [::BoomSkillCapture::tryGetPropertyValue $partObj {"PCB Footprint" Footprint}]
     set partName [::BoomSkillCapture::tryGetPropertyValue $partObj {"Part Name" Part Device PartNumber}]
 
+    set needsRefdesUpgrade [expr {$refdes eq "" || [::BoomSkillCapture::isWeakRefdes $refdes]}]
+
+    # If any key field is empty (or refdes is weak), try the property iteration fallback.
+    if {$value eq "" || $footprint eq "" || $partName eq "" || $needsRefdesUpgrade} {
+        set allProps [::BoomSkillCapture::getAllPartPropertiesCached $partObj]
+        if {[dict size $allProps] > 0} {
+            if {$needsRefdesUpgrade} {
+                set propRefdes [::BoomSkillCapture::normalizeRefdesToken \
+                    [::BoomSkillCapture::lookupFromPropDict $allProps \
+                        {"Part Reference" "Reference Designator" "Ref Des" REFDES RefDes Refdes "Component Reference" Designator Reference Name}]]
+                if {[::BoomSkillCapture::isClearlyInvalidRefdes $propRefdes]} {
+                    set propRefdes ""
+                }
+                if {[::BoomSkillCapture::looksLikeFullRefdes $propRefdes]} {
+                    set refdes $propRefdes
+                } elseif {$refdes eq "" || [::BoomSkillCapture::isWeakRefdes $refdes]} {
+                    set refdes $propRefdes
+                }
+            }
+            if {$value eq ""} {
+                set value [::BoomSkillCapture::lookupFromPropDict $allProps {Value VALUE Val}]
+            }
+            if {$footprint eq ""} {
+                set footprint [::BoomSkillCapture::lookupFromPropDict $allProps {"PCB Footprint" Footprint FOOTPRINT "PCB_Footprint"}]
+            }
+            if {$partName eq ""} {
+                set partName [::BoomSkillCapture::lookupFromPropDict $allProps {"Part Name" Part PART Device PartNumber "Part Number" "Source Part"}]
+            }
+        }
+    }
+
     if {$partName eq ""} {
         set partName [::BoomSkillCapture::tryGetObjectName $partObj]
     }
 
-    set propsJson [::BoomSkillCapture::jsonObject [list \
+    # Clean OrCAD internal suffixes from partName (e.g. INA193AIDBVR_0.Normal -> INA193AIDBVR)
+    set partName [::BoomSkillCapture::cleanPartName $partName]
+
+    # Drop objects that do not look like BOM components.
+    if {$refdes eq "" && $value eq "" && $footprint eq "" && $partName eq ""} {
+        return ""
+    }
+
+    # Build all-properties JSON including iterated properties
+    set propPairs [list \
         "Reference" [::BoomSkillCapture::jsonString $refdes] \
         "Value" [::BoomSkillCapture::jsonString $value] \
         "Footprint" [::BoomSkillCapture::jsonString $footprint] \
         "PartName" [::BoomSkillCapture::jsonString $partName] \
-    ]]
+    ]
+
+    # Include all discovered properties in the properties map
+    if {[info exists allProps] && [dict size $allProps] > 0} {
+        dict for {pKey pVal} $allProps {
+            if {$pKey ni {Reference Value Footprint PartName}} {
+                lappend propPairs $pKey [::BoomSkillCapture::jsonString $pVal]
+            }
+        }
+    }
+
+    set propsJson [::BoomSkillCapture::jsonObject $propPairs]
 
     return [::BoomSkillCapture::jsonObject [list \
         "refdes" [::BoomSkillCapture::jsonString $refdes] \
@@ -519,7 +1363,10 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
     set schematicCount 0
     set pageCount 0
     set directDesignPartCount 0
+    set expandedDesignPartCount 0
     set directSchematicPartCount 0
+
+    ::BoomSkillCapture::clearPartPropsCache
 
     set rc [catch {
         if {![info exists ::DboSession_s_pDboSession]} {
@@ -547,20 +1394,24 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
 
         set uniquePartObjs {}
         set partPageMap [dict create]
+        set schematicNameList {}
 
         set schematicObjs [::BoomSkillCapture::collectIteratorItems \
             $designObj \
             $status \
-            {NewSchematicsIter NewSchematicIter NewViewsIter} \
-            {NextSchematic NextView Next} \
+            {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
+            {NextSchematic NextView NextRootOccurrence NextOccurrence Next} \
+            "design-schematics" \
         ]
         set schematicCount [llength $schematicObjs]
 
+        # Phase 1: Try design-level pages first
         set designPageObjs [::BoomSkillCapture::collectIteratorItems \
             $designObj \
             $status \
-            {NewPagesIter NewPageIter} \
-            {NextPage Next} \
+            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
+            {NextPage NextSheet NextView Next} \
+            "design-pages" \
         ]
 
         foreach pageObj $designPageObjs {
@@ -569,43 +1420,86 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
             if {$pageName eq ""} {
                 set pageName "Unknown Page"
             }
-            set pagePartObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status]
+            set pagePartObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status "design-page-parts"]
             ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $pagePartObjs $pageName
         }
 
+        # Phase 2: Iterate schematics — in OrCAD Dbo, each schematic IS a page
+        # Also try direct GetSchematic/GetRootSchematic methods
+        if {[llength $schematicObjs] == 0} {
+            foreach method {GetRootSchematic GetSchematic} {
+                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
+                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                    lappend schematicObjs $candidate
+                    set schematicCount [llength $schematicObjs]
+                    ::BoomSkillCapture::log "getBomData: Got schematic via $method"
+                    break
+                }
+            }
+        }
+
         foreach schematicObj $schematicObjs {
-            set schematicName [::BoomSkillCapture::tryGetObjectName $schematicObj]
+            # Try GetPageName first (most specific), then generic name methods
+            set schematicName ""
+            foreach nameMethod {GetPageName GetName GetDisplayName GetTitle} {
+                set candidate [::BoomSkillCapture::tryGetTextByMethod $schematicObj $nameMethod]
+                if {$candidate ne "" && ![regexp -nocase {\.dsn$} $candidate]} {
+                    set schematicName $candidate
+                    break
+                }
+            }
             if {$schematicName eq ""} {
-                set schematicName "Unknown Schematic"
+                set schematicName "Schematic [expr {$pageCount + 1}]"
+            }
+            if {[lsearch -exact $schematicNameList $schematicName] < 0} {
+                lappend schematicNameList $schematicName
             }
 
-            set schematicPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $schematicObj $status]
+            # Get parts directly from the schematic (schematic IS a page in OrCAD Dbo)
+            set schematicPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $schematicObj $status "schematic-parts"]
             set directSchematicPartCount [expr {$directSchematicPartCount + [llength $schematicPartObjs]}]
             ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $schematicPartObjs $schematicName
 
+            # Phase 3: Some designs have sub-pages under schematics
             set pageObjs [::BoomSkillCapture::collectIteratorItems \
                 $schematicObj \
                 $status \
-                {NewPagesIter NewPageIter} \
-                {NextPage Next} \
+                {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
+                {NextPage NextSheet NextView NextSchematicPage Next} \
+                "schematic-pages" \
             ]
 
             foreach pageObj $pageObjs {
                 incr pageCount
                 set pageName [::BoomSkillCapture::tryGetObjectName $pageObj]
                 if {$pageName eq ""} {
-                    set pageName "Unknown Page"
+                    set pageName $schematicName
                 }
 
-                set partObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status]
+                set partObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status "schematic-page-parts"]
                 ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $partObjs $pageName
             }
         }
 
-        set designPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $designObj $status]
+        # Phase 4: Use design-level parts if nothing found from schematics/pages
+        set designPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $designObj $status "design-parts"]
         set directDesignPartCount [llength $designPartObjs]
-        ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $designPartObjs "Unknown Page"
+        set expandedDesignPartObjs [::BoomSkillCapture::expandDefinitionPartsToInstances $designPartObjs $status "design-parts-expand"]
+        set expandedDesignPartCount [llength $expandedDesignPartObjs]
 
+        if {[llength $uniquePartObjs] == 0 && [llength $expandedDesignPartObjs] > 0} {
+            set designLevelFallbackPage "Unknown Page"
+            if {[llength $schematicNameList] == 1} {
+                set onlySchematicName [lindex $schematicNameList 0]
+                if {$onlySchematicName ne "" && [::BoomSkillCapture::isLikelyPageName $onlySchematicName]} {
+                    set designLevelFallbackPage $onlySchematicName
+                }
+            }
+            ::BoomSkillCapture::log "getBomData: Using design-level parts (raw=$directDesignPartCount expanded=$expandedDesignPartCount), fallbackPage=$designLevelFallbackPage"
+            ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $expandedDesignPartObjs $designLevelFallbackPage
+        }
+
+        set bomDebugCount 0
         foreach partObj $uniquePartObjs {
             set fallbackPageName "Unknown Page"
             if {[dict exists $partPageMap $partObj]} {
@@ -613,8 +1507,24 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
             }
             set pageName [::BoomSkillCapture::resolvePartPageName $partObj $fallbackPageName]
             set itemJson [::BoomSkillCapture::buildBomItemJson $pageName $partObj]
+            if {$itemJson eq ""} {
+                continue
+            }
             lappend itemJsonList $itemJson
+
+            # Debug log for first 3 parts
+            if {$bomDebugCount < 3} {
+                set partClass [::BoomSkillCapture::getDboClassName $partObj]
+                if {$partClass eq ""} {
+                    set partClass "UnknownClass"
+                }
+                ::BoomSkillCapture::debugLog "BOM sample #$bomDebugCount: class=$partClass page=$pageName fallback=$fallbackPageName json=$itemJson"
+                incr bomDebugCount
+            }
         }
+
+        ::BoomSkillCapture::log [format "getBomData: schematics=%d pages=%d uniqueParts=%d directDesignParts=%d expandedDesignParts=%d directSchematicParts=%d" \
+            $schematicCount $pageCount [llength $uniquePartObjs] $directDesignPartCount $expandedDesignPartCount $directSchematicPartCount]
 
         if {[llength $itemJsonList] > 0} {
             set message [format "BOM extracted from active design (%d parts)." [llength $itemJsonList]]
@@ -709,6 +1619,9 @@ proc ::BoomSkillCapture::handleClient {sock} {
         set response [::BoomSkillCapture::dispatchCommand $id $command $paramsJson]
     }
 
+    # Sanitize: ensure response has no embedded newlines (would break line-delimited protocol)
+    set response [string map [list "\n" "" "\r" ""] $response]
+    ::BoomSkillCapture::debugLog "Response length: [string length $response] chars for command=$command"
     puts $sock $response
     flush $sock
 }
