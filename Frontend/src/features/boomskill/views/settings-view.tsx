@@ -1,5 +1,6 @@
 import { FolderOpen, SearchIcon } from "lucide-react";
 
+import { type StyleName, useStyle } from "@/components/style-provider";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -11,6 +12,7 @@ import {
   FieldSet
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type {
   AppFormState,
@@ -34,6 +36,44 @@ interface SettingsViewProps {
   clearLogs: () => void;
 }
 
+const STYLE_OPTIONS: Array<{
+  value: StyleName;
+  id: string;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "nova",
+    id: "style-nova",
+    label: "Nova",
+    description: "Compact layout with reduced padding."
+  },
+  {
+    value: "vega",
+    id: "style-vega",
+    label: "Vega",
+    description: "Classic look with generous spacing."
+  },
+  {
+    value: "lyra",
+    id: "style-lyra",
+    label: "Lyra",
+    description: "Minimal and sharp with lighter visual weight."
+  },
+  {
+    value: "maia",
+    id: "style-maia",
+    label: "Maia",
+    description: "Rounded and warm with larger spacing."
+  },
+  {
+    value: "mira",
+    id: "style-mira",
+    label: "Mira",
+    description: "Dense and compact with small-radius controls."
+  }
+];
+
 export function SettingsView({
   form,
   setForm,
@@ -50,6 +90,7 @@ export function SettingsView({
   clearLogs
 }: SettingsViewProps) {
   const actionDisabled = busy || !bridgeAvailable;
+  const { style, setStyle } = useStyle();
 
   return (
     <FieldGroup className="rounded-xl border p-6">
@@ -149,6 +190,36 @@ export function SettingsView({
             Install
           </Button>
         </div>
+      </FieldSet>
+
+      <FieldSeparator />
+
+      <FieldSet>
+        <FieldLegend variant="label">Appearance</FieldLegend>
+        <FieldDescription>Choose a UI style preset.</FieldDescription>
+
+        <RadioGroup
+          value={style}
+          onValueChange={(value) => {
+            if (STYLE_OPTIONS.some((option) => option.value === value)) {
+              setStyle(value as StyleName);
+            }
+          }}
+        >
+          {STYLE_OPTIONS.map((option) => (
+            <Field key={option.value} orientation="horizontal">
+              <RadioGroupItem value={option.value} id={option.id} />
+              <FieldLabel htmlFor={option.id}>
+                <div>
+                  <div className="font-medium">{option.label}</div>
+                  <div className="text-muted-foreground text-xs">
+                    {option.description}
+                  </div>
+                </div>
+              </FieldLabel>
+            </Field>
+          ))}
+        </RadioGroup>
       </FieldSet>
 
       <FieldSeparator />

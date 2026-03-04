@@ -1,6 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 
+import { StyleProvider } from "@/components/style-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import App from "./App";
@@ -19,8 +20,10 @@ createRoot(rootElement).render(
       enableSystem
       storageKey="theme"
     >
-      <App />
-      <Toaster position="top-center" />
+      <StyleProvider>
+        <App />
+        <Toaster position="top-center" />
+      </StyleProvider>
     </ThemeProvider>
   </React.StrictMode>
 );

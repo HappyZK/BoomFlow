@@ -1,12 +1,10 @@
 import { useMemo, useRef, useState, useEffect, useCallback } from "react";
-import { ChevronRight, SearchIcon } from "lucide-react";
+import { SearchIcon } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardDescription,
-  CardContent,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"

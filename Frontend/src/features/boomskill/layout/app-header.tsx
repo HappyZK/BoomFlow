@@ -1,4 +1,4 @@
-import { Minus, Moon, Pin, PinOff, Settings, Sun, X } from "lucide-react";
+import { Minus, Pin, PinOff, Settings, X } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import type { AppView, ThemeMode } from "@/features/boomskill/types";
@@ -24,11 +24,11 @@ interface AppHeaderProps {
 
 export function AppHeader({
   currentView,
-  theme,
+  theme: _theme,
   alwaysOnTop,
   showWindowControls,
   toggleAlwaysOnTop,
-  toggleTheme,
+  toggleTheme: _toggleTheme,
   toggleSettingsView,
   minimizeWindow,
   busy,
