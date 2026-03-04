@@ -296,7 +296,7 @@ export function AppContent({
           >
             <ScrollArea className="h-full">
               <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
-                <Item variant="outline" className="relative z-10 rounded-xl">
+                <Item variant="outline" className="relative z-10">
                   <ItemContent>
                     <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
                     <ItemDescription>{currentDescription}</ItemDescription>

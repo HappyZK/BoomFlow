@@ -172,14 +172,14 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
         </div>
       </div>
 
-      <Accordion type='single' collapsible className='w-full space-y-2' defaultValue='item-1'>
+      <Accordion type='single' collapsible className='w-full mx-auto style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2' defaultValue='item-1'>
         {items.map((item, index) => (
-          <AccordionItem key={index} value={`item-${index + 1}`} className='bg-secondary rounded-2xl border!'>
+          <AccordionItem key={index} value={`item-${index + 1}`} className='bg-secondary style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border '>
 
             <AccordionTrigger className='items-center px-4'>
               <span className='flex items-center gap-4'>
                 <Avatar className='size-12 rounded-sm'>
-                  <AvatarImage src={item.avatarImage} alt={item.name} className='rounded-sm' />
+                  <AvatarImage src={item.avatarImage} alt={item.name} className='rounded-none' />
                   <AvatarFallback className='rounded-sm text-xs'>
                     {item.name.split(/\s/).reduce((response, word) => (response += word.slice(0, 1)), '')}
                   </AvatarFallback>

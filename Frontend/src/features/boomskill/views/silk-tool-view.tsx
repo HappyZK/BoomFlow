@@ -196,16 +196,23 @@ export function SilkToolView({
             </Button>
           </ButtonGroup>
         </Field>
-        <FieldLabel className="rounded-lg h-8 flex items-center justify-center">
-          <Field orientation="horizontal">
+
+        <Button
+          asChild
+          variant="outline"
+          data-disabled={busy}
+          className="cursor-pointer data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50"
+        >
+          <Label htmlFor={negativeId}>
             <Checkbox
               id={negativeId}
               checked={silk.neg}
               onCheckedChange={(checked) => updateSilkField("neg", Boolean(checked))}
-              disabled={busy} />
+              disabled={busy}
+            />
             Negative
-          </Field>
-        </FieldLabel>
+          </Label>
+        </Button>
       </div>
     );
   };
@@ -263,20 +270,24 @@ export function SilkToolView({
       <Field>
         <FieldLabel>Place mode</FieldLabel>
         <RadioGroup
-          value={silk.placeMode}
+          defaultValue={silk.placeMode}
           onValueChange={(value) =>
             updateSilkField("placeMode", value as SilkState["placeMode"])
           }
-          className="flex items-center gap-4 rounded-lg border p-3 h-8"
+          className="grid grid-cols-2 gap-2"
         >
-          <div className="flex items-center gap-2">
-            <RadioGroupItem value="pick" id={pickId} />
-            <Label htmlFor={pickId}>Pick</Label>
-          </div>
-          <div className="flex items-center gap-2">
-            <RadioGroupItem value="xy" id={xyId} />
-            <Label htmlFor={xyId}>XY</Label>
-          </div>
+          <FieldLabel htmlFor={pickId}>
+            <Field orientation="horizontal">
+              <RadioGroupItem value="pick" id={pickId} />
+              <div className="font-medium">Pick</div>
+            </Field>
+          </FieldLabel>
+          <FieldLabel htmlFor={xyId}>
+            <Field orientation="horizontal">
+              <RadioGroupItem value="xy" id={xyId} />
+              <div className="font-medium">XY</div>
+            </Field>
+          </FieldLabel>
         </RadioGroup>
       </Field>
     );
@@ -291,7 +302,7 @@ export function SilkToolView({
     const yId = `${idPrefix}-silkY`;
 
     return (
-      <div className="grid gap-6 sm:grid-cols-2">
+      <div className="flex min-w-0 items-end gap-2">
         <Field>
           <FieldLabel htmlFor={xId}>X (mm)</FieldLabel>
           <Input
