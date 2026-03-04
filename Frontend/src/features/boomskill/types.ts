@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { LucideIcon } from "@/components/ui/icons";
 
 export type AppView = "home" | "settings" | "tool";
 export type ThemeMode = "light" | "dark";

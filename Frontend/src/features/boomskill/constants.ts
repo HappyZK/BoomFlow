@@ -1,5 +1,5 @@
 
-import { BookmarkIcon, FileText, FolderOpen, Image as ImageIcon, Terminal } from "lucide-react";
+import { BookmarkIcon, FileText, FolderOpen, Image as ImageIcon, Terminal } from "@/components/ui/icons";
 
 import type {
   FontStyleToggle,

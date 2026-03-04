@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { Bold, FolderOpen, Italic, Minus, Plus, Underline } from "lucide-react";
+import { Bold, FolderOpen, Italic, Minus, Plus, Underline } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -134,7 +134,7 @@ export function SilkToolView({
     <Field>
       <FieldLabel>Preview</FieldLabel>
       {bmpPreviewSrc ? (
-        <div className="rounded-md border p-2">
+        <div className="border p-2">
           <img
             src={bmpPreviewSrc}
             alt="Silk preview"

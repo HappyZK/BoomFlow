@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Circle } from "lucide-react";
+import { AlertCircle, CheckCircle2, Circle } from "@/components/ui/icons";
 
 import { Separator } from "@/components/ui/separator";
 import type { BridgeStatus, StatusDotState } from "@/features/boomskill/types";
@@ -37,7 +37,7 @@ export function AppFooter({ bridgeStatus }: AppFooterProps) {
   const getModeDisplay = (mode?: string) => {
     if (!mode || mode === "unknown") return "Unknown";
     if (mode === "tcp") return "TCP";
-    // 浏览器预览模式
+    // Browser preview mode
     return mode;
   };
 

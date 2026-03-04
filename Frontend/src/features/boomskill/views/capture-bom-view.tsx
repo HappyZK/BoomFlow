@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, RefreshCw, Wifi } from "lucide-react";
+import { Download, RefreshCw, Wifi } from "@/components/ui/icons";
 
 import { boomskillApi } from "@/features/boomskill/api/boomskill-api";
 import type { BomDataResult } from "@/features/boomskill/types";

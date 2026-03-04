@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo } from "react";
-import { Save, Eye } from "lucide-react";
+import { Save, Eye } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

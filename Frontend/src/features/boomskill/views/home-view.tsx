@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, useCallback } from "react";
-import { SearchIcon } from "lucide-react";
+import { SearchIcon } from "@/components/ui/icons";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -179,7 +179,7 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
             <AccordionTrigger className='items-center px-4'>
               <span className='flex items-center gap-4'>
                 <Avatar className='size-12 rounded-sm'>
-                  <AvatarImage src={item.avatarImage} alt={item.name} className='rounded-none' />
+                  <AvatarImage src={item.avatarImage} alt={item.name} />
                   <AvatarFallback className='rounded-sm text-xs'>
                     {item.name.split(/\s/).reduce((response, word) => (response += word.slice(0, 1)), '')}
                   </AvatarFallback>

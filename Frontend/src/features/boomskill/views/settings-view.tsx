@@ -1,6 +1,15 @@
-import { FolderOpen, SearchIcon } from "lucide-react";
+import { FolderOpen, SearchIcon } from "@/components/ui/icons";
 
-import { type StyleName, useStyle } from "@/components/style-provider";
+import {
+  FONT_OPTIONS,
+  ICON_LIBRARY_OPTIONS,
+  type FontName,
+  type IconLibraryName,
+  PRESETS,
+  type PresetName,
+  type StyleName,
+  useStyle
+} from "@/components/style-provider";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -90,7 +99,21 @@ export function SettingsView({
   clearLogs
 }: SettingsViewProps) {
   const actionDisabled = busy || !bridgeAvailable;
-  const { style, setStyle } = useStyle();
+  const {
+    style,
+    setStyle,
+    font,
+    setFont,
+    iconLibrary,
+    setIconLibrary,
+    preset,
+    applyPreset
+  } = useStyle();
+
+  const activePresetDescription =
+    preset === "custom"
+      ? "Custom (manually adjusted)"
+      : PRESETS.find((presetOption) => presetOption.name === preset)?.description ?? "Custom";
 
   return (
     <FieldGroup className="rounded-xl border p-6">
@@ -196,30 +219,121 @@ export function SettingsView({
 
       <FieldSet>
         <FieldLegend variant="label">Appearance</FieldLegend>
-        <FieldDescription>Choose a UI style preset.</FieldDescription>
+        <FieldDescription>Preset controls style, font, and icon library together.</FieldDescription>
 
-        <RadioGroup
-          value={style}
-          onValueChange={(value) => {
-            if (STYLE_OPTIONS.some((option) => option.value === value)) {
-              setStyle(value as StyleName);
-            }
-          }}
-        >
-          {STYLE_OPTIONS.map((option) => (
-            <Field key={option.value} orientation="horizontal">
-              <RadioGroupItem value={option.value} id={option.id} />
-              <FieldLabel htmlFor={option.id}>
-                <div>
-                  <div className="font-medium">{option.label}</div>
-                  <div className="text-muted-foreground text-xs">
-                    {option.description}
-                  </div>
-                </div>
-              </FieldLabel>
-            </Field>
-          ))}
-        </RadioGroup>
+        <div className="space-y-6">
+          <Field>
+            <FieldLabel>Preset</FieldLabel>
+            <FieldDescription className="text-xs">Current: {activePresetDescription}</FieldDescription>
+            <RadioGroup
+              value={preset === "custom" ? "" : preset}
+              onValueChange={(value) => {
+                if (PRESETS.some((presetOption) => presetOption.name === value)) {
+                  applyPreset(value as PresetName);
+                }
+              }}
+            >
+              {PRESETS.map((presetOption) => {
+                const presetId = `preset-${presetOption.name}`;
+                return (
+                  <Field key={presetOption.name} orientation="horizontal">
+                    <RadioGroupItem value={presetOption.name} id={presetId} />
+                    <FieldLabel htmlFor={presetId}>
+                      <div>
+                        <div className="font-medium">{presetOption.title}</div>
+                        <div className="text-muted-foreground text-xs">
+                          {presetOption.description}
+                        </div>
+                      </div>
+                    </FieldLabel>
+                  </Field>
+                );
+              })}
+            </RadioGroup>
+          </Field>
+
+          <Field>
+            <FieldLabel>Style</FieldLabel>
+            <RadioGroup
+              value={style}
+              onValueChange={(value) => {
+                if (STYLE_OPTIONS.some((option) => option.value === value)) {
+                  setStyle(value as StyleName);
+                }
+              }}
+            >
+              {STYLE_OPTIONS.map((option) => (
+                <Field key={option.value} orientation="horizontal">
+                  <RadioGroupItem value={option.value} id={option.id} />
+                  <FieldLabel htmlFor={option.id}>
+                    <div>
+                      <div className="font-medium">{option.label}</div>
+                      <div className="text-muted-foreground text-xs">
+                        {option.description}
+                      </div>
+                    </div>
+                  </FieldLabel>
+                </Field>
+              ))}
+            </RadioGroup>
+          </Field>
+
+          <Field>
+            <FieldLabel>Font</FieldLabel>
+            <RadioGroup
+              value={font}
+              onValueChange={(value) => {
+                if (FONT_OPTIONS.some((option) => option.value === value)) {
+                  setFont(value as FontName);
+                }
+              }}
+            >
+              {FONT_OPTIONS.map((option) => {
+                const fontId = `font-${option.value}`;
+                return (
+                  <Field key={option.value} orientation="horizontal">
+                    <RadioGroupItem value={option.value} id={fontId} />
+                    <FieldLabel htmlFor={fontId}>
+                      <div>
+                        <div className="font-medium" style={{ fontFamily: option.family }}>
+                          {option.label}
+                        </div>
+                        <div className="text-muted-foreground text-xs">{option.family}</div>
+                      </div>
+                    </FieldLabel>
+                  </Field>
+                );
+              })}
+            </RadioGroup>
+          </Field>
+
+          <Field>
+            <FieldLabel>Icon Library</FieldLabel>
+            <RadioGroup
+              value={iconLibrary}
+              onValueChange={(value) => {
+                if (ICON_LIBRARY_OPTIONS.some((option) => option.value === value)) {
+                  setIconLibrary(value as IconLibraryName);
+                }
+              }}
+            >
+              {ICON_LIBRARY_OPTIONS.map((option) => {
+                const iconLibraryId = `icon-library-${option.value}`;
+                return (
+                  <Field key={option.value} orientation="horizontal">
+                    <RadioGroupItem value={option.value} id={iconLibraryId} />
+                    <FieldLabel htmlFor={iconLibraryId}>
+                      <div>
+                        <div className="font-medium">{option.label}</div>
+                        <div className="text-muted-foreground text-xs">{option.description}</div>
+                      </div>
+                    </FieldLabel>
+                  </Field>
+                );
+              })}
+            </RadioGroup>
+          </Field>
+        </div>
       </FieldSet>
 
       <FieldSeparator />

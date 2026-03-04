@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Zap } from "lucide-react";
+import { Zap } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

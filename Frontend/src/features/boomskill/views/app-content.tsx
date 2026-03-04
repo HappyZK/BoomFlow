@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "@/components/ui/icons";
 import { AnimatePresence, motion } from "motion/react";
 
 import { Button } from "@/components/ui/button";
@@ -267,7 +267,7 @@ export function AppContent({
 
   return (
     <div className="relative h-full">
-      {/* 首页始终挂载，自然保留滚动位置 */}
+      {/* Keep home mounted so scroll position is preserved. */}
       <div className={cn("absolute inset-0", !shouldRenderHome && "pointer-events-none")}>
         <ScrollArea className="h-full">
           <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
@@ -276,7 +276,7 @@ export function AppContent({
         </ScrollArea>
       </div>
       <ProgressiveBlur height="16px" position="top" />
-      {/* 非首页视图，独立滚动容器 + 过渡动画 */}
+      {/* Non-home view uses an isolated scroll container with transition animation. */}
       <AnimatePresence initial={false}>
         {!shouldRenderHome && (
           <motion.div

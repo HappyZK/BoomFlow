@@ -1,4 +1,4 @@
-import { Minus, Pin, PinOff, Settings, X } from "lucide-react";
+import { Minus, Pin, PinOff, Settings, X } from "@/components/ui/icons";
 import type { CSSProperties } from "react";
 
 import type { AppView, ThemeMode } from "@/features/boomskill/types";

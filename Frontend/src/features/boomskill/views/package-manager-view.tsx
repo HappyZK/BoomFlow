@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { Package, Download, RefreshCw, Trash2 } from "lucide-react";
+import { Package, Download, RefreshCw, Trash2 } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -196,7 +196,7 @@ export function PackageManagerView({
                           <div className="flex items-center gap-2 text-xs text-muted-foreground">
                             <span>Version: {pkg.version}</span>
                             {pkg.updateAvailable && pkg.newVersion && (
-                              <span>→ {pkg.newVersion}</span>
+                              <span>-&gt; {pkg.newVersion}</span>
                             )}
                           </div>
                         </div>

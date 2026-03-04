@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Shapes } from "lucide-react";
+import { Shapes } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -126,8 +126,8 @@ export function CalculatorView({ busy }: CalculatorViewProps) {
           <div className="rounded-lg bg-muted p-4 text-sm">
             <p className="font-medium mb-2">Conversion Formula:</p>
             <ul className="space-y-1 text-muted-foreground">
-              <li>• 1 mil = 0.0254 mm</li>
-              <li>• 1 mm = 39.3700787 mils</li>
+              <li>- 1 mil = 0.0254 mm</li>
+              <li>- 1 mm = 39.3700787 mils</li>
             </ul>
           </div>
         </CardContent>
