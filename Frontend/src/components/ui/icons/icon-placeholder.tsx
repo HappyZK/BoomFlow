@@ -1,5 +1,4 @@
 import { lazy, Suspense } from "react"
-import { SquareIcon } from "lucide-react"
 
 import { type IconLibraryName, useStyle } from "@/components/style-provider"
 
@@ -28,7 +27,7 @@ export function IconPlaceholder({
   }
 
   return (
-    <Suspense fallback={<SquareIcon {...props} />}>
+    <Suspense fallback={null}>
       {iconLibrary === "lucide" && <IconLucide name={iconName} {...props} />}
       {iconLibrary === "hugeicons" && (
         <IconHugeicons name={iconName} {...props} />
