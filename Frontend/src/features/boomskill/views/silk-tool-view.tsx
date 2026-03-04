@@ -356,9 +356,23 @@ export function SilkToolView({
       value={silk.mode}
       onValueChange={(value) => updateSilkField("mode", value as SilkState["mode"])}
     >
-      <TabsList className="w-full mt-2 mb-2">
-        <TabsTrigger value="text">Text</TabsTrigger>
-        <TabsTrigger value="bmp">BMP</TabsTrigger>
+      <TabsList className="">
+        <TabsTrigger value="text">
+          <IconPlaceholder
+            lucide="CodeIcon"
+            hugeicons="CodeIcon"
+            remixicon="RiFileImageLine"
+          />
+          Text
+          </TabsTrigger>
+        <TabsTrigger value="bmp">
+          <IconPlaceholder
+            lucide="AppWindowIcon"
+            hugeicons="CursorInWindowIcon"
+            remixicon="RiFileTextLine"
+          />
+          BMP
+        </TabsTrigger>
       </TabsList>
 
       <TabsContent value="text" className="mt-0">
