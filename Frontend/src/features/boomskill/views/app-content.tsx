@@ -45,7 +45,6 @@ interface AppContentProps {
   currentView: AppView;
   selectedToolId: string;
   goHome: () => void;
-  openTool: (toolId: string) => void;
   silk: SilkState;
   setSilk: SetSilkState;
   busy: boolean;
@@ -87,7 +86,6 @@ export function AppContent({
   currentView,
   selectedToolId,
   goHome,
-  openTool,
   silk,
   setSilk,
   busy,
@@ -271,7 +269,7 @@ export function AppContent({
       <div className={cn("absolute inset-0", !shouldRenderHome && "pointer-events-none")}>
         <ScrollArea className="h-full">
           <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
-            <HomeView openTool={openTool} busy={busy} />
+            <HomeView busy={busy} />
           </div>
         </ScrollArea>
       </div>

@@ -1,5 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { HashRouter } from "react-router-dom";
 
 import { StyleProvider } from "@/components/style-provider";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -21,7 +22,9 @@ createRoot(rootElement).render(
       storageKey="theme"
     >
       <StyleProvider>
-        <App />
+        <HashRouter>
+          <App />
+        </HashRouter>
         <Toaster position="top-center" />
       </StyleProvider>
     </ThemeProvider>

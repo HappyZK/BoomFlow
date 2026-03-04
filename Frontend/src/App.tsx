@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { useTheme } from "@/components/theme-provider";
@@ -15,6 +16,11 @@ import {
 } from "@/features/boomskill/constants";
 import { AppFooter } from "@/features/boomskill/layout/app-footer";
 import { AppHeader } from "@/features/boomskill/layout/app-header";
+import {
+  HOME_ROUTE_PATH,
+  SETTINGS_ROUTE_PATH,
+  resolveAppRouteState
+} from "@/features/boomskill/router";
 import type {
   AddDynShapePayload,
   AutoViaPayload,
@@ -22,7 +28,6 @@ import type {
   CreatePadResult,
   ActionResult,
   AppFormState,
-  AppView,
   AutoDetectAllegroResult,
   BridgeStatus,
   DiagnoseCheck,
@@ -74,9 +79,9 @@ function createBridgeUnavailableError(actionLabel: string): ResolvedError {
 }
 
 export default function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [bridgeAvailable] = useState<boolean>(() => isNativeBridgeAvailable());
-  const [currentView, setCurrentView] = useState<AppView>("home");
-  const [selectedToolId, setSelectedToolId] = useState<string>("silk");
   const [form, setForm] = useState<AppFormState>({ allegroExe: "", captureExe: "" });
   const [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -100,6 +105,18 @@ export default function App() {
   const generatedPreviewObjectUrlRef = useRef("");
   const startupDiagnoseTimerRef = useRef<number | null>(null);
   const bridgeStatusTimerRef = useRef<number | null>(null);
+  const routeState = useMemo(
+    () => resolveAppRouteState(location.pathname),
+    [location.pathname]
+  );
+  const { currentView, selectedToolId, isKnownRoute } = routeState;
+
+  useEffect(() => {
+    if (!isKnownRoute) {
+      navigate(HOME_ROUTE_PATH, { replace: true });
+    }
+  }, [isKnownRoute, navigate]);
+
   const appendLog = useCallback((entry: unknown) => {
     const normalized = normalizeLogEntry(entry);
     setLogs((previous) => {
@@ -954,16 +971,11 @@ export default function App() {
   }
 
   function toggleSettingsView(): void {
-    setCurrentView((previous) => (previous === "settings" ? "home" : "settings"));
+    navigate(currentView === "settings" ? HOME_ROUTE_PATH : SETTINGS_ROUTE_PATH);
   }
 
   function goHome(): void {
-    setCurrentView("home");
-  }
-
-  function openTool(toolId: string): void {
-    setSelectedToolId(toolId);
-    setCurrentView("tool");
+    navigate(HOME_ROUTE_PATH);
   }
 
   const currentTheme: ThemeMode = resolvedTheme === "dark" ? "dark" : "light";
@@ -988,7 +1000,6 @@ export default function App() {
             currentView={currentView}
             selectedToolId={selectedToolId}
             goHome={goHome}
-            openTool={openTool}
             silk={silk}
             setSilk={setSilk}
             busy={busy}
