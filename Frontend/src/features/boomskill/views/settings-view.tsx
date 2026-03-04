@@ -1,4 +1,4 @@
-import { FolderOpen, SearchIcon } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import {
   FONT_OPTIONS,
@@ -144,7 +144,7 @@ export function SettingsView({
               onClick={() => void autoDetectAllegro()}
               disabled={actionDisabled}
             >
-              <SearchIcon className="h-4 w-4" />
+              <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
               Auto Detect
             </Button>
             <Button
@@ -153,7 +153,7 @@ export function SettingsView({
               onClick={() => void pickExecutable()}
               disabled={actionDisabled}
             >
-              <FolderOpen className="h-4 w-4" />
+              <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
               Browse
             </Button>
           </div>
@@ -177,7 +177,7 @@ export function SettingsView({
               onClick={() => void autoDetectCapture()}
               disabled={actionDisabled}
             >
-              <SearchIcon className="h-4 w-4" />
+              <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
               Auto Detect
             </Button>
             <Button
@@ -186,7 +186,7 @@ export function SettingsView({
               onClick={() => void pickCaptureExecutable()}
               disabled={actionDisabled}
             >
-              <FolderOpen className="h-4 w-4" />
+              <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
               Browse
             </Button>
           </div>

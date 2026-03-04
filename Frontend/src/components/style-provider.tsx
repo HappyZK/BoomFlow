@@ -43,7 +43,7 @@ export type FontName = (typeof FONT_OPTIONS)[number]["value"]
 
 export type IconLibraryName = Extract<
   ShadcnIconLibraryName,
-  "lucide" | "tabler" | "phosphor" | "remixicon" | "hugeicons"
+  "lucide" | "remixicon" | "hugeicons"
 >
 
 export const ICON_LIBRARY_OPTIONS: Array<{
@@ -55,16 +55,6 @@ export const ICON_LIBRARY_OPTIONS: Array<{
     value: "lucide",
     label: iconLibraries.lucide.title,
     description: "Clean open-source icons with a familiar line style.",
-  },
-  {
-    value: "tabler",
-    label: iconLibraries.tabler.title,
-    description: "Geometric strokes and compact icon proportions.",
-  },
-  {
-    value: "phosphor",
-    label: iconLibraries.phosphor.title,
-    description: "Balanced system with modern editorial feeling.",
   },
   {
     value: "remixicon",
@@ -115,10 +105,10 @@ export const PRESETS = [
   {
     name: "radix-lyra",
     title: "Lyra",
-    description: "Lyra / Tabler / JetBrains Mono",
+    description: "Lyra / Remixicon / JetBrains Mono",
     style: "lyra",
     font: "jetbrains-mono",
-    iconLibrary: "tabler",
+    iconLibrary: "remixicon",
   },
   {
     name: "radix-mira",

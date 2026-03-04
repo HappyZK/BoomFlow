@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "@/components/ui/icons"
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 
 import { cn } from "@/lib/utils"
 
@@ -51,7 +51,7 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDownIcon className="cn-select-trigger-icon pointer-events-none" />
+        <IconPlaceholder lucide="ChevronDownIcon" hugeicons="ArrowDown01Icon" remixicon="RiArrowDownSLine" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
@@ -124,7 +124,7 @@ function SelectItem({
     >
       <span className="cn-select-item-indicator">
         <SelectPrimitive.ItemIndicator>
-          <CheckIcon className="cn-select-item-indicator-icon pointer-events-none" />
+          <IconPlaceholder lucide="CheckIcon" hugeicons="Tick02Icon" remixicon="RiCheckLine" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -155,7 +155,7 @@ function SelectScrollUpButton({
       className={cn("cn-select-scroll-up-button", className)}
       {...props}
     >
-      <ChevronUpIcon />
+      <IconPlaceholder lucide="ChevronUpIcon" hugeicons="ArrowUp01Icon" remixicon="RiArrowUpSLine" />
     </SelectPrimitive.ScrollUpButton>
   )
 }
@@ -170,7 +170,7 @@ function SelectScrollDownButton({
       className={cn("cn-select-scroll-down-button", className)}
       {...props}
     >
-      <ChevronDownIcon />
+      <IconPlaceholder lucide="ChevronDownIcon" hugeicons="ArrowDown01Icon" remixicon="RiArrowDownSLine" />
     </SelectPrimitive.ScrollDownButton>
   )
 }

@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Zap } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -162,7 +162,7 @@ export function AutoViaView({
             disabled={isInteractionLocked}
             className="w-full"
           >
-            <Zap className="mr-2 h-4 w-4" />
+            <IconPlaceholder lucide="Zap" hugeicons="ZapIcon" remixicon="RiFlashlightLine" />
             Run Auto Via
           </Button>
 

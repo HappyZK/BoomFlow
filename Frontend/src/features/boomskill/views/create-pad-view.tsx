@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo } from "react";
-import { Save, Eye } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -357,7 +357,7 @@ export function CreatePadView({
               variant="outline"
               className="flex-1"
             >
-              <Eye className="mr-2 h-4 w-4" />
+              <IconPlaceholder lucide="Eye" hugeicons="ViewIcon" remixicon="RiEyeLine" />
               Preview
             </Button>
 
@@ -366,7 +366,7 @@ export function CreatePadView({
               disabled={isInteractionLocked}
               className="flex-1"
             >
-              <Save className="mr-2 h-4 w-4" />
+              <IconPlaceholder lucide="Save" hugeicons="FloppyDiskIcon" remixicon="RiSaveLine" />
               Save Pad
             </Button>
           </div>

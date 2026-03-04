@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { Bold, FolderOpen, Italic, Minus, Plus, Underline } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -182,7 +182,7 @@ export function SilkToolView({
               onClick={() => stepSilkHeight(-1)}
               disabled={busy || toFiniteNumber(silk.picSizeMm, HEIGHT_MIN_MM) <= HEIGHT_MIN_MM}
             >
-              <Minus className="h-4 w-4" />
+              <IconPlaceholder lucide="Minus" hugeicons="MinusSignIcon" remixicon="RiSubtractLine" />
             </Button>
             <Button
               type="button"
@@ -192,7 +192,7 @@ export function SilkToolView({
               onClick={() => stepSilkHeight(1)}
               disabled={busy}
             >
-              <Plus className="h-4 w-4" />
+              <IconPlaceholder lucide="Plus" hugeicons="PlusSignIcon" remixicon="RiAddLine" />
             </Button>
           </ButtonGroup>
         </Field>
@@ -436,13 +436,13 @@ export function SilkToolView({
                   }
                 >
                   <ToggleGroupItem value="bold" aria-label="Toggle bold">
-                    <Bold className="h-4 w-4" />
+                    <IconPlaceholder lucide="Bold" hugeicons="TextBoldIcon" remixicon="RiBold" />
                   </ToggleGroupItem>
                   <ToggleGroupItem value="italic" aria-label="Toggle italic">
-                    <Italic className="h-4 w-4" />
+                    <IconPlaceholder lucide="Italic" hugeicons="TextItalicIcon" remixicon="RiItalic" />
                   </ToggleGroupItem>
                   <ToggleGroupItem value="underline" aria-label="Toggle underline">
-                    <Underline className="h-4 w-4" />
+                    <IconPlaceholder lucide="Underline" hugeicons="TextUnderlineIcon" remixicon="RiUnderline" />
                   </ToggleGroupItem>
                 </ToggleGroup>
               </div>
@@ -477,7 +477,7 @@ export function SilkToolView({
                   onClick={() => void pickBmp()}
                   disabled={isActionLocked}
                 >
-                  <FolderOpen className="h-4 w-4" />
+                  <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
                   Browse
                 </Button>
               </div>

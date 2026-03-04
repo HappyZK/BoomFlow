@@ -1,5 +1,4 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { LucideIcon } from "@/components/ui/icons";
 
 export type AppView = "home" | "settings" | "tool";
 export type ThemeMode = "light" | "dark";
@@ -224,10 +223,16 @@ export interface SkillToolItem {
   tags: SkillToolTag[];
 }
 
+export interface IconNames {
+  lucide: string;
+  hugeicons: string;
+  remixicon: string;
+}
+
 export interface HomeToolFilterItem {
   id: Exclude<SkillToolTag, "utility">;
   label: string;
-  icon: LucideIcon;
+  icon: IconNames;
 }
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;

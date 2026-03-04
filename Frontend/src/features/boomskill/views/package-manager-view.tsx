@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { Package, Download, RefreshCw, Trash2 } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -156,7 +156,7 @@ export function PackageManagerView({
               onClick={loadPackages}
               disabled={isInteractionLocked || loading}
             >
-              <RefreshCw className="mr-2 h-4 w-4" />
+              <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" />
               Refresh
             </Button>
           </div>
@@ -169,7 +169,7 @@ export function PackageManagerView({
                 </div>
               ) : packages.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-muted-foreground">
-                  <Package className="h-12 w-12" />
+                  <IconPlaceholder lucide="Package" hugeicons="PackageIcon" remixicon="RiArchiveLine" />
                   <p>No packages found</p>
                   <p className="text-sm">Install packages to extend functionality</p>
                 </div>
@@ -211,7 +211,7 @@ export function PackageManagerView({
                                   onClick={() => handleUpdate(pkg.id, pkg.name)}
                                   disabled={isInteractionLocked || loading}
                                 >
-                                  <RefreshCw className="mr-2 h-4 w-4" />
+                                  <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" />
                                   Update
                                 </Button>
                               )}
@@ -221,7 +221,7 @@ export function PackageManagerView({
                                 onClick={() => handleUninstall(pkg.id, pkg.name)}
                                 disabled={isInteractionLocked || loading}
                               >
-                                <Trash2 className="mr-2 h-4 w-4" />
+                                <IconPlaceholder lucide="Trash2" hugeicons="Delete02Icon" remixicon="RiDeleteBinLine" />
                                 Uninstall
                               </Button>
                             </>
@@ -231,7 +231,7 @@ export function PackageManagerView({
                               onClick={() => handleInstall(pkg.id, pkg.name)}
                               disabled={isInteractionLocked || loading}
                             >
-                              <Download className="mr-2 h-4 w-4" />
+                              <IconPlaceholder lucide="Download" hugeicons="Download01Icon" remixicon="RiDownloadLine" />
                               Install
                             </Button>
                           )}

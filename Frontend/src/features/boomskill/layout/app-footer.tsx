@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Circle } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Separator } from "@/components/ui/separator";
 import type { BridgeStatus, StatusDotState } from "@/features/boomskill/types";
@@ -13,12 +13,12 @@ interface AppFooterProps {
 
 function StatusDot({ status }: StatusDotProps) {
   if (status === "online") {
-    return <CheckCircle2 className="text-emerald-500 h-3 w-3" />;
+    return <IconPlaceholder lucide="CheckCircle2" hugeicons="CheckmarkCircle01Icon" remixicon="RiCheckboxCircleLine" />;
   }
   if (status === "offline") {
-    return <AlertCircle className="text-destructive h-3 w-3" />;
+    return <IconPlaceholder lucide="AlertCircle" hugeicons="AlertCircleIcon" remixicon="RiAlertLine" />;
   }
-  return <Circle className="text-muted-foreground h-3 w-3" />;
+  return <IconPlaceholder lucide="Circle" hugeicons="CircleIcon" remixicon="RiCheckboxBlankCircleLine" />;
 }
 
 export function AppFooter({ bridgeStatus }: AppFooterProps) {

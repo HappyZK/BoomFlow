@@ -1,6 +1,4 @@
 
-import { BookmarkIcon, FileText, FolderOpen, Image as ImageIcon, Terminal } from "@/components/ui/icons";
-
 import type {
   FontStyleToggle,
   HomeToolFilterItem,
@@ -106,26 +104,26 @@ export const HOME_TOOL_FILTER_ITEMS: HomeToolFilterItem[] = [
   {
     id: "import",
     label: "Import",
-    icon: FolderOpen
+    icon: { lucide: "FolderOpen", hugeicons: "FolderOpenIcon", remixicon: "RiFolderOpenLine" }
   },
   {
     id: "graphics",
     label: "Graphics",
-    icon: ImageIcon
+    icon: { lucide: "ImageIcon", hugeicons: "Image01Icon", remixicon: "RiImageLine" }
   },
   {
     id: "automation",
     label: "Automation",
-    icon: Terminal
+    icon: { lucide: "Terminal", hugeicons: "ComputerTerminal01Icon", remixicon: "RiTerminalBoxLine" }
   },
   {
     id: "management",
     label: "Management",
-    icon: BookmarkIcon
+    icon: { lucide: "BookmarkIcon", hugeicons: "Bookmark01Icon", remixicon: "RiBookmarkLine" }
   },
   {
     id: "schematic",
     label: "Schematic",
-    icon: FileText
+    icon: { lucide: "FileText", hugeicons: "File01Icon", remixicon: "RiFileTextLine" }
   }
 ];

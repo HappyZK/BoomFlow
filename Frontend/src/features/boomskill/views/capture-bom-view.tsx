@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, RefreshCw, Wifi } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomskillApi } from "@/features/boomskill/api/boomskill-api";
 import type { BomDataResult } from "@/features/boomskill/types";
@@ -168,7 +168,7 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
                 onClick={() => void refreshStatus()}
                 disabled={isInteractionLocked || loadingStatus}
               >
-                <RefreshCw className="h-4 w-4" />
+                <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" />
                 Refresh Status
               </Button>
               <Button
@@ -177,7 +177,7 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
                 onClick={() => void handlePing()}
                 disabled={isInteractionLocked || loadingStatus}
               >
-                <Wifi className="h-4 w-4" />
+                <IconPlaceholder lucide="Wifi" hugeicons="Wifi01Icon" remixicon="RiWifiLine" />
                 Ping Bridge
               </Button>
             </div>
@@ -228,7 +228,7 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
               onClick={() => void handleExportBom()}
               disabled={isInteractionLocked || exporting || !bridgeReady}
             >
-              <Download className="h-4 w-4" />
+              <IconPlaceholder lucide="Download" hugeicons="Download01Icon" remixicon="RiDownloadLine" />
               {exporting ? "Exporting..." : "Export BOM"}
             </Button>
           </div>

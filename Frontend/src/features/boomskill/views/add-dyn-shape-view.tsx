@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Shapes } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -227,7 +227,7 @@ export function AddDynShapeView({
             disabled={isInteractionLocked}
             className="w-full"
           >
-            <Shapes className="mr-2 h-4 w-4" />
+            <IconPlaceholder lucide="Shapes" hugeicons="ShapesIcon" remixicon="RiShapesLine" />
             Add Dynamic Shape
           </Button>
 

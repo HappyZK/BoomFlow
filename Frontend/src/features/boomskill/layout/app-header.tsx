@@ -1,6 +1,5 @@
-import { Minus, Pin, PinOff, Settings, X } from "@/components/ui/icons";
 import type { CSSProperties } from "react";
-
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 import type { AppView, ThemeMode } from "@/features/boomskill/types";
 import { Button } from "@/components/ui/button";
 
@@ -63,7 +62,11 @@ export function AppHeader({
             title={currentView === "settings" ? "Back to home" : "Open settings"}
             aria-pressed={currentView === "settings"}
           >
-            <Settings className="h-4 w-4" />
+            <IconPlaceholder
+              lucide="SettingsIcon"
+              hugeicons="SettingsIcon"
+              remixicon="RiSettingsLine"
+            />
           </Button>
           {showWindowControls ? (
             <>
@@ -75,7 +78,7 @@ export function AppHeader({
                 title={alwaysOnTop ? "Disable always on top" : "Enable always on top"}
                 aria-pressed={alwaysOnTop}
               >
-                {alwaysOnTop ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+                {alwaysOnTop ? <IconPlaceholder lucide="PinOff" hugeicons="PinOffIcon" remixicon="RiUnpinLine" /> : <IconPlaceholder lucide="Pin" hugeicons="PinIcon" remixicon="RiPushpinLine" />}
               </Button>
               <Button
                 type="button"
@@ -85,7 +88,7 @@ export function AppHeader({
                 onClick={() => void minimizeWindow()}
                 title="Minimize"
               >
-                <Minus className="h-4 w-4" />
+                <IconPlaceholder lucide="Minus" hugeicons="MinusSignIcon" remixicon="RiSubtractLine" />
               </Button>
               <Button
                 type="button"
@@ -95,7 +98,7 @@ export function AppHeader({
                 onClick={() => void closeWindow()}
                 title="Close"
               >
-                <X className="h-4 w-4" />
+                <IconPlaceholder lucide="X" hugeicons="Cancel01Icon" remixicon="RiCloseLine" />
               </Button>
             </>
           ) : null}

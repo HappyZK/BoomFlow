@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Accordion as AccordionPrimitive } from "radix-ui"
-import { ChevronDownIcon, ChevronUpIcon } from "@/components/ui/icons"
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 
 import { cn } from "@/lib/utils"
 
@@ -48,13 +48,17 @@ function AccordionTrigger({
         {...props}
       >
         {children}
-        <ChevronDownIcon
+        <IconPlaceholder
+          lucide="ChevronDownIcon"
+          hugeicons="ArrowDown01Icon"
+          remixicon="RiArrowDownSLine"
           data-slot="accordion-trigger-icon"
-          className="cn-accordion-trigger-icon pointer-events-none shrink-0 group-aria-expanded/accordion-trigger:hidden"
         />
-        <ChevronUpIcon
+        <IconPlaceholder
+          lucide="ChevronUpIcon"
+          hugeicons="ArrowUp01Icon"
+          remixicon="RiArrowUpSLine"
           data-slot="accordion-trigger-icon"
-          className="cn-accordion-trigger-icon pointer-events-none hidden shrink-0 group-aria-expanded/accordion-trigger:inline"
         />
       </AccordionPrimitive.Trigger>
     </AccordionPrimitive.Header>

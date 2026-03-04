@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { ChevronLeft } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { AnimatePresence, motion } from "motion/react";
 
 import { Button } from "@/components/ui/button";
@@ -303,7 +303,7 @@ export function AppContent({
                   </ItemContent>
                   <ItemActions>
                     <Button variant="outline" type="button" onClick={handleBackNavigation} disabled={busy}>
-                      <ChevronLeft className="h-4 w-4" />
+                      <IconPlaceholder lucide="ChevronLeft" hugeicons="ArrowLeft01Icon" remixicon="RiArrowLeftSLine" />
                       Back
                     </Button>
                   </ItemActions>

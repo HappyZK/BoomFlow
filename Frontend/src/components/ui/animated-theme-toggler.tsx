@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Moon, Sun } from "@/components/ui/icons"
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 import { flushSync } from "react-dom"
 
 import { cn } from "@/lib/utils"
@@ -77,7 +77,7 @@ export const AnimatedThemeToggler = ({
       onClick={toggleTheme}
       className={cn(className)}
     >
-      {isDark ? <Sun /> : <Moon />}
+      {isDark ? <IconPlaceholder lucide="Sun" hugeicons="Sun03Icon" remixicon="RiSunLine" /> : <IconPlaceholder lucide="Moon" hugeicons="Moon02Icon" remixicon="RiMoonLine" />}
       <span className="sr-only">Toggle theme</span>
     </button>
   )

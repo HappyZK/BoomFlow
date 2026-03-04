@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useEffect, useCallback } from "react";
-import { SearchIcon } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -7,6 +7,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  CardFooter,
 } from "@/components/ui/card"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
@@ -27,6 +28,22 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemHeader,
+  ItemTitle,
+  ItemMedia,
+  ItemActions,
+} from "@/components/ui/item"
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger
+} from "@/components/ui/tabs";
 
 interface HomeViewProps {
   openTool: (toolId: string) => void;
@@ -130,7 +147,7 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
             disabled={isInteractionLocked}
           />
           <InputGroupAddon>
-            <SearchIcon className="h-4 w-4" />
+            <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
           </InputGroupAddon>
           <InputGroupAddon align="inline-end">
             <Kbd>Ctrl+K</Kbd>
@@ -138,7 +155,6 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
         </InputGroup>
         <div className="flex flex-wrap items-center gap-2">
           {HOME_TOOL_FILTER_ITEMS.map((filterItem) => {
-            const FilterIcon = filterItem.icon;
             const pressed = homeActiveFilters.includes(filterItem.id);
             return (
               <Toggle
@@ -150,7 +166,7 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
                 onPressedChange={(next) => handleHomeFilterToggle(filterItem.id, next)}
                 disabled={isInteractionLocked}
               >
-                <FilterIcon className="h-4 w-4" />
+                <IconPlaceholder {...filterItem.icon} />
                 {filterItem.label}
               </Toggle>
             );
@@ -172,34 +188,34 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
         </div>
       </div>
 
-      <Accordion type='single' collapsible className='w-full mx-auto style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2' defaultValue='item-1'>
-        {items.map((item, index) => (
-          <AccordionItem key={index} value={`item-${index + 1}`} className='bg-secondary style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border '>
+      <Tabs defaultValue="Capture">
+        <TabsList>
+          <TabsTrigger value="Capture">
+            <IconPlaceholder
+              lucide="CodeIcon"
+              hugeicons="CodeIcon"
+              remixicon="RiFileImageLine"
+            />
+            Capture
+          </TabsTrigger>
+          <TabsTrigger value="Allegro">
+            <IconPlaceholder
+              lucide="AppWindowIcon"
+              hugeicons="CursorInWindowIcon"
+              remixicon="RiFileTextLine"
+            />
+            Allegro
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
-            <AccordionTrigger className='items-center px-4'>
-              <span className='flex items-center gap-4'>
-                <Avatar className='size-12 rounded-sm'>
-                  <AvatarImage src={item.avatarImage} alt={item.name} />
-                  <AvatarFallback className='rounded-sm text-xs'>
-                    {item.name.split(/\s/).reduce((response, word) => (response += word.slice(0, 1)), '')}
-                  </AvatarFallback>
-                </Avatar>
-                <span className='flex flex-col space-y-0.5'>
-                  <span>{item.name}</span>
-                  <span className='text-muted-foreground font-normal'>{item.email}</span>
-                </span>
-              </span>
-              {/* {item.trigger} */}
-            </AccordionTrigger>
+      {/* {item.content} */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {visibleHomeToolItems.length ? (
+          visibleHomeToolItems.map((tool) => (
+            <div key={tool.id} className="h-full w-full cursor-pointer" onClick={() => handleToolCardOpen(tool)}>
 
-            <AccordionContent className='px-3'>
-              {/* {item.content} */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleHomeToolItems.length ? (
-                  visibleHomeToolItems.map((tool) => (
-                    <div key={tool.id} className="h-full w-full cursor-pointer" onClick={() => handleToolCardOpen(tool)}>
-
-                      {/* <MagicCard className="h-full w-full rounded-xl p-px transition-all hover:shadow-md">
+              {/* <MagicCard className="h-full w-full rounded-xl p-px transition-all hover:shadow-md">
                         <div className="flex h-full flex-col gap-2 rounded-[inherit] p-4">
                           <div className="space-y-1.5">
                             <h3 className="text-base font-semibold leading-none tracking-tight">{tool.title}</h3>
@@ -213,41 +229,92 @@ export function HomeView({ openTool, busy }: HomeViewProps) {
                         </div>
                       </MagicCard> */}
 
-                      <Card className="p-0 ring-0">
-                        <MagicCard
-                          gradientColor={resolvedTheme === "dark" ? "#262626" : "#aaaaaa55"}
-                          className="p-px"
-                        >
-                          <CardHeader className="p-4">
-                            <CardTitle>{tool.title}</CardTitle>
-                            <CardDescription>
-                              {tool.description}
-                            </CardDescription>
-                          </CardHeader>
-                          {/* <CardContent></CardContent> */}
-                          {/* <CardFooter>
+              {/* <div className="flex w-full max-w-xl flex-col gap-6">
+                <ItemGroup className="">
+
+                  <Item variant="outline">
+                    <ItemHeader className="aspect-square w-full rounded-sm object-cover">
+                      <img
+                        src="https://images.unsplash.com/photo-1604076850742-4c7221f3101b?q=80&w=1887&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D"
+                        alt="Photo by mymind on Unsplash"
+                        title="Photo by mymind on Unsplash"
+                        className="relative aspect-video w-full object-cover brightness-60 grayscale"
+                      />
+                    </ItemHeader>
+                    <ItemContent>
+                      <ItemTitle>{tool.title}</ItemTitle>
+                      <ItemDescription> {tool.description}</ItemDescription>
+                    </ItemContent>
+                  </Item>
+
+                </ItemGroup>
+              </div> */}
+
+              <ItemGroup>
+                <Item key={tool.title} variant="outline" asChild role="listitem">
+                  <a href="#">
+                    <ItemMedia variant="image">
+                      <img
+                        src="https://images.unsplash.com/photo-1604076850742-4c7221f3101b?q=80&w=1887&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D"
+                        alt="Photo by mymind on Unsplash"
+                        title="Photo by mymind on Unsplash"
+                        className="brightness-60 grayscale"
+                      />
+                    </ItemMedia>
+                    <ItemContent >
+                      <ItemTitle className="line-clamp-1">
+                        {tool.title}
+                      </ItemTitle>
+                      <ItemDescription className="line-clamp-1">
+                        {tool.description}
+                      </ItemDescription>
+                    </ItemContent>
+                    {/* <ItemContent className="flex-none text-center">
+                        <ItemDescription>{tool.description}</ItemDescription>
+                      </ItemContent> */}
+                    <ItemActions>
+                      <IconPlaceholder lucide="SearchIcon" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
+                    </ItemActions>
+                  </a>
+                </Item>
+              </ItemGroup>
+
+
+
+
+
+              {/* <Card className="p-0 ring-0">
+                <MagicCard
+                  gradientColor={resolvedTheme === "dark" ? "#262626" : "#aaaaaa55"}
+                  className="p-px"
+                >
+                  <CardHeader className="p-4">
+                    <CardTitle>{tool.title}</CardTitle>
+                    <CardDescription>
+                      {tool.description}
+                    </CardDescription>
+                  </CardHeader> */}
+              {/* <CardContent></CardContent> */}
+              {/* <CardFooter>
                             <Button variant="outline" className="w-full" size="lg">
                               Open Tool
                               <ChevronRight />
                             </Button>
                           </CardFooter> */}
-                        </MagicCard>
-                      </Card>
+              {/* </MagicCard>
+              </Card> */}
 
-                    </div>
-                  ))
-                ) : (
-                  <div className="col-span-full py-8 text-center text-muted-foreground">
-                    <p className="text-lg font-semibold">No tools found</p>
-                    <p className="text-sm">Try adjusting your search or filters.</p>
-                  </div>
-                )}
-              </div>
+            </div>
+          ))
+        ) : (
+          <div className="col-span-full py-8 text-center text-muted-foreground">
+            <p className="text-lg font-semibold">No tools found</p>
+            <p className="text-sm">Try adjusting your search or filters.</p>
+          </div>
+        )}
+      </div>
 
-            </AccordionContent>
-          </AccordionItem>
-        ))}
-      </Accordion>
+
 
 
 

@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { ArrowLeftRight } from "@/components/ui/icons";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -93,7 +93,7 @@ export function CalculatorView({ busy }: CalculatorViewProps) {
                 disabled={busy || (!milsValue && !mmValue)}
                 title="Swap values"
               >
-                <ArrowLeftRight className="h-4 w-4" />
+                <IconPlaceholder lucide="ArrowLeftRight" hugeicons="ArrowLeftRightIcon" remixicon="RiArrowLeftRightLine" />
               </Button>
             </div>
 
