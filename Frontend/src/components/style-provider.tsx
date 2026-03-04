@@ -17,25 +17,25 @@ export const FONT_OPTIONS = [
     value: "geist",
     label: "Geist",
     family:
-      '"Geist Variable", "Inter Variable", Inter, "Segoe UI", "Microsoft YaHei UI", sans-serif',
+      '"Geist", "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif',
   },
   {
     value: "inter",
     label: "Inter",
     family:
-      '"Inter Variable", Inter, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif',
+      '"Inter", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif',
   },
   {
     value: "figtree",
     label: "Figtree",
     family:
-      '"Figtree Variable", "Inter Variable", Inter, "Segoe UI", "Microsoft YaHei UI", sans-serif',
+      '"Figtree", "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif',
   },
   {
     value: "jetbrains-mono",
     label: "JetBrains Mono",
     family:
-      '"JetBrains Mono Variable", "Consolas", "SFMono-Regular", "Microsoft YaHei Mono", monospace',
+      '"JetBrains Mono", "Consolas", "SFMono-Regular", "Microsoft YaHei Mono", monospace',
   },
 ] as const
 
