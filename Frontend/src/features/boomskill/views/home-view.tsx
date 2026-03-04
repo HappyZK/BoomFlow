@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, useEffect, useCallback, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
+import boomGif from "@/assets/boom.gif";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -181,9 +182,8 @@ export function HomeView({ busy }: HomeViewProps) {
                 >
                   <ItemMedia variant="image">
                     <img
-                      src="https://images.unsplash.com/photo-1604076850742-4c7221f3101b?q=80&w=1887&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D"
-                      alt="Photo by mymind on Unsplash"
-                      title="Photo by mymind on Unsplash"
+                      src={boomGif}
+                      alt="BoomSkill preview"
                       className="brightness-60 grayscale"
                     />
                   </ItemMedia>

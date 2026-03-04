@@ -30,6 +30,7 @@ import type {
   AppFormState,
   AutoDetectAllegroResult,
   BridgeStatus,
+  CaptureBridgeStatus,
   DiagnoseCheck,
   InstallResult,
   LogEntry,
@@ -91,6 +92,15 @@ export default function App() {
       : {
           bridgeReady: false,
           allegroRunning: false,
+          mode: "Web Preview"
+        }
+  );
+  const [captureBridgeStatus, setCaptureBridgeStatus] = useState<CaptureBridgeStatus | null>(
+    bridgeAvailable
+      ? null
+      : {
+          bridgeReady: false,
+          captureRunning: false,
           mode: "Web Preview"
         }
   );
@@ -434,19 +444,39 @@ export default function App() {
           allegroRunning: false,
           mode: "Web Preview"
         });
+        setCaptureBridgeStatus({
+          bridgeReady: false,
+          captureRunning: false,
+          mode: "Web Preview"
+        });
         return;
       }
 
-      try {
-        const status = await boomskillApi.getBridgeStatus();
-        setBridgeStatus(status || null);
-      } catch (error) {
-        if (!silent) {
-          const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
-          appendLog(`[error][${resolved.code}] ${resolved.message}`);
-          if (resolved.detail) {
-            appendLog(`[error-detail] ${resolved.detail}`);
-          }
+      const [allegroStatusResult, captureStatusResult] = await Promise.allSettled([
+        boomskillApi.getBridgeStatus(),
+        boomskillApi.getCaptureBridgeStatus()
+      ]);
+
+      if (allegroStatusResult.status === "fulfilled") {
+        setBridgeStatus(allegroStatusResult.value || null);
+      } else if (!silent) {
+        const resolved = resolveError(allegroStatusResult.reason, "BRIDGE_STATUS_ERROR");
+        appendLog(`[error][${resolved.code}] ${resolved.message}`);
+        if (resolved.detail) {
+          appendLog(`[error-detail] ${resolved.detail}`);
+        }
+      }
+
+      if (captureStatusResult.status === "fulfilled") {
+        setCaptureBridgeStatus(captureStatusResult.value || null);
+      } else if (!silent) {
+        const resolved = resolveError(
+          captureStatusResult.reason,
+          "CAPTURE_BRIDGE_STATUS_ERROR"
+        );
+        appendLog(`[error][${resolved.code}] ${resolved.message}`);
+        if (resolved.detail) {
+          appendLog(`[error-detail] ${resolved.detail}`);
         }
       }
     },
@@ -1037,7 +1067,7 @@ export default function App() {
             layerSubclassOptions={LAYER_SUBCLASS_OPTIONS}
           />
       </div>
-      <AppFooter bridgeStatus={bridgeStatus} />
+      <AppFooter bridgeStatus={bridgeStatus} captureBridgeStatus={captureBridgeStatus} />
     </main>
   );
 }

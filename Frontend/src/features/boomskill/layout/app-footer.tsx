@@ -1,71 +1,136 @@
+import { Badge } from "@/components/ui/badge";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
-
-import { Separator } from "@/components/ui/separator";
-import type { BridgeStatus, StatusDotState } from "@/features/boomskill/types";
-
-interface StatusDotProps {
-  status: StatusDotState;
-}
+import type {
+  BridgeStatus,
+  CaptureBridgeStatus,
+  StatusDotState
+} from "@/features/boomskill/types";
 
 interface AppFooterProps {
   bridgeStatus: BridgeStatus | null;
+  captureBridgeStatus: CaptureBridgeStatus | null;
 }
 
-function StatusDot({ status }: StatusDotProps) {
+interface StatusIconProps {
+  status: StatusDotState;
+}
+
+function resolveStatus(source: unknown, value: boolean | undefined): StatusDotState {
+  if (!source) {
+    return "unknown";
+  }
+  if (typeof value !== "boolean") {
+    return "unknown";
+  }
+  return value ? "online" : "offline";
+}
+
+function getStatusColorClass(status: StatusDotState): string {
   if (status === "online") {
-    return <IconPlaceholder lucide="CheckCircle2" hugeicons="CheckmarkCircle01Icon" remixicon="RiCheckboxCircleLine" />;
+    return "text-emerald-500";
   }
   if (status === "offline") {
-    return <IconPlaceholder lucide="AlertCircle" hugeicons="AlertCircleIcon" remixicon="RiAlertLine" />;
+    return "text-rose-500";
   }
-  return <IconPlaceholder lucide="Circle" hugeicons="CircleIcon" remixicon="RiCheckboxBlankCircleLine" />;
+  return "text-muted-foreground";
 }
 
-export function AppFooter({ bridgeStatus }: AppFooterProps) {
-  const bridgeReady = Boolean(bridgeStatus?.bridgeReady);
-  const bridgeState: StatusDotState = bridgeReady
-    ? "online"
-    : bridgeStatus
-      ? "offline"
-      : "unknown";
-  const sessionLabel = bridgeStatus
-    ? bridgeStatus.allegroRunning
-      ? "Running"
-      : "Not Running"
-    : "Checking...";
+function getStatusText(status: StatusDotState): string {
+  if (status === "online") {
+    return "online";
+  }
+  if (status === "offline") {
+    return "offline";
+  }
+  return "unknown";
+}
 
-  const getModeDisplay = (mode?: string) => {
-    if (!mode || mode === "unknown") return "Unknown";
-    if (mode === "tcp") return "TCP";
-    // Browser preview mode
-    return mode;
-  };
+function StatusIcon({ status }: StatusIconProps) {
+  const className = `size-3 ${getStatusColorClass(status)}`;
 
-  const modeLabel = getModeDisplay(bridgeStatus?.mode);
+  if (status === "online") {
+    return (
+      <IconPlaceholder
+        className={className}
+        lucide="CheckCircle2"
+        hugeicons="CheckmarkCircle01Icon"
+        remixicon="RiCheckboxCircleLine"
+      />
+    );
+  }
+  if (status === "offline") {
+    return (
+      <IconPlaceholder
+        className={className}
+        lucide="AlertCircle"
+        hugeicons="AlertCircleIcon"
+        remixicon="RiAlertLine"
+      />
+    );
+  }
+  return (
+    <IconPlaceholder
+      className={className}
+      lucide="Circle"
+      hugeicons="CircleIcon"
+      remixicon="RiCheckboxBlankCircleLine"
+    />
+  );
+}
+
+export function AppFooter({ bridgeStatus, captureBridgeStatus }: AppFooterProps) {
+  const allegroConnectionState = resolveStatus(bridgeStatus, bridgeStatus?.bridgeReady);
+  const allegroRunningState = resolveStatus(bridgeStatus, bridgeStatus?.allegroRunning);
+  const captureConnectionState = resolveStatus(
+    captureBridgeStatus,
+    captureBridgeStatus?.bridgeReady
+  );
+  const captureRunningState = resolveStatus(
+    captureBridgeStatus,
+    captureBridgeStatus?.captureRunning
+  );
+  const captureConnectionText = getStatusText(captureConnectionState);
+  const captureRunningText = getStatusText(captureRunningState);
+  const allegroConnectionText = getStatusText(allegroConnectionState);
+  const allegroRunningText = getStatusText(allegroRunningState);
 
   return (
-    <footer className="bg-background/95 supports-[backdrop-filter]:bg-background/60 flex h-8 shrink-0 items-center justify-between border-t px-4 text-xs backdrop-blur select-none">
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-1.5" title="Bridge connection status">
-          <StatusDot status={bridgeState} />
-          <span className={bridgeReady ? "text-foreground font-medium" : "text-muted-foreground"}>
-            {bridgeReady ? "Connected" : "Disconnected"}
+    <footer className="flex h-10 shrink-0 select-none items-center border-t px-4">
+      <div className="mx-auto flex w-full items-center gap-2">
+        <Badge variant="outline" className="gap-2 px-2 py-1 text-xs">
+          <span className="font-medium">Capture</span>
+          <span
+            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+            title={`Capture process status: ${captureRunningText}`}
+          >
+            <span className="font-semibold">Run</span>
+            <StatusIcon status={captureRunningState} />
           </span>
-        </div>
-
-        <Separator orientation="vertical" className="h-3" />
-
-        <div className="flex items-center gap-1.5" title="Allegro session status">
-          <span className="text-muted-foreground/70">Allegro:</span>
-          <span className={bridgeStatus?.allegroRunning ? "text-foreground" : "text-muted-foreground"}>
-            {sessionLabel}
+          <span
+            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+            title={`Capture bridge connection: ${captureConnectionText}`}
+          >
+            <span className="font-semibold">Con</span>
+            <StatusIcon status={captureConnectionState} />
           </span>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-1.5" title="Communication mode">
-        <span className="text-muted-foreground/70">Mode:</span>
-        <span className="text-foreground font-medium">{modeLabel}</span>
+        </Badge>
+        <Badge variant="outline" className="gap-2 px-2 py-1 text-xs">
+          <span className="font-medium">Allegro</span>
+          <span
+            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+            title={`Allegro process status: ${allegroRunningText}`}
+          >
+            <span className="font-semibold">Run</span>
+            <StatusIcon status={allegroRunningState} />
+          </span>
+          <span
+            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
+            title={`Allegro bridge connection: ${allegroConnectionText}`}
+          >
+            <span className="font-semibold">Con</span>
+            <StatusIcon status={allegroConnectionState} />
+          </span>
+        </Badge>
       </div>
     </footer>
   );
