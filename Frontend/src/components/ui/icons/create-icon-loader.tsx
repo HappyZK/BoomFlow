@@ -31,6 +31,18 @@ export function createIconLoader(libraryName: string) {
   }: {
     name: string
   } & React.ComponentProps<"svg">) {
+    const normalizedStrokeWidth =
+      typeof strokeWidth === "number"
+        ? strokeWidth
+        : typeof strokeWidth === "string"
+          ? Number(strokeWidth)
+          : undefined
+
+    const hugeiconsStrokeWidth =
+      normalizedStrokeWidth !== undefined && !Number.isNaN(normalizedStrokeWidth)
+        ? normalizedStrokeWidth
+        : undefined
+
     if (!cache.has(name)) {
       const load = loaders[libraryName]
       if (!load) return null
@@ -48,7 +60,7 @@ export function createIconLoader(libraryName: string) {
     }
 
     if (isIconData(iconData)) {
-      return <HugeiconsIcon icon={iconData} strokeWidth={strokeWidth} {...props} />
+      return <HugeiconsIcon icon={iconData} strokeWidth={hugeiconsStrokeWidth} {...props} />
     }
 
     const IconComponent = iconData
