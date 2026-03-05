@@ -19,7 +19,7 @@ BoomSkill Bridge 是连接 Electron 前端和 Allegro SKILL 后端的通信桥�
 
 ## 核心文件
 
-### 1. TCP Server (`Code/tcp_bridge_server.js`)
+### 1. TCP Server (`Code/allegro/tcp_bridge_server.js`)
 - **职责**: 作为 Electron 和 Allegro 之间的通信桥梁
 - **启动方式**: 由 Allegro SKILL 通过 `ipcBeginProcess` 启动
 - **监听端口**: 12345（可通过环境变量 `BOOMSKILL_TCP_PORT` 配置）
@@ -29,7 +29,7 @@ BoomSkill Bridge 是连接 Electron 前端和 Allegro SKILL 后端的通信桥�
   - 通过 stdin 接收 Allegro 响应（IPC）
   - 转发 JSON 响应给 Electron（TCP Socket）
 
-### 2. SKILL Bridge (`Code/boomskill_bridge.il`)
+### 2. SKILL Bridge (`Code/allegro/boomskill_bridge.il`)
 - **职责**: 管理 TCP Server 生命周期，处理命令执行
 - **核心功能**:
   - 启动和监控 TCP Server 子进程
@@ -79,11 +79,11 @@ RESPONSE:1772381037375-bf2d5415:OK:"17.4"
 
 1. **Allegro 加载 SKILL**
    ```skill
-   load("E:/Code/BoomSkill/Code/boomskill_bridge.il")
+   load("E:/Code/BoomSkill/Code/allegro/boomskill_bridge.il")
    ```
 
 2. **SKILL 启动 TCP Server**
-   - 调用 `ipcBeginProcess("node tcp_bridge_server.js")`
+   - 调用 `ipcBeginProcess("node Code/allegro/tcp_bridge_server.js")`
    - 注册 stdout/stderr/exit 回调
 
 3. **TCP Server 初始化**
@@ -180,7 +180,7 @@ RESPONSE:1772381037375-bf2d5415:OK:"17.4"
 ### 快速测试
 ```bash
 # 1. 在 Allegro 中加载
-load("E:/Code/BoomSkill/Code/boomskill_bridge.il")
+load("E:/Code/BoomSkill/Code/allegro/boomskill_bridge.il")
 
 # 2. 运行测试脚本
 node Code/test_tcp_bridge.js

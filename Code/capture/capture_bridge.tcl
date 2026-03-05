@@ -1,10 +1,10 @@
 # BoomSkill Capture Bridge (MVP)
 # Usage in OrCAD Capture Command Window:
 #   source ".../Code/capture/capture_bridge.tcl"
-# This starts a TCP server (default 12346).
+# This starts a TCP server (default 8331).
 
 namespace eval ::BoomSkillCapture {
-    variable bridgePort 12346
+    variable bridgePort 8331
     variable bridgeServer ""
     variable started 0
     variable verbose 0
@@ -1554,7 +1554,11 @@ proc ::BoomSkillCapture::parseRequest {line} {
 proc ::BoomSkillCapture::dispatchCommand {id command paramsJson} {
     switch -exact -- $command {
         "ping" {
-            return [::BoomSkillCapture::buildOkResponse $id "\"pong\""]
+            set currentPort 0
+            if {[info exists ::BoomSkillCapture::bridgePort]} {
+                set currentPort $::BoomSkillCapture::bridgePort
+            }
+            return [::BoomSkillCapture::buildOkResponse $id "{\"pong\":true,\"bridge\":\"boomskill-capture-bridge\",\"port\":$currentPort}"]
         }
         "getBomData" {
             set resultJson [::BoomSkillCapture::getBomDataResultJson $paramsJson]
@@ -1623,7 +1627,7 @@ proc ::BoomSkillCapture::stopBridge {} {
     ::BoomSkillCapture::log "stopped"
 }
 
-proc ::BoomSkillCapture::startBridge {{port 12346}} {
+proc ::BoomSkillCapture::startBridge {{port 8331}} {
     variable bridgePort
     variable bridgeServer
     variable started
@@ -1634,7 +1638,11 @@ proc ::BoomSkillCapture::startBridge {{port 12346}} {
     }
 
     set bridgePort $port
-    set bridgeServer [socket -server ::BoomSkillCapture::acceptClient $bridgePort]
+    set rc [catch {socket -server ::BoomSkillCapture::acceptClient $bridgePort} serverOrError]
+    if {$rc != 0} {
+        return -code error "failed to listen on port $bridgePort: $serverOrError"
+    }
+    set bridgeServer $serverOrError
     set started 1
     ::BoomSkillCapture::log "started on port $bridgePort"
     return $bridgePort
@@ -1642,7 +1650,7 @@ proc ::BoomSkillCapture::startBridge {{port 12346}} {
 
 # Auto-start on source for MVP workflow.
 if {![info exists ::BoomSkillCapture::started] || !$::BoomSkillCapture::started} {
-    set rc [catch {::BoomSkillCapture::startBridge 12346} err]
+    set rc [catch {::BoomSkillCapture::startBridge 8331} err]
     if {$rc != 0} {
         ::BoomSkillCapture::log "start failed: $err"
     }

@@ -1,3 +1,0 @@
-skill load("./Code/boomskill_bridge.il")
-skill boomskill_install
-exit

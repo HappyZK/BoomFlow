@@ -10,9 +10,11 @@ const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = "2026-02-17-dev-electron";
 const PROCESS_QUERY_TIMEOUT_MS = 2500;
 const ALLEGRO_PROCESS_CACHE_TTL_MS = 3000;
-const DEFAULT_ALLEGRO_BRIDGE_TCP_PORT = 12345;
-const DEFAULT_CAPTURE_BRIDGE_TCP_PORT = 12346;
-const BRIDGE_PROBE_TIMEOUT_MS = 700;
+const DEFAULT_ALLEGRO_BRIDGE_TCP_PORT = 8330;
+const DEFAULT_CAPTURE_BRIDGE_TCP_PORT = 8331;
+const BRIDGE_PROBE_TIMEOUT_MS = 1200;
+const ALLEGRO_BRIDGE_SIGNATURE = "boomskill-allegro-bridge";
+const CAPTURE_BRIDGE_SIGNATURE = "boomskill-capture-bridge";
 const MAX_TEMP_BMP_BYTES = 20 * 1024 * 1024;
 const DEV_SERVER_PORT = "5173";
 const ALLEGRO_BRIDGE_TCP_PORT = toBridgeTcpPort(
@@ -47,7 +49,7 @@ function getRendererIndexPath() {
 }
 
 function getBoomSkillMainPath() {
-  return path.join(getBoomSkillRoot(), "Code", "boomskill_bridge.il");
+  return path.join(getBoomSkillRoot(), "Code", "allegro", "boomskill_bridge.il");
 }
 
 function getSettingsPath() {
@@ -992,63 +994,305 @@ function getCaptureBridgeTcpPort() {
   return CAPTURE_BRIDGE_TCP_PORT;
 }
 
-function isTcpPortReachable(port, timeoutMs = BRIDGE_PROBE_TIMEOUT_MS) {
-  return new Promise((resolve) => {
-    const normalizedPort = Number(port);
-    if (!Number.isInteger(normalizedPort) || normalizedPort <= 0 || normalizedPort > 65535) {
-      resolve(false);
-      return;
-    }
+function createBridgeRequestId() {
+  return `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
 
-    const socket = new net.Socket();
+function extractBridgeSignature(result) {
+  if (result && typeof result === "object") {
+    const fromBridge = String(result.bridge || "").trim().toLowerCase();
+    if (fromBridge) {
+      return fromBridge;
+    }
+    const fromSignature = String(result.signature || "").trim().toLowerCase();
+    if (fromSignature) {
+      return fromSignature;
+    }
+  }
+  if (typeof result === "string") {
+    return result.trim().toLowerCase();
+  }
+  return "";
+}
+
+function sendJsonLineRequest(port, requestPayload, options = {}) {
+  const normalizedPort = Number(port);
+  if (!Number.isInteger(normalizedPort) || normalizedPort <= 0 || normalizedPort > 65535) {
+    return Promise.reject(
+      appError("BRIDGE_PORT_INVALID", "Bridge TCP port is invalid.", String(port))
+    );
+  }
+
+  const timeoutMs = Math.max(200, toFiniteNumber(options.timeoutMs, 45000));
+  const timeoutCode = String(options.timeoutCode || "BRIDGE_TIMEOUT");
+  const timeoutMessage = String(options.timeoutMessage || "Bridge request timed out.");
+  const connectionCode = String(options.connectionCode || "BRIDGE_CONNECTION_ERROR");
+  const connectionMessage = String(options.connectionMessage || "Failed to connect to bridge.");
+  const parseCode = String(options.parseCode || "BRIDGE_PARSE_ERROR");
+  const parseMessage = String(options.parseMessage || "Failed to parse bridge response.");
+  const disconnectedCode = String(options.disconnectedCode || "BRIDGE_DISCONNECTED");
+  const disconnectedMessage = String(
+    options.disconnectedMessage || "Bridge disconnected unexpectedly."
+  );
+
+  return new Promise((resolve, reject) => {
+    const client = net.connect(normalizedPort, "127.0.0.1");
+    let responseBuffer = "";
+    let timer = null;
     let settled = false;
 
-    const finish = (value) => {
+    const finish = (fn) => {
       if (settled) {
         return;
       }
       settled = true;
-      socket.destroy();
-      resolve(Boolean(value));
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      client.destroy();
+      fn();
     };
 
-    socket.setTimeout(timeoutMs);
-    socket.once("connect", () => finish(true));
-    socket.once("timeout", () => finish(false));
-    socket.once("error", () => finish(false));
-    socket.once("close", () => finish(false));
-    socket.connect(normalizedPort, "127.0.0.1");
+    timer = setTimeout(() => {
+      finish(() =>
+        reject(
+          appError(timeoutCode, timeoutMessage, `127.0.0.1:${normalizedPort}`)
+        )
+      );
+    }, timeoutMs);
+
+    client.on("connect", () => {
+      try {
+        client.write(`${JSON.stringify(requestPayload)}\n`);
+      } catch (error) {
+        finish(() =>
+          reject(
+            appError(parseCode, parseMessage, error.message)
+          )
+        );
+      }
+    });
+
+    client.on("data", (chunk) => {
+      responseBuffer += chunk.toString();
+
+      let newlineIndex = responseBuffer.indexOf("\n");
+      while (newlineIndex !== -1) {
+        const line = responseBuffer.slice(0, newlineIndex);
+        responseBuffer = responseBuffer.slice(newlineIndex + 1);
+        newlineIndex = responseBuffer.indexOf("\n");
+
+        if (!String(line || "").trim()) {
+          continue;
+        }
+
+        try {
+          const response = JSON.parse(line);
+          finish(() => resolve(response));
+          return;
+        } catch (error) {
+          finish(() =>
+            reject(
+              appError(parseCode, parseMessage, error.message)
+            )
+          );
+          return;
+        }
+      }
+    });
+
+    client.on("error", (error) => {
+      finish(() =>
+        reject(
+          appError(connectionCode, connectionMessage, error.message)
+        )
+      );
+    });
+
+    client.on("end", () => {
+      finish(() =>
+        reject(
+          appError(disconnectedCode, disconnectedMessage, `127.0.0.1:${normalizedPort}`)
+        )
+      );
+    });
   });
 }
 
+function isBridgeProbeOfflineCode(code) {
+  const normalized = String(code || "").trim().toUpperCase();
+  return (
+    normalized.endsWith("_CONNECTION_ERROR") ||
+    normalized.endsWith("_TIMEOUT") ||
+    normalized.endsWith("_DISCONNECTED")
+  );
+}
+
+function getBridgeProbeErrorDetail(error, fallback = "") {
+  const detail = String(error && error.detail ? error.detail : "").trim();
+  if (detail) {
+    return detail;
+  }
+  const message = String(error && error.message ? error.message : "").trim();
+  if (message) {
+    return message;
+  }
+  return String(fallback || "").trim();
+}
+
+async function probeAllegroBridge() {
+  const port = getBridgeTcpPort();
+  const requestId = createBridgeRequestId();
+  try {
+    const response = await sendJsonLineRequest(
+      port,
+      { id: requestId, command: "ping", timeout: BRIDGE_PROBE_TIMEOUT_MS },
+      {
+        timeoutMs: BRIDGE_PROBE_TIMEOUT_MS,
+        timeoutCode: "ALLEGRO_BRIDGE_PROBE_TIMEOUT",
+        timeoutMessage: "Allegro bridge probe timed out.",
+        connectionCode: "ALLEGRO_BRIDGE_PROBE_CONNECTION_ERROR",
+        connectionMessage: "Failed to connect to Allegro bridge port.",
+        parseCode: "ALLEGRO_BRIDGE_PROBE_PARSE_ERROR",
+        parseMessage: "Failed to parse Allegro bridge probe response.",
+        disconnectedCode: "ALLEGRO_BRIDGE_PROBE_DISCONNECTED",
+        disconnectedMessage: "Allegro bridge probe disconnected unexpectedly."
+      }
+    );
+
+    if (!response || response.id !== requestId) {
+      return {
+        ready: false,
+        reason: "unexpected",
+        mode: "unknown",
+        detail: `127.0.0.1:${port} responded with unexpected probe id.`
+      };
+    }
+    if (response.error) {
+      return {
+        ready: false,
+        reason: "unexpected",
+        mode: "unknown",
+        detail: String(response.message || response.error || "Unknown Allegro bridge probe error.")
+      };
+    }
+
+    const signature = extractBridgeSignature(response.result);
+    if (signature !== ALLEGRO_BRIDGE_SIGNATURE) {
+      return {
+        ready: false,
+        reason: "unexpected",
+        mode: "unknown",
+        detail: `127.0.0.1:${port} is reachable but not BoomSkill Allegro bridge (signature=${signature || "empty"}).`
+      };
+    }
+
+    return { ready: true, reason: "ok", mode: "tcp", detail: "" };
+  } catch (error) {
+    const code = String(error && error.code ? error.code : "");
+    return {
+      ready: false,
+      reason: isBridgeProbeOfflineCode(code) ? "offline" : "unexpected",
+      mode: "unknown",
+      detail: getBridgeProbeErrorDetail(error, `127.0.0.1:${port}`)
+    };
+  }
+}
+
+async function probeCaptureBridge() {
+  const port = getCaptureBridgeTcpPort();
+  const requestId = createBridgeRequestId();
+  try {
+    const response = await sendJsonLineRequest(
+      port,
+      { id: requestId, command: "ping", params: {} },
+      {
+        timeoutMs: BRIDGE_PROBE_TIMEOUT_MS,
+        timeoutCode: "CAPTURE_BRIDGE_PROBE_TIMEOUT",
+        timeoutMessage: "Capture bridge probe timed out.",
+        connectionCode: "CAPTURE_BRIDGE_PROBE_CONNECTION_ERROR",
+        connectionMessage: "Failed to connect to Capture bridge port.",
+        parseCode: "CAPTURE_BRIDGE_PROBE_PARSE_ERROR",
+        parseMessage: "Failed to parse Capture bridge probe response.",
+        disconnectedCode: "CAPTURE_BRIDGE_PROBE_DISCONNECTED",
+        disconnectedMessage: "Capture bridge probe disconnected unexpectedly."
+      }
+    );
+
+    if (!response || response.id !== requestId) {
+      return {
+        ready: false,
+        reason: "unexpected",
+        mode: "unknown",
+        detail: `127.0.0.1:${port} responded with unexpected probe id.`
+      };
+    }
+    if (response.error) {
+      return {
+        ready: false,
+        reason: "unexpected",
+        mode: "unknown",
+        detail: String(response.message || response.error || "Unknown Capture bridge probe error.")
+      };
+    }
+
+    const signature = extractBridgeSignature(response.result);
+    if (signature !== CAPTURE_BRIDGE_SIGNATURE) {
+      return {
+        ready: false,
+        reason: "unexpected",
+        mode: "unknown",
+        detail: `127.0.0.1:${port} is reachable but not BoomSkill Capture bridge (signature=${signature || "empty"}).`
+      };
+    }
+
+    return { ready: true, reason: "ok", mode: "tcp", detail: "" };
+  } catch (error) {
+    const code = String(error && error.code ? error.code : "");
+    return {
+      ready: false,
+      reason: isBridgeProbeOfflineCode(code) ? "offline" : "unexpected",
+      mode: "unknown",
+      detail: getBridgeProbeErrorDetail(error, `127.0.0.1:${port}`)
+    };
+  }
+}
+
 async function isBridgeReady() {
-  return isTcpPortReachable(getBridgeTcpPort());
+  const probe = await probeAllegroBridge();
+  return Boolean(probe.ready);
 }
 
 async function isCaptureBridgeReady() {
-  return isTcpPortReachable(getCaptureBridgeTcpPort());
+  const probe = await probeCaptureBridge();
+  return Boolean(probe.ready);
 }
 
 async function getBridgeStatus(settings = readSettings()) {
-  const sessionState = await getAllegroSessionState(settings);
+  const bridgeProbe = await probeAllegroBridge();
+  const sessionState = await getAllegroSessionState(settings, bridgeProbe);
   return {
-    bridgeReady: Boolean(sessionState.bridgeReady),
+    bridgeReady: Boolean(bridgeProbe.ready),
     allegroRunning: Boolean(sessionState.allegroRunning),
-    mode: sessionState.bridgeReady ? "tcp" : "unknown"
+    mode: bridgeProbe.ready ? "tcp" : "unknown"
   };
 }
 
 async function getCaptureBridgeStatus(settings = readSettings()) {
-  const bridgeReady = await isCaptureBridgeReady();
+  const bridgeProbe = await probeCaptureBridge();
   return {
-    bridgeReady,
+    bridgeReady: Boolean(bridgeProbe.ready),
     captureRunning: await isCaptureProcessRunning(settings),
-    mode: bridgeReady ? "tcp" : "unknown"
+    mode: bridgeProbe.ready ? "tcp" : "unknown"
   };
 }
 
-async function getAllegroSessionState(settings = readSettings()) {
-  if (await isBridgeReady()) {
+async function getAllegroSessionState(settings = readSettings(), bridgeProbe = null) {
+  const probe = bridgeProbe && typeof bridgeProbe === "object"
+    ? bridgeProbe
+    : await probeAllegroBridge();
+  if (probe.ready) {
     return {
       allegroRunning: true,
       bridgeReady: true,
@@ -1367,8 +1611,15 @@ async function querySystemFontFamilies(timeoutMs = 8000) {
 
 async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
   const tcpPort = getBridgeTcpPort();
-  const bridgeReady = await isTcpPortReachable(tcpPort);
-  if (!bridgeReady) {
+  const bridgeProbe = await probeAllegroBridge();
+  if (!bridgeProbe.ready) {
+    if (bridgeProbe.reason === "unexpected") {
+      throw appError(
+        "BRIDGE_PORT_CONFLICT",
+        "Allegro bridge port is occupied by another service.",
+        bridgeProbe.detail || `Expected BoomSkill Allegro bridge on 127.0.0.1:${tcpPort}.`
+      );
+    }
     throw appError(
       "BRIDGE_OFFLINE",
       "BoomSkill TCP bridge is offline.",
@@ -1376,112 +1627,67 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
     );
   }
 
-  const requestId = `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  const requestId = createBridgeRequestId();
   sendLog(`[tcp-bridge] Sending request: ${requestId}`);
+  const response = await sendJsonLineRequest(
+    tcpPort,
+    {
+      id: requestId,
+      command: commandExpr,
+      timeout: timeoutMs
+    },
+    {
+      timeoutMs,
+      timeoutCode: "BRIDGE_TIMEOUT",
+      timeoutMessage: "TCP bridge request timed out.",
+      connectionCode: "BRIDGE_CONNECTION_ERROR",
+      connectionMessage: "Failed to connect to TCP bridge.",
+      parseCode: "BRIDGE_PARSE_ERROR",
+      parseMessage: "Failed to parse TCP bridge response.",
+      disconnectedCode: "BRIDGE_DISCONNECTED",
+      disconnectedMessage: "TCP bridge disconnected unexpectedly."
+    }
+  );
 
-  return new Promise((resolve, reject) => {
-    const client = net.connect(tcpPort, '127.0.0.1');
-    let responseBuffer = '';
-    let timer = null;
+  if (!response || response.id !== requestId) {
+    throw appError(
+      "BRIDGE_PROTOCOL_MISMATCH",
+      "Unexpected TCP bridge response id.",
+      `Expected ${requestId}, got ${String(response && response.id ? response.id : "(empty)")}`
+    );
+  }
+  if (response.error) {
+    throw appError(
+      response.error,
+      "TCP bridge error",
+      response.message || "Unknown error"
+    );
+  }
 
-    const cleanup = () => {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      client.destroy();
-    };
+  const status = response.status || "OK";
+  if (!status || status.toUpperCase() === "OK" || status.toUpperCase().startsWith("OK:")) {
+    sendLog(`[tcp-bridge] Request done: ${requestId} (${status})`);
+    return { ok: true, via: "tcp-bridge", status, result: response.result };
+  }
 
-    timer = setTimeout(() => {
-      cleanup();
-      reject(appError(
-        "BRIDGE_TIMEOUT",
-        "TCP bridge request timed out.",
-        `Request ${requestId} did not complete within ${timeoutMs}ms`
-      ));
-    }, timeoutMs);
-
-    client.on('connect', () => {
-      const request = JSON.stringify({
-        id: requestId,
-        command: commandExpr,
-        timeout: timeoutMs
-      }) + '\n';
-      client.write(request);
-    });
-
-    client.on('data', (chunk) => {
-      responseBuffer += chunk.toString();
-
-      const newlineIndex = responseBuffer.indexOf('\n');
-      if (newlineIndex !== -1) {
-        const line = responseBuffer.slice(0, newlineIndex);
-        responseBuffer = responseBuffer.slice(newlineIndex + 1);
-
-        try {
-          const response = JSON.parse(line);
-
-          if (response.error) {
-            cleanup();
-            reject(appError(
-              response.error,
-              "TCP bridge error",
-              response.message || "Unknown error"
-            ));
-            return;
-          }
-
-          if (response.id === requestId) {
-            cleanup();
-            const status = response.status || "OK";
-            if (!status || status.toUpperCase() === "OK" || status.toUpperCase().startsWith("OK:")) {
-              sendLog(`[tcp-bridge] Request done: ${requestId} (${status})`);
-              resolve({ ok: true, via: "tcp-bridge", status, result: response.result });
-            } else {
-              reject(appError(
-                "BRIDGE_EXEC_FAILED",
-                "Execution in Allegro session failed.",
-                status
-              ));
-            }
-          }
-        } catch (error) {
-          cleanup();
-          reject(appError(
-            "BRIDGE_PARSE_ERROR",
-            "Failed to parse TCP bridge response.",
-            error.message
-          ));
-        }
-      }
-    });
-
-    client.on('error', (error) => {
-      cleanup();
-      reject(appError(
-        "BRIDGE_CONNECTION_ERROR",
-        "Failed to connect to TCP bridge.",
-        error.message
-      ));
-    });
-
-    client.on('end', () => {
-      if (timer) {
-        cleanup();
-        reject(appError(
-          "BRIDGE_DISCONNECTED",
-          "TCP bridge disconnected unexpectedly.",
-          `Request ${requestId} was not completed`
-        ));
-      }
-    });
-  });
+  throw appError(
+    "BRIDGE_EXEC_FAILED",
+    "Execution in Allegro session failed.",
+    status
+  );
 }
 
 async function runViaCaptureBridge(commandObj, { timeoutMs = 45000 } = {}) {
   const tcpPort = getCaptureBridgeTcpPort();
-  const bridgeReady = await isTcpPortReachable(tcpPort);
-  if (!bridgeReady) {
+  const bridgeProbe = await probeCaptureBridge();
+  if (!bridgeProbe.ready) {
+    if (bridgeProbe.reason === "unexpected") {
+      throw appError(
+        "CAPTURE_BRIDGE_PORT_CONFLICT",
+        "Capture bridge port is occupied by another service.",
+        bridgeProbe.detail || `Expected BoomSkill Capture bridge on 127.0.0.1:${tcpPort}.`
+      );
+    }
     throw appError(
       "CAPTURE_BRIDGE_OFFLINE",
       "OrCAD Capture bridge is offline.",
@@ -1489,116 +1695,52 @@ async function runViaCaptureBridge(commandObj, { timeoutMs = 45000 } = {}) {
     );
   }
 
-  const requestId = `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+  const requestId = createBridgeRequestId();
   sendLog(`[capture-bridge] Sending request: ${requestId}`);
+  const response = await sendJsonLineRequest(
+    tcpPort,
+    {
+      id: requestId,
+      command: String(commandObj && commandObj.command ? commandObj.command : "").trim(),
+      params: commandObj && commandObj.params && typeof commandObj.params === "object"
+        ? commandObj.params
+        : {}
+    },
+    {
+      timeoutMs,
+      timeoutCode: "CAPTURE_BRIDGE_TIMEOUT",
+      timeoutMessage: "Capture bridge request timed out.",
+      connectionCode: "CAPTURE_BRIDGE_CONNECTION_ERROR",
+      connectionMessage: "Failed to connect to Capture bridge.",
+      parseCode: "CAPTURE_BRIDGE_PARSE_ERROR",
+      parseMessage: "Failed to parse Capture bridge response.",
+      disconnectedCode: "CAPTURE_BRIDGE_DISCONNECTED",
+      disconnectedMessage: "Capture bridge disconnected unexpectedly."
+    }
+  );
 
-  return new Promise((resolve, reject) => {
-    const client = net.connect(tcpPort, "127.0.0.1");
-    let responseBuffer = "";
-    let timer = null;
+  if (!response || response.id !== requestId) {
+    throw appError(
+      "CAPTURE_BRIDGE_PROTOCOL_MISMATCH",
+      "Unexpected Capture bridge response id.",
+      `Expected ${requestId}, got ${String(response && response.id ? response.id : "(empty)")}`
+    );
+  }
+  if (response.error) {
+    throw appError(
+      response.error,
+      "Capture bridge error",
+      response.message || "Unknown error"
+    );
+  }
 
-    const cleanup = () => {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      client.destroy();
-    };
-
-    timer = setTimeout(() => {
-      cleanup();
-      reject(
-        appError(
-          "CAPTURE_BRIDGE_TIMEOUT",
-          "Capture bridge request timed out.",
-          `Request ${requestId} did not complete within ${timeoutMs}ms`
-        )
-      );
-    }, timeoutMs);
-
-    client.on("connect", () => {
-      const request =
-        JSON.stringify({
-          id: requestId,
-          command: String(commandObj && commandObj.command ? commandObj.command : "").trim(),
-          params: commandObj && commandObj.params && typeof commandObj.params === "object"
-            ? commandObj.params
-            : {}
-        }) + "\n";
-      client.write(request);
-    });
-
-    client.on("data", (chunk) => {
-      responseBuffer += chunk.toString();
-
-      const newlineIndex = responseBuffer.indexOf("\n");
-      if (newlineIndex !== -1) {
-        const line = responseBuffer.slice(0, newlineIndex);
-        responseBuffer = responseBuffer.slice(newlineIndex + 1);
-
-        try {
-          const response = JSON.parse(line);
-
-          if (response.error) {
-            cleanup();
-            reject(
-              appError(
-                response.error,
-                "Capture bridge error",
-                response.message || "Unknown error"
-              )
-            );
-            return;
-          }
-
-          if (response.id === requestId) {
-            cleanup();
-            sendLog(`[capture-bridge] Request done: ${requestId}`);
-            resolve({
-              ok: true,
-              via: "capture-bridge",
-              status: response.status || "OK",
-              result: response.result
-            });
-          }
-        } catch (error) {
-          sendLog(`[capture-bridge] Parse error for request ${requestId}: ${error.message}, line length=${line.length}, first 200 chars: ${line.slice(0, 200)}`);
-          cleanup();
-          reject(
-            appError(
-              "CAPTURE_BRIDGE_PARSE_ERROR",
-              "Failed to parse Capture bridge response.",
-              error.message
-            )
-          );
-        }
-      }
-    });
-
-    client.on("error", (error) => {
-      cleanup();
-      reject(
-        appError(
-          "CAPTURE_BRIDGE_CONNECTION_ERROR",
-          "Failed to connect to Capture bridge.",
-          error.message
-        )
-      );
-    });
-
-    client.on("end", () => {
-      if (timer) {
-        cleanup();
-        reject(
-          appError(
-            "CAPTURE_BRIDGE_DISCONNECTED",
-            "Capture bridge disconnected unexpectedly.",
-            `Request ${requestId} was not completed`
-          )
-        );
-      }
-    });
-  });
+  sendLog(`[capture-bridge] Request done: ${requestId}`);
+  return {
+    ok: true,
+    via: "capture-bridge",
+    status: response.status || "OK",
+    result: response.result
+  };
 }
 
 function normalizeExecutionMode(value) {
@@ -1677,7 +1819,7 @@ async function executeSkillRequest(payload = {}) {
       throw appError(
         "SPAWN_DISABLED",
         "Launching a new Allegro process from BoomSkill is disabled.",
-        "Please open Allegro manually and load boomskill_bridge.il in that session."
+        "Please open Allegro manually and load Code/allegro/boomskill_bridge.il in that session."
       );
     }
 
@@ -1888,7 +2030,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
     message: allegroRunning
       ? bridgeReady
         ? `Bridge is online: ${getBridgeDir()}`
-        : `Bridge is offline. In the open Allegro session, load boomskill_bridge.il first.`
+        : `Bridge is offline. In the open Allegro session, load Code/allegro/boomskill_bridge.il first.`
       : "Bridge check skipped (Allegro not running)."
   });
 
@@ -2735,4 +2877,5 @@ app.on("window-all-closed", () => {
     app.quit();
   }
 });
+
 

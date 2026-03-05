@@ -9,13 +9,13 @@ Electron (Node.js)  ←→  TCP Server (Node.js)  ←→  Allegro SKILL
 
 ### 核心组件
 
-1. **TCP Server** (`Code/tcp_bridge_server.js`)
+1. **TCP Server** (`Code/allegro/tcp_bridge_server.js`)
    - 由 Allegro SKILL 通过 `ipcBeginProcess` 启动
    - 监听固定端口 12345（可通过环境变量 `BOOMSKILL_TCP_PORT` 覆盖）
    - 接收 Electron 的 JSON 请求，通过 stdout 转发给 Allegro
    - 接收 Allegro 的响应（通过 stdin），转发回 Electron
 
-2. **Allegro SKILL** (`Code/boomskill_bridge.il`)
+2. **Allegro SKILL** (`Code/allegro/boomskill_bridge.il`)
    - 启动并管理 TCP Server 子进程
    - 监听 TCP Server 的 stdout 接收请求
    - 执行 SKILL 命令
@@ -31,7 +31,7 @@ Electron (Node.js)  ←→  TCP Server (Node.js)  ←→  Allegro SKILL
 ### 1. 启动阶段
 ```
 Allegro SKILL
-  ↓ ipcBeginProcess("node tcp_bridge_server.js")
+  ↓ ipcBeginProcess("node Code/allegro/tcp_bridge_server.js")
 TCP Server 启动
   ↓ stdout: "READY:12345"
 SKILL 接收端口号
@@ -61,7 +61,7 @@ Electron
 ### 在 Allegro 中加载
 
 ```skill
-load("E:/Code/BoomSkill/Code/boomskill_bridge.il")
+load("E:/Code/BoomSkill/Code/allegro/boomskill_bridge.il")
 ```
 
 应该看到：
@@ -274,8 +274,8 @@ set BOOMSKILL_TCP_PORT=54321
 ## 文件清单
 
 ### 核心文件
-- `Code/tcp_bridge_server.js` - TCP Server 实现
-- `Code/boomskill_bridge.il` - SKILL 桥梁实现
+- `Code/allegro/tcp_bridge_server.js` - TCP Server 实现
+- `Code/allegro/boomskill_bridge.il` - SKILL 桥梁实现
 - `Frontend/electron/main.cjs` - Electron 客户端实现
 
 ### 测试文件

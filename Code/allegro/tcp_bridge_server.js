@@ -4,7 +4,7 @@
  *
  * 工作原理：
  * 1. 由 Allegro SKILL 通过 ipcBeginProcess 启动
- * 2. 监听固定端口 12345（可通过环境变量 BOOMSKILL_TCP_PORT 覆盖）
+ * 2. 监听固定端口 8330（可通过环境变量 BOOMSKILL_TCP_PORT 覆盖）
  * 3. 接收 Electron 的命令请求，通过 stdout 转发给 Allegro
  * 4. 接收 Allegro 的响应（通过 stdin），转发回 Electron
  */
@@ -13,7 +13,8 @@ const net = require('net');
 const readline = require('readline');
 
 // 固定端口（可通过环境变量覆盖）
-const FIXED_PORT = parseInt(process.env.BOOMSKILL_TCP_PORT || '12345', 10);
+const FIXED_PORT = parseInt(process.env.BOOMSKILL_TCP_PORT || '8330', 10);
+const BRIDGE_SIGNATURE = 'boomskill-allegro-bridge';
 
 // 存储活跃的请求
 const pendingRequests = new Map();
@@ -50,6 +51,26 @@ const server = net.createServer((socket) => {
         }
 
         // 存储请求，等待 Allegro 响应
+        if (String(command).trim().toLowerCase() === 'ping') {
+          const endpoint = server.address();
+          const activePort =
+            endpoint && typeof endpoint === 'object' && Number.isInteger(endpoint.port)
+              ? endpoint.port
+              : FIXED_PORT;
+          socket.write(
+            JSON.stringify({
+              id,
+              status: 'OK',
+              result: {
+                pong: true,
+                bridge: BRIDGE_SIGNATURE,
+                port: activePort
+              }
+            }) + '\n'
+          );
+          continue;
+        }
+
         pendingRequests.set(id, {
           socket,
           timestamp: Date.now(),
@@ -161,6 +182,9 @@ setInterval(() => {
 
 // 错误处理
 server.on('error', (error) => {
+  if (error && error.code === 'EADDRINUSE') {
+    process.stderr.write(`[TCP] Port ${FIXED_PORT} is already in use.\n`);
+  }
   process.stderr.write(`Server error: ${error.message}\n`);
   process.exit(1);
 });

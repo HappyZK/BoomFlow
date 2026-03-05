@@ -14,10 +14,10 @@
 ## 2. 与 BoomSkill 当前工程的对照
 
 - 当前安装入口直接加载单文件：`install.scr`。
-- 当前安装逻辑会向 `allegro.ilinit` 追加 `load(...)`：`Code/boomskill_bridge.il:556`、`Code/boomskill_bridge.il:562`。
+- 当前安装逻辑会向 `allegro.ilinit` 追加 `load(...)`：`Code/allegro/boomskill_bridge.il:556`、`Code/allegro/boomskill_bridge.il:562`。
 - Electron 侧执行脚本时也会拼接 `load(...)`：`Frontend/electron/main.cjs:1748`、`Frontend/electron/main.cjs:1788`。
-- SKILL 主文件体量较大（单文件维护成本高）：`Code/boomskill_bridge.il`（3334 行）。
-- 包管理功能已有 UI/IPC 入口，但 SKILL 侧仍是占位实现：`Code/boomskill_bridge.il:3314`、`Code/boomskill_bridge.il:3322`。
+- SKILL 主文件体量较大（单文件维护成本高）：`Code/allegro/boomskill_bridge.il`（3334 行）。
+- 包管理功能已有 UI/IPC 入口，但 SKILL 侧仍是占位实现：`Code/allegro/boomskill_bridge.il:3314`、`Code/allegro/boomskill_bridge.il:3322`。
 
 ## 3. 可借鉴方向（后续优化）
 

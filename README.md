@@ -26,8 +26,8 @@ BoomSkill 是一个面向 Cadence Allegro / OrCAD Capture 的工具集合仓库�
 ```text
 BoomSkill/
 ├─ Code/                     # SKILL 脚本与桥接代码
-│  ├─ boomskill_bridge.il
-│  ├─ tcp_bridge_server.js
+│  ├─ allegro/boomskill_bridge.il
+│  ├─ allegro/tcp_bridge_server.js
 │  └─ ...
 ├─ Frontend/                 # React + Vite + Electron 前端
 │  ├─ src/

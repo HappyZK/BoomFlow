@@ -59,18 +59,6 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
     void refreshStatus();
   }, [refreshStatus]);
 
-  const handlePing = useCallback(async () => {
-    setError("");
-    setSuccess("");
-    try {
-      const result = await boomskillApi.capturePing();
-      setSuccess(`Ping success: ${String(result?.result ?? "pong")}`);
-      await refreshStatus();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Ping failed.");
-    }
-  }, [refreshStatus]);
-
   const handleLoadBom = useCallback(async () => {
     setLoadingBom(true);
     setError("");
@@ -135,7 +123,7 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
         <CardHeader>
           <CardTitle>Capture BOM</CardTitle>
           <CardDescription>
-            MVP path validation for OrCAD Capture bridge (ping, load BOM, export).
+            MVP path validation for OrCAD Capture bridge (status, load BOM, export).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -170,15 +158,6 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
               >
                 <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" />
                 Refresh Status
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void handlePing()}
-                disabled={isInteractionLocked || loadingStatus}
-              >
-                <IconPlaceholder lucide="Wifi" hugeicons="Wifi01Icon" remixicon="RiWifiLine" />
-                Ping Bridge
               </Button>
             </div>
           </div>
