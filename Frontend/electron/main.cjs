@@ -5,6 +5,7 @@ const net = require("net");
 const os = require("os");
 const path = require("path");
 const { fileURLToPath } = require("url");
+const { initOtaUpdater } = require("./ota-updater.cjs");
 
 const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = "2026-02-17-dev-electron";
@@ -972,6 +973,18 @@ async function installBoomSkillOffline() {
     ilinitPath: installResult.targetPath,
     allegroExe: allegroExePath
   };
+}
+
+function resolveOtaFeedUrl() {
+  const explicitFeedUrl = String(process.env.BOOMSKILL_OTA_FEED_URL || "").trim();
+  if (explicitFeedUrl) {
+    return explicitFeedUrl.replace(/\/+$/g, "");
+  }
+  const baseUrl = String(process.env.BOOMSKILL_OTA_BASE_URL || "").trim();
+  if (!baseUrl) {
+    return "";
+  }
+  return `${baseUrl.replace(/\/+$/g, "")}/ota/stable/win32/x64`;
 }
 
 function collectLikelyCaptureRoots(captureExePath) {
@@ -3137,6 +3150,14 @@ ipcMain.handle(
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   createWindow();
+  initOtaUpdater({
+    mainWindow,
+    feedUrl: resolveOtaFeedUrl(),
+    restartDelaySeconds: 10,
+    log: (line) => {
+      sendLog(line);
+    }
+  });
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

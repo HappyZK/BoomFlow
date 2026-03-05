@@ -1,0 +1,712 @@
+package ota
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+var (
+	identifierPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	versionPattern    = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$`)
+	sha256Pattern     = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
+)
+
+type uploadsState struct {
+	Uploads []*UploadRecord `json:"uploads"`
+}
+
+type releasesState struct {
+	Releases []*ReleaseRecord `json:"releases"`
+}
+
+type latestYML struct {
+	Version string `yaml:"version"`
+	Path    string `yaml:"path"`
+	Files   []struct {
+		URL string `yaml:"url"`
+	} `yaml:"files"`
+}
+
+type Service struct {
+	mu     sync.Mutex
+	config ServiceConfig
+
+	uploadsByID   map[string]*UploadRecord
+	releasesByKey map[string]*ReleaseRecord
+}
+
+func NewService(cfg ServiceConfig) (*Service, error) {
+	if strings.TrimSpace(cfg.DataDir) == "" {
+		return nil, NewError(ErrCodeValidation, "DataDir is required", "")
+	}
+	if cfg.ChunkSize <= 0 {
+		return nil, NewError(ErrCodeValidation, "ChunkSize must be greater than 0", "")
+	}
+	if cfg.MaxUploadSize <= 0 {
+		return nil, NewError(ErrCodeValidation, "MaxUploadSize must be greater than 0", "")
+	}
+
+	service := &Service{
+		config:        cfg,
+		uploadsByID:   make(map[string]*UploadRecord),
+		releasesByKey: make(map[string]*ReleaseRecord),
+	}
+
+	if err := service.ensureLayout(); err != nil {
+		return nil, err
+	}
+	if err := service.loadState(); err != nil {
+		return nil, err
+	}
+	return service, nil
+}
+
+func (s *Service) InitUpload(request InitUploadRequest) (*InitUploadResponse, error) {
+	request.Channel = normalizeIdentifier(request.Channel)
+	request.Platform = normalizeIdentifier(request.Platform)
+	request.Arch = normalizeIdentifier(request.Arch)
+	request.Version = strings.TrimSpace(request.Version)
+	request.Filename = sanitizeFilename(request.Filename)
+	request.SHA256 = strings.ToLower(strings.TrimSpace(request.SHA256))
+
+	if request.Channel == "" || !identifierPattern.MatchString(request.Channel) {
+		return nil, NewError(ErrCodeValidation, "Invalid channel", request.Channel)
+	}
+	if request.Platform == "" || !identifierPattern.MatchString(request.Platform) {
+		return nil, NewError(ErrCodeValidation, "Invalid platform", request.Platform)
+	}
+	if request.Arch == "" || !identifierPattern.MatchString(request.Arch) {
+		return nil, NewError(ErrCodeValidation, "Invalid arch", request.Arch)
+	}
+	if request.Version == "" || !versionPattern.MatchString(request.Version) {
+		return nil, NewError(ErrCodeValidation, "Invalid version", request.Version)
+	}
+	if request.Filename == "" {
+		return nil, NewError(ErrCodeValidation, "Filename is required", "")
+	}
+	if request.Size <= 0 {
+		return nil, NewError(ErrCodeValidation, "Size must be greater than 0", "")
+	}
+	if request.Size > s.config.MaxUploadSize {
+		return nil, NewError(
+			ErrCodeValidation,
+			"File size exceeds OTA_MAX_UPLOAD_SIZE",
+			fmt.Sprintf("%d > %d", request.Size, s.config.MaxUploadSize),
+		)
+	}
+	if !sha256Pattern.MatchString(request.SHA256) {
+		return nil, NewError(ErrCodeValidation, "Invalid sha256", request.SHA256)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	uploadID, err := createUploadID()
+	if err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to create upload ID", err.Error())
+	}
+	tempPath := filepath.Join(s.stagingDir(), fmt.Sprintf("%s.part", uploadID))
+	now := time.Now().UTC()
+
+	record := &UploadRecord{
+		ID:        uploadID,
+		Channel:   request.Channel,
+		Platform:  request.Platform,
+		Arch:      request.Arch,
+		Version:   request.Version,
+		Filename:  request.Filename,
+		Size:      request.Size,
+		SHA256:    request.SHA256,
+		Offset:    0,
+		TempPath:  tempPath,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	if err := os.WriteFile(tempPath, nil, 0o644); err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to create upload staging file", err.Error())
+	}
+	s.uploadsByID[uploadID] = record
+	if err := s.persistUploadsLocked(); err != nil {
+		delete(s.uploadsByID, uploadID)
+		_ = os.Remove(tempPath)
+		return nil, err
+	}
+
+	return &InitUploadResponse{
+		UploadID:  uploadID,
+		ChunkSize: s.config.ChunkSize,
+		Offset:    0,
+	}, nil
+}
+
+func (s *Service) UploadChunk(request UploadChunkRequest) (*UploadChunkResponse, error) {
+	request.ChunkSHA256 = strings.ToLower(strings.TrimSpace(request.ChunkSHA256))
+	if request.UploadID == "" {
+		return nil, NewError(ErrCodeValidation, "uploadId is required", "")
+	}
+	if request.Start < 0 || request.End < request.Start || request.Total <= 0 {
+		return nil, NewError(ErrCodeValidation, "Invalid content range", "")
+	}
+	expectedLen := request.End - request.Start + 1
+	if expectedLen != int64(len(request.Data)) {
+		return nil, NewError(ErrCodeValidation, "Content range does not match body length", "")
+	}
+	if int64(len(request.Data)) > s.config.ChunkSize {
+		return nil, NewError(ErrCodeValidation, "Chunk exceeds OTA_CHUNK_SIZE", "")
+	}
+	if request.ChunkSHA256 == "" || !sha256Pattern.MatchString(request.ChunkSHA256) {
+		return nil, NewError(ErrCodeValidation, "Invalid X-Chunk-SHA256 header", "")
+	}
+	chunkSHA := sha256.Sum256(request.Data)
+	if hex.EncodeToString(chunkSHA[:]) != request.ChunkSHA256 {
+		return nil, NewError(ErrCodeChecksumFailed, "Chunk checksum mismatch", "")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	record, ok := s.uploadsByID[request.UploadID]
+	if !ok {
+		return nil, NewError(ErrCodeNotFound, "Upload not found", request.UploadID)
+	}
+	if record.CompletedAt != nil {
+		return nil, NewError(ErrCodeConflict, "Upload is already completed", request.UploadID)
+	}
+	if record.Size != request.Total {
+		return nil, NewError(
+			ErrCodeValidation,
+			"Total size mismatch",
+			fmt.Sprintf("%d != %d", request.Total, record.Size),
+		)
+	}
+	if request.Start != record.Offset {
+		return nil, NewError(
+			ErrCodeOffsetMismatch,
+			"Chunk start does not match current upload offset",
+			fmt.Sprintf("expected=%d, actual=%d", record.Offset, request.Start),
+		)
+	}
+	if request.End >= record.Size {
+		return nil, NewError(ErrCodeValidation, "Chunk end exceeds file size", "")
+	}
+
+	file, err := os.OpenFile(record.TempPath, os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to open upload staging file", err.Error())
+	}
+	defer file.Close()
+
+	if _, err := file.WriteAt(request.Data, request.Start); err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to write upload chunk", err.Error())
+	}
+
+	record.Offset += int64(len(request.Data))
+	record.UpdatedAt = time.Now().UTC()
+	if err := s.persistUploadsLocked(); err != nil {
+		return nil, err
+	}
+
+	return &UploadChunkResponse{Offset: record.Offset}, nil
+}
+
+func (s *Service) CompleteUpload(uploadID string) (*CompleteUploadResponse, error) {
+	uploadID = strings.TrimSpace(uploadID)
+	if uploadID == "" {
+		return nil, NewError(ErrCodeValidation, "uploadId is required", "")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	record, ok := s.uploadsByID[uploadID]
+	if !ok {
+		return nil, NewError(ErrCodeNotFound, "Upload not found", uploadID)
+	}
+	if record.CompletedAt != nil {
+		return &CompleteUploadResponse{
+			UploadID: uploadID,
+			Offset:   record.Offset,
+			Complete: true,
+		}, nil
+	}
+	if record.Offset != record.Size {
+		return nil, NewError(
+			ErrCodeUploadIncomplete,
+			"Upload is incomplete",
+			fmt.Sprintf("offset=%d,size=%d", record.Offset, record.Size),
+		)
+	}
+	actualSHA, err := fileSHA256(record.TempPath)
+	if err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to calculate file checksum", err.Error())
+	}
+	if actualSHA != record.SHA256 {
+		return nil, NewError(
+			ErrCodeChecksumFailed,
+			"File checksum mismatch",
+			fmt.Sprintf("expected=%s, actual=%s", record.SHA256, actualSHA),
+		)
+	}
+
+	now := time.Now().UTC()
+	record.CompletedAt = &now
+	record.UpdatedAt = now
+	if err := s.persistUploadsLocked(); err != nil {
+		return nil, err
+	}
+
+	return &CompleteUploadResponse{
+		UploadID: uploadID,
+		Offset:   record.Offset,
+		Complete: true,
+	}, nil
+}
+
+func (s *Service) PublishRelease(request PublishReleaseRequest) (*ReleaseRecord, error) {
+	request.Channel = normalizeIdentifier(request.Channel)
+	request.Platform = normalizeIdentifier(request.Platform)
+	request.Arch = normalizeIdentifier(request.Arch)
+	request.Version = strings.TrimSpace(request.Version)
+
+	if request.Channel == "" || !identifierPattern.MatchString(request.Channel) {
+		return nil, NewError(ErrCodeValidation, "Invalid channel", request.Channel)
+	}
+	if request.Platform == "" || !identifierPattern.MatchString(request.Platform) {
+		return nil, NewError(ErrCodeValidation, "Invalid platform", request.Platform)
+	}
+	if request.Arch == "" || !identifierPattern.MatchString(request.Arch) {
+		return nil, NewError(ErrCodeValidation, "Invalid arch", request.Arch)
+	}
+	if request.Version == "" || !versionPattern.MatchString(request.Version) {
+		return nil, NewError(ErrCodeValidation, "Invalid version", request.Version)
+	}
+	if len(request.UploadIDs) == 0 {
+		return nil, NewError(ErrCodeValidation, "uploadIds is required", "")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	uploadRecords := make([]*UploadRecord, 0, len(request.UploadIDs))
+	filesByName := make(map[string]*UploadRecord, len(request.UploadIDs))
+	for _, uploadID := range request.UploadIDs {
+		id := strings.TrimSpace(uploadID)
+		record, ok := s.uploadsByID[id]
+		if !ok {
+			return nil, NewError(ErrCodeNotFound, "Upload not found", id)
+		}
+		if record.CompletedAt == nil {
+			return nil, NewError(ErrCodeUploadIncomplete, "Upload is not completed", id)
+		}
+		if record.Channel != request.Channel || record.Platform != request.Platform || record.Arch != request.Arch {
+			return nil, NewError(ErrCodeValidation, "Upload target mismatch", id)
+		}
+		if record.Version != request.Version {
+			return nil, NewError(ErrCodeValidation, "Upload version mismatch", id)
+		}
+		lowerName := strings.ToLower(record.Filename)
+		if _, exists := filesByName[lowerName]; exists {
+			return nil, NewError(ErrCodeValidation, "Duplicate filename in uploadIds", record.Filename)
+		}
+		uploadRecords = append(uploadRecords, record)
+		filesByName[lowerName] = record
+	}
+
+	latestRecord := findLatestYML(uploadRecords)
+	if latestRecord == nil {
+		return nil, NewError(ErrCodeValidation, "latest.yml is required in uploadIds", "")
+	}
+	requiredFiles, err := requiredFilesFromLatestYML(latestRecord.TempPath, latestRecord.Filename)
+	if err != nil {
+		return nil, NewError(ErrCodeValidation, "Failed to parse latest.yml", err.Error())
+	}
+	for _, filename := range requiredFiles {
+		if _, ok := filesByName[strings.ToLower(filename)]; !ok {
+			return nil, NewError(ErrCodeValidation, "Missing required artifact from latest.yml", filename)
+		}
+	}
+
+	stageDir := filepath.Join(s.liveRoot(), fmt.Sprintf(".staging-%d", time.Now().UnixNano()))
+	if err := os.MkdirAll(stageDir, 0o755); err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to create staging release directory", err.Error())
+	}
+	cleanupStageDir := true
+	defer func() {
+		if cleanupStageDir {
+			_ = os.RemoveAll(stageDir)
+		}
+	}()
+
+	for _, filename := range requiredFiles {
+		record := filesByName[strings.ToLower(filename)]
+		if err := copyFile(record.TempPath, filepath.Join(stageDir, filename)); err != nil {
+			return nil, NewError(ErrCodeInternal, "Failed to stage release artifact", err.Error())
+		}
+	}
+
+	targetDir := filepath.Join(s.liveRoot(), request.Channel, request.Platform, request.Arch)
+	if err := os.MkdirAll(filepath.Dir(targetDir), 0o755); err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to create live directory", err.Error())
+	}
+	backupDir := fmt.Sprintf("%s.bak-%d", targetDir, time.Now().UnixNano())
+	targetExists := pathExists(targetDir)
+	if targetExists {
+		if err := os.Rename(targetDir, backupDir); err != nil {
+			return nil, NewError(ErrCodeInternal, "Failed to rotate previous live release", err.Error())
+		}
+	}
+
+	if err := os.Rename(stageDir, targetDir); err != nil {
+		if targetExists {
+			_ = os.Rename(backupDir, targetDir)
+		}
+		return nil, NewError(ErrCodeInternal, "Failed to move staged release into live directory", err.Error())
+	}
+	cleanupStageDir = false
+	if targetExists {
+		_ = os.RemoveAll(backupDir)
+	}
+
+	sortedFiles := append([]string(nil), requiredFiles...)
+	sort.Strings(sortedFiles)
+	release := &ReleaseRecord{
+		Channel:     request.Channel,
+		Platform:    request.Platform,
+		Arch:        request.Arch,
+		Version:     request.Version,
+		Files:       sortedFiles,
+		PublishedAt: time.Now().UTC(),
+	}
+	s.releasesByKey[s.releaseKey(request.Channel, request.Platform, request.Arch)] = release
+	if err := s.persistReleasesLocked(); err != nil {
+		return nil, err
+	}
+
+	s.deleteCompletedUploadsLocked()
+	if err := s.persistUploadsLocked(); err != nil {
+		return nil, err
+	}
+
+	return cloneReleaseRecord(release), nil
+}
+
+func (s *Service) LatestRelease(channel, platform, arch string) (*LatestReleaseResponse, bool) {
+	channel = normalizeIdentifier(channel)
+	platform = normalizeIdentifier(platform)
+	arch = normalizeIdentifier(arch)
+	if channel == "" || platform == "" || arch == "" {
+		return nil, false
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	release, ok := s.releasesByKey[s.releaseKey(channel, platform, arch)]
+	if !ok {
+		return nil, false
+	}
+	baseURL := strings.TrimRight(s.config.PublicBaseURL, "/")
+	response := &LatestReleaseResponse{
+		Channel:      release.Channel,
+		Platform:     release.Platform,
+		Arch:         release.Arch,
+		Version:      release.Version,
+		PublishedAt:  release.PublishedAt,
+		LatestYmlURL: fmt.Sprintf("%s/ota/%s/%s/%s/latest.yml", baseURL, release.Channel, release.Platform, release.Arch),
+		Files:        append([]string(nil), release.Files...),
+	}
+	return response, true
+}
+
+func (s *Service) ResolveArtifactPath(channel, platform, arch, artifact string) (string, error) {
+	channel = normalizeIdentifier(channel)
+	platform = normalizeIdentifier(platform)
+	arch = normalizeIdentifier(arch)
+	artifact = sanitizeFilename(artifact)
+	if channel == "" || platform == "" || arch == "" || artifact == "" {
+		return "", NewError(ErrCodeValidation, "Invalid artifact path", "")
+	}
+	fullPath := filepath.Join(s.liveRoot(), channel, platform, arch, artifact)
+	if !pathExists(fullPath) {
+		return "", NewError(ErrCodeNotFound, "Artifact not found", artifact)
+	}
+	return fullPath, nil
+}
+
+func (s *Service) ensureLayout() error {
+	dirs := []string{
+		s.stagingDir(),
+		s.liveRoot(),
+		s.metaDir(),
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return NewError(ErrCodeInternal, "Failed to create OTA data directory", err.Error())
+		}
+	}
+	return nil
+}
+
+func (s *Service) loadState() error {
+	uploads := uploadsState{}
+	if err := readJSONFile(s.uploadsPath(), &uploads); err != nil {
+		return err
+	}
+	for _, upload := range uploads.Uploads {
+		record := *upload
+		s.uploadsByID[record.ID] = &record
+	}
+
+	releases := releasesState{}
+	if err := readJSONFile(s.releasesPath(), &releases); err != nil {
+		return err
+	}
+	for _, release := range releases.Releases {
+		record := *release
+		s.releasesByKey[s.releaseKey(record.Channel, record.Platform, record.Arch)] = &record
+	}
+	return nil
+}
+
+func (s *Service) persistUploadsLocked() error {
+	state := uploadsState{Uploads: make([]*UploadRecord, 0, len(s.uploadsByID))}
+	for _, record := range s.uploadsByID {
+		copy := *record
+		state.Uploads = append(state.Uploads, &copy)
+	}
+	sort.Slice(state.Uploads, func(left, right int) bool {
+		return state.Uploads[left].CreatedAt.Before(state.Uploads[right].CreatedAt)
+	})
+	return writeJSONAtomic(s.uploadsPath(), state)
+}
+
+func (s *Service) persistReleasesLocked() error {
+	state := releasesState{Releases: make([]*ReleaseRecord, 0, len(s.releasesByKey))}
+	for _, record := range s.releasesByKey {
+		state.Releases = append(state.Releases, cloneReleaseRecord(record))
+	}
+	sort.Slice(state.Releases, func(left, right int) bool {
+		return s.releaseKey(
+			state.Releases[left].Channel,
+			state.Releases[left].Platform,
+			state.Releases[left].Arch,
+		) < s.releaseKey(
+			state.Releases[right].Channel,
+			state.Releases[right].Platform,
+			state.Releases[right].Arch,
+		)
+	})
+	return writeJSONAtomic(s.releasesPath(), state)
+}
+
+func (s *Service) deleteCompletedUploadsLocked() {
+	for uploadID, record := range s.uploadsByID {
+		if record.CompletedAt == nil {
+			continue
+		}
+		_ = os.Remove(record.TempPath)
+		delete(s.uploadsByID, uploadID)
+	}
+}
+
+func (s *Service) stagingDir() string {
+	return filepath.Join(s.config.DataDir, "staging")
+}
+
+func (s *Service) liveRoot() string {
+	return filepath.Join(s.config.DataDir, "live")
+}
+
+func (s *Service) metaDir() string {
+	return filepath.Join(s.config.DataDir, "meta")
+}
+
+func (s *Service) uploadsPath() string {
+	return filepath.Join(s.metaDir(), "uploads.json")
+}
+
+func (s *Service) releasesPath() string {
+	return filepath.Join(s.metaDir(), "releases.json")
+}
+
+func (s *Service) releaseKey(channel, platform, arch string) string {
+	return fmt.Sprintf("%s/%s/%s", channel, platform, arch)
+}
+
+func normalizeIdentifier(value string) string {
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
+func sanitizeFilename(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return ""
+	}
+	base := filepath.Base(strings.ReplaceAll(trimmed, "\\", "/"))
+	if base == "." || base == ".." {
+		return ""
+	}
+	return base
+}
+
+func createUploadID() (string, error) {
+	buffer := make([]byte, 16)
+	if _, err := rand.Read(buffer); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buffer), nil
+}
+
+func fileSHA256(targetPath string) (string, error) {
+	file, err := os.Open(targetPath)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func copyFile(sourcePath, destinationPath string) error {
+	sourceFile, err := os.Open(sourcePath)
+	if err != nil {
+		return err
+	}
+	defer sourceFile.Close()
+	info, err := sourceFile.Stat()
+	if err != nil {
+		return err
+	}
+
+	if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
+		return err
+	}
+	destinationFile, err := os.OpenFile(destinationPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer destinationFile.Close()
+	if _, err := io.Copy(destinationFile, sourceFile); err != nil {
+		return err
+	}
+	if err := destinationFile.Chmod(info.Mode()); err != nil {
+		return err
+	}
+	return nil
+}
+
+func findLatestYML(records []*UploadRecord) *UploadRecord {
+	for _, record := range records {
+		if strings.EqualFold(record.Filename, "latest.yml") {
+			return record
+		}
+	}
+	return nil
+}
+
+func requiredFilesFromLatestYML(latestPath, latestFilename string) ([]string, error) {
+	content, err := os.ReadFile(latestPath)
+	if err != nil {
+		return nil, err
+	}
+	parsed := latestYML{}
+	if err := yaml.Unmarshal(content, &parsed); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(parsed.Version) == "" {
+		return nil, fmt.Errorf("latest.yml is missing version")
+	}
+
+	required := map[string]struct{}{
+		sanitizeFilename(latestFilename): {},
+	}
+	if parsed.Path != "" {
+		pathFile := sanitizeFilename(parsed.Path)
+		if pathFile != "" {
+			required[pathFile] = struct{}{}
+		}
+	}
+	for _, file := range parsed.Files {
+		fileName := sanitizeFilename(file.URL)
+		if fileName == "" {
+			continue
+		}
+		required[fileName] = struct{}{}
+	}
+	output := make([]string, 0, len(required))
+	for fileName := range required {
+		if fileName == "" {
+			continue
+		}
+		output = append(output, fileName)
+	}
+	sort.Strings(output)
+	return output, nil
+}
+
+func cloneReleaseRecord(record *ReleaseRecord) *ReleaseRecord {
+	if record == nil {
+		return nil
+	}
+	copy := *record
+	copy.Files = append([]string(nil), record.Files...)
+	return &copy
+}
+
+func writeJSONAtomic(path string, value any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return NewError(ErrCodeInternal, "Failed to create metadata directory", err.Error())
+	}
+	bytes, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return NewError(ErrCodeInternal, "Failed to encode metadata", err.Error())
+	}
+	tempPath := fmt.Sprintf("%s.tmp-%d", path, time.Now().UnixNano())
+	if err := os.WriteFile(tempPath, bytes, 0o644); err != nil {
+		return NewError(ErrCodeInternal, "Failed to write metadata", err.Error())
+	}
+	if err := os.Rename(tempPath, path); err != nil {
+		_ = os.Remove(tempPath)
+		return NewError(ErrCodeInternal, "Failed to atomically replace metadata", err.Error())
+	}
+	return nil
+}
+
+func readJSONFile(path string, value any) error {
+	if !pathExists(path) {
+		return nil
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return NewError(ErrCodeInternal, "Failed to read metadata", err.Error())
+	}
+	if len(strings.TrimSpace(string(content))) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(content, value); err != nil {
+		return NewError(ErrCodeInternal, "Failed to decode metadata", err.Error())
+	}
+	return nil
+}
+
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}

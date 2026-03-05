@@ -1,0 +1,59 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"boomskill/backend/internal/config"
+	"boomskill/backend/internal/httpapi"
+	"boomskill/backend/internal/ota"
+)
+
+func main() {
+	cfg, err := config.FromEnv()
+	if err != nil {
+		log.Fatalf("configuration error: %v", err)
+	}
+
+	otaService, err := ota.NewService(ota.ServiceConfig{
+		DataDir:       cfg.DataDir,
+		PublicBaseURL: cfg.PublicBaseURL,
+		ChunkSize:     cfg.ChunkSize,
+		MaxUploadSize: cfg.MaxUploadSize,
+	})
+	if err != nil {
+		log.Fatalf("failed to initialize ota service: %v", err)
+	}
+
+	server := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           httpapi.NewRouter(cfg, otaService),
+		ReadTimeout:       30 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		log.Printf("BoomSkill OTA server listening on %s", cfg.HTTPAddr)
+		log.Printf("OTA public base URL: %s", cfg.PublicBaseURL)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("http server failed: %v", err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	<-ctx.Done()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	log.Printf("shutting down ota server...")
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		log.Printf("shutdown error: %v", err)
+	}
+}

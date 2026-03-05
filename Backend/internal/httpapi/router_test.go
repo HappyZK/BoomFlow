@@ -1,0 +1,131 @@
+package httpapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"boomskill/backend/internal/config"
+	"boomskill/backend/internal/ota"
+)
+
+func TestPublicArtifactRangeRequest(t *testing.T) {
+	otaService := setupPublishedService(t, "0.1.0", "0123456789abcdef")
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	request := httptest.NewRequest(http.MethodGet, "/ota/stable/win32/x64/app.exe", nil)
+	request.Header.Set("Range", "bytes=0-3")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusPartialContent {
+		t.Fatalf("expected 206, got %d", recorder.Code)
+	}
+	if recorder.Body.String() != "0123" {
+		t.Fatalf("unexpected range body: %q", recorder.Body.String())
+	}
+}
+
+func TestPublicLatestRelease(t *testing.T) {
+	otaService := setupPublishedService(t, "0.2.0", "app-v2")
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/public/releases/latest?channel=stable&platform=win32&arch=x64", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recorder.Code)
+	}
+	response := ota.LatestReleaseResponse{}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if response.Version != "0.2.0" {
+		t.Fatalf("expected version 0.2.0, got %s", response.Version)
+	}
+}
+
+func setupPublishedService(t *testing.T, version, appContent string) *ota.Service {
+	t.Helper()
+	service, err := ota.NewService(ota.ServiceConfig{
+		DataDir:       filepath.Join(t.TempDir(), "ota"),
+		PublicBaseURL: "https://updates.example.com",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	})
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+
+	latestYML := []byte("version: " + version + "\npath: app.exe\nfiles:\n  - url: app.exe\n  - url: app.exe.blockmap\n")
+	uploadIDs := []string{
+		upload(t, service, version, "latest.yml", latestYML),
+		upload(t, service, version, "app.exe", []byte(appContent)),
+		upload(t, service, version, "app.exe.blockmap", []byte("blockmap-"+version)),
+	}
+	if _, err := service.PublishRelease(ota.PublishReleaseRequest{
+		Channel:   "stable",
+		Platform:  "win32",
+		Arch:      "x64",
+		Version:   version,
+		UploadIDs: uploadIDs,
+	}); err != nil {
+		t.Fatalf("PublishRelease failed: %v", err)
+	}
+	return service
+}
+
+func upload(t *testing.T, service *ota.Service, version, filename string, content []byte) string {
+	t.Helper()
+	request := ota.InitUploadRequest{
+		Channel:  "stable",
+		Platform: "win32",
+		Arch:     "x64",
+		Version:  version,
+		Filename: filename,
+		Size:     int64(len(content)),
+		SHA256:   shaHex(content),
+	}
+	initResponse, err := service.InitUpload(request)
+	if err != nil {
+		t.Fatalf("InitUpload failed: %v", err)
+	}
+	if _, err := service.UploadChunk(ota.UploadChunkRequest{
+		UploadID:    initResponse.UploadID,
+		Start:       0,
+		End:         int64(len(content) - 1),
+		Total:       int64(len(content)),
+		ChunkSHA256: shaHex(content),
+		Data:        content,
+	}); err != nil {
+		t.Fatalf("UploadChunk failed: %v", err)
+	}
+	if _, err := service.CompleteUpload(initResponse.UploadID); err != nil {
+		t.Fatalf("CompleteUpload failed: %v", err)
+	}
+	return initResponse.UploadID
+}
+
+func shaHex(input []byte) string {
+	hash := sha256.Sum256(input)
+	return hex.EncodeToString(hash[:])
+}
