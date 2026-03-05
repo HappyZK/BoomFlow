@@ -637,10 +637,19 @@ export default function App() {
     if (result.ok) {
       const installInfo = result.data ?? {};
       const status = installInfo.status ? String(installInfo.status) : "completed";
+      const ilinitPath = installInfo.ilinitPath ? String(installInfo.ilinitPath) : "";
+      const captureAutoloadPath = installInfo.captureAutoloadPath
+        ? String(installInfo.captureAutoloadPath)
+        : "";
+      const detailParts = [`Status: ${status}.`];
+      if (ilinitPath) {
+        detailParts.push(`Allegro: ${ilinitPath}`);
+      }
+      if (captureAutoloadPath) {
+        detailParts.push(`Capture: ${captureAutoloadPath}`);
+      }
       toast.success("Install completed.", {
-        description: installInfo.ilinitPath
-          ? `Status: ${status}. ${String(installInfo.ilinitPath)}`
-          : `Status: ${status}.`
+        description: detailParts.join(" ")
       });
       return;
     }

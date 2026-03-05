@@ -93,6 +93,7 @@ export interface DiagnoseResult {
 export interface InstallResult {
   status?: string;
   ilinitPath?: string;
+  captureAutoloadPath?: string;
   [key: string]: unknown;
 }
 

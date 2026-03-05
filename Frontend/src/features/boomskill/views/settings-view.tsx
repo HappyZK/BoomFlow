@@ -209,7 +209,9 @@ export function SettingsView({
 
           <FieldSet>
             <FieldLegend variant="label">SKILL Runner</FieldLegend>
-            <FieldDescription>Install bridge entry for Allegro startup.</FieldDescription>
+            <FieldDescription>
+              Install bridge startup entries for Allegro and OrCAD Capture.
+            </FieldDescription>
 
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={() => void runInstall()} disabled={actionDisabled}>
