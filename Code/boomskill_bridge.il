@@ -224,31 +224,6 @@ let((tmpRoot tag)
 )
 )
 
-procedure( boomskill_bridge_write_ready()
-let((readyFile port mode tcpPort)
-	readyFile = nil
-	mode = "unknown"
-	tcpPort = nil
-	when(boundp('boomskill_global)
-		readyFile = boomskill_global->BridgeReadyFile
-		when(stringp(boomskill_global->BridgeMode) && boomskill_global->BridgeMode != ""
-			mode = boomskill_global->BridgeMode
-		)
-		when(boomskill_global->BridgeTcpPort
-			tcpPort = boomskill_global->BridgeTcpPort
-		)
-	)
-	when(readyFile && readyFile != ""
-		port = outfile(readyFile)
-		if(tcpPort then
-			fprintf(port "ready %s %d\n" mode tcpPort)
-		else
-			fprintf(port "ready %s\n" mode)
-		)
-		close(port)
-	)
-)
-)
 procedure( boomskill_bridge_function_defined(sym)
 let((fn)
 	fn = nil
@@ -389,7 +364,6 @@ let((line port tokens requestId command status result)
 					boomskill_global->BridgeTcpPort = port
 					boomskill_global->BridgeMode = "tcp"
 				)
-				boomskill_bridge_write_ready()
 				boomskill_log_info(">>BoomSkill TCP bridge ready on port: %d\n" port)
 			)
 		)
@@ -439,9 +413,6 @@ procedure( boomskill_bridge_on_exit(@optional a b c)
 		boomskill_global->BridgeTcpServerCid = nil
 		boomskill_global->BridgeTcpPort = nil
 		boomskill_global->BridgeMode = nil
-		when(boomskill_global->BridgeReadyFile && isFile(boomskill_global->BridgeReadyFile)
-			deleteFile(boomskill_global->BridgeReadyFile)
-		)
 		unless(boomskill_global->BridgeRestartTimerId
 			boomskill_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 500 t 'boomskill_bridge_restart_watcher_cb)
 		)
@@ -488,7 +459,7 @@ prog((cmdLine ret cid scriptPath)
 )
 )
 procedure( boomskill_bridge_init()
-prog((tmpRoot bridgeDir bridgeReady)
+prog((tmpRoot bridgeDir)
 	unless(boundp('boomskill_global)
 		defvar(boomskill_global ncons(nil))
 	)
@@ -500,13 +471,8 @@ prog((tmpRoot bridgeDir bridgeReady)
 	)
 	tmpRoot = boomskill_bridge_get_tempdir()
 	bridgeDir = strcat(tmpRoot "/boomskill_bridge")
-	bridgeReady = strcat(bridgeDir "/bridge.ready")
 	shell(sprintf(nil "cmd /c if not exist %L mkdir %L" bridgeDir bridgeDir))
-	when(isFile(bridgeReady)
-		deleteFile(bridgeReady)
-	)
 	boomskill_global->BridgeDir = bridgeDir
-	boomskill_global->BridgeReadyFile = bridgeReady
 	boomskill_global->BridgeProcessing = nil
 	boomskill_global->BridgePending = nil
 	boomskill_global->BridgeDrainTimerId = nil

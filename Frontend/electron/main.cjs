@@ -10,9 +10,19 @@ const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = "2026-02-17-dev-electron";
 const PROCESS_QUERY_TIMEOUT_MS = 2500;
 const ALLEGRO_PROCESS_CACHE_TTL_MS = 3000;
-const CAPTURE_BRIDGE_DIR = "boomskill_capture_bridge";
+const DEFAULT_ALLEGRO_BRIDGE_TCP_PORT = 12345;
+const DEFAULT_CAPTURE_BRIDGE_TCP_PORT = 12346;
+const BRIDGE_PROBE_TIMEOUT_MS = 700;
 const MAX_TEMP_BMP_BYTES = 20 * 1024 * 1024;
 const DEV_SERVER_PORT = "5173";
+const ALLEGRO_BRIDGE_TCP_PORT = toBridgeTcpPort(
+  process.env.BOOMSKILL_TCP_PORT,
+  DEFAULT_ALLEGRO_BRIDGE_TCP_PORT
+);
+const CAPTURE_BRIDGE_TCP_PORT = toBridgeTcpPort(
+  process.env.BOOMSKILL_CAPTURE_TCP_PORT,
+  DEFAULT_CAPTURE_BRIDGE_TCP_PORT
+);
 let mainWindow = null;
 let allegroProcessStateCache = {
   imageName: "",
@@ -962,115 +972,83 @@ function getBridgeDir() {
   return path.join(os.tmpdir(), "boomskill_bridge");
 }
 
-function getBridgeReadyPath() {
-  return path.join(getBridgeDir(), "bridge.ready");
-}
-
-function getCaptureBridgeDir() {
-  return path.join(os.tmpdir(), CAPTURE_BRIDGE_DIR);
-}
-
-function getCaptureBridgeReadyPath() {
-  return path.join(getCaptureBridgeDir(), "bridge.ready");
-}
-
 function ensureBridgeDir() {
   fs.mkdirSync(getBridgeDir(), { recursive: true });
 }
 
-function getBridgeTcpPort() {
-  const readyPath = getBridgeReadyPath();
-  if (!isExistingFile(readyPath)) {
-    return null;
+function toBridgeTcpPort(value, fallbackPort) {
+  const parsed = Number.parseInt(String(value || "").trim(), 10);
+  if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) {
+    return parsed;
   }
-  try {
-    const text = String(fs.readFileSync(readyPath, "utf8") || "").trim();
-    const match = text.match(/^ready\s+tcp\s+(\d+)$/i);
-    if (match) {
-      return parseInt(match[1], 10);
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  return fallbackPort;
 }
 
-function isBridgeReady() {
-  return getBridgeTcpPort() !== null;
+function getBridgeTcpPort() {
+  return ALLEGRO_BRIDGE_TCP_PORT;
 }
 
 function getCaptureBridgeTcpPort() {
-  const readyPath = getCaptureBridgeReadyPath();
-  if (!isExistingFile(readyPath)) {
-    return null;
-  }
-  try {
-    const text = String(fs.readFileSync(readyPath, "utf8") || "").trim();
-    const match = text.match(/^ready\s+tcp\s+(\d+)$/i);
-    if (match) {
-      return parseInt(match[1], 10);
+  return CAPTURE_BRIDGE_TCP_PORT;
+}
+
+function isTcpPortReachable(port, timeoutMs = BRIDGE_PROBE_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    const normalizedPort = Number(port);
+    if (!Number.isInteger(normalizedPort) || normalizedPort <= 0 || normalizedPort > 65535) {
+      resolve(false);
+      return;
     }
-    return null;
-  } catch {
-    return null;
-  }
+
+    const socket = new net.Socket();
+    let settled = false;
+
+    const finish = (value) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      socket.destroy();
+      resolve(Boolean(value));
+    };
+
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+    socket.once("close", () => finish(false));
+    socket.connect(normalizedPort, "127.0.0.1");
+  });
 }
 
-function isCaptureBridgeReady() {
-  return getCaptureBridgeTcpPort() !== null;
+async function isBridgeReady() {
+  return isTcpPortReachable(getBridgeTcpPort());
 }
 
-function readTextFileSafe(targetPath) {
-  try {
-    return String(fs.readFileSync(targetPath, "utf8") || "").trim();
-  } catch {
-    return "";
-  }
-}
-
-function parseBridgeModeFromReadyText(readyText) {
-  const normalized = String(readyText || "").trim().toLowerCase();
-  if (!normalized) {
-    return { isReadyPayload: false, mode: "unknown" };
-  }
-  const tokens = normalized.split(/\s+/).filter(Boolean);
-  if (!tokens.length || tokens[0] !== "ready") {
-    return { isReadyPayload: false, mode: "unknown" };
-  }
-  const modeToken = String(tokens[1] || "").trim();
-  if (modeToken === "tcp") {
-    return { isReadyPayload: true, mode: modeToken };
-  }
-  return { isReadyPayload: true, mode: "unknown" };
+async function isCaptureBridgeReady() {
+  return isTcpPortReachable(getCaptureBridgeTcpPort());
 }
 
 async function getBridgeStatus(settings = readSettings()) {
-  const readyPath = getBridgeReadyPath();
-  const readyExists = isExistingFile(readyPath);
-  const readyText = readyExists ? readTextFileSafe(readyPath) : "";
-  const parsedReady = parseBridgeModeFromReadyText(readyText);
   const sessionState = await getAllegroSessionState(settings);
   return {
     bridgeReady: Boolean(sessionState.bridgeReady),
     allegroRunning: Boolean(sessionState.allegroRunning),
-    mode: parsedReady.mode
+    mode: sessionState.bridgeReady ? "tcp" : "unknown"
   };
 }
 
 async function getCaptureBridgeStatus(settings = readSettings()) {
-  const readyPath = getCaptureBridgeReadyPath();
-  const readyExists = isExistingFile(readyPath);
-  const readyText = readyExists ? readTextFileSafe(readyPath) : "";
-  const parsedReady = parseBridgeModeFromReadyText(readyText);
+  const bridgeReady = await isCaptureBridgeReady();
   return {
-    bridgeReady: isCaptureBridgeReady(),
+    bridgeReady,
     captureRunning: await isCaptureProcessRunning(settings),
-    mode: parsedReady.mode
+    mode: bridgeReady ? "tcp" : "unknown"
   };
 }
 
 async function getAllegroSessionState(settings = readSettings()) {
-  if (isBridgeReady()) {
+  if (await isBridgeReady()) {
     return {
       allegroRunning: true,
       bridgeReady: true,
@@ -1389,11 +1367,12 @@ async function querySystemFontFamilies(timeoutMs = 8000) {
 
 async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
   const tcpPort = getBridgeTcpPort();
-  if (!tcpPort) {
+  const bridgeReady = await isTcpPortReachable(tcpPort);
+  if (!bridgeReady) {
     throw appError(
       "BRIDGE_OFFLINE",
       "BoomSkill TCP bridge is offline.",
-      "Ensure BoomSkill is loaded in the open Allegro session."
+      `Ensure BoomSkill is loaded in the open Allegro session (127.0.0.1:${tcpPort}).`
     );
   }
 
@@ -1501,11 +1480,12 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
 
 async function runViaCaptureBridge(commandObj, { timeoutMs = 45000 } = {}) {
   const tcpPort = getCaptureBridgeTcpPort();
-  if (!tcpPort) {
+  const bridgeReady = await isTcpPortReachable(tcpPort);
+  if (!bridgeReady) {
     throw appError(
       "CAPTURE_BRIDGE_OFFLINE",
       "OrCAD Capture bridge is offline.",
-      "Please load capture_bridge.tcl in OrCAD Capture Command Window."
+      `Please load capture_bridge.tcl in OrCAD Capture Command Window (127.0.0.1:${tcpPort}).`
     );
   }
 

@@ -1,8 +1,7 @@
 # BoomSkill Capture Bridge (MVP)
 # Usage in OrCAD Capture Command Window:
 #   source ".../Code/capture/capture_bridge.tcl"
-# This starts a TCP server (default 12346) and writes:
-#   %TEMP%/boomskill_capture_bridge/bridge.ready
+# This starts a TCP server (default 12346).
 
 namespace eval ::BoomSkillCapture {
     variable bridgePort 12346
@@ -43,25 +42,6 @@ proc ::BoomSkillCapture::getTempDir {} {
 
 proc ::BoomSkillCapture::getBridgeDir {} {
     return [file join [::BoomSkillCapture::getTempDir] "boomskill_capture_bridge"]
-}
-
-proc ::BoomSkillCapture::getBridgeReadyPath {} {
-    return [file join [::BoomSkillCapture::getBridgeDir] "bridge.ready"]
-}
-
-proc ::BoomSkillCapture::writeBridgeReady {port} {
-    set dir [::BoomSkillCapture::getBridgeDir]
-    file mkdir $dir
-    set f [open [::BoomSkillCapture::getBridgeReadyPath] w]
-    puts $f "ready tcp $port"
-    close $f
-}
-
-proc ::BoomSkillCapture::removeBridgeReady {} {
-    set readyPath [::BoomSkillCapture::getBridgeReadyPath]
-    if {[file exists $readyPath]} {
-        file delete -force $readyPath
-    }
 }
 
 proc ::BoomSkillCapture::buildOkResponse {id resultJson} {
@@ -1640,7 +1620,6 @@ proc ::BoomSkillCapture::stopBridge {} {
         set bridgeServer ""
     }
     set started 0
-    ::BoomSkillCapture::removeBridgeReady
     ::BoomSkillCapture::log "stopped"
 }
 
@@ -1657,7 +1636,6 @@ proc ::BoomSkillCapture::startBridge {{port 12346}} {
     set bridgePort $port
     set bridgeServer [socket -server ::BoomSkillCapture::acceptClient $bridgePort]
     set started 1
-    ::BoomSkillCapture::writeBridgeReady $bridgePort
     ::BoomSkillCapture::log "started on port $bridgePort"
     return $bridgePort
 }

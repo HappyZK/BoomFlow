@@ -39,8 +39,6 @@ import { CreatePadView } from "@/features/boomskill/views/create-pad-view";
 import { PackageManagerView } from "@/features/boomskill/views/package-manager-view";
 import { CaptureBomView } from "@/features/boomskill/views/capture-bom-view";
 
-import { ProgressiveBlur } from "@/components/ui/progressive-blur"
-
 interface AppContentProps {
   currentView: AppView;
   selectedToolId: string;
@@ -273,7 +271,6 @@ export function AppContent({
           </div>
         </ScrollArea>
       </div>
-      <ProgressiveBlur height="16px" position="top" />
       {/* Non-home view uses an isolated scroll container with transition animation. */}
       <AnimatePresence initial={false}>
         {!shouldRenderHome && (
@@ -312,7 +309,6 @@ export function AppContent({
           </motion.div>
         )}
       </AnimatePresence>
-      <ProgressiveBlur height="16px" position="bottom" />
     </div>
   );
 }
