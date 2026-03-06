@@ -80,6 +80,7 @@ interface AppContentProps {
   checkForOtaUpdates: () => Promise<void>;
   downloadOtaUpdate: () => Promise<void>;
   installOtaUpdate: () => Promise<void>;
+  cancelOtaCountdown: () => Promise<void>;
   logs: LogEntry[];
   clearLogs: () => void;
   fontFamilyOptions: string[];
@@ -127,6 +128,7 @@ export function AppContent({
   checkForOtaUpdates,
   downloadOtaUpdate,
   installOtaUpdate,
+  cancelOtaCountdown,
   logs,
   clearLogs,
   fontFamilyOptions,
@@ -274,6 +276,7 @@ export function AppContent({
         checkForOtaUpdates={checkForOtaUpdates}
         downloadOtaUpdate={downloadOtaUpdate}
         installOtaUpdate={installOtaUpdate}
+        cancelOtaCountdown={cancelOtaCountdown}
         logs={logs}
         clearLogs={clearLogs}
       />

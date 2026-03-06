@@ -8,7 +8,7 @@ const { fileURLToPath } = require("url");
 const { initOtaUpdater } = require("./ota-updater.cjs");
 
 const SETTINGS_FILE = "settings.json";
-const APP_BUILD_ID = "2026-02-17-dev-electron";
+const APP_BUILD_ID = `${app.isPackaged ? "v" : "dev-"}${app.getVersion()}`;
 const PROCESS_QUERY_TIMEOUT_MS = 2500;
 const ALLEGRO_PROCESS_CACHE_TTL_MS = 3000;
 const DEFAULT_ALLEGRO_BRIDGE_TCP_PORT = 8330;
@@ -992,6 +992,18 @@ async function installBoomSkillOffline() {
   };
 }
 
+function resolveOtaPlatform() {
+  return String(process.env.BOOMSKILL_OTA_PLATFORM || process.platform || "win32").trim();
+}
+
+function resolveOtaArch() {
+  return String(process.env.BOOMSKILL_OTA_ARCH || process.arch || "x64").trim();
+}
+
+function resolveOtaChannel() {
+  return String(process.env.BOOMSKILL_OTA_CHANNEL || "stable").trim();
+}
+
 function resolveOtaFeedUrl() {
   const explicitFeedUrl = String(process.env.BOOMSKILL_OTA_FEED_URL || "").trim();
   if (explicitFeedUrl) {
@@ -1001,7 +1013,7 @@ function resolveOtaFeedUrl() {
   if (!baseUrl) {
     return "";
   }
-  return `${baseUrl.replace(/\/+$/g, "")}/ota/stable/win32/x64`;
+  return `${baseUrl.replace(/\/+$/g, "")}/ota/${resolveOtaChannel()}/${resolveOtaPlatform()}/${resolveOtaArch()}`;
 }
 
 function resolveOtaOptions() {
@@ -2559,6 +2571,16 @@ ipcMain.handle(
     }
     return otaController.installUpdate();
   }, "OTA_INSTALL_FAILED")
+);
+
+ipcMain.handle(
+  "ota:cancel-countdown",
+  invokeResult(async () => {
+    if (!otaController || typeof otaController.cancelCountdown !== "function") {
+      throw appError("OTA_UNAVAILABLE", "OTA updater is unavailable.");
+    }
+    return otaController.cancelCountdown();
+  }, "OTA_CANCEL_FAILED")
 );
 
 ipcMain.handle(

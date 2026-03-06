@@ -79,6 +79,7 @@ export interface OtaStatus {
   canCheck?: boolean;
   canDownload?: boolean;
   canInstall?: boolean;
+  canCancel?: boolean;
 }
 
 export interface LogEntry {

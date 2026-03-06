@@ -723,6 +723,10 @@ export default function App() {
     await runOtaAction("Install OTA update", () => boomskillApi.installOtaUpdate(), "Installing update.");
   }
 
+  async function cancelOtaCountdown(): Promise<void> {
+    await runOtaAction("Cancel OTA countdown", () => boomskillApi.cancelOtaCountdown(), "Install countdown cancelled.");
+  }
+
   async function runPlaceSilk(): Promise<void> {
     if (!ensureBridgeOrNotify("Place silk")) {
       return;
@@ -1145,6 +1149,7 @@ export default function App() {
             checkForOtaUpdates={checkForOtaUpdates}
             downloadOtaUpdate={downloadOtaUpdate}
             installOtaUpdate={installOtaUpdate}
+            cancelOtaCountdown={cancelOtaCountdown}
             logs={logs}
             clearLogs={handleSettingsClearLogs}
             fontFamilyOptions={fontFamilyOptions}

@@ -99,7 +99,8 @@ function createStatusSnapshot(state) {
       !Boolean(state.downloadedVersion) &&
       state.phase !== "downloading" &&
       state.phase !== "installing",
-    canInstall: state.enabled && Boolean(state.downloadedVersion) && state.phase !== "installing"
+    canInstall: state.enabled && Boolean(state.downloadedVersion) && state.phase !== "installing",
+    canCancel: state.enabled && Boolean(state.countdownTimer) && state.restartCountdownSeconds > 0
   };
 }
 
@@ -358,6 +359,22 @@ function initOtaUpdater(options = {}) {
     });
   }
 
+  function cancelCountdown() {
+    if (!state.enabled || !state.countdownTimer) {
+      return getStatus();
+    }
+    clearCountdownTimer();
+    setPhase("downloaded", `Update ${state.downloadedVersion} is ready to install.`, {
+      restartCountdownSeconds: 0
+    });
+    setDialogStatus(
+      "Update downloaded",
+      `Version ${state.downloadedVersion} is ready. Click Install Update in Settings to continue.`
+    );
+    log("[ota] Install countdown cancelled by user.");
+    return getStatus();
+  }
+
   function installUpdate() {
     if (!state.enabled || !state.downloadedVersion) {
       return getStatus();
@@ -458,6 +475,7 @@ function initOtaUpdater(options = {}) {
     checkForUpdates,
     downloadUpdate,
     installUpdate,
+    cancelCountdown,
     dispose
   };
 

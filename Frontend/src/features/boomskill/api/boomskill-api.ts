@@ -52,6 +52,7 @@ export interface BoomskillApi {
   checkForOtaUpdates: () => Promise<OtaStatus>;
   downloadOtaUpdate: () => Promise<OtaStatus>;
   installOtaUpdate: () => Promise<OtaStatus>;
+  cancelOtaCountdown: () => Promise<OtaStatus>;
   saveTempSilkBmp: (value: { bytes: number[] }) => Promise<SaveTempSilkBmpResult>;
   diagnose: () => Promise<DiagnoseResult>;
   getBridgeStatus: () => Promise<BridgeStatus>;
@@ -199,6 +200,7 @@ export const boomskillApi: BoomskillApi = {
   checkForOtaUpdates: bindApiMethod<[], OtaStatus>("checkForOtaUpdates"),
   downloadOtaUpdate: bindApiMethod<[], OtaStatus>("downloadOtaUpdate"),
   installOtaUpdate: bindApiMethod<[], OtaStatus>("installOtaUpdate"),
+  cancelOtaCountdown: bindApiMethod<[], OtaStatus>("cancelOtaCountdown"),
   saveTempSilkBmp: bindApiMethod<[{ bytes: number[] }], SaveTempSilkBmpResult>(
     "saveTempSilkBmp"
   ),

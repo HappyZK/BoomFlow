@@ -49,6 +49,7 @@ interface SettingsViewProps {
   checkForOtaUpdates: () => Promise<void>;
   downloadOtaUpdate: () => Promise<void>;
   installOtaUpdate: () => Promise<void>;
+  cancelOtaCountdown: () => Promise<void>;
   logs: LogEntry[];
   clearLogs: () => void;
 }
@@ -150,6 +151,7 @@ export function SettingsView({
   checkForOtaUpdates,
   downloadOtaUpdate,
   installOtaUpdate,
+  cancelOtaCountdown,
   logs,
   clearLogs
 }: SettingsViewProps) {
@@ -370,6 +372,14 @@ export function SettingsView({
                 disabled={otaBusy || !bridgeAvailable || !otaStatus?.canInstall}
               >
                 Install Update
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void cancelOtaCountdown()}
+                disabled={otaBusy || !bridgeAvailable || !otaStatus?.canCancel}
+              >
+                Cancel Countdown
               </Button>
             </div>
           </FieldSet>

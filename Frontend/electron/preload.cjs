@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   checkForOtaUpdates: () => invokeChecked("ota:check-for-updates"),
   downloadOtaUpdate: () => invokeChecked("ota:download-update"),
   installOtaUpdate: () => invokeChecked("ota:install-update"),
+  cancelOtaCountdown: () => invokeChecked("ota:cancel-countdown"),
   saveTempSilkBmp: (payload) => invokeChecked("silk:save-temp-bmp", payload),
   diagnose: () => invokeChecked("allegro:diagnose"),
   getBridgeStatus: () => invokeChecked("allegro:bridge-status"),

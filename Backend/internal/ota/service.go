@@ -381,12 +381,11 @@ func (s *Service) PublishRelease(request PublishReleaseRequest) (*ReleaseRecord,
 		return nil, NewError(ErrCodeInternal, "Failed to move staged release into live directory", err.Error())
 	}
 	cleanupStageDir = false
-	if targetExists {
-		_ = os.RemoveAll(backupDir)
-	}
 
 	sortedFiles := append([]string(nil), requiredFiles...)
 	sort.Strings(sortedFiles)
+	releaseKey := s.releaseKey(request.Channel, request.Platform, request.Arch)
+	previousRelease := s.releasesByKey[releaseKey]
 	release := &ReleaseRecord{
 		Channel:     request.Channel,
 		Platform:    request.Platform,
@@ -395,15 +394,29 @@ func (s *Service) PublishRelease(request PublishReleaseRequest) (*ReleaseRecord,
 		Files:       sortedFiles,
 		PublishedAt: time.Now().UTC(),
 	}
-	s.releasesByKey[s.releaseKey(request.Channel, request.Platform, request.Arch)] = release
+	s.releasesByKey[releaseKey] = release
 	if err := s.persistReleasesLocked(); err != nil {
+		// Rollback: restore previous metadata and live directory.
+		if previousRelease != nil {
+			s.releasesByKey[releaseKey] = previousRelease
+		} else {
+			delete(s.releasesByKey, releaseKey)
+		}
+		if targetExists {
+			_ = os.Rename(targetDir, stageDir)
+			_ = os.Rename(backupDir, targetDir)
+		} else {
+			_ = os.RemoveAll(targetDir)
+		}
 		return nil, err
 	}
 
-	s.deleteCompletedUploadsLocked()
-	if err := s.persistUploadsLocked(); err != nil {
-		return nil, err
+	if targetExists {
+		_ = os.RemoveAll(backupDir)
 	}
+
+	s.deleteCompletedUploadsLocked()
+	_ = s.persistUploadsLocked()
 
 	return cloneReleaseRecord(release), nil
 }
@@ -489,8 +502,8 @@ func (s *Service) loadState() error {
 func (s *Service) persistUploadsLocked() error {
 	state := uploadsState{Uploads: make([]*UploadRecord, 0, len(s.uploadsByID))}
 	for _, record := range s.uploadsByID {
-		copy := *record
-		state.Uploads = append(state.Uploads, &copy)
+		clone := *record
+		state.Uploads = append(state.Uploads, &clone)
 	}
 	sort.Slice(state.Uploads, func(left, right int) bool {
 		return state.Uploads[left].CreatedAt.Before(state.Uploads[right].CreatedAt)
@@ -517,6 +530,9 @@ func (s *Service) persistReleasesLocked() error {
 	return writeJSONAtomic(s.releasesPath(), state)
 }
 
+// deleteCompletedUploadsLocked removes all completed uploads from the in-memory
+// map and their staging files. Deleting from a map during range iteration is
+// safe per the Go specification.
 func (s *Service) deleteCompletedUploadsLocked() {
 	for uploadID, record := range s.uploadsByID {
 		if record.CompletedAt == nil {
