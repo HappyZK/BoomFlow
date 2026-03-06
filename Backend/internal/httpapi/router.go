@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"gopkg.in/yaml.v3"
 
 	"boomskill/backend/internal/config"
 	"boomskill/backend/internal/ota"
@@ -180,7 +181,76 @@ func (s *Server) handlePublicLatestRelease(writer http.ResponseWriter, request *
 }
 
 func (s *Server) handlePublicLatestYML(writer http.ResponseWriter, request *http.Request) {
-	s.servePublicArtifact(writer, request, "latest.yml")
+	if s.config.DownloadBaseURL == "" {
+		s.servePublicArtifact(writer, request, "latest.yml")
+		return
+	}
+
+	channel := chi.URLParam(request, "channel")
+	platform := chi.URLParam(request, "platform")
+	arch := chi.URLParam(request, "arch")
+
+	targetPath, err := s.ota.ResolveArtifactPath(channel, platform, arch, "latest.yml")
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	content, err := os.ReadFile(targetPath)
+	if err != nil {
+		writeAPIError(writer, http.StatusInternalServerError, ota.NewError(ota.ErrCodeInternal, "Failed to read latest.yml", err.Error()))
+		return
+	}
+
+	var raw map[string]any
+	if err := yaml.Unmarshal(content, &raw); err != nil {
+		writeAPIError(writer, http.StatusInternalServerError, ota.NewError(ota.ErrCodeInternal, "Failed to parse latest.yml", err.Error()))
+		return
+	}
+
+	prefix := fmt.Sprintf("%s/ota/%s/%s/%s/", s.config.DownloadBaseURL, channel, platform, arch)
+	rewriteLatestYMLURLs(raw, prefix)
+
+	rewritten, err := yaml.Marshal(raw)
+	if err != nil {
+		writeAPIError(writer, http.StatusInternalServerError, ota.NewError(ota.ErrCodeInternal, "Failed to encode latest.yml", err.Error()))
+		return
+	}
+
+	writer.Header().Set("Content-Type", "application/x-yaml; charset=utf-8")
+	_, _ = writer.Write(rewritten)
+}
+
+func rewriteLatestYMLURLs(raw map[string]any, prefix string) {
+	if p, ok := raw["path"].(string); ok && !isAbsoluteURL(p) {
+		raw["path"] = prefix + p
+	}
+
+	if files, ok := raw["files"].([]any); ok {
+		for _, f := range files {
+			if entry, ok := f.(map[string]any); ok {
+				if u, ok := entry["url"].(string); ok && !isAbsoluteURL(u) {
+					entry["url"] = prefix + u
+				}
+			}
+		}
+	}
+
+	if packages, ok := raw["packages"].(map[string]any); ok {
+		for _, pkg := range packages {
+			if entry, ok := pkg.(map[string]any); ok {
+				if p, ok := entry["path"].(string); ok && !isAbsoluteURL(p) {
+					entry["path"] = prefix + p
+				}
+				if f, ok := entry["file"].(string); ok && !isAbsoluteURL(f) {
+					entry["file"] = prefix + f
+				}
+			}
+		}
+	}
+}
+
+func isAbsoluteURL(s string) bool {
+	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
 }
 
 func (s *Server) handlePublicArtifact(writer http.ResponseWriter, request *http.Request) {

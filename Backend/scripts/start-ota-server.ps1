@@ -1,6 +1,7 @@
 param(
   [string]$HttpAddr = ":8080",
   [string]$PublicBaseUrl = "http://127.0.0.1:8080",
+  [string]$DownloadBaseUrl = "",
   [string]$DataDir = "",
   [string]$AdminToken = "",
   [int64]$ChunkSize = 4194304,
@@ -26,18 +27,26 @@ if (-not (Test-Path $DataDir)) {
   New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 }
 
+if (-not $DownloadBaseUrl) {
+  $DownloadBaseUrl = [string]$env:OTA_DOWNLOAD_BASE_URL
+}
+
 $env:OTA_HTTP_ADDR = $HttpAddr
 $env:OTA_PUBLIC_BASE_URL = $PublicBaseUrl
+$env:OTA_DOWNLOAD_BASE_URL = $DownloadBaseUrl
 $env:OTA_DATA_DIR = $DataDir
 $env:OTA_ADMIN_TOKEN = $AdminToken
 $env:OTA_CHUNK_SIZE = "$ChunkSize"
 $env:OTA_MAX_UPLOAD_SIZE = "$MaxUploadSize"
 
-Write-Host "[OTA] HTTP_ADDR      = $env:OTA_HTTP_ADDR"
-Write-Host "[OTA] PUBLIC_BASE_URL= $env:OTA_PUBLIC_BASE_URL"
-Write-Host "[OTA] DATA_DIR       = $env:OTA_DATA_DIR"
-Write-Host "[OTA] CHUNK_SIZE     = $env:OTA_CHUNK_SIZE"
-Write-Host "[OTA] MAX_UPLOAD_SIZE= $env:OTA_MAX_UPLOAD_SIZE"
+Write-Host "[OTA] HTTP_ADDR         = $env:OTA_HTTP_ADDR"
+Write-Host "[OTA] PUBLIC_BASE_URL   = $env:OTA_PUBLIC_BASE_URL"
+if ($DownloadBaseUrl) {
+  Write-Host "[OTA] DOWNLOAD_BASE_URL = $env:OTA_DOWNLOAD_BASE_URL"
+}
+Write-Host "[OTA] DATA_DIR          = $env:OTA_DATA_DIR"
+Write-Host "[OTA] CHUNK_SIZE        = $env:OTA_CHUNK_SIZE"
+Write-Host "[OTA] MAX_UPLOAD_SIZE   = $env:OTA_MAX_UPLOAD_SIZE"
 
 $binaryPath = Join-Path $repoRoot "bin\ota-server.exe"
 if ($UseBinary -and (Test-Path $binaryPath)) {

@@ -41,6 +41,9 @@ func main() {
 	go func() {
 		log.Printf("BoomSkill OTA server listening on %s", cfg.HTTPAddr)
 		log.Printf("OTA public base URL: %s", cfg.PublicBaseURL)
+		if cfg.DownloadBaseURL != "" {
+			log.Printf("OTA download base URL: %s (latest.yml URLs will be rewritten)", cfg.DownloadBaseURL)
+		}
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("http server failed: %v", err)
 		}

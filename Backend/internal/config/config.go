@@ -16,12 +16,13 @@ const (
 )
 
 type Config struct {
-	HTTPAddr      string
-	PublicBaseURL string
-	DataDir       string
-	AdminToken    string
-	ChunkSize     int64
-	MaxUploadSize int64
+	HTTPAddr        string
+	PublicBaseURL   string
+	DownloadBaseURL string
+	DataDir         string
+	AdminToken      string
+	ChunkSize       int64
+	MaxUploadSize   int64
 }
 
 func FromEnv() (Config, error) {
@@ -29,7 +30,8 @@ func FromEnv() (Config, error) {
 		HTTPAddr:      envOrDefault("OTA_HTTP_ADDR", defaultHTTPAddr),
 		PublicBaseURL: strings.TrimRight(envOrDefault("OTA_PUBLIC_BASE_URL", defaultPublicBaseURL), "/"),
 		DataDir:       envOrDefault("OTA_DATA_DIR", defaultDataDir),
-		AdminToken:    strings.TrimSpace(os.Getenv("OTA_ADMIN_TOKEN")),
+		DownloadBaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("OTA_DOWNLOAD_BASE_URL")), "/"),
+		AdminToken:      strings.TrimSpace(os.Getenv("OTA_ADMIN_TOKEN")),
 		ChunkSize:     defaultChunkSize,
 		MaxUploadSize: defaultMaxUploadSize,
 	}
