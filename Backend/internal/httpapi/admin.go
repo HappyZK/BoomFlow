@@ -1,0 +1,44 @@
+package httpapi
+
+import (
+	_ "embed"
+	"net/http"
+
+	"boomskill/backend/internal/ota"
+)
+
+//go:embed admin.html
+var adminHTML []byte
+
+func (s *Server) handleAdminDashboard(writer http.ResponseWriter, _ *http.Request) {
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = writer.Write(adminHTML)
+}
+
+func (s *Server) handleListReleases(writer http.ResponseWriter, _ *http.Request) {
+	releases := s.ota.ListReleases()
+	writeJSON(writer, http.StatusOK, map[string]any{
+		"releases": releases,
+	})
+}
+
+type updateVersionRequest struct {
+	Channel    string `json:"channel"`
+	Platform   string `json:"platform"`
+	Arch       string `json:"arch"`
+	NewVersion string `json:"newVersion"`
+}
+
+func (s *Server) handleUpdateReleaseVersion(writer http.ResponseWriter, request *http.Request) {
+	var body updateVersionRequest
+	if err := decodeJSONBody(request, &body); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, ota.NewError(ota.ErrCodeBadRequest, "Invalid request body", err.Error()))
+		return
+	}
+	release, err := s.ota.UpdateReleaseVersion(body.Channel, body.Platform, body.Arch, body.NewVersion)
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, release)
+}

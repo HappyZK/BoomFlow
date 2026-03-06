@@ -38,12 +38,16 @@ func NewRouter(cfg config.Config, otaService *ota.Service) http.Handler {
 		})
 	})
 
+	router.Get("/admin", server.handleAdminDashboard)
+
 	router.Route("/api/admin", func(router chi.Router) {
 		router.Use(server.adminAuthMiddleware)
 		router.Post("/uploads/init", server.handleInitUpload)
 		router.Put("/uploads/{uploadId}", server.handleUploadChunk)
 		router.Post("/uploads/{uploadId}/complete", server.handleCompleteUpload)
 		router.Post("/releases/publish", server.handlePublishRelease)
+		router.Get("/releases", server.handleListReleases)
+		router.Patch("/releases/version", server.handleUpdateReleaseVersion)
 	})
 
 	router.Get("/api/public/releases/latest", server.handlePublicLatestRelease)

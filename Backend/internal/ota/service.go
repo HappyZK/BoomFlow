@@ -449,6 +449,80 @@ func (s *Service) LatestRelease(channel, platform, arch string) (*LatestReleaseR
 	return response, true
 }
 
+func (s *Service) ListReleases() []*ReleaseRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	releases := make([]*ReleaseRecord, 0, len(s.releasesByKey))
+	for _, record := range s.releasesByKey {
+		releases = append(releases, cloneReleaseRecord(record))
+	}
+	sort.Slice(releases, func(i, j int) bool {
+		return s.releaseKey(releases[i].Channel, releases[i].Platform, releases[i].Arch) <
+			s.releaseKey(releases[j].Channel, releases[j].Platform, releases[j].Arch)
+	})
+	return releases
+}
+
+func (s *Service) UpdateReleaseVersion(channel, platform, arch, newVersion string) (*ReleaseRecord, error) {
+	channel = normalizeIdentifier(channel)
+	platform = normalizeIdentifier(platform)
+	arch = normalizeIdentifier(arch)
+	newVersion = strings.TrimSpace(newVersion)
+
+	if channel == "" || !identifierPattern.MatchString(channel) {
+		return nil, NewError(ErrCodeValidation, "Invalid channel", channel)
+	}
+	if platform == "" || !identifierPattern.MatchString(platform) {
+		return nil, NewError(ErrCodeValidation, "Invalid platform", platform)
+	}
+	if arch == "" || !identifierPattern.MatchString(arch) {
+		return nil, NewError(ErrCodeValidation, "Invalid arch", arch)
+	}
+	if newVersion == "" || !versionPattern.MatchString(newVersion) {
+		return nil, NewError(ErrCodeValidation, "Invalid version", newVersion)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := s.releaseKey(channel, platform, arch)
+	release, ok := s.releasesByKey[key]
+	if !ok {
+		return nil, NewError(ErrCodeNotFound, "Release not found", key)
+	}
+
+	ymlPath := filepath.Join(s.liveRoot(), channel, platform, arch, "latest.yml")
+	content, err := os.ReadFile(ymlPath)
+	if err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to read latest.yml", err.Error())
+	}
+
+	var raw map[string]any
+	if err := yaml.Unmarshal(content, &raw); err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to parse latest.yml", err.Error())
+	}
+
+	raw["version"] = newVersion
+	raw["releaseDate"] = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+
+	updated, err := yaml.Marshal(raw)
+	if err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to encode latest.yml", err.Error())
+	}
+
+	if err := os.WriteFile(ymlPath, updated, 0o644); err != nil {
+		return nil, NewError(ErrCodeInternal, "Failed to write latest.yml", err.Error())
+	}
+
+	release.Version = newVersion
+	if err := s.persistReleasesLocked(); err != nil {
+		return nil, err
+	}
+
+	return cloneReleaseRecord(release), nil
+}
+
 func (s *Service) ResolveArtifactPath(channel, platform, arch, artifact string) (string, error) {
 	channel = normalizeIdentifier(channel)
 	platform = normalizeIdentifier(platform)

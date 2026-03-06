@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BoomSkill OTA Admin</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #fff; --border: #e2e8f0;
+      --text: #1e293b; --muted: #64748b;
+      --blue: #2563eb; --blue-h: #1d4ed8;
+      --green: #16a34a; --red: #dc2626;
+      --radius: 8px;
+      --mono: 'Consolas', 'Monaco', 'Courier New', monospace;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.6;
+      padding: 24px; max-width: 900px; margin: 0 auto;
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; }
+    h2 { font-size: 1rem; font-weight: 700; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px; margin-bottom: 16px;
+    }
+    label { display: block; font-size: 0.8rem; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+    input, select {
+      padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px;
+      font-size: 0.88rem; outline: none; background: #fff;
+    }
+    input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(37,99,235,.12); }
+    .btn {
+      display: inline-flex; align-items: center; padding: 7px 14px; border: none;
+      border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    .btn-blue { background: var(--blue); color: #fff; }
+    .btn-blue:hover { background: var(--blue-h); }
+    .btn-green { background: var(--green); color: #fff; }
+    .btn-out { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn-out:hover { background: #f1f5f9; }
+    .btn-sm { padding: 4px 10px; font-size: 0.78rem; }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .flex { display: flex; align-items: center; gap: 8px; }
+    .flex-between { display: flex; align-items: center; justify-content: space-between; }
+    .mb { margin-bottom: 12px; }
+    .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+
+    .rel-item {
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 14px; margin-top: 10px;
+    }
+    .rel-key { font-family: var(--mono); font-size: 0.88rem; font-weight: 600; }
+    .rel-meta { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+    .rel-ver { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+    .rel-ver input {
+      width: 130px; font-family: var(--mono); font-weight: 700;
+      font-size: 0.95rem; text-align: center;
+    }
+    .rel-files {
+      margin-top: 8px; font-size: 0.78rem; color: var(--muted);
+      font-family: var(--mono); line-height: 1.8;
+    }
+
+    .drop {
+      border: 2px dashed var(--border); border-radius: var(--radius);
+      padding: 28px; text-align: center; cursor: pointer; color: var(--muted);
+      transition: border-color .15s, background .15s;
+    }
+    .drop:hover, .drop.over { border-color: var(--blue); background: rgba(37,99,235,.03); }
+    .drop input { display: none; }
+    .flist { margin-top: 8px; }
+    .fitem { display: flex; gap: 8px; padding: 4px 0; font-size: 0.82rem; font-family: var(--mono); }
+    .fitem .sz { color: var(--muted); }
+
+    .pbar { height: 5px; background: var(--border); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+    .pbar-fill { height: 100%; background: var(--blue); transition: width .15s; }
+
+    .log {
+      background: #0f172a; color: #94a3b8; border-radius: var(--radius);
+      padding: 14px; font-family: var(--mono); font-size: 0.78rem;
+      max-height: 260px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+      min-height: 40px;
+    }
+    .log .i { color: #38bdf8; }
+    .log .s { color: #4ade80; }
+    .log .e { color: #f87171; }
+  </style>
+</head>
+<body>
+
+<h1>BoomSkill OTA Admin</h1>
+
+<!-- Token -->
+<div class="card">
+  <div class="flex">
+    <label style="margin:0;flex-shrink:0">Admin Token</label>
+    <input type="password" id="tok" style="flex:1" placeholder="OTA_ADMIN_TOKEN">
+    <button class="btn btn-out btn-sm" onclick="saveTok()">Save</button>
+  </div>
+</div>
+
+<!-- Releases -->
+<div class="card">
+  <div class="flex-between mb">
+    <h2>Current Releases</h2>
+    <button class="btn btn-out btn-sm" onclick="loadRel()">Refresh</button>
+  </div>
+  <div id="rels"><span style="color:var(--muted)">Loading...</span></div>
+</div>
+
+<!-- Upload -->
+<div class="card">
+  <h2 class="mb">Upload &amp; Publish</h2>
+  <div class="grid4 mb">
+    <div><label>Channel</label><input id="uc" value="stable" style="width:100%"></div>
+    <div><label>Platform</label><input id="up" value="win32" style="width:100%"></div>
+    <div><label>Arch</label><input id="ua" value="x64" style="width:100%"></div>
+    <div><label>Version</label><input id="uv" placeholder="e.g. 0.0.2" style="width:100%"></div>
+  </div>
+  <div class="drop" id="drop" onclick="$('finp').click()">
+    Drop files here or click to select<br>
+    <small>latest.yml + installer (.exe) + blockmap (.7z)</small>
+    <input type="file" id="finp" multiple>
+  </div>
+  <div class="flist" id="flist"></div>
+  <div id="prog"></div>
+  <div style="margin-top:14px">
+    <button class="btn btn-blue" id="btn-up" onclick="doUpload()">Upload &amp; Publish</button>
+  </div>
+</div>
+
+<!-- Log -->
+<div class="card">
+  <div class="flex-between mb">
+    <h2>Activity Log</h2>
+    <button class="btn btn-out btn-sm" onclick="$('logEl').innerHTML=''">Clear</button>
+  </div>
+  <div class="log" id="logEl"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+/* ── Token ── */
+function getTok() { return localStorage.getItem('ota_tok') || ''; }
+function saveTok() { localStorage.setItem('ota_tok', $('tok').value); log('Token saved', 's'); }
+$('tok').value = getTok();
+
+/* ── API helper ── */
+async function api(url, opts = {}) {
+  const h = {};
+  const t = opts.token || getTok();
+  if (t) h['Authorization'] = 'Bearer ' + t;
+  let b = opts.body;
+  if (b && typeof b === 'object' && !(b instanceof ArrayBuffer)) {
+    h['Content-Type'] = 'application/json';
+    b = JSON.stringify(b);
+  }
+  const res = await fetch(url, { method: opts.method || 'GET', headers: h, body: b });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(json?.error?.message || 'HTTP ' + res.status);
+  return json;
+}
+
+/* ── SHA-256 ── */
+async function sha256(buf) {
+  const h = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(h)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* ── Releases ── */
+async function loadRel() {
+  try {
+    const d = await api('/api/admin/releases');
+    renderRel(d.releases || []);
+  } catch (e) {
+    log('Load releases failed: ' + e.message, 'e');
+    $('rels').innerHTML = '<span style="color:var(--red)">' + esc(e.message) + '</span>';
+  }
+}
+
+function renderRel(list) {
+  const el = $('rels');
+  if (!list.length) { el.innerHTML = '<span style="color:var(--muted)">No releases yet</span>'; return; }
+  el.innerHTML = list.map(r => {
+    const k = r.channel + '/' + r.platform + '/' + r.arch;
+    const id = k.replace(/\//g, '-');
+    const dt = new Date(r.publishedAt).toLocaleString();
+    const files = (r.files || []).join(', ');
+    return '<div class="rel-item">' +
+      '<div class="flex-between">' +
+        '<span class="rel-key">' + esc(k) + '</span>' +
+        '<span class="rel-meta">' + esc(dt) + '</span>' +
+      '</div>' +
+      '<div class="rel-ver">' +
+        '<span style="font-size:.82rem;color:var(--muted)">Version</span>' +
+        '<input id="v-' + id + '" value="' + esc(r.version) + '">' +
+        '<button class="btn btn-green btn-sm" onclick="saveVer(\'' + esc(r.channel) + '\',\'' + esc(r.platform) + '\',\'' + esc(r.arch) + '\')">Save</button>' +
+        '<button class="btn btn-out btn-sm" onclick="bumpVer(\'' + id + '\')">+1</button>' +
+      '</div>' +
+      '<div class="rel-files">' + esc(files) + '</div>' +
+    '</div>';
+  }).join('');
+}
+
+async function saveVer(ch, pl, ar) {
+  const id = ch + '-' + pl + '-' + ar;
+  const nv = $('v-' + id).value.trim();
+  if (!nv) return;
+  try {
+    await api('/api/admin/releases/version', {
+      method: 'PATCH', body: { channel: ch, platform: pl, arch: ar, newVersion: nv }
+    });
+    log('Version → ' + nv + '  (' + ch + '/' + pl + '/' + ar + ')', 's');
+    loadRel();
+  } catch (e) { log('Update version failed: ' + e.message, 'e'); }
+}
+
+function bumpVer(id) {
+  const inp = $('v-' + id);
+  const parts = inp.value.trim().split('.');
+  const last = parseInt(parts[parts.length - 1]);
+  if (!isNaN(last)) { parts[parts.length - 1] = String(last + 1); inp.value = parts.join('.'); }
+}
+
+/* ── File selection ── */
+let files = [];
+$('finp').addEventListener('change', e => { files = Array.from(e.target.files); renderFiles(); autoVersion(); });
+const dz = $('drop');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('over');
+  files = Array.from(e.dataTransfer.files); renderFiles(); autoVersion();
+});
+
+function renderFiles() {
+  $('flist').innerHTML = files.map(f =>
+    '<div class="fitem"><span>' + esc(f.name) + '</span><span class="sz">(' + fmtSize(f.size) + ')</span></div>'
+  ).join('');
+}
+
+async function autoVersion() {
+  const yml = files.find(f => f.name.toLowerCase() === 'latest.yml');
+  if (!yml) return;
+  try {
+    const text = await yml.text();
+    const m = text.match(/^version:\s*(.+)$/m);
+    if (m) $('uv').value = m[1].trim().replace(/['"]/g, '');
+  } catch (_) {}
+}
+
+function fmtSize(b) {
+  if (!b) return '0 B';
+  const u = ['B','KB','MB','GB']; let s = b, i = 0;
+  while (s >= 1024 && i < u.length - 1) { s /= 1024; i++; }
+  return (i === 0 ? s : s.toFixed(1)) + ' ' + u[i];
+}
+
+/* ── Upload & Publish ── */
+async function doUpload() {
+  const tok = getTok();
+  const ch = $('uc').value.trim();
+  const pl = $('up').value.trim();
+  const ar = $('ua').value.trim();
+  const ver = $('uv').value.trim();
+
+  if (!tok) { log('Enter admin token first', 'e'); return; }
+  if (!ch || !pl || !ar || !ver) { log('Fill in all fields', 'e'); return; }
+  if (!files.length) { log('Select files first', 'e'); return; }
+
+  const btn = $('btn-up'); btn.disabled = true;
+  try {
+    const ids = [];
+    for (const f of files) {
+      log('Uploading ' + f.name + ' ...', 'i');
+      const uid = await uploadOne(f, ch, pl, ar, ver, tok);
+      ids.push(uid);
+      log('Uploaded  ' + f.name + ' → ' + uid, 's');
+    }
+    log('Publishing release...', 'i');
+    const r = await api('/api/admin/releases/publish', {
+      method: 'POST', body: { channel: ch, platform: pl, arch: ar, version: ver, uploadIds: ids }
+    });
+    log('Published v' + r.version + ' to ' + r.channel + '/' + r.platform + '/' + r.arch, 's');
+    files = []; renderFiles(); $('finp').value = ''; $('prog').innerHTML = '';
+    loadRel();
+  } catch (e) { log('Upload failed: ' + e.message, 'e'); }
+  finally { btn.disabled = false; }
+}
+
+async function uploadOne(file, ch, pl, ar, ver, tok) {
+  const buf = await file.arrayBuffer();
+  log('  SHA-256 ' + file.name + ' ...', 'i');
+  const hash = await sha256(buf);
+
+  const init = await api('/api/admin/uploads/init', {
+    method: 'POST', body: { channel: ch, platform: pl, arch: ar, version: ver, filename: file.name, size: file.size, sha256: hash }
+  });
+  const { uploadId, chunkSize } = init;
+  let off = 0;
+
+  while (off < file.size) {
+    const end = Math.min(off + chunkSize, file.size) - 1;
+    const chunk = buf.slice(off, end + 1);
+    const csha = await sha256(chunk);
+
+    const res = await fetch('/api/admin/uploads/' + uploadId, {
+      method: 'PUT',
+      headers: { 'Authorization': 'Bearer ' + tok, 'Content-Range': 'bytes ' + off + '-' + end + '/' + file.size, 'X-Chunk-SHA256': csha },
+      body: chunk
+    });
+    if (!res.ok) { const j = await res.json().catch(() => null); throw new Error(j?.error?.message || 'Chunk failed'); }
+
+    off = end + 1;
+    const pct = Math.round(off / file.size * 100);
+    $('prog').innerHTML =
+      '<div style="margin-top:6px;font-size:.82rem">' + esc(file.name) + ': ' + pct + '%</div>' +
+      '<div class="pbar"><div class="pbar-fill" style="width:' + pct + '%"></div></div>';
+  }
+
+  await api('/api/admin/uploads/' + uploadId + '/complete', { method: 'POST' });
+  $('prog').innerHTML = '';
+  return uploadId;
+}
+
+/* ── Log ── */
+function log(msg, cls) {
+  const el = $('logEl');
+  const t = new Date().toLocaleTimeString();
+  const d = document.createElement('div');
+  d.className = cls || 'i';
+  d.textContent = '[' + t + '] ' + msg;
+  el.appendChild(d);
+  el.scrollTop = el.scrollHeight;
+}
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+/* ── Init ── */
+loadRel();
+</script>
+</body>
+</html>
