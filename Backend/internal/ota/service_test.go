@@ -141,6 +141,31 @@ func TestPublishReleaseValidatesLatestDependencies(t *testing.T) {
 	}
 }
 
+func TestPublishReleaseValidatesLatestPackageDependencies(t *testing.T) {
+	service := newTestService(t)
+
+	latestYML := []byte(
+		"version: 0.1.0\npath: app.exe\nfiles:\n  - url: app.exe\npackages:\n  x64:\n    path: app-package.nsis.7z\n",
+	)
+	latestID := uploadAndComplete(t, service, "latest.yml", latestYML)
+	appID := uploadAndComplete(t, service, "app.exe", []byte("binary-content"))
+
+	_, err := service.PublishRelease(PublishReleaseRequest{
+		Channel:   "stable",
+		Platform:  "win32",
+		Arch:      "x64",
+		Version:   "0.1.0",
+		UploadIDs: []string{latestID, appID},
+	})
+	if err == nil {
+		t.Fatalf("expected missing package dependency error")
+	}
+	apiError, ok := err.(*Error)
+	if !ok || apiError.Code != ErrCodeValidation {
+		t.Fatalf("expected validation error, got %v", err)
+	}
+}
+
 func TestPublishReleaseReplacesLiveDirectory(t *testing.T) {
 	service := newTestService(t)
 

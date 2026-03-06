@@ -37,8 +37,18 @@ if (!args.length) {
   process.exit(1);
 }
 
+const versionOverride = String(process.env.BOOMSKILL_APP_VERSION || "").trim();
+const outputDirOverride = String(process.env.BOOMSKILL_ELECTRON_OUTPUT_DIR || "").trim();
+const normalizedArgs = [...args];
+if (versionOverride) {
+  normalizedArgs.push(`--config.extraMetadata.version=${versionOverride}`);
+}
+if (outputDirOverride) {
+  normalizedArgs.push(`--config.directories.output=${outputDirOverride}`);
+}
+
 const cliPath = require.resolve("electron-builder/out/cli/cli.js");
-const child = spawn(process.execPath, [cliPath, ...args], {
+const child = spawn(process.execPath, [cliPath, ...normalizedArgs], {
   cwd: process.cwd(),
   env: {
     ...process.env,

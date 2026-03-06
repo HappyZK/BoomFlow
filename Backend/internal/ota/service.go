@@ -38,6 +38,10 @@ type latestYML struct {
 	Files   []struct {
 		URL string `yaml:"url"`
 	} `yaml:"files"`
+	Packages map[string]struct {
+		Path string `yaml:"path"`
+		File string `yaml:"file"`
+	} `yaml:"packages"`
 }
 
 type Service struct {
@@ -649,6 +653,16 @@ func requiredFilesFromLatestYML(latestPath, latestFilename string) ([]string, er
 			continue
 		}
 		required[fileName] = struct{}{}
+	}
+	for _, pkg := range parsed.Packages {
+		packagePath := sanitizeFilename(pkg.Path)
+		if packagePath != "" {
+			required[packagePath] = struct{}{}
+		}
+		packageFile := sanitizeFilename(pkg.File)
+		if packageFile != "" {
+			required[packageFile] = struct{}{}
+		}
 	}
 	output := make([]string, 0, len(required))
 	for fileName := range required {

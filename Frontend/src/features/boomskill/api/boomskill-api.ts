@@ -16,6 +16,7 @@ import type {
   InstallResult,
   PackageInfo,
   PlaceSilkPayload,
+  OtaStatus,
   SaveTempSilkBmpResult,
   SettingsState,
   SystemFontFamiliesResult,
@@ -47,6 +48,10 @@ export interface BoomskillApi {
   setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
   minimizeWindow: () => Promise<void>;
   closeWindow: () => Promise<void>;
+  getOtaStatus: () => Promise<OtaStatus>;
+  checkForOtaUpdates: () => Promise<OtaStatus>;
+  downloadOtaUpdate: () => Promise<OtaStatus>;
+  installOtaUpdate: () => Promise<OtaStatus>;
   saveTempSilkBmp: (value: { bytes: number[] }) => Promise<SaveTempSilkBmpResult>;
   diagnose: () => Promise<DiagnoseResult>;
   getBridgeStatus: () => Promise<BridgeStatus>;
@@ -66,6 +71,7 @@ export interface BoomskillApi {
   uninstallPackage: (value: { packageId: string }) => Promise<void>;
   updatePackage: (value: { packageId: string }) => Promise<void>;
   onLog: (handler: (entry: unknown) => void) => () => void;
+  onOtaStatus: (handler: (entry: unknown) => void) => () => void;
 }
 
 function createApiUnavailableError(methodName: string): ApiError {
@@ -181,6 +187,18 @@ export const boomskillApi: BoomskillApi = {
   setAlwaysOnTop: bindApiMethod<[boolean], WindowState>("setAlwaysOnTop"),
   minimizeWindow: bindApiMethod<[], void>("minimizeWindow"),
   closeWindow: bindApiMethod<[], void>("closeWindow"),
+  getOtaStatus: bindApiMethod<[], OtaStatus>("getOtaStatus", {
+    useFallback: true,
+    fallbackValue: {
+      enabled: false,
+      phase: "disabled",
+      message: "Updater is unavailable in browser preview mode.",
+      reason: "browser-preview"
+    }
+  }),
+  checkForOtaUpdates: bindApiMethod<[], OtaStatus>("checkForOtaUpdates"),
+  downloadOtaUpdate: bindApiMethod<[], OtaStatus>("downloadOtaUpdate"),
+  installOtaUpdate: bindApiMethod<[], OtaStatus>("installOtaUpdate"),
   saveTempSilkBmp: bindApiMethod<[{ bytes: number[] }], SaveTempSilkBmpResult>(
     "saveTempSilkBmp"
   ),
@@ -207,5 +225,6 @@ export const boomskillApi: BoomskillApi = {
   installPackage: bindApiMethod<[{ packageId: string }], void>("installPackage"),
   uninstallPackage: bindApiMethod<[{ packageId: string }], void>("uninstallPackage"),
   updatePackage: bindApiMethod<[{ packageId: string }], void>("updatePackage"),
-  onLog: bindSubscriptionMethod("onLog")
+  onLog: bindSubscriptionMethod("onLog"),
+  onOtaStatus: bindSubscriptionMethod("onOtaStatus")
 };

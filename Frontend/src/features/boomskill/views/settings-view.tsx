@@ -27,6 +27,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import type {
   AppFormState,
   LogEntry,
+  OtaStatus,
   SetFormState
 } from "@/features/boomskill/types";
 
@@ -42,6 +43,12 @@ interface SettingsViewProps {
   saveSettings: () => Promise<void>;
   runDiagnose: () => Promise<void>;
   runInstall: () => Promise<void>;
+  otaStatus: OtaStatus | null;
+  otaBusy: boolean;
+  refreshOtaStatus: () => Promise<void>;
+  checkForOtaUpdates: () => Promise<void>;
+  downloadOtaUpdate: () => Promise<void>;
+  installOtaUpdate: () => Promise<void>;
   logs: LogEntry[];
   clearLogs: () => void;
 }
@@ -84,6 +91,47 @@ const STYLE_OPTIONS: Array<{
     }
   ];
 
+function formatBytes(bytes: number | undefined): string {
+  const value = Number(bytes || 0);
+  if (!Number.isFinite(value) || value <= 0) {
+    return "0 B";
+  }
+  const units = ["B", "KB", "MB", "GB"];
+  let size = value;
+  let unitIndex = 0;
+  while (size >= 1024 && unitIndex < units.length - 1) {
+    size /= 1024;
+    unitIndex += 1;
+  }
+  const fixed = size >= 100 || unitIndex === 0 ? 0 : size >= 10 ? 1 : 2;
+  return `${size.toFixed(fixed)} ${units[unitIndex]}`;
+}
+
+function resolveOtaPhaseLabel(status: OtaStatus | null): string {
+  switch (status?.phase) {
+    case "disabled":
+      return "Disabled";
+    case "idle":
+      return "Ready";
+    case "checking":
+      return "Checking";
+    case "available":
+      return "Update Available";
+    case "not-available":
+      return "Up to Date";
+    case "downloading":
+      return "Downloading";
+    case "downloaded":
+      return "Ready to Install";
+    case "installing":
+      return "Installing";
+    case "error":
+      return "Error";
+    default:
+      return "Unknown";
+  }
+}
+
 export function SettingsView({
   form,
   setForm,
@@ -96,6 +144,12 @@ export function SettingsView({
   saveSettings,
   runDiagnose,
   runInstall,
+  otaStatus,
+  otaBusy,
+  refreshOtaStatus,
+  checkForOtaUpdates,
+  downloadOtaUpdate,
+  installOtaUpdate,
   logs,
   clearLogs
 }: SettingsViewProps) {
@@ -216,6 +270,106 @@ export function SettingsView({
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={() => void runInstall()} disabled={actionDisabled}>
                 Install
+              </Button>
+            </div>
+          </FieldSet>
+
+          <FieldSeparator />
+
+          <FieldSet>
+            <FieldLegend variant="label">OTA Updater</FieldLegend>
+            <FieldDescription>
+              Local OTA smoke test controls for checking, downloading, and installing updates.
+            </FieldDescription>
+
+            <Field>
+              <FieldLabel>Status</FieldLabel>
+              <FieldDescription>
+                {resolveOtaPhaseLabel(otaStatus)}
+                {otaStatus?.devMode ? " · Dev Test Mode" : ""}
+              </FieldDescription>
+              <FieldDescription className="text-xs">
+                {otaStatus?.message || "Updater status is not available yet."}
+              </FieldDescription>
+              {otaStatus?.lastError ? (
+                <FieldDescription className="text-xs text-destructive">
+                  {otaStatus.lastError}
+                </FieldDescription>
+              ) : null}
+            </Field>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <FieldLabel>Current Version</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {otaStatus?.currentVersion || "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Target Version</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {otaStatus?.downloadedVersion || otaStatus?.availableVersion || "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Feed URL</FieldLabel>
+                <FieldDescription className="break-all text-xs">
+                  {otaStatus?.feedUrl || "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Download Progress</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {otaStatus?.phase === "downloading" || otaStatus?.downloadedVersion
+                    ? `${Number(otaStatus?.downloadPercent || 0).toFixed(1)}% · ${formatBytes(otaStatus?.transferredBytes)} / ${formatBytes(otaStatus?.totalBytes)}`
+                    : "-"}
+                </FieldDescription>
+              </Field>
+            </div>
+
+            <FieldDescription className="text-xs">
+              Startup: {otaStatus?.autoCheckOnStart ? "auto-check" : "manual"} · Download:{" "}
+              {otaStatus?.autoDownload ? "auto" : "manual"} · Install:{" "}
+              {otaStatus?.autoInstallOnDownload ? "auto" : "manual"}
+              {typeof otaStatus?.restartDelaySeconds === "number"
+                ? ` · Delay: ${otaStatus.restartDelaySeconds}s`
+                : ""}
+              {Number(otaStatus?.restartCountdownSeconds || 0) > 0
+                ? ` · Countdown: ${otaStatus?.restartCountdownSeconds}s`
+                : ""}
+            </FieldDescription>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void refreshOtaStatus()}
+                disabled={otaBusy || !bridgeAvailable}
+              >
+                Refresh Status
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void checkForOtaUpdates()}
+                disabled={otaBusy || !bridgeAvailable || !otaStatus?.canCheck}
+              >
+                Check Updates
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void downloadOtaUpdate()}
+                disabled={otaBusy || !bridgeAvailable || !otaStatus?.canDownload}
+              >
+                Download Update
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void installOtaUpdate()}
+                disabled={otaBusy || !bridgeAvailable || !otaStatus?.canInstall}
+              >
+                Install Update
               </Button>
             </div>
           </FieldSet>

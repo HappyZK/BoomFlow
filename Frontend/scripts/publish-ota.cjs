@@ -74,6 +74,13 @@ function parseLatestYml(content) {
       if (fileName) {
         requiredFiles.add(fileName);
       }
+      continue;
+    }
+    if (line.startsWith("file:")) {
+      const fileName = normalizeFileName(line.slice("file:".length));
+      if (fileName) {
+        requiredFiles.add(fileName);
+      }
     }
   }
 

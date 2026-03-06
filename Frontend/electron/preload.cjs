@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   setAlwaysOnTop: (nextValue) => invokeChecked("window:set-always-on-top", nextValue),
   minimizeWindow: () => invokeChecked("window:minimize"),
   closeWindow: () => invokeChecked("window:close"),
+  getOtaStatus: () => ipcRenderer.invoke("ota:get-status"),
+  checkForOtaUpdates: () => invokeChecked("ota:check-for-updates"),
+  downloadOtaUpdate: () => invokeChecked("ota:download-update"),
+  installOtaUpdate: () => invokeChecked("ota:install-update"),
   saveTempSilkBmp: (payload) => invokeChecked("silk:save-temp-bmp", payload),
   diagnose: () => invokeChecked("allegro:diagnose"),
   getBridgeStatus: () => invokeChecked("allegro:bridge-status"),
@@ -48,6 +52,13 @@ contextBridge.exposeInMainWorld("boomskillApi", {
     ipcRenderer.on("allegro:log", wrapped);
     return () => {
       ipcRenderer.removeListener("allegro:log", wrapped);
+    };
+  },
+  onOtaStatus: (handler) => {
+    const wrapped = (_event, status) => handler(status);
+    ipcRenderer.on("ota:status", wrapped);
+    return () => {
+      ipcRenderer.removeListener("ota:status", wrapped);
     };
   }
 });

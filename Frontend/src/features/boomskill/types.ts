@@ -45,6 +45,42 @@ export interface WindowState {
   alwaysOnTop: boolean;
 }
 
+export type OtaPhase =
+  | "disabled"
+  | "idle"
+  | "checking"
+  | "available"
+  | "not-available"
+  | "downloading"
+  | "downloaded"
+  | "installing"
+  | "error";
+
+export interface OtaStatus {
+  enabled: boolean;
+  phase: OtaPhase;
+  message: string;
+  reason?: string;
+  feedUrl?: string;
+  currentVersion?: string;
+  availableVersion?: string;
+  downloadedVersion?: string;
+  downloadPercent?: number;
+  transferredBytes?: number;
+  totalBytes?: number;
+  lastCheckedAt?: number | null;
+  lastError?: string;
+  autoCheckOnStart?: boolean;
+  autoDownload?: boolean;
+  autoInstallOnDownload?: boolean;
+  restartDelaySeconds?: number;
+  restartCountdownSeconds?: number;
+  devMode?: boolean;
+  canCheck?: boolean;
+  canDownload?: boolean;
+  canInstall?: boolean;
+}
+
 export interface LogEntry {
   timestamp: number;
   type: LogType;

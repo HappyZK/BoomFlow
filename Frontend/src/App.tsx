@@ -34,6 +34,7 @@ import type {
   DiagnoseCheck,
   InstallResult,
   LogEntry,
+  OtaStatus,
   PackageInfo,
   ResolvedError,
   SilkState,
@@ -85,7 +86,18 @@ export default function App() {
   const [bridgeAvailable] = useState<boolean>(() => isNativeBridgeAvailable());
   const [form, setForm] = useState<AppFormState>({ allegroExe: "", captureExe: "" });
   const [busy, setBusy] = useState(false);
+  const [otaBusy, setOtaBusy] = useState(false);
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [otaStatus, setOtaStatus] = useState<OtaStatus | null>(
+    bridgeAvailable
+      ? null
+      : {
+          enabled: false,
+          phase: "disabled",
+          message: "Updater is unavailable in browser preview mode.",
+          reason: "browser-preview"
+        }
+  );
   const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus | null>(
     bridgeAvailable
       ? null
@@ -212,6 +224,12 @@ export default function App() {
   async function loadWindowState(): Promise<void> {
     const state = await boomskillApi.getWindowState();
     setAlwaysOnTop(Boolean(state.alwaysOnTop));
+  }
+
+  async function loadOtaStatus(): Promise<OtaStatus> {
+    const status = await boomskillApi.getOtaStatus();
+    setOtaStatus(status);
+    return status;
   }
 
   async function loadSystemFontFamilies(): Promise<void> {
@@ -658,6 +676,53 @@ export default function App() {
     });
   }
 
+  async function runOtaAction(
+    actionLabel: string,
+    action: () => Promise<OtaStatus>,
+    successMessage?: string
+  ): Promise<void> {
+    if (!ensureBridgeOrNotify(actionLabel)) {
+      return;
+    }
+    setOtaBusy(true);
+    try {
+      const status = await action();
+      setOtaStatus(status);
+      if (successMessage) {
+        toast.success(successMessage, {
+          description: status.message || undefined
+        });
+      }
+    } catch (error) {
+      const resolved = resolveError(error, "OTA_ACTION_FAILED");
+      appendLog(`[error][${resolved.code}] ${resolved.message}`);
+      if (resolved.detail) {
+        appendLog(`[error-detail] ${resolved.detail}`);
+      }
+      toast.error(`${actionLabel} failed.`, {
+        description: resolved.message
+      });
+    } finally {
+      setOtaBusy(false);
+    }
+  }
+
+  async function refreshOtaStatus(): Promise<void> {
+    await runOtaAction("Refresh OTA status", () => loadOtaStatus());
+  }
+
+  async function checkForOtaUpdates(): Promise<void> {
+    await runOtaAction("Check OTA updates", () => boomskillApi.checkForOtaUpdates(), "Update check started.");
+  }
+
+  async function downloadOtaUpdate(): Promise<void> {
+    await runOtaAction("Download OTA update", () => boomskillApi.downloadOtaUpdate(), "Update download started.");
+  }
+
+  async function installOtaUpdate(): Promise<void> {
+    await runOtaAction("Install OTA update", () => boomskillApi.installOtaUpdate(), "Installing update.");
+  }
+
   async function runPlaceSilk(): Promise<void> {
     if (!ensureBridgeOrNotify("Place silk")) {
       return;
@@ -938,11 +1003,15 @@ export default function App() {
 
   useEffect(() => {
     const disposeLogListener = boomskillApi.onLog((line) => appendLog(line));
+    const disposeOtaStatusListener = boomskillApi.onOtaStatus((status) => {
+      setOtaStatus(status as OtaStatus);
+    });
 
     async function bootstrap(): Promise<void> {
       try {
         const settings = await loadSettings();
         await loadWindowState();
+        await loadOtaStatus();
         await loadSystemFontFamilies();
         await refreshBridgeStatus({ silent: true });
         if (!bridgeAvailable) {
@@ -987,6 +1056,7 @@ export default function App() {
       }
       revokeGeneratedPreviewUrl();
       disposeLogListener();
+      disposeOtaStatusListener();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appendLog, bridgeAvailable, refreshBridgeStatus, revokeGeneratedPreviewUrl]);
@@ -1069,6 +1139,12 @@ export default function App() {
             saveSettings={handleSettingsSave}
             runDiagnose={handleSettingsDiagnose}
             runInstall={handleSettingsInstall}
+            otaStatus={otaStatus}
+            otaBusy={otaBusy}
+            refreshOtaStatus={refreshOtaStatus}
+            checkForOtaUpdates={checkForOtaUpdates}
+            downloadOtaUpdate={downloadOtaUpdate}
+            installOtaUpdate={installOtaUpdate}
             logs={logs}
             clearLogs={handleSettingsClearLogs}
             fontFamilyOptions={fontFamilyOptions}

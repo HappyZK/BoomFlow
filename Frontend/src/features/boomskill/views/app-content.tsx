@@ -21,6 +21,7 @@ import type {
   CreatePadPayload,
   FiniteNumberResolver,
   LogEntry,
+  OtaStatus,
   PackageInfo,
   SetFormState,
   SetSilkState,
@@ -73,6 +74,12 @@ interface AppContentProps {
   saveSettings: () => Promise<void>;
   runDiagnose: () => Promise<void>;
   runInstall: () => Promise<void>;
+  otaStatus: OtaStatus | null;
+  otaBusy: boolean;
+  refreshOtaStatus: () => Promise<void>;
+  checkForOtaUpdates: () => Promise<void>;
+  downloadOtaUpdate: () => Promise<void>;
+  installOtaUpdate: () => Promise<void>;
   logs: LogEntry[];
   clearLogs: () => void;
   fontFamilyOptions: string[];
@@ -114,6 +121,12 @@ export function AppContent({
   saveSettings,
   runDiagnose,
   runInstall,
+  otaStatus,
+  otaBusy,
+  refreshOtaStatus,
+  checkForOtaUpdates,
+  downloadOtaUpdate,
+  installOtaUpdate,
   logs,
   clearLogs,
   fontFamilyOptions,
@@ -255,6 +268,12 @@ export function AppContent({
         saveSettings={saveSettings}
         runDiagnose={runDiagnose}
         runInstall={runInstall}
+        otaStatus={otaStatus}
+        otaBusy={otaBusy}
+        refreshOtaStatus={refreshOtaStatus}
+        checkForOtaUpdates={checkForOtaUpdates}
+        downloadOtaUpdate={downloadOtaUpdate}
+        installOtaUpdate={installOtaUpdate}
         logs={logs}
         clearLogs={clearLogs}
       />

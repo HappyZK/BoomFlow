@@ -27,6 +27,7 @@ const CAPTURE_BRIDGE_TCP_PORT = toBridgeTcpPort(
   DEFAULT_CAPTURE_BRIDGE_TCP_PORT
 );
 let mainWindow = null;
+let otaController = null;
 let allegroProcessStateCache = {
   imageName: "",
   value: false,
@@ -133,6 +134,22 @@ function toSkillPathLiteral(inputPath) {
 function toFiniteNumber(value, fallback = 0) {
   const next = Number(value);
   return Number.isFinite(next) ? next : fallback;
+}
+
+function toBooleanEnv(value, fallback = false) {
+  const normalized = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  if (!normalized) {
+    return fallback;
+  }
+  if (["1", "true", "yes", "on"].includes(normalized)) {
+    return true;
+  }
+  if (["0", "false", "no", "off"].includes(normalized)) {
+    return false;
+  }
+  return fallback;
 }
 
 function toBmpBufferFromRendererBytes(bytes) {
@@ -985,6 +1002,25 @@ function resolveOtaFeedUrl() {
     return "";
   }
   return `${baseUrl.replace(/\/+$/g, "")}/ota/stable/win32/x64`;
+}
+
+function resolveOtaOptions() {
+  return {
+    feedUrl: resolveOtaFeedUrl(),
+    forceDevUpdate: toBooleanEnv(process.env.BOOMSKILL_OTA_FORCE_DEV_UPDATE, false),
+    autoCheckOnStart: toBooleanEnv(process.env.BOOMSKILL_OTA_AUTO_CHECK_ON_START, true),
+    autoDownload: toBooleanEnv(process.env.BOOMSKILL_OTA_AUTO_DOWNLOAD, true),
+    autoInstallOnDownload: toBooleanEnv(
+      process.env.BOOMSKILL_OTA_AUTO_INSTALL_ON_DOWNLOAD,
+      true
+    ),
+    restartDelaySeconds: Math.max(
+      0,
+      Math.round(
+        toFiniteNumber(process.env.BOOMSKILL_OTA_RESTART_DELAY_SECONDS, 10)
+      )
+    )
+  };
 }
 
 function collectLikelyCaptureRoots(captureExePath) {
@@ -2213,6 +2249,12 @@ function sendLog(line) {
   }
 }
 
+function sendOtaStatus(status) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("ota:status", status);
+  }
+}
+
 function appError(code, message, detail) {
   const error = new Error(message);
   error.code = code;
@@ -2430,6 +2472,12 @@ function createWindow() {
     loadFallbackHtml("Renderer process crashed.", detail);
   });
 
+  mainWindow.webContents.on("did-finish-load", () => {
+    if (otaController && typeof otaController.getStatus === "function") {
+      sendOtaStatus(otaController.getStatus());
+    }
+  });
+
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {
     if (!isTrustedDevServerUrl(devUrl)) {
@@ -2470,6 +2518,48 @@ ipcMain.handle("settings:save", async (_event, patch) => {
   };
   return writeSettings(merged);
 });
+
+ipcMain.handle("ota:get-status", async () => {
+  if (!otaController || typeof otaController.getStatus !== "function") {
+    return {
+      enabled: false,
+      phase: "disabled",
+      message: "Updater is not initialized.",
+      reason: "not-initialized"
+    };
+  }
+  return otaController.getStatus();
+});
+
+ipcMain.handle(
+  "ota:check-for-updates",
+  invokeResult(async () => {
+    if (!otaController || typeof otaController.checkForUpdates !== "function") {
+      throw appError("OTA_UNAVAILABLE", "OTA updater is unavailable.");
+    }
+    return otaController.checkForUpdates();
+  }, "OTA_CHECK_FAILED")
+);
+
+ipcMain.handle(
+  "ota:download-update",
+  invokeResult(async () => {
+    if (!otaController || typeof otaController.downloadUpdate !== "function") {
+      throw appError("OTA_UNAVAILABLE", "OTA updater is unavailable.");
+    }
+    return otaController.downloadUpdate();
+  }, "OTA_DOWNLOAD_FAILED")
+);
+
+ipcMain.handle(
+  "ota:install-update",
+  invokeResult(async () => {
+    if (!otaController || typeof otaController.installUpdate !== "function") {
+      throw appError("OTA_UNAVAILABLE", "OTA updater is unavailable.");
+    }
+    return otaController.installUpdate();
+  }, "OTA_INSTALL_FAILED")
+);
 
 ipcMain.handle(
   "settings:auto-detect-allegro",
@@ -3150,13 +3240,15 @@ ipcMain.handle(
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   createWindow();
-  initOtaUpdater({
-    mainWindow,
-    feedUrl: resolveOtaFeedUrl(),
-    restartDelaySeconds: 10,
+  otaController = initOtaUpdater({
+    getMainWindow: () => mainWindow,
     log: (line) => {
       sendLog(line);
-    }
+    },
+    onStatusChange: (status) => {
+      sendOtaStatus(status);
+    },
+    ...resolveOtaOptions()
   });
 
   app.on("activate", () => {
