@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const yaml = require("js-yaml");
 
 function parseArgs(argv) {
   const args = {};
@@ -41,52 +42,42 @@ function normalizeFileName(rawValue) {
 }
 
 function parseLatestYml(content) {
-  const requiredFiles = new Set(["latest.yml"]);
-  const lines = String(content || "").split(/\r?\n/);
-  let version = "";
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) {
-      continue;
-    }
-    if (line.startsWith("version:")) {
-      version = String(line.slice("version:".length)).trim();
-      version = version.replace(/^["']|["']$/g, "");
-      continue;
-    }
-    if (line.startsWith("path:")) {
-      const fileName = normalizeFileName(line.slice("path:".length));
-      if (fileName) {
-        requiredFiles.add(fileName);
-      }
-      continue;
-    }
-    if (line.startsWith("- url:")) {
-      const fileName = normalizeFileName(line.slice("- url:".length));
-      if (fileName) {
-        requiredFiles.add(fileName);
-      }
-      continue;
-    }
-    if (line.startsWith("url:")) {
-      const fileName = normalizeFileName(line.slice("url:".length));
-      if (fileName) {
-        requiredFiles.add(fileName);
-      }
-      continue;
-    }
-    if (line.startsWith("file:")) {
-      const fileName = normalizeFileName(line.slice("file:".length));
-      if (fileName) {
-        requiredFiles.add(fileName);
-      }
-    }
+  const parsed = yaml.load(String(content || ""));
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("latest.yml is empty or invalid.");
   }
 
+  const version = String(parsed.version || "").trim();
   if (!version) {
     throw new Error("latest.yml does not contain version field.");
   }
+
+  const requiredFiles = new Set(["latest.yml"]);
+
+  if (parsed.path) {
+    const fileName = normalizeFileName(parsed.path);
+    if (fileName) requiredFiles.add(fileName);
+  }
+
+  if (Array.isArray(parsed.files)) {
+    for (const entry of parsed.files) {
+      const url = entry && typeof entry === "object" ? entry.url : entry;
+      const fileName = normalizeFileName(url);
+      if (fileName) requiredFiles.add(fileName);
+    }
+  }
+
+  if (parsed.packages && typeof parsed.packages === "object") {
+    for (const pkg of Object.values(parsed.packages)) {
+      if (pkg && typeof pkg === "object") {
+        const pkgPath = normalizeFileName(pkg.path);
+        if (pkgPath) requiredFiles.add(pkgPath);
+        const pkgFile = normalizeFileName(pkg.file);
+        if (pkgFile) requiredFiles.add(pkgFile);
+      }
+    }
+  }
+
   return {
     version,
     files: Array.from(requiredFiles)

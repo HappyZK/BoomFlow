@@ -6,6 +6,7 @@ const os = require("os");
 const path = require("path");
 const { fileURLToPath } = require("url");
 const { initOtaUpdater } = require("./ota-updater.cjs");
+const { toBoolean, toFiniteNumber: sharedToFiniteNumber } = require("./utils.cjs");
 
 const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = `${app.isPackaged ? "v" : "dev-"}${app.getVersion()}`;
@@ -132,24 +133,7 @@ function toSkillPathLiteral(inputPath) {
 }
 
 function toFiniteNumber(value, fallback = 0) {
-  const next = Number(value);
-  return Number.isFinite(next) ? next : fallback;
-}
-
-function toBooleanEnv(value, fallback = false) {
-  const normalized = String(value ?? "")
-    .trim()
-    .toLowerCase();
-  if (!normalized) {
-    return fallback;
-  }
-  if (["1", "true", "yes", "on"].includes(normalized)) {
-    return true;
-  }
-  if (["0", "false", "no", "off"].includes(normalized)) {
-    return false;
-  }
-  return fallback;
+  return sharedToFiniteNumber(value, fallback);
 }
 
 function toBmpBufferFromRendererBytes(bytes) {
@@ -1019,10 +1003,10 @@ function resolveOtaFeedUrl() {
 function resolveOtaOptions() {
   return {
     feedUrl: resolveOtaFeedUrl(),
-    forceDevUpdate: toBooleanEnv(process.env.BOOMSKILL_OTA_FORCE_DEV_UPDATE, false),
-    autoCheckOnStart: toBooleanEnv(process.env.BOOMSKILL_OTA_AUTO_CHECK_ON_START, true),
-    autoDownload: toBooleanEnv(process.env.BOOMSKILL_OTA_AUTO_DOWNLOAD, true),
-    autoInstallOnDownload: toBooleanEnv(
+    forceDevUpdate: toBoolean(process.env.BOOMSKILL_OTA_FORCE_DEV_UPDATE, false),
+    autoCheckOnStart: toBoolean(process.env.BOOMSKILL_OTA_AUTO_CHECK_ON_START, true),
+    autoDownload: toBoolean(process.env.BOOMSKILL_OTA_AUTO_DOWNLOAD, true),
+    autoInstallOnDownload: toBoolean(
       process.env.BOOMSKILL_OTA_AUTO_INSTALL_ON_DOWNLOAD,
       true
     ),

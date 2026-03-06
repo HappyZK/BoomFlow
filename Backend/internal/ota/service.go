@@ -162,7 +162,7 @@ func (s *Service) UploadChunk(request UploadChunkRequest) (*UploadChunkResponse,
 	if request.UploadID == "" {
 		return nil, NewError(ErrCodeValidation, "uploadId is required", "")
 	}
-	if request.Start < 0 || request.End < request.Start || request.Total <= 0 {
+	if request.Start < 0 || request.End < request.Start || request.Total <= 0 || request.End >= request.Total {
 		return nil, NewError(ErrCodeValidation, "Invalid content range", "")
 	}
 	expectedLen := request.End - request.Start + 1

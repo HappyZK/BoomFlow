@@ -246,6 +246,135 @@ func uploadAndCompleteWithVersion(t *testing.T, service *Service, version, filen
 	return initResponse.UploadID
 }
 
+func TestNewServiceValidation(t *testing.T) {
+	tests := []struct {
+		name   string
+		config ServiceConfig
+	}{
+		{"empty DataDir", ServiceConfig{DataDir: "", ChunkSize: 1024, MaxUploadSize: 1024}},
+		{"zero ChunkSize", ServiceConfig{DataDir: t.TempDir(), ChunkSize: 0, MaxUploadSize: 1024}},
+		{"negative MaxUploadSize", ServiceConfig{DataDir: t.TempDir(), ChunkSize: 1024, MaxUploadSize: -1}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewService(tc.config)
+			if err == nil {
+				t.Fatalf("expected validation error for %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestLatestReleaseAfterPublish(t *testing.T) {
+	service := newTestService(t)
+	publishReleaseFixture(t, service, "1.0.0", "binary-v1")
+
+	resp, found := service.LatestRelease("stable", "win32", "x64")
+	if !found {
+		t.Fatalf("expected release to be found")
+	}
+	if resp.Version != "1.0.0" {
+		t.Fatalf("unexpected version: %s", resp.Version)
+	}
+	if resp.LatestYmlURL == "" {
+		t.Fatalf("expected latestYmlUrl to be set")
+	}
+}
+
+func TestLatestReleaseNotFound(t *testing.T) {
+	service := newTestService(t)
+	_, found := service.LatestRelease("stable", "win32", "x64")
+	if found {
+		t.Fatalf("expected release not found")
+	}
+}
+
+func TestLatestReleaseEmptyParams(t *testing.T) {
+	service := newTestService(t)
+	_, found := service.LatestRelease("", "win32", "x64")
+	if found {
+		t.Fatalf("expected release not found for empty channel")
+	}
+}
+
+func TestResolveArtifactPath(t *testing.T) {
+	service := newTestService(t)
+	publishReleaseFixture(t, service, "1.0.0", "binary-v1")
+
+	artifactPath, err := service.ResolveArtifactPath("stable", "win32", "x64", "app.exe")
+	if err != nil {
+		t.Fatalf("expected artifact to be found: %v", err)
+	}
+	if artifactPath == "" {
+		t.Fatalf("expected non-empty artifact path")
+	}
+
+	content, err := os.ReadFile(artifactPath)
+	if err != nil {
+		t.Fatalf("failed to read artifact: %v", err)
+	}
+	if string(content) != "binary-v1" {
+		t.Fatalf("unexpected artifact content: %q", string(content))
+	}
+}
+
+func TestResolveArtifactPathNotFound(t *testing.T) {
+	service := newTestService(t)
+	_, err := service.ResolveArtifactPath("stable", "win32", "x64", "missing.exe")
+	if err == nil {
+		t.Fatalf("expected not found error")
+	}
+}
+
+func TestResolveArtifactPathEmptyParams(t *testing.T) {
+	service := newTestService(t)
+	_, err := service.ResolveArtifactPath("", "win32", "x64", "app.exe")
+	if err == nil {
+		t.Fatalf("expected validation error for empty channel")
+	}
+}
+
+func TestUploadChunkEndExceedsTotal(t *testing.T) {
+	service := newTestService(t)
+	content := []byte("tiny")
+	fileSHA := shaHex(content)
+
+	initResp, err := service.InitUpload(InitUploadRequest{
+		Channel: "stable", Platform: "win32", Arch: "x64",
+		Version: "0.1.0", Filename: "app.exe",
+		Size: int64(len(content)), SHA256: fileSHA,
+	})
+	if err != nil {
+		t.Fatalf("InitUpload failed: %v", err)
+	}
+
+	_, err = service.UploadChunk(UploadChunkRequest{
+		UploadID:    initResp.UploadID,
+		Start:       0,
+		End:         int64(len(content)),
+		Total:       int64(len(content)),
+		ChunkSHA256: shaHex(content),
+		Data:        content,
+	})
+	if err == nil {
+		t.Fatalf("expected validation error for End >= Total")
+	}
+}
+
+func TestCompleteUploadIdempotent(t *testing.T) {
+	service := newTestService(t)
+	content := []byte("idempotent-test")
+	uploadID := uploadAndComplete(t, service, "app.exe", content)
+
+	resp, err := service.CompleteUpload(uploadID)
+	if err != nil {
+		t.Fatalf("second CompleteUpload should succeed idempotently: %v", err)
+	}
+	if !resp.Complete {
+		t.Fatalf("expected complete=true on second call")
+	}
+}
+
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 	tempDir := t.TempDir()
