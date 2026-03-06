@@ -46,6 +46,7 @@ import {
   toFiniteNumber
 } from "@/features/boomskill/utils";
 import { AppContent } from "@/features/boomskill/views/app-content";
+import { OtaOverlay } from "@/features/boomskill/views/ota-overlay";
 
 interface DiagnoseRunResult {
   ok: boolean;
@@ -670,6 +671,12 @@ export default function App() {
           />
       </div>
       <AppFooter bridgeStatus={bridgeStatus} captureBridgeStatus={captureBridgeStatus} />
+      <OtaOverlay
+        otaStatus={otaStatus}
+        otaBusy={otaBusy}
+        installOtaUpdate={installOtaUpdate}
+        cancelOtaCountdown={cancelOtaCountdown}
+      />
     </main>
   );
 }

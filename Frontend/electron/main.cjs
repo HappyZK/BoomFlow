@@ -3247,13 +3247,8 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   createWindow();
   otaController = initOtaUpdater({
-    getMainWindow: () => mainWindow,
-    log: (line) => {
-      sendLog(line);
-    },
-    onStatusChange: (status) => {
-      sendOtaStatus(status);
-    },
+    log: (line) => sendLog(line),
+    onStatusChange: (status) => sendOtaStatus(status),
     ...resolveOtaOptions()
   });
 
