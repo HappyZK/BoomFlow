@@ -27,7 +27,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import type {
   AppFormState,
   LogEntry,
-  OtaStatus,
+  ResourceUpdateStatus,
   SetFormState
 } from "@/features/boomskill/types";
 
@@ -43,13 +43,12 @@ interface SettingsViewProps {
   saveSettings: () => Promise<void>;
   runDiagnose: () => Promise<void>;
   runInstall: () => Promise<void>;
-  otaStatus: OtaStatus | null;
-  otaBusy: boolean;
-  refreshOtaStatus: () => Promise<void>;
-  checkForOtaUpdates: () => Promise<void>;
-  downloadOtaUpdate: () => Promise<void>;
-  installOtaUpdate: () => Promise<void>;
-  cancelOtaCountdown: () => Promise<void>;
+  resourceUpdateStatus: ResourceUpdateStatus | null;
+  resourceUpdateBusy: boolean;
+  refreshResourceUpdateStatus: () => Promise<void>;
+  checkForResourceUpdates: () => Promise<void>;
+  downloadResourceUpdate: () => Promise<void>;
+  applyResourceUpdate: () => Promise<void>;
   logs: LogEntry[];
   clearLogs: () => void;
 }
@@ -108,7 +107,7 @@ function formatBytes(bytes: number | undefined): string {
   return `${size.toFixed(fixed)} ${units[unitIndex]}`;
 }
 
-function resolveOtaPhaseLabel(status: OtaStatus | null): string {
+function resolveResourceUpdatePhaseLabel(status: ResourceUpdateStatus | null): string {
   switch (status?.phase) {
     case "disabled":
       return "Disabled";
@@ -123,9 +122,9 @@ function resolveOtaPhaseLabel(status: OtaStatus | null): string {
     case "downloading":
       return "Downloading";
     case "downloaded":
-      return "Ready to Install";
-    case "installing":
-      return "Installing";
+      return "Ready to Apply";
+    case "applying":
+      return "Applying";
     case "error":
       return "Error";
     default:
@@ -145,13 +144,12 @@ export function SettingsView({
   saveSettings,
   runDiagnose,
   runInstall,
-  otaStatus,
-  otaBusy,
-  refreshOtaStatus,
-  checkForOtaUpdates,
-  downloadOtaUpdate,
-  installOtaUpdate,
-  cancelOtaCountdown,
+  resourceUpdateStatus,
+  resourceUpdateBusy,
+  refreshResourceUpdateStatus,
+  checkForResourceUpdates,
+  downloadResourceUpdate,
+  applyResourceUpdate,
   logs,
   clearLogs
 }: SettingsViewProps) {
@@ -170,10 +168,10 @@ export function SettingsView({
   const activePresetDescription =
     preset === "custom"
       ? "Custom (manually adjusted)"
-      : PRESETS.find((presetOption) => presetOption.name === preset)?.description ?? "Custom";
+      : PRESETS.find((presetOption) => presetOption.name === preset)?.description || "Custom";
 
   return (
-    <Card >
+    <Card>
       <CardContent>
         <FieldGroup>
           <FieldSet>
@@ -279,107 +277,111 @@ export function SettingsView({
           <FieldSeparator />
 
           <FieldSet>
-            <FieldLegend variant="label">OTA Updater</FieldLegend>
+            <FieldLegend variant="label">Resource Hot Update</FieldLegend>
             <FieldDescription>
-              Local OTA smoke test controls for checking, downloading, and installing updates.
+              Downloads changed renderer and `Code/` resources, then applies them on restart.
             </FieldDescription>
 
             <Field>
               <FieldLabel>Status</FieldLabel>
               <FieldDescription>
-                {resolveOtaPhaseLabel(otaStatus)}
-                {otaStatus?.devMode ? " · Dev Test Mode" : ""}
+                {resolveResourceUpdatePhaseLabel(resourceUpdateStatus)}
+                {resourceUpdateStatus?.devMode ? " · Dev Test Mode" : ""}
+                {resourceUpdateStatus?.usingPackagedResources ? " · Packaged Resources" : ""}
               </FieldDescription>
               <FieldDescription className="text-xs">
-                {otaStatus?.message || "Updater status is not available yet."}
+                {resourceUpdateStatus?.message || "Resource updater status is not available yet."}
               </FieldDescription>
-              {otaStatus?.lastError ? (
+              {resourceUpdateStatus?.lastError ? (
                 <FieldDescription className="text-xs text-destructive">
-                  {otaStatus.lastError}
+                  {resourceUpdateStatus.lastError}
                 </FieldDescription>
               ) : null}
             </Field>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Field>
-                <FieldLabel>Current Version</FieldLabel>
+                <FieldLabel>Current Resources</FieldLabel>
                 <FieldDescription className="text-xs">
-                  {otaStatus?.currentVersion || "-"}
+                  {resourceUpdateStatus?.currentVersion || "-"}
                 </FieldDescription>
               </Field>
               <Field>
-                <FieldLabel>Target Version</FieldLabel>
+                <FieldLabel>Pending / Latest</FieldLabel>
                 <FieldDescription className="text-xs">
-                  {otaStatus?.downloadedVersion || otaStatus?.availableVersion || "-"}
+                  {resourceUpdateStatus?.pendingVersion ||
+                    resourceUpdateStatus?.availableVersion ||
+                    "-"}
                 </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel>Feed URL</FieldLabel>
                 <FieldDescription className="break-all text-xs">
-                  {otaStatus?.feedUrl || "-"}
+                  {resourceUpdateStatus?.feedUrl || "-"}
                 </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel>Download Progress</FieldLabel>
                 <FieldDescription className="text-xs">
-                  {otaStatus?.phase === "downloading" || otaStatus?.downloadedVersion
-                    ? `${Number(otaStatus?.downloadPercent || 0).toFixed(1)}% · ${formatBytes(otaStatus?.transferredBytes)} / ${formatBytes(otaStatus?.totalBytes)}`
+                  {resourceUpdateStatus?.phase === "downloading" ||
+                  resourceUpdateStatus?.pendingVersion
+                    ? `${Number(resourceUpdateStatus?.downloadPercent || 0).toFixed(1)}% · ${formatBytes(resourceUpdateStatus?.transferredBytes)} / ${formatBytes(resourceUpdateStatus?.totalBytes)}`
                     : "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Manifest</FieldLabel>
+                <FieldDescription className="break-all text-xs">
+                  {resourceUpdateStatus?.manifestUrl || "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Base App Version</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {resourceUpdateStatus?.appVersion || "-"}
                 </FieldDescription>
               </Field>
             </div>
 
             <FieldDescription className="text-xs">
-              Startup: {otaStatus?.autoCheckOnStart ? "auto-check" : "manual"} · Download:{" "}
-              {otaStatus?.autoDownload ? "auto" : "manual"} · Install:{" "}
-              {otaStatus?.autoInstallOnDownload ? "auto" : "manual"}
-              {typeof otaStatus?.restartDelaySeconds === "number"
-                ? ` · Delay: ${otaStatus.restartDelaySeconds}s`
-                : ""}
-              {Number(otaStatus?.restartCountdownSeconds || 0) > 0
-                ? ` · Countdown: ${otaStatus?.restartCountdownSeconds}s`
-                : ""}
+              Startup: {resourceUpdateStatus?.autoCheckOnStart ? "auto-check" : "manual"} · Download:{" "}
+              {resourceUpdateStatus?.autoDownload ? "auto" : "manual"} · Apply:{" "}
+              {resourceUpdateStatus?.autoApplyOnNextStart ? "next launch" : "manual"}
             </FieldDescription>
 
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void refreshOtaStatus()}
-                disabled={otaBusy || !bridgeAvailable}
+                onClick={() => void refreshResourceUpdateStatus()}
+                disabled={resourceUpdateBusy || !bridgeAvailable}
               >
                 Refresh Status
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void checkForOtaUpdates()}
-                disabled={otaBusy || !bridgeAvailable || !otaStatus?.canCheck}
+                onClick={() => void checkForResourceUpdates()}
+                disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canCheck}
               >
-                Check Updates
+                Check Resources
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => void downloadOtaUpdate()}
-                disabled={otaBusy || !bridgeAvailable || !otaStatus?.canDownload}
+                onClick={() => void downloadResourceUpdate()}
+                disabled={
+                  resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload
+                }
               >
-                Download Update
+                Download Resources
               </Button>
               <Button
                 type="button"
-                onClick={() => void installOtaUpdate()}
-                disabled={otaBusy || !bridgeAvailable || !otaStatus?.canInstall}
+                onClick={() => void applyResourceUpdate()}
+                disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canApply}
               >
-                Install Update
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void cancelOtaCountdown()}
-                disabled={otaBusy || !bridgeAvailable || !otaStatus?.canCancel}
-              >
-                Cancel Countdown
+                Apply & Restart
               </Button>
             </div>
           </FieldSet>
@@ -556,3 +558,4 @@ export function SettingsView({
     </Card>
   );
 }
+

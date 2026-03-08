@@ -23,11 +23,10 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   setAlwaysOnTop: (nextValue) => invokeChecked("window:set-always-on-top", nextValue),
   minimizeWindow: () => invokeChecked("window:minimize"),
   closeWindow: () => invokeChecked("window:close"),
-  getOtaStatus: () => ipcRenderer.invoke("ota:get-status"),
-  checkForOtaUpdates: () => invokeChecked("ota:check-for-updates"),
-  downloadOtaUpdate: () => invokeChecked("ota:download-update"),
-  installOtaUpdate: () => invokeChecked("ota:install-update"),
-  cancelOtaCountdown: () => invokeChecked("ota:cancel-countdown"),
+  getResourceUpdateStatus: () => ipcRenderer.invoke("resource-update:get-status"),
+  checkForResourceUpdates: () => invokeChecked("resource-update:check-for-updates"),
+  downloadResourceUpdate: () => invokeChecked("resource-update:download-update"),
+  applyResourceUpdate: () => invokeChecked("resource-update:apply-update"),
   saveTempSilkBmp: (payload) => invokeChecked("silk:save-temp-bmp", payload),
   diagnose: () => invokeChecked("allegro:diagnose"),
   getBridgeStatus: () => invokeChecked("allegro:bridge-status"),
@@ -55,11 +54,11 @@ contextBridge.exposeInMainWorld("boomskillApi", {
       ipcRenderer.removeListener("allegro:log", wrapped);
     };
   },
-  onOtaStatus: (handler) => {
+  onResourceUpdateStatus: (handler) => {
     const wrapped = (_event, status) => handler(status);
-    ipcRenderer.on("ota:status", wrapped);
+    ipcRenderer.on("resource-update:status", wrapped);
     return () => {
-      ipcRenderer.removeListener("ota:status", wrapped);
+      ipcRenderer.removeListener("resource-update:status", wrapped);
     };
   }
 });

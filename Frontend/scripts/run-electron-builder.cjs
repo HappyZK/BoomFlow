@@ -1,8 +1,6 @@
 const { spawn } = require("child_process");
 const readline = require("readline");
 
-const DEFAULT_OTA_BASE_URL = "https://updates.example.com";
-
 function withNodeOption(existing, option) {
   const normalizedExisting = String(existing || "").trim();
   if (!normalizedExisting) {
@@ -52,8 +50,6 @@ const child = spawn(process.execPath, [cliPath, ...normalizedArgs], {
   cwd: process.cwd(),
   env: {
     ...process.env,
-    BOOMSKILL_OTA_BASE_URL:
-      String(process.env.BOOMSKILL_OTA_BASE_URL || "").trim() || DEFAULT_OTA_BASE_URL,
     NODE_OPTIONS: withNodeOption(process.env.NODE_OPTIONS, "--no-deprecation"),
     CSC_IDENTITY_AUTO_DISCOVERY: process.env.CSC_IDENTITY_AUTO_DISCOVERY || "false"
   },

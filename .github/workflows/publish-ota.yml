@@ -1,4 +1,4 @@
-name: Publish OTA
+name: Publish Resource OTA
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
       platform:
         description: "Target platform"
         required: false
-        default: "win32"
+        default: "resources-win32"
       arch:
         description: "Target architecture"
         required: false
@@ -20,9 +20,8 @@ jobs:
   publish-ota:
     runs-on: windows-latest
     env:
-      BOOMSKILL_OTA_BASE_URL: ${{ secrets.BOOMSKILL_OTA_BASE_URL }}
-      BOOMSKILL_OTA_SERVER_URL: ${{ secrets.BOOMSKILL_OTA_SERVER_URL }}
-      BOOMSKILL_OTA_ADMIN_TOKEN: ${{ secrets.BOOMSKILL_OTA_ADMIN_TOKEN }}
+      BOOMSKILL_RESOURCE_OTA_SERVER_URL: ${{ secrets.BOOMSKILL_RESOURCE_OTA_SERVER_URL }}
+      BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN: ${{ secrets.BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN }}
 
     steps:
       - name: Checkout
@@ -39,9 +38,8 @@ jobs:
         shell: pwsh
         run: |
           $missing = @()
-          if (-not $env:BOOMSKILL_OTA_BASE_URL) { $missing += "BOOMSKILL_OTA_BASE_URL" }
-          if (-not $env:BOOMSKILL_OTA_SERVER_URL) { $missing += "BOOMSKILL_OTA_SERVER_URL" }
-          if (-not $env:BOOMSKILL_OTA_ADMIN_TOKEN) { $missing += "BOOMSKILL_OTA_ADMIN_TOKEN" }
+          if (-not $env:BOOMSKILL_RESOURCE_OTA_SERVER_URL) { $missing += "BOOMSKILL_RESOURCE_OTA_SERVER_URL" }
+          if (-not $env:BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN) { $missing += "BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN" }
           if ($missing.Count -gt 0) {
             throw "Missing required secrets: $($missing -join ', ')"
           }
@@ -50,14 +48,14 @@ jobs:
         working-directory: Frontend
         run: npm ci
 
-      - name: Build Electron OTA artifacts
+      - name: Build resource OTA artifacts
         working-directory: Frontend
-        run: npm run build:electron:ota
+        run: npm run build:resource-ota
 
-      - name: Publish OTA artifacts
+      - name: Publish resource OTA artifacts
         working-directory: Frontend
         run: >
-          npm run publish:ota --
+          npm run publish:resource-ota --
           --channel "${{ inputs.channel }}"
           --platform "${{ inputs.platform }}"
           --arch "${{ inputs.arch }}"

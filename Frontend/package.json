@@ -10,17 +10,16 @@
     "dev": "vite",
     "dev:web": "vite --host 127.0.0.1 --port 5173",
     "dev:electron": "concurrently -k \"npm run dev:web\" \"wait-on tcp:5173 && node scripts/start-electron-dev.cjs\"",
-    "dev:electron:ota-local": "cross-env BOOMSKILL_OTA_FORCE_DEV_UPDATE=1 BOOMSKILL_OTA_BASE_URL=http://127.0.0.1:8080 BOOMSKILL_OTA_AUTO_CHECK_ON_START=0 BOOMSKILL_OTA_AUTO_DOWNLOAD=0 BOOMSKILL_OTA_AUTO_INSTALL_ON_DOWNLOAD=0 npm run dev:electron",
-    "dev:electron:ota-local:auto": "cross-env BOOMSKILL_OTA_FORCE_DEV_UPDATE=1 BOOMSKILL_OTA_BASE_URL=http://127.0.0.1:8080 npm run dev:electron",
+    "dev:electron:resource-ota-local": "cross-env BOOMSKILL_RESOURCE_OTA_FORCE_DEV_UPDATE=1 BOOMSKILL_RESOURCE_OTA_BASE_URL=http://127.0.0.1:8080 BOOMSKILL_RESOURCE_OTA_AUTO_CHECK_ON_START=0 BOOMSKILL_RESOURCE_OTA_AUTO_DOWNLOAD=0 BOOMSKILL_RESOURCE_OTA_AUTO_APPLY_ON_NEXT_START=0 npm run dev:electron",
+    "dev:electron:resource-ota-local:auto": "cross-env BOOMSKILL_RESOURCE_OTA_FORCE_DEV_UPDATE=1 BOOMSKILL_RESOURCE_OTA_BASE_URL=http://127.0.0.1:8080 npm run dev:electron",
     "build": "tsc -b && vite build",
-    "build:electron": "npm run build:electron:ota",
-    "build:electron:ota": "npm run build && node scripts/run-electron-builder.cjs --win nsis-web",
-    "build:electron:ota:local": "cross-env BOOMSKILL_OTA_BASE_URL=http://127.0.0.1:8080 npm run build:electron:ota",
+    "build:electron": "npm run build:electron:nsis",
     "build:electron:portable": "npm run build && node scripts/run-electron-builder.cjs --win portable",
     "build:electron:nsis": "npm run build && node scripts/run-electron-builder.cjs --win nsis",
     "build:electron:dir": "npm run build && node scripts/run-electron-builder.cjs --win --dir",
-    "publish:ota": "node scripts/publish-ota.cjs",
-    "publish:ota:local": "cross-env BOOMSKILL_OTA_SERVER_URL=http://127.0.0.1:8080 node scripts/publish-ota.cjs",
+    "build:resource-ota": "npm run build && node scripts/build-resource-ota.cjs",
+    "publish:resource-ota": "npm run build:resource-ota && cross-env BOOMSKILL_RESOURCE_OTA_DIST_DIR=dist-resource-ota BOOMSKILL_RESOURCE_OTA_PLATFORM=resources-win32 node scripts/publish-ota.cjs",
+    "publish:resource-ota:local": "npm run build:resource-ota && cross-env BOOMSKILL_RESOURCE_OTA_SERVER_URL=http://127.0.0.1:8080 BOOMSKILL_RESOURCE_OTA_DIST_DIR=dist-resource-ota BOOMSKILL_RESOURCE_OTA_PLATFORM=resources-win32 node scripts/publish-ota.cjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },
@@ -32,12 +31,6 @@
     "electronDownload": {
       "mirror": "https://npmmirror.com/mirrors/electron/"
     },
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "${env.BOOMSKILL_OTA_BASE_URL}/ota/stable/win32/x64"
-      }
-    ],
     "directories": {
       "output": "dist-electron"
     },
@@ -50,10 +43,6 @@
       {
         "from": "../Code",
         "to": "boomskill/Code"
-      },
-      {
-        "from": "../install.scr",
-        "to": "boomskill/install.scr"
       }
     ],
     "win": {
@@ -61,15 +50,12 @@
       "signAndEditExecutable": false,
       "target": [
         {
-          "target": "nsis-web",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
       ]
-    },
-    "nsisWeb": {
-      "artifactName": "${productName} Web Setup ${version}.${ext}"
     }
   },
   "dependencies": {
@@ -80,7 +66,6 @@
     "@tabler/icons-react": "^3.38.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "electron-updater": "^6.6.2",
     "lucide-react": "^0.575.0",
     "motion": "^12.34.3",
     "next-themes": "^0.4.6",

@@ -16,7 +16,7 @@ import {
 import { useAppLogs } from "@/features/boomskill/hooks/use-app-logs";
 import { useBmpPreview } from "@/features/boomskill/hooks/use-bmp-preview";
 import { useBridgeStatus } from "@/features/boomskill/hooks/use-bridge-status";
-import { useOtaUpdater } from "@/features/boomskill/hooks/use-ota-updater";
+import { useResourceUpdater } from "@/features/boomskill/hooks/use-resource-updater";
 import { AppFooter } from "@/features/boomskill/layout/app-footer";
 import { AppHeader } from "@/features/boomskill/layout/app-header";
 import {
@@ -46,7 +46,6 @@ import {
   toFiniteNumber
 } from "@/features/boomskill/utils";
 import { AppContent } from "@/features/boomskill/views/app-content";
-import { OtaOverlay } from "@/features/boomskill/views/ota-overlay";
 
 interface DiagnoseRunResult {
   ok: boolean;
@@ -109,16 +108,15 @@ export default function App() {
   }
 
   const {
-    otaStatus,
-    otaBusy,
-    loadOtaStatus,
-    refreshOtaStatus,
-    checkForOtaUpdates,
-    downloadOtaUpdate,
-    installOtaUpdate,
-    cancelOtaCountdown,
-    subscribeToOtaStatusEvents
-  } = useOtaUpdater({ bridgeAvailable, ensureBridgeOrNotify, logError });
+    resourceUpdateStatus,
+    resourceUpdateBusy,
+    loadResourceUpdateStatus,
+    refreshResourceUpdateStatus,
+    checkForResourceUpdates,
+    downloadResourceUpdate,
+    applyResourceUpdate,
+    subscribeToResourceUpdateStatusEvents
+  } = useResourceUpdater({ bridgeAvailable, ensureBridgeOrNotify, logError });
 
   const {
     bridgeStatus,
@@ -538,13 +536,13 @@ export default function App() {
 
   useEffect(() => {
     const disposeLog = subscribeToLogEvents();
-    const disposeOta = subscribeToOtaStatusEvents();
+    const disposeResourceUpdate = subscribeToResourceUpdateStatusEvents();
 
     async function bootstrap(): Promise<void> {
       try {
         const settings = await loadSettings();
         await loadWindowState();
-        await loadOtaStatus();
+        await loadResourceUpdateStatus();
         await loadSystemFontFamilies();
         await refreshBridgeStatus({ silent: true });
         if (!bridgeAvailable) {
@@ -576,7 +574,7 @@ export default function App() {
       stopBridgePolling();
       revokePreviewUrl();
       disposeLog();
-      disposeOta();
+      disposeResourceUpdate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -656,13 +654,12 @@ export default function App() {
             saveSettings={handleSettingsSave}
             runDiagnose={handleSettingsDiagnose}
             runInstall={handleSettingsInstall}
-            otaStatus={otaStatus}
-            otaBusy={otaBusy}
-            refreshOtaStatus={refreshOtaStatus}
-            checkForOtaUpdates={checkForOtaUpdates}
-            downloadOtaUpdate={downloadOtaUpdate}
-            installOtaUpdate={installOtaUpdate}
-            cancelOtaCountdown={cancelOtaCountdown}
+            resourceUpdateStatus={resourceUpdateStatus}
+            resourceUpdateBusy={resourceUpdateBusy}
+            refreshResourceUpdateStatus={refreshResourceUpdateStatus}
+            checkForResourceUpdates={checkForResourceUpdates}
+            downloadResourceUpdate={downloadResourceUpdate}
+            applyResourceUpdate={applyResourceUpdate}
             logs={logs}
             clearLogs={handleClearLogs}
             fontFamilyOptions={fontFamilyOptions}
@@ -671,12 +668,6 @@ export default function App() {
           />
       </div>
       <AppFooter bridgeStatus={bridgeStatus} captureBridgeStatus={captureBridgeStatus} />
-      <OtaOverlay
-        otaStatus={otaStatus}
-        otaBusy={otaBusy}
-        installOtaUpdate={installOtaUpdate}
-        cancelOtaCountdown={cancelOtaCountdown}
-      />
     </main>
   );
 }

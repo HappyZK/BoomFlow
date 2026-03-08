@@ -1,0 +1,5 @@
+# Generic build output directories
+**/dist/
+**/dist-*/
+**/build/
+**/build-*/

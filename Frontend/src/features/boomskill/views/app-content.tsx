@@ -21,8 +21,8 @@ import type {
   CreatePadPayload,
   FiniteNumberResolver,
   LogEntry,
-  OtaStatus,
   PackageInfo,
+  ResourceUpdateStatus,
   SetFormState,
   SetSilkState,
   SetStringState,
@@ -74,13 +74,12 @@ interface AppContentProps {
   saveSettings: () => Promise<void>;
   runDiagnose: () => Promise<void>;
   runInstall: () => Promise<void>;
-  otaStatus: OtaStatus | null;
-  otaBusy: boolean;
-  refreshOtaStatus: () => Promise<void>;
-  checkForOtaUpdates: () => Promise<void>;
-  downloadOtaUpdate: () => Promise<void>;
-  installOtaUpdate: () => Promise<void>;
-  cancelOtaCountdown: () => Promise<void>;
+  resourceUpdateStatus: ResourceUpdateStatus | null;
+  resourceUpdateBusy: boolean;
+  refreshResourceUpdateStatus: () => Promise<void>;
+  checkForResourceUpdates: () => Promise<void>;
+  downloadResourceUpdate: () => Promise<void>;
+  applyResourceUpdate: () => Promise<void>;
   logs: LogEntry[];
   clearLogs: () => void;
   fontFamilyOptions: string[];
@@ -122,13 +121,12 @@ export function AppContent({
   saveSettings,
   runDiagnose,
   runInstall,
-  otaStatus,
-  otaBusy,
-  refreshOtaStatus,
-  checkForOtaUpdates,
-  downloadOtaUpdate,
-  installOtaUpdate,
-  cancelOtaCountdown,
+  resourceUpdateStatus,
+  resourceUpdateBusy,
+  refreshResourceUpdateStatus,
+  checkForResourceUpdates,
+  downloadResourceUpdate,
+  applyResourceUpdate,
   logs,
   clearLogs,
   fontFamilyOptions,
@@ -270,13 +268,12 @@ export function AppContent({
         saveSettings={saveSettings}
         runDiagnose={runDiagnose}
         runInstall={runInstall}
-        otaStatus={otaStatus}
-        otaBusy={otaBusy}
-        refreshOtaStatus={refreshOtaStatus}
-        checkForOtaUpdates={checkForOtaUpdates}
-        downloadOtaUpdate={downloadOtaUpdate}
-        installOtaUpdate={installOtaUpdate}
-        cancelOtaCountdown={cancelOtaCountdown}
+        resourceUpdateStatus={resourceUpdateStatus}
+        resourceUpdateBusy={resourceUpdateBusy}
+        refreshResourceUpdateStatus={refreshResourceUpdateStatus}
+        checkForResourceUpdates={checkForResourceUpdates}
+        downloadResourceUpdate={downloadResourceUpdate}
+        applyResourceUpdate={applyResourceUpdate}
         logs={logs}
         clearLogs={clearLogs}
       />

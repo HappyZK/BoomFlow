@@ -246,23 +246,33 @@ async function uploadOneFile(context, filename) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
 
-  const serverUrl = trimSlashes(args.server || process.env.BOOMSKILL_OTA_SERVER_URL);
-  const token = String(args.token || process.env.BOOMSKILL_OTA_ADMIN_TOKEN || "").trim();
-  const defaultDistDir = "dist-electron/nsis-web";
+  const serverUrl = trimSlashes(
+    args.server || process.env.BOOMSKILL_RESOURCE_OTA_SERVER_URL
+  );
+  const token = String(
+    args.token || process.env.BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN || ""
+  ).trim();
+  const defaultDistDir = "dist-resource-ota";
   const distDir = path.resolve(
     process.cwd(),
-    String(args.dist || process.env.BOOMSKILL_OTA_DIST_DIR || defaultDistDir)
+    String(args.dist || process.env.BOOMSKILL_RESOURCE_OTA_DIST_DIR || defaultDistDir)
   );
-  const channel = String(args.channel || process.env.BOOMSKILL_OTA_CHANNEL || "stable").trim();
-  const platform = String(args.platform || process.env.BOOMSKILL_OTA_PLATFORM || "win32").trim();
-  const arch = String(args.arch || process.env.BOOMSKILL_OTA_ARCH || "x64").trim();
-  const chunkSize = Number(args.chunkSize || process.env.BOOMSKILL_OTA_CHUNK_SIZE || 4 * 1024 * 1024);
+  const channel = String(
+    args.channel || process.env.BOOMSKILL_RESOURCE_OTA_CHANNEL || "stable"
+  ).trim();
+  const platform = String(
+    args.platform || process.env.BOOMSKILL_RESOURCE_OTA_PLATFORM || "resources-win32"
+  ).trim();
+  const arch = String(args.arch || process.env.BOOMSKILL_RESOURCE_OTA_ARCH || "x64").trim();
+  const chunkSize = Number(
+    args.chunkSize || process.env.BOOMSKILL_RESOURCE_OTA_CHUNK_SIZE || 4 * 1024 * 1024
+  );
 
   if (!serverUrl) {
-    throw new Error("Missing OTA server URL. Use --server or BOOMSKILL_OTA_SERVER_URL.");
+    throw new Error("Missing OTA server URL. Use --server or BOOMSKILL_RESOURCE_OTA_SERVER_URL.");
   }
   if (!token) {
-    throw new Error("Missing OTA admin token. Use --token or BOOMSKILL_OTA_ADMIN_TOKEN.");
+    throw new Error("Missing OTA admin token. Use --token or BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN.");
   }
   if (!fs.existsSync(distDir)) {
     throw new Error(`dist directory does not exist: ${distDir}`);
@@ -270,17 +280,8 @@ async function main() {
   if (!Number.isFinite(chunkSize) || chunkSize <= 0) {
     throw new Error(`Invalid chunk size: ${chunkSize}`);
   }
-
-  let artifactDir = distDir;
-  let latestYmlPath = path.join(artifactDir, "latest.yml");
-  if (!fs.existsSync(latestYmlPath)) {
-    const nestedDir = path.join(distDir, "nsis-web");
-    const nestedLatestYmlPath = path.join(nestedDir, "latest.yml");
-    if (fs.existsSync(nestedLatestYmlPath)) {
-      artifactDir = nestedDir;
-      latestYmlPath = nestedLatestYmlPath;
-    }
-  }
+  const artifactDir = distDir;
+  const latestYmlPath = path.join(artifactDir, "latest.yml");
   if (!fs.existsSync(latestYmlPath)) {
     throw new Error(`latest.yml not found in ${distDir}. Build OTA artifacts first.`);
   }

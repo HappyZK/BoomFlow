@@ -16,7 +16,7 @@ import type {
   InstallResult,
   PackageInfo,
   PlaceSilkPayload,
-  OtaStatus,
+  ResourceUpdateStatus,
   SaveTempSilkBmpResult,
   SettingsState,
   SystemFontFamiliesResult,
@@ -48,11 +48,10 @@ export interface BoomskillApi {
   setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
   minimizeWindow: () => Promise<void>;
   closeWindow: () => Promise<void>;
-  getOtaStatus: () => Promise<OtaStatus>;
-  checkForOtaUpdates: () => Promise<OtaStatus>;
-  downloadOtaUpdate: () => Promise<OtaStatus>;
-  installOtaUpdate: () => Promise<OtaStatus>;
-  cancelOtaCountdown: () => Promise<OtaStatus>;
+  getResourceUpdateStatus: () => Promise<ResourceUpdateStatus>;
+  checkForResourceUpdates: () => Promise<ResourceUpdateStatus>;
+  downloadResourceUpdate: () => Promise<ResourceUpdateStatus>;
+  applyResourceUpdate: () => Promise<ResourceUpdateStatus>;
   saveTempSilkBmp: (value: { bytes: number[] }) => Promise<SaveTempSilkBmpResult>;
   diagnose: () => Promise<DiagnoseResult>;
   getBridgeStatus: () => Promise<BridgeStatus>;
@@ -72,7 +71,7 @@ export interface BoomskillApi {
   uninstallPackage: (value: { packageId: string }) => Promise<void>;
   updatePackage: (value: { packageId: string }) => Promise<void>;
   onLog: (handler: (entry: unknown) => void) => () => void;
-  onOtaStatus: (handler: (entry: unknown) => void) => () => void;
+  onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
 }
 
 function createApiUnavailableError(methodName: string): ApiError {
@@ -188,19 +187,18 @@ export const boomskillApi: BoomskillApi = {
   setAlwaysOnTop: bindApiMethod<[boolean], WindowState>("setAlwaysOnTop"),
   minimizeWindow: bindApiMethod<[], void>("minimizeWindow"),
   closeWindow: bindApiMethod<[], void>("closeWindow"),
-  getOtaStatus: bindApiMethod<[], OtaStatus>("getOtaStatus", {
+  getResourceUpdateStatus: bindApiMethod<[], ResourceUpdateStatus>("getResourceUpdateStatus", {
     useFallback: true,
     fallbackValue: {
       enabled: false,
       phase: "disabled",
-      message: "Updater is unavailable in browser preview mode.",
+      message: "Resource updater is unavailable in browser preview mode.",
       reason: "browser-preview"
     }
   }),
-  checkForOtaUpdates: bindApiMethod<[], OtaStatus>("checkForOtaUpdates"),
-  downloadOtaUpdate: bindApiMethod<[], OtaStatus>("downloadOtaUpdate"),
-  installOtaUpdate: bindApiMethod<[], OtaStatus>("installOtaUpdate"),
-  cancelOtaCountdown: bindApiMethod<[], OtaStatus>("cancelOtaCountdown"),
+  checkForResourceUpdates: bindApiMethod<[], ResourceUpdateStatus>("checkForResourceUpdates"),
+  downloadResourceUpdate: bindApiMethod<[], ResourceUpdateStatus>("downloadResourceUpdate"),
+  applyResourceUpdate: bindApiMethod<[], ResourceUpdateStatus>("applyResourceUpdate"),
   saveTempSilkBmp: bindApiMethod<[{ bytes: number[] }], SaveTempSilkBmpResult>(
     "saveTempSilkBmp"
   ),
@@ -228,5 +226,5 @@ export const boomskillApi: BoomskillApi = {
   uninstallPackage: bindApiMethod<[{ packageId: string }], void>("uninstallPackage"),
   updatePackage: bindApiMethod<[{ packageId: string }], void>("updatePackage"),
   onLog: bindSubscriptionMethod("onLog"),
-  onOtaStatus: bindSubscriptionMethod("onOtaStatus")
+  onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus")
 };

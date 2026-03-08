@@ -5,7 +5,7 @@ const net = require("net");
 const os = require("os");
 const path = require("path");
 const { fileURLToPath } = require("url");
-const { initOtaUpdater } = require("./ota-updater.cjs");
+const { initResourceUpdater } = require("./resource-updater.cjs");
 const { toBoolean, toFiniteNumber: sharedToFiniteNumber } = require("./utils.cjs");
 
 const SETTINGS_FILE = "settings.json";
@@ -28,7 +28,7 @@ const CAPTURE_BRIDGE_TCP_PORT = toBridgeTcpPort(
   DEFAULT_CAPTURE_BRIDGE_TCP_PORT
 );
 let mainWindow = null;
-let otaController = null;
+let resourceController = null;
 let allegroProcessStateCache = {
   imageName: "",
   value: false,
@@ -40,15 +40,44 @@ let captureProcessStateCache = {
   expiresAt: 0
 };
 
-function getBoomSkillRoot() {
+function getPackagedBoomSkillRoot() {
   if (app.isPackaged) {
     return path.join(process.resourcesPath, "boomskill");
   }
   return path.resolve(__dirname, "..", "..");
 }
 
-function getRendererIndexPath() {
+function getActiveResourceRoot() {
+  if (!resourceController || typeof resourceController.getActiveRoot !== "function") {
+    return "";
+  }
+  return String(resourceController.getActiveRoot() || "").trim();
+}
+
+function getBoomSkillRoot() {
+  const activeRoot = getActiveResourceRoot();
+  if (activeRoot) {
+    const codeRoot = path.join(activeRoot, "Code");
+    if (isExistingDirectory(codeRoot)) {
+      return activeRoot;
+    }
+  }
+  return getPackagedBoomSkillRoot();
+}
+
+function getPackagedRendererIndexPath() {
   return path.join(__dirname, "..", "dist", "index.html");
+}
+
+function getRendererIndexPath() {
+  const activeRoot = getActiveResourceRoot();
+  if (activeRoot) {
+    const hotIndexPath = path.join(activeRoot, "dist", "index.html");
+    if (isExistingFile(hotIndexPath)) {
+      return hotIndexPath;
+    }
+  }
+  return getPackagedRendererIndexPath();
 }
 
 function getBoomSkillMainPath() {
@@ -61,6 +90,22 @@ function getBoomSkillCaptureBridgePath() {
 
 function getSettingsPath() {
   return path.join(app.getPath("userData"), SETTINGS_FILE);
+}
+
+function resolvePackagedResourceFilePath(relativePath) {
+  const normalized = String(relativePath || "")
+    .trim()
+    .replace(/\\/g, "/");
+  if (!normalized) {
+    return "";
+  }
+  if (normalized.startsWith("dist/")) {
+    return path.join(__dirname, "..", ...normalized.split("/"));
+  }
+  if (normalized.startsWith("Code/")) {
+    return path.join(getPackagedBoomSkillRoot(), ...normalized.split("/"));
+  }
+  return "";
 }
 
 function defaultSettings() {
@@ -976,45 +1021,41 @@ async function installBoomSkillOffline() {
   };
 }
 
-function resolveOtaPlatform() {
-  return String(process.env.BOOMSKILL_OTA_PLATFORM || process.platform || "win32").trim();
+function resolveResourceOtaPlatform() {
+  return String(
+    process.env.BOOMSKILL_RESOURCE_OTA_PLATFORM || `resources-${process.platform || "win32"}`
+  ).trim();
 }
 
-function resolveOtaArch() {
-  return String(process.env.BOOMSKILL_OTA_ARCH || process.arch || "x64").trim();
+function resolveResourceOtaArch() {
+  return String(process.env.BOOMSKILL_RESOURCE_OTA_ARCH || process.arch || "x64").trim();
 }
 
-function resolveOtaChannel() {
-  return String(process.env.BOOMSKILL_OTA_CHANNEL || "stable").trim();
+function resolveResourceOtaChannel() {
+  return String(process.env.BOOMSKILL_RESOURCE_OTA_CHANNEL || "stable").trim();
 }
 
-function resolveOtaFeedUrl() {
-  const explicitFeedUrl = String(process.env.BOOMSKILL_OTA_FEED_URL || "").trim();
+function resolveResourceOtaFeedUrl() {
+  const explicitFeedUrl = String(process.env.BOOMSKILL_RESOURCE_OTA_FEED_URL || "").trim();
   if (explicitFeedUrl) {
     return explicitFeedUrl.replace(/\/+$/g, "");
   }
-  const baseUrl = String(process.env.BOOMSKILL_OTA_BASE_URL || "").trim();
+  const baseUrl = String(process.env.BOOMSKILL_RESOURCE_OTA_BASE_URL || "").trim();
   if (!baseUrl) {
     return "";
   }
-  return `${baseUrl.replace(/\/+$/g, "")}/ota/${resolveOtaChannel()}/${resolveOtaPlatform()}/${resolveOtaArch()}`;
+  return `${baseUrl.replace(/\/+$/g, "")}/ota/${resolveResourceOtaChannel()}/${resolveResourceOtaPlatform()}/${resolveResourceOtaArch()}`;
 }
 
-function resolveOtaOptions() {
+function resolveResourceOtaOptions() {
   return {
-    feedUrl: resolveOtaFeedUrl(),
-    forceDevUpdate: toBoolean(process.env.BOOMSKILL_OTA_FORCE_DEV_UPDATE, false),
-    autoCheckOnStart: toBoolean(process.env.BOOMSKILL_OTA_AUTO_CHECK_ON_START, true),
-    autoDownload: toBoolean(process.env.BOOMSKILL_OTA_AUTO_DOWNLOAD, true),
-    autoInstallOnDownload: toBoolean(
-      process.env.BOOMSKILL_OTA_AUTO_INSTALL_ON_DOWNLOAD,
+    feedUrl: resolveResourceOtaFeedUrl(),
+    forceDevUpdate: toBoolean(process.env.BOOMSKILL_RESOURCE_OTA_FORCE_DEV_UPDATE, false),
+    autoCheckOnStart: toBoolean(process.env.BOOMSKILL_RESOURCE_OTA_AUTO_CHECK_ON_START, true),
+    autoDownload: toBoolean(process.env.BOOMSKILL_RESOURCE_OTA_AUTO_DOWNLOAD, true),
+    autoApplyOnNextStart: toBoolean(
+      process.env.BOOMSKILL_RESOURCE_OTA_AUTO_APPLY_ON_NEXT_START,
       true
-    ),
-    restartDelaySeconds: Math.max(
-      0,
-      Math.round(
-        toFiniteNumber(process.env.BOOMSKILL_OTA_RESTART_DELAY_SECONDS, 10)
-      )
     )
   };
 }
@@ -2245,9 +2286,9 @@ function sendLog(line) {
   }
 }
 
-function sendOtaStatus(status) {
+function sendResourceUpdateStatus(status) {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send("ota:status", status);
+    mainWindow.webContents.send("resource-update:status", status);
   }
 }
 
@@ -2469,8 +2510,8 @@ function createWindow() {
   });
 
   mainWindow.webContents.on("did-finish-load", () => {
-    if (otaController && typeof otaController.getStatus === "function") {
-      sendOtaStatus(otaController.getStatus());
+    if (resourceController && typeof resourceController.getStatus === "function") {
+      sendResourceUpdateStatus(resourceController.getStatus());
     }
   });
 
@@ -2515,56 +2556,46 @@ ipcMain.handle("settings:save", async (_event, patch) => {
   return writeSettings(merged);
 });
 
-ipcMain.handle("ota:get-status", async () => {
-  if (!otaController || typeof otaController.getStatus !== "function") {
+ipcMain.handle("resource-update:get-status", async () => {
+  if (!resourceController || typeof resourceController.getStatus !== "function") {
     return {
       enabled: false,
       phase: "disabled",
-      message: "Updater is not initialized.",
+      message: "Resource updater is not initialized.",
       reason: "not-initialized"
     };
   }
-  return otaController.getStatus();
+  return resourceController.getStatus();
 });
 
 ipcMain.handle(
-  "ota:check-for-updates",
+  "resource-update:check-for-updates",
   invokeResult(async () => {
-    if (!otaController || typeof otaController.checkForUpdates !== "function") {
-      throw appError("OTA_UNAVAILABLE", "OTA updater is unavailable.");
+    if (!resourceController || typeof resourceController.checkForUpdates !== "function") {
+      throw appError("RESOURCE_UPDATE_UNAVAILABLE", "Resource updater is unavailable.");
     }
-    return otaController.checkForUpdates();
-  }, "OTA_CHECK_FAILED")
+    return resourceController.checkForUpdates();
+  }, "RESOURCE_UPDATE_CHECK_FAILED")
 );
 
 ipcMain.handle(
-  "ota:download-update",
+  "resource-update:download-update",
   invokeResult(async () => {
-    if (!otaController || typeof otaController.downloadUpdate !== "function") {
-      throw appError("OTA_UNAVAILABLE", "OTA updater is unavailable.");
+    if (!resourceController || typeof resourceController.downloadUpdate !== "function") {
+      throw appError("RESOURCE_UPDATE_UNAVAILABLE", "Resource updater is unavailable.");
     }
-    return otaController.downloadUpdate();
-  }, "OTA_DOWNLOAD_FAILED")
+    return resourceController.downloadUpdate();
+  }, "RESOURCE_UPDATE_DOWNLOAD_FAILED")
 );
 
 ipcMain.handle(
-  "ota:install-update",
+  "resource-update:apply-update",
   invokeResult(async () => {
-    if (!otaController || typeof otaController.installUpdate !== "function") {
-      throw appError("OTA_UNAVAILABLE", "OTA updater is unavailable.");
+    if (!resourceController || typeof resourceController.applyUpdate !== "function") {
+      throw appError("RESOURCE_UPDATE_UNAVAILABLE", "Resource updater is unavailable.");
     }
-    return otaController.installUpdate();
-  }, "OTA_INSTALL_FAILED")
-);
-
-ipcMain.handle(
-  "ota:cancel-countdown",
-  invokeResult(async () => {
-    if (!otaController || typeof otaController.cancelCountdown !== "function") {
-      throw appError("OTA_UNAVAILABLE", "OTA updater is unavailable.");
-    }
-    return otaController.cancelCountdown();
-  }, "OTA_CANCEL_FAILED")
+    return resourceController.applyUpdate();
+  }, "RESOURCE_UPDATE_APPLY_FAILED")
 );
 
 ipcMain.handle(
@@ -3243,14 +3274,23 @@ ipcMain.handle(
   }, "UPDATE_PACKAGE_FAILED")
 );
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
-  createWindow();
-  otaController = initOtaUpdater({
+
+  resourceController = initResourceUpdater({
     log: (line) => sendLog(line),
-    onStatusChange: (status) => sendOtaStatus(status),
-    ...resolveOtaOptions()
+    onStatusChange: (status) => sendResourceUpdateStatus(status),
+    resolvePackagedFilePath: resolvePackagedResourceFilePath,
+    appVersion: app.getVersion(),
+    ...resolveResourceOtaOptions()
   });
+  await resourceController.prepare();
+
+  createWindow();
+
+  resourceController
+    .start()
+    .catch((error) => sendLog(`[resource-update][error] ${error && error.message ? error.message : String(error)}`));
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

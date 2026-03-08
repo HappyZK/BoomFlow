@@ -45,7 +45,7 @@ export interface WindowState {
   alwaysOnTop: boolean;
 }
 
-export type OtaPhase =
+export type ResourceUpdatePhase =
   | "disabled"
   | "idle"
   | "checking"
@@ -53,33 +53,35 @@ export type OtaPhase =
   | "not-available"
   | "downloading"
   | "downloaded"
-  | "installing"
+  | "applying"
   | "error";
 
-export interface OtaStatus {
+export interface ResourceUpdateStatus {
   enabled: boolean;
-  phase: OtaPhase;
+  phase: ResourceUpdatePhase;
   message: string;
   reason?: string;
   feedUrl?: string;
   currentVersion?: string;
+  appVersion?: string;
+  activeVersion?: string;
   availableVersion?: string;
-  downloadedVersion?: string;
+  pendingVersion?: string;
+  manifestUrl?: string;
   downloadPercent?: number;
   transferredBytes?: number;
   totalBytes?: number;
   lastCheckedAt?: number | null;
+  lastAppliedAt?: number | null;
   lastError?: string;
   autoCheckOnStart?: boolean;
   autoDownload?: boolean;
-  autoInstallOnDownload?: boolean;
-  restartDelaySeconds?: number;
-  restartCountdownSeconds?: number;
+  autoApplyOnNextStart?: boolean;
   devMode?: boolean;
+  usingPackagedResources?: boolean;
   canCheck?: boolean;
   canDownload?: boolean;
-  canInstall?: boolean;
-  canCancel?: boolean;
+  canApply?: boolean;
 }
 
 export interface LogEntry {
