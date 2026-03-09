@@ -35,16 +35,6 @@ function getStatusColorClass(status: StatusDotState): string {
   return "text-muted-foreground";
 }
 
-function getStatusText(status: StatusDotState): string {
-  if (status === "online") {
-    return "online";
-  }
-  if (status === "offline") {
-    return "offline";
-  }
-  return "unknown";
-}
-
 function StatusIcon({ status }: StatusIconProps) {
   const className = `size-3 ${getStatusColorClass(status)}`;
 
@@ -89,47 +79,21 @@ export function AppFooter({ bridgeStatus, captureBridgeStatus }: AppFooterProps)
     captureBridgeStatus,
     captureBridgeStatus?.captureRunning
   );
-  const captureConnectionText = getStatusText(captureConnectionState);
-  const captureRunningText = getStatusText(captureRunningState);
-  const allegroConnectionText = getStatusText(allegroConnectionState);
-  const allegroRunningText = getStatusText(allegroRunningState);
 
   return (
     <footer className="flex h-10 shrink-0 select-none items-center border-t px-4">
       <div className="mx-auto flex w-full items-center gap-2">
-        <Badge variant="outline" className="gap-2 px-2 py-1 text-xs">
-          <span className="font-medium">Capture</span>
-          <span
-            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
-            title={`Capture process status: ${captureRunningText}`}
-          >
-            <span className="font-semibold">Run</span>
-            <StatusIcon status={captureRunningState} />
-          </span>
-          <span
-            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
-            title={`Capture bridge connection: ${captureConnectionText}`}
-          >
-            <span className="font-semibold">Con</span>
-            <StatusIcon status={captureConnectionState} />
-          </span>
+        <Badge variant="outline" className="text-[10px]">
+          Capture:
+          <StatusIcon status={captureRunningState} />
+          <span>| Bridge:</span>
+          <StatusIcon status={captureConnectionState} />
         </Badge>
-        <Badge variant="outline" className="gap-2 px-2 py-1 text-xs">
-          <span className="font-medium">Allegro</span>
-          <span
-            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
-            title={`Allegro process status: ${allegroRunningText}`}
-          >
-            <span className="font-semibold">Run</span>
-            <StatusIcon status={allegroRunningState} />
-          </span>
-          <span
-            className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"
-            title={`Allegro bridge connection: ${allegroConnectionText}`}
-          >
-            <span className="font-semibold">Con</span>
-            <StatusIcon status={allegroConnectionState} />
-          </span>
+        <Badge variant="outline" className="text-[10px]">
+          Allegro:
+          <StatusIcon status={allegroRunningState} />
+          <span>| Bridge:</span>
+          <StatusIcon status={allegroConnectionState} />
         </Badge>
       </div>
     </footer>

@@ -14,10 +14,7 @@ interface CaptureBomViewProps {
 }
 
 export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
-  const [statusText, setStatusText] = useState("Not checked");
-  const [captureRunning, setCaptureRunning] = useState(false);
   const [bridgeReady, setBridgeReady] = useState(false);
-  const [loadingStatus, setLoadingStatus] = useState(false);
   const [loadingBom, setLoadingBom] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [outputDir, setOutputDir] = useState("");
@@ -26,7 +23,6 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Capture BOM uses its own bridge status (bridgeReady), not the Allegro bridgeAvailable flag.
   const isInteractionLocked = busy;
 
   const normalizedItems = useMemo(() => {
@@ -36,28 +32,28 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
     return bomData.items;
   }, [bomData]);
 
-  const refreshStatus = useCallback(async () => {
-    setLoadingStatus(true);
-    setError("");
-    try {
-      const status = await boomskillApi.getCaptureBridgeStatus();
-      const ready = Boolean(status?.bridgeReady);
-      const running = Boolean(status?.captureRunning);
-      const mode = String(status?.mode || "unknown");
-      setBridgeReady(ready);
-      setCaptureRunning(running);
-      setStatusText(`Bridge ${ready ? "online" : "offline"}, mode=${mode}`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to query bridge status.";
-      setError(message);
-    } finally {
-      setLoadingStatus(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+    let cancelled = false;
+
+    const loadBridgeStatus = async () => {
+      try {
+        const status = await boomskillApi.getCaptureBridgeStatus();
+        if (!cancelled) {
+          setBridgeReady(Boolean(status?.bridgeReady));
+        }
+      } catch {
+        if (!cancelled) {
+          setBridgeReady(false);
+        }
+      }
+    };
+
+    void loadBridgeStatus();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleLoadBom = useCallback(async () => {
     setLoadingBom(true);
@@ -123,7 +119,7 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
         <CardHeader>
           <CardTitle>Capture BOM</CardTitle>
           <CardDescription>
-            MVP path validation for OrCAD Capture bridge (status, load BOM, export).
+            MVP path validation for OrCAD Capture bridge (load BOM, export).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -138,29 +134,6 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
               <AlertDescription>{success}</AlertDescription>
             </Alert>
           ) : null}
-
-          <div className="rounded-lg border p-3">
-            <div className="text-sm">
-              <div>
-                Capture process: <span className={captureRunning ? "font-medium" : "text-muted-foreground"}>{captureRunning ? "Running" : "Not Running"}</span>
-              </div>
-              <div>
-                Bridge: <span className={bridgeReady ? "font-medium" : "text-muted-foreground"}>{bridgeReady ? "Online" : "Offline"}</span>
-              </div>
-              <div className="text-muted-foreground">{statusText}</div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void refreshStatus()}
-                disabled={isInteractionLocked || loadingStatus}
-              >
-                <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" />
-                Refresh Status
-              </Button>
-            </div>
-          </div>
 
           <div className="flex flex-wrap gap-2">
             <Button
@@ -205,7 +178,7 @@ export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
               type="button"
               variant="outline"
               onClick={() => void handleExportBom()}
-              disabled={isInteractionLocked || exporting || !bridgeReady}
+              disabled={isInteractionLocked || exporting}
             >
               <IconPlaceholder lucide="Download" hugeicons="Download01Icon" remixicon="RiDownloadLine" />
               {exporting ? "Exporting..." : "Export BOM"}
