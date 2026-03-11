@@ -29,12 +29,8 @@ import {
   TabsTrigger
 } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type {
-  FiniteNumberResolver,
-  SetSilkState,
-  SetStringState,
-  SilkState
-} from "@/features/boomskill/types";
+import type { SilkState } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 import {
   formatFontStyleFromToggles,
   normalizeFontStyleToggles
@@ -45,39 +41,22 @@ const HEIGHT_MIN_MM = 0.1;
 const HEIGHT_INPUT_CLASS_NAME =
   "[appearance:textfield] [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
-interface SilkToolViewProps {
-  silk: SilkState;
-  setSilk: SetSilkState;
-  busy: boolean;
-  bridgeAvailable: boolean;
-  bmpPreviewSrc: string;
-  bmpPreviewHint: string;
-  bmpPreviewError: string;
-  setBmpPreviewError: SetStringState;
-  pickBmp: () => Promise<string | null>;
-  runPlaceSilk: () => Promise<void>;
-  toFiniteNumber: FiniteNumberResolver;
-  fontFamilyOptions: string[];
-  layerClassOptions: string[];
-  layerSubclassOptions: string[];
-}
+export function SilkToolView() {
+  const silk = useAppStore((s) => s.silk);
+  const setSilk = useAppStore((s) => s.setSilk);
+  const busy = useAppStore((s) => s.busy);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const bmpPreviewSrc = useAppStore((s) => s.bmpPreviewSrc);
+  const bmpPreviewHint = useAppStore((s) => s.bmpPreviewHint);
+  const bmpPreviewError = useAppStore((s) => s.bmpPreviewError);
+  const setBmpPreviewError = useAppStore((s) => s.setBmpPreviewError);
+  const fontFamilyOptions = useAppStore((s) => s.fontFamilyOptions);
+  const layerClassOptions = useAppStore((s) => s.layerClassOptions);
+  const layerSubclassOptions = useAppStore((s) => s.layerSubclassOptions);
+  const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
 
-export function SilkToolView({
-  silk,
-  setSilk,
-  busy,
-  bridgeAvailable,
-  bmpPreviewSrc,
-  bmpPreviewHint,
-  bmpPreviewError,
-  setBmpPreviewError,
-  pickBmp,
-  runPlaceSilk,
-  toFiniteNumber,
-  fontFamilyOptions,
-  layerClassOptions,
-  layerSubclassOptions
-}: SilkToolViewProps) {
+  const { pickBmp, runPlaceSilk } = useAppStore.getState();
+
   const resolveFontFamilyStyle = (fontName: string): string => {
     const safe = String(fontName || "")
       .replace(/\\/g, "\\\\")

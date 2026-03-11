@@ -13,6 +13,7 @@ import {
 import type {
   HomeToolFilterItem
 } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 import { buildToolRoutePath } from "@/features/boomskill/router";
 import {
   Item,
@@ -29,11 +30,9 @@ import {
   TabsTrigger
 } from "@/components/ui/tabs";
 
-interface HomeViewProps {
-  busy: boolean;
-}
+export function HomeView() {
+  const busy = useAppStore((s) => s.busy);
 
-export function HomeView({ busy }: HomeViewProps) {
   const [homeSearchKeyword, setHomeSearchKeyword] = useState("");
   const [homeActiveFilters, setHomeActiveFilters] = useState<HomeToolFilterItem["id"][]>([]);
   const homeSearchInputRef = useRef<HTMLInputElement | null>(null);
@@ -195,9 +194,6 @@ export function HomeView({ busy }: HomeViewProps) {
                       {tool.description}
                     </ItemDescription>
                   </ItemContent>
-                  {/* <ItemContent className="flex-none text-center">
-                        <ItemDescription>{tool.description}</ItemDescription>
-                      </ItemContent> */}
                   <ItemActions>
                     <IconPlaceholder className="size-4" lucide="SearchIcon" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
                   </ItemActions>

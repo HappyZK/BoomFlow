@@ -3,17 +3,16 @@ import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomskillApi } from "@/features/boomskill/api/boomskill-api";
 import type { BomDataResult } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
-interface CaptureBomViewProps {
-  busy: boolean;
-  pickDirectory: () => Promise<string | null>;
-}
+export function CaptureBomView() {
+  const busy = useAppStore((s) => s.busy);
+  const pickDirectory = useAppStore((s) => s.pickDirectory);
 
-export function CaptureBomView({ busy, pickDirectory }: CaptureBomViewProps) {
   const [bridgeReady, setBridgeReady] = useState(false);
   const [loadingBom, setLoadingBom] = useState(false);
   const [exporting, setExporting] = useState(false);

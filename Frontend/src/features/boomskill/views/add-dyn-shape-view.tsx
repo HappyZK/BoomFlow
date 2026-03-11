@@ -7,21 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import type { AddDynShapePayload, FiniteNumberResolver } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 
-interface AddDynShapeViewProps {
-  busy: boolean;
-  bridgeAvailable: boolean;
-  runAddDynShape: (params: AddDynShapePayload) => Promise<void>;
-  toFiniteNumber: FiniteNumberResolver;
-}
+export function AddDynShapeView() {
+  const busy = useAppStore((s) => s.busy);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
+  const { runAddDynShape } = useAppStore.getState();
 
-export function AddDynShapeView({
-  busy,
-  bridgeAvailable,
-  runAddDynShape,
-  toFiniteNumber
-}: AddDynShapeViewProps) {
   const [netName, setNetName] = useState("GND");
   const [layer, setLayer] = useState("TOP");
   const [shapeType, setShapeType] = useState("RECTANGLE");

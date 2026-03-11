@@ -8,23 +8,14 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import type { CreatePadPayload, FiniteNumberResolver } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 
-interface CreatePadViewProps {
-  busy: boolean;
-  bridgeAvailable: boolean;
-  runCreatePad: (params: CreatePadPayload) => Promise<void>;
-  pickDirectory: () => Promise<string | null>;
-  toFiniteNumber: FiniteNumberResolver;
-}
+export function CreatePadView() {
+  const busy = useAppStore((s) => s.busy);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
+  const { runCreatePad, pickDirectory } = useAppStore.getState();
 
-export function CreatePadView({
-  busy,
-  bridgeAvailable,
-  runCreatePad,
-  pickDirectory,
-  toFiniteNumber
-}: CreatePadViewProps) {
   const [padType, setPadType] = useState<"smd" | "hole" | "via">("smd");
   const [padShape, setPadShape] = useState<"rectangle" | "circle" | "oblong">("rectangle");
   const [holeShape, setHoleShape] = useState<"circle" | "rectangle" | "oval">("circle");

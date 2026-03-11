@@ -7,24 +7,18 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import type { PackageInfo } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 
-interface PackageManagerViewProps {
-  busy: boolean;
-  bridgeAvailable: boolean;
-  getInstalledPackages: () => Promise<PackageInfo[]>;
-  installPackage: (packageId: string) => Promise<void>;
-  uninstallPackage: (packageId: string) => Promise<void>;
-  updatePackage: (packageId: string) => Promise<void>;
-}
+export function PackageManagerView() {
+  const busy = useAppStore((s) => s.busy);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const {
+    getInstalledPackages,
+    installPackage,
+    uninstallPackage,
+    updatePackage
+  } = useAppStore.getState();
 
-export function PackageManagerView({
-  busy,
-  bridgeAvailable,
-  getInstalledPackages,
-  installPackage,
-  uninstallPackage,
-  updatePackage
-}: PackageManagerViewProps) {
   const [packages, setPackages] = useState<PackageInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

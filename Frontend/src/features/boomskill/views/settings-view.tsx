@@ -24,34 +24,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type {
-  AppFormState,
-  LogEntry,
-  ResourceUpdateStatus,
-  SetFormState
-} from "@/features/boomskill/types";
-
-interface SettingsViewProps {
-  form: AppFormState;
-  setForm: SetFormState;
-  busy: boolean;
-  bridgeAvailable: boolean;
-  autoDetectAllegro: () => Promise<void>;
-  autoDetectCapture: () => Promise<void>;
-  pickExecutable: () => Promise<void>;
-  pickCaptureExecutable: () => Promise<void>;
-  saveSettings: () => Promise<void>;
-  runDiagnose: () => Promise<void>;
-  runInstall: () => Promise<void>;
-  resourceUpdateStatus: ResourceUpdateStatus | null;
-  resourceUpdateBusy: boolean;
-  refreshResourceUpdateStatus: () => Promise<void>;
-  checkForResourceUpdates: () => Promise<void>;
-  downloadResourceUpdate: () => Promise<void>;
-  applyResourceUpdate: () => Promise<void>;
-  logs: LogEntry[];
-  clearLogs: () => void;
-}
+import type { ResourceUpdateStatus } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 
 const STYLE_OPTIONS: Array<{
   value: StyleName;
@@ -132,27 +106,30 @@ function resolveResourceUpdatePhaseLabel(status: ResourceUpdateStatus | null): s
   }
 }
 
-export function SettingsView({
-  form,
-  setForm,
-  busy,
-  bridgeAvailable,
-  autoDetectAllegro,
-  autoDetectCapture,
-  pickExecutable,
-  pickCaptureExecutable,
-  saveSettings,
-  runDiagnose,
-  runInstall,
-  resourceUpdateStatus,
-  resourceUpdateBusy,
-  refreshResourceUpdateStatus,
-  checkForResourceUpdates,
-  downloadResourceUpdate,
-  applyResourceUpdate,
-  logs,
-  clearLogs
-}: SettingsViewProps) {
+export function SettingsView() {
+  const form = useAppStore((s) => s.form);
+  const setForm = useAppStore((s) => s.setForm);
+  const busy = useAppStore((s) => s.busy);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const resourceUpdateStatus = useAppStore((s) => s.resourceUpdateStatus);
+  const resourceUpdateBusy = useAppStore((s) => s.resourceUpdateBusy);
+  const logs = useAppStore((s) => s.logs);
+  const clearLogs = useAppStore((s) => s.clearLogs);
+
+  const {
+    handleSettingsAutoDetect: autoDetectAllegro,
+    handleSettingsAutoDetectCapture: autoDetectCapture,
+    handleSettingsBrowseExecutable: pickExecutable,
+    handleSettingsBrowseCaptureExecutable: pickCaptureExecutable,
+    handleSettingsSave: saveSettings,
+    handleSettingsDiagnose: runDiagnose,
+    handleSettingsInstall: runInstall,
+    refreshResourceUpdateStatus,
+    checkForResourceUpdates,
+    downloadResourceUpdate,
+    applyResourceUpdate
+  } = useAppStore.getState();
+
   const actionDisabled = busy || !bridgeAvailable;
   const {
     style,
@@ -558,4 +535,3 @@ export function SettingsView({
     </Card>
   );
 }
-

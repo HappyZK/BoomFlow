@@ -6,22 +6,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useAppStore } from "@/features/boomskill/store";
 
-interface ExportSymbolViewProps {
-  busy: boolean;
-  bridgeAvailable: boolean;
-  getSymbolList: () => Promise<string[]>;
-  exportSymbols: (symbols: string[], outputDir: string) => Promise<void>;
-  pickDirectory: () => Promise<string | null>;
-}
+export function ExportSymbolView() {
+  const busy = useAppStore((s) => s.busy);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const { getSymbolList, exportSymbols, pickDirectory } = useAppStore.getState();
 
-export function ExportSymbolView({
-  busy,
-  bridgeAvailable,
-  getSymbolList,
-  exportSymbols,
-  pickDirectory
-}: ExportSymbolViewProps) {
   const [symbols, setSymbols] = useState<string[]>([]);
   const [selectedSymbols, setSelectedSymbols] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);

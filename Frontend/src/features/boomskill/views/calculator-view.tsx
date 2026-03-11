@@ -5,12 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAppStore } from "@/features/boomskill/store";
 
-interface CalculatorViewProps {
-  busy: boolean;
-}
+export function CalculatorView() {
+  const busy = useAppStore((s) => s.busy);
 
-export function CalculatorView({ busy }: CalculatorViewProps) {
   const [milsValue, setMilsValue] = useState("");
   const [mmValue, setMmValue] = useState("");
 

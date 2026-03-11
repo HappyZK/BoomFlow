@@ -1,15 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
-import type {
-  BridgeStatus,
-  CaptureBridgeStatus,
-  StatusDotState
-} from "@/features/boomskill/types";
-
-interface AppFooterProps {
-  bridgeStatus: BridgeStatus | null;
-  captureBridgeStatus: CaptureBridgeStatus | null;
-}
+import type { StatusDotState } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 
 interface StatusIconProps {
   status: StatusDotState;
@@ -68,7 +60,10 @@ function StatusIcon({ status }: StatusIconProps) {
   );
 }
 
-export function AppFooter({ bridgeStatus, captureBridgeStatus }: AppFooterProps) {
+export function AppFooter() {
+  const bridgeStatus = useAppStore((s) => s.bridgeStatus);
+  const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
+
   const allegroConnectionState = resolveStatus(bridgeStatus, bridgeStatus?.bridgeReady);
   const allegroRunningState = resolveStatus(bridgeStatus, bridgeStatus?.allegroRunning);
   const captureConnectionState = resolveStatus(

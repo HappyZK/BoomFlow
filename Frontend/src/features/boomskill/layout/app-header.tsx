@@ -1,45 +1,40 @@
 import type { CSSProperties } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
-import type { AppView, ThemeMode } from "@/features/boomskill/types";
 import { Button } from "@/components/ui/button";
-
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler"
+import { useAppStore } from "@/features/boomskill/store";
+import {
+  HOME_ROUTE_PATH,
+  SETTINGS_ROUTE_PATH,
+  resolveAppRouteState
+} from "@/features/boomskill/router";
 
 const DRAG_STYLE = { WebkitAppRegion: "drag" } as CSSProperties;
 const NO_DRAG_STYLE = { WebkitAppRegion: "no-drag" } as CSSProperties;
 
-interface AppHeaderProps {
-  currentView: AppView;
-  theme: ThemeMode;
-  alwaysOnTop: boolean;
-  showWindowControls: boolean;
-  toggleAlwaysOnTop: () => Promise<void>;
-  toggleTheme: () => void;
-  toggleSettingsView: () => void;
-  minimizeWindow: () => Promise<void>;
-  busy: boolean;
-  closeWindow: () => Promise<void>;
-}
+export function AppHeader() {
+  const location = useLocation();
+  const navigate = useNavigate();
 
-export function AppHeader({
-  currentView,
-  theme: _theme,
-  alwaysOnTop,
-  showWindowControls,
-  toggleAlwaysOnTop,
-  toggleTheme: _toggleTheme,
-  toggleSettingsView,
-  minimizeWindow,
-  busy,
-  closeWindow
-}: AppHeaderProps) {
+  const alwaysOnTop = useAppStore((s) => s.alwaysOnTop);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const busy = useAppStore((s) => s.busy);
+  const { toggleAlwaysOnTop, minimizeWindow, closeWindow } = useAppStore.getState();
+
+  const { currentView } = resolveAppRouteState(location.pathname);
+  const showWindowControls = bridgeAvailable;
+
+  function toggleSettingsView(): void {
+    navigate(currentView === "settings" ? HOME_ROUTE_PATH : SETTINGS_ROUTE_PATH);
+  }
+
   const appTitle = showWindowControls ? "BoomSkill Desktop" : "BoomSkill Web Preview";
   const headerStyle = showWindowControls ? DRAG_STYLE : undefined;
   const controlsStyle = showWindowControls ? NO_DRAG_STYLE : undefined;
 
   return (
     <header
-      // className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"
       className="border-b"
       style={headerStyle}
     >
@@ -51,8 +46,6 @@ export function AppHeader({
 
           <Button asChild type="button" variant="outline" size="icon" title="Toggle theme">
             <AnimatedThemeToggler />
-            {/* <Button type="button" variant="outline" size="icon" onClick={toggleTheme} title="Toggle theme"> */}
-            {/* {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />} */}
           </Button>
 
           <Button

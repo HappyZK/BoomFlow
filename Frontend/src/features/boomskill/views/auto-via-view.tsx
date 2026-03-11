@@ -7,21 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import type { AutoViaPayload, FiniteNumberResolver } from "@/features/boomskill/types";
+import { useAppStore } from "@/features/boomskill/store";
 
-interface AutoViaViewProps {
-  busy: boolean;
-  bridgeAvailable: boolean;
-  runAutoVia: (params: AutoViaPayload) => Promise<void>;
-  toFiniteNumber: FiniteNumberResolver;
-}
+export function AutoViaView() {
+  const busy = useAppStore((s) => s.busy);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
+  const { runAutoVia } = useAppStore.getState();
 
-export function AutoViaView({
-  busy,
-  bridgeAvailable,
-  runAutoVia,
-  toFiniteNumber
-}: AutoViaViewProps) {
   const [netName, setNetName] = useState("GND");
   const [viaType, setViaType] = useState("VIA");
   const [spacingMils, setSpacingMils] = useState("50");
