@@ -41,8 +41,16 @@ function formatBytes(bytes) {
   return `${size.toFixed(fixed)} ${units[unitIndex]}`;
 }
 
+function appError(code, message, detail) {
+  const error = new Error(message);
+  error.code = code;
+  error.detail = detail;
+  return error;
+}
+
 module.exports = {
   toBoolean,
   toFiniteNumber,
-  formatBytes
+  formatBytes,
+  appError
 };
