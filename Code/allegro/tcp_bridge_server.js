@@ -7,8 +7,15 @@
  * 2. 监听固定端口 8330（可通过环境变量 BOOMSKILL_TCP_PORT 覆盖）
  * 3. 接收 Electron 的命令请求，通过 stdout 转发给 Allegro
  * 4. 接收 Allegro 的响应（通过 stdin），转发回 Electron
+ *
+ * 安全机制 — Challenge-Response 认证：
+ * 每个 TCP 连接建立后，server 立即发送一个随机 challenge。
+ * 客户端必须在首条请求中携带 HMAC-SHA256(challenge, SHARED_KEY) 签名。
+ * SHARED_KEY 硬编码在 tcp_bridge_server.js 和 electron/main.cjs 中，
+ * 逆向门槛远高于读文件，且不产生任何磁盘文件。
  */
 
+const crypto = require('crypto');
 const net = require('net');
 const readline = require('readline');
 
@@ -16,13 +23,35 @@ const readline = require('readline');
 const FIXED_PORT = parseInt(process.env.BOOMSKILL_TCP_PORT || '8330', 10);
 const BRIDGE_SIGNATURE = 'boomskill-allegro-bridge';
 
+/**
+ * 共享 HMAC 密钥 — 与 Electron main.cjs 中的 BRIDGE_HMAC_KEY 保持一致。
+ * 用于 Challenge-Response 握手，防止非授权进程连接桥接端口。
+ */
+const BRIDGE_HMAC_KEY = 'boomskill-bridge-hmac-v1-9f3a7c2e8d1b';
+
 // 存储活跃的请求
 const pendingRequests = new Map();
+
+// 每个连接的认证状态
+const socketAuthState = new WeakMap();
+
+function generateChallenge() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+function computeHmac(challenge) {
+  return crypto.createHmac('sha256', BRIDGE_HMAC_KEY).update(challenge).digest('hex');
+}
 
 // 创建 TCP 服务器
 const server = net.createServer((socket) => {
   const clientAddr = `${socket.remoteAddress}:${socket.remotePort}`;
   process.stderr.write(`[TCP] Client connected: ${clientAddr}\n`);
+
+  // 生成 challenge 并发送给客户端
+  const challenge = generateChallenge();
+  socketAuthState.set(socket, { authenticated: false, challenge });
+  socket.write(JSON.stringify({ challenge }) + '\n');
 
   let buffer = '';
 
@@ -48,6 +77,25 @@ const server = net.createServer((socket) => {
             message: 'Missing id or command'
           }) + '\n');
           continue;
+        }
+
+        // Challenge-Response 认证
+        const authState = socketAuthState.get(socket);
+        if (!authState || !authState.authenticated) {
+          // 首条请求必须携带 hmac 字段
+          const expectedHmac = computeHmac(authState ? authState.challenge : '');
+          if (!request.hmac || request.hmac !== expectedHmac) {
+            socket.write(JSON.stringify({
+              id,
+              error: 'AUTH_FAILED',
+              message: 'Challenge-Response authentication failed'
+            }) + '\n');
+            socket.destroy();
+            return;
+          }
+          // 认证通过
+          authState.authenticated = true;
+          process.stderr.write(`[TCP] Client authenticated: ${clientAddr}\n`);
         }
 
         // 存储请求，等待 Allegro 响应

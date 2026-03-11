@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -66,7 +67,7 @@ func (s *Server) adminAuthMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		token := strings.TrimSpace(authHeader[len(bearerPrefix):])
-		if token == "" || token != s.config.AdminToken {
+		if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.config.AdminToken)) != 1 {
 			writeAPIError(writer, http.StatusUnauthorized, ota.NewError(ota.ErrCodeUnauthorized, "Invalid admin token", ""))
 			return
 		}

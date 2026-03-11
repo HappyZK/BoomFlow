@@ -291,6 +291,24 @@ procedure( boomskill_bridge_schedule_drain()
 		)
 	)
 )
+procedure( boomskill_bridge_is_command_allowed(cmdExpr)
+let((trimmed)
+	trimmed = pcreReplace(pcreCompile("^\\s+") cmdExpr "" 0)
+	; 允许 boomskill_ 前缀的函数调用
+	when(rexMatchp("^boomskill_" trimmed)
+		return(t)
+	)
+	; 允许 progn(...) 包裹的自动加载表达式（由 Electron executeSkillRequest 生成）
+	when(rexMatchp("^progn(" trimmed)
+		return(t)
+	)
+	; 允许 load() 加载脚本文件
+	when(rexMatchp("^load(" trimmed)
+		return(t)
+	)
+	nil
+)
+)
 procedure( boomskill_bridge_process_once()
 prog((reqId cmdExpr ret status cid response)
 	unless(boundp('boomskill_global)
@@ -304,6 +322,16 @@ prog((reqId cmdExpr ret status cid response)
 	)
 	status = "OK"
 	boomskill_ensure_runtime_loaded()
+	; 验证命令是否在允许的白名单内
+	unless(boomskill_bridge_is_command_allowed(cmdExpr)
+		status = "ERROR:COMMAND_NOT_ALLOWED"
+		boomskill_log_critical(">>BoomSkill TCP bridge: command rejected (not in allowed list): %s\n" cmdExpr)
+		response = sprintf(nil "RESPONSE:%s:%s\n" reqId status)
+		ret = errset(ipcWriteProcess(cid response) t)
+		boomskill_global->BridgeCurrentRequestId = nil
+		boomskill_global->BridgeCurrentCommand = nil
+		return(t)
+	)
 	ret = errset(evalstring(cmdExpr) t)
 	unless(ret
 		status = "ERROR:EVAL_FAILED"

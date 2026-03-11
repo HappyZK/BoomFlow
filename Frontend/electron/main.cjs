@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron");
+const crypto = require("crypto");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const net = require("net");
@@ -1357,6 +1358,16 @@ function createBridgeRequestId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
+/**
+ * 共享 HMAC 密钥 — 与 tcp_bridge_server.js 中的 BRIDGE_HMAC_KEY 保持一致。
+ * 用于 Challenge-Response 握手，防止非授权进程连接桥接端口。
+ */
+const BRIDGE_HMAC_KEY = "boomskill-bridge-hmac-v1-9f3a7c2e8d1b";
+
+function computeBridgeHmac(challenge) {
+  return crypto.createHmac("sha256", BRIDGE_HMAC_KEY).update(challenge).digest("hex");
+}
+
 function extractBridgeSignature(result) {
   if (result && typeof result === "object") {
     const fromBridge = String(result.bridge || "").trim().toLowerCase();
@@ -1374,6 +1385,14 @@ function extractBridgeSignature(result) {
   return "";
 }
 
+/**
+ * 向 TCP bridge 发送 JSON 请求，内置 Challenge-Response HMAC 握手。
+ *
+ * 协议流程：
+ *  1. 连接后，server 先发送 {"challenge":"<hex>"}\n
+ *  2. 客户端计算 HMAC-SHA256(challenge, BRIDGE_HMAC_KEY)，附加到首条请求中
+ *  3. server 验证 HMAC 后正常处理请求并返回响应
+ */
 function sendJsonLineRequest(port, requestPayload, options = {}) {
   const normalizedPort = Number(port);
   if (!Number.isInteger(normalizedPort) || normalizedPort <= 0 || normalizedPort > 65535) {
@@ -1399,6 +1418,7 @@ function sendJsonLineRequest(port, requestPayload, options = {}) {
     let responseBuffer = "";
     let timer = null;
     let settled = false;
+    let authenticated = false; // 是否已完成握手并发送请求
 
     const finish = (fn) => {
       if (settled) {
@@ -1421,18 +1441,6 @@ function sendJsonLineRequest(port, requestPayload, options = {}) {
       );
     }, timeoutMs);
 
-    client.on("connect", () => {
-      try {
-        client.write(`${JSON.stringify(requestPayload)}\n`);
-      } catch (error) {
-        finish(() =>
-          reject(
-            appError(parseCode, parseMessage, error.message)
-          )
-        );
-      }
-    });
-
     client.on("data", (chunk) => {
       responseBuffer += chunk.toString();
 
@@ -1447,8 +1455,19 @@ function sendJsonLineRequest(port, requestPayload, options = {}) {
         }
 
         try {
-          const response = JSON.parse(line);
-          finish(() => resolve(response));
+          const parsed = JSON.parse(line);
+
+          // 第一条消息：server 发送的 challenge
+          if (!authenticated && parsed.challenge) {
+            const hmac = computeBridgeHmac(parsed.challenge);
+            const payload = Object.assign({}, requestPayload, { hmac });
+            client.write(`${JSON.stringify(payload)}\n`);
+            authenticated = true;
+            continue;
+          }
+
+          // 后续消息：实际的业务响应
+          finish(() => resolve(parsed));
           return;
         } catch (error) {
           finish(() =>

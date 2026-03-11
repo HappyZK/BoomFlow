@@ -82,6 +82,24 @@ function normalizeVersionLabel(inputValue) {
   return value;
 }
 
+/**
+ * 强制要求 URL 使用 HTTPS 协议，防止中间人攻击。
+ * 开发模式（localhost/127.0.0.1）允许 HTTP 以便本地测试。
+ */
+function requireSecureUrl(url, label) {
+  const parsed = new URL(url);
+  if (parsed.protocol === "https:") {
+    return;
+  }
+  const host = parsed.hostname;
+  if (host === "localhost" || host === "127.0.0.1" || host === "::1") {
+    return;
+  }
+  throw new Error(
+    `${label} requires HTTPS. Refusing insecure URL: ${url}`
+  );
+}
+
 function stripYamlScalar(rawValue) {
   const value = String(rawValue || "").trim();
   if (!value) {
@@ -194,6 +212,7 @@ async function fileSHA256Hex(filePath) {
 }
 
 async function readJSON(url, label) {
+  requireSecureUrl(url, label);
   const response = await fetch(url, {
     method: "GET",
     cache: "no-store"
@@ -205,6 +224,7 @@ async function readJSON(url, label) {
 }
 
 async function readText(url, label) {
+  requireSecureUrl(url, label);
   const response = await fetch(url, {
     method: "GET",
     cache: "no-store"
@@ -261,6 +281,7 @@ function copyDirectoryRecursive(fromPath, toPath) {
 }
 
 async function downloadFile(downloadUrl, outputPath, expectedSHA256, onChunk) {
+  requireSecureUrl(downloadUrl, "Resource download");
   const response = await fetch(downloadUrl, {
     method: "GET",
     cache: "no-store"
