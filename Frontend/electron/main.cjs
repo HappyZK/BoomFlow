@@ -19,6 +19,11 @@ const BRIDGE_PROBE_TIMEOUT_MS = 1200;
 const ALLEGRO_BRIDGE_SIGNATURE = "boomskill-allegro-bridge";
 const CAPTURE_BRIDGE_SIGNATURE = "boomskill-capture-bridge";
 const MAX_TEMP_BMP_BYTES = 20 * 1024 * 1024;
+const PS_STDOUT_MAX_BYTES = 1048576;       // 1 MB — runPowershellScript stdout 截断阈值
+const PROCESS_LIST_STDOUT_MAX = 131072;    // 128 KB
+const PROCESS_LIST_STDERR_MAX = 32768;     // 32 KB
+const FONT_ENUM_STDOUT_MAX = 1048576;      // 1 MB
+const FONT_ENUM_STDERR_MAX = 65536;        // 64 KB
 const DEV_SERVER_PORT = "5173";
 const ALLEGRO_BRIDGE_TCP_PORT = toBridgeTcpPort(
   process.env.BOOMSKILL_TCP_PORT,
@@ -380,12 +385,14 @@ async function runPowershellScript(scriptText, { timeoutMs = 8000 } = {}) {
         ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", scriptText],
         { windowsHide: true }
       );
-    } catch {
+    } catch (spawnErr) {
+      sendLog(`[warn] PowerShell spawn failed: ${spawnErr.message}`);
       finish("");
       return;
     }
 
     const timer = setTimeout(() => {
+      sendLog(`[warn] PowerShell timed out after ${timeoutMs}ms`);
       try {
         child.kill();
       } catch {}
@@ -394,12 +401,13 @@ async function runPowershellScript(scriptText, { timeoutMs = 8000 } = {}) {
 
     child.stdout.on("data", (chunk) => {
       stdout += chunk.toString();
-      if (stdout.length > 1048576) {
-        stdout = stdout.slice(-1048576);
+      if (stdout.length > PS_STDOUT_MAX_BYTES) {
+        stdout = stdout.slice(-PS_STDOUT_MAX_BYTES);
       }
     });
 
-    child.on("error", () => {
+    child.on("error", (err) => {
+      sendLog(`[warn] PowerShell process error: ${err.message}`);
       clearTimeout(timer);
       finish("");
     });
@@ -1717,15 +1725,15 @@ function queryProcessListByImageName(imageName, timeoutMs = PROCESS_QUERY_TIMEOU
 
     child.stdout.on("data", (chunk) => {
       stdout += chunk.toString();
-      if (stdout.length > 131072) {
-        stdout = stdout.slice(-131072);
+      if (stdout.length > PROCESS_LIST_STDOUT_MAX) {
+        stdout = stdout.slice(-PROCESS_LIST_STDOUT_MAX);
       }
     });
 
     child.stderr.on("data", (chunk) => {
       stderr += chunk.toString();
-      if (stderr.length > 32768) {
-        stderr = stderr.slice(-32768);
+      if (stderr.length > PROCESS_LIST_STDERR_MAX) {
+        stderr = stderr.slice(-PROCESS_LIST_STDERR_MAX);
       }
     });
 
@@ -1922,15 +1930,15 @@ async function querySystemFontFamilies(timeoutMs = 8000) {
 
     child.stdout.on("data", (chunk) => {
       stdout += chunk.toString();
-      if (stdout.length > 1048576) {
-        stdout = stdout.slice(-1048576);
+      if (stdout.length > FONT_ENUM_STDOUT_MAX) {
+        stdout = stdout.slice(-FONT_ENUM_STDOUT_MAX);
       }
     });
 
     child.stderr.on("data", (chunk) => {
       stderr += chunk.toString();
-      if (stderr.length > 65536) {
-        stderr = stderr.slice(-65536);
+      if (stderr.length > FONT_ENUM_STDERR_MAX) {
+        stderr = stderr.slice(-FONT_ENUM_STDERR_MAX);
       }
     });
 

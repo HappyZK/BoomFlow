@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -403,10 +404,16 @@ func (s *Service) PublishRelease(request PublishReleaseRequest) (*ReleaseRecord,
 			delete(s.releasesByKey, releaseKey)
 		}
 		if targetExists {
-			_ = os.Rename(targetDir, stageDir)
-			_ = os.Rename(backupDir, targetDir)
+			if renameErr := os.Rename(targetDir, stageDir); renameErr != nil {
+				log.Printf("[ota] rollback: failed to move targetDir back to stageDir: %v", renameErr)
+			}
+			if renameErr := os.Rename(backupDir, targetDir); renameErr != nil {
+				log.Printf("[ota] rollback: failed to restore backupDir to targetDir: %v", renameErr)
+			}
 		} else {
-			_ = os.RemoveAll(targetDir)
+			if removeErr := os.RemoveAll(targetDir); removeErr != nil {
+				log.Printf("[ota] rollback: failed to remove targetDir: %v", removeErr)
+			}
 		}
 		return nil, err
 	}

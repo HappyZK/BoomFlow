@@ -143,7 +143,8 @@ const server = net.createServer((socket) => {
     process.stderr.write(`Socket error: ${error.message}\n`);
   });
 
-  socket.on('end', () => {
+  // 使用 close 而非 end：socket.destroy() 不一定触发 end，但一定触发 close
+  socket.on('close', () => {
     process.stderr.write(`[TCP] Client disconnected: ${clientAddr}\n`);
     // 清理该 socket 的所有待处理请求
     for (const [id, req] of pendingRequests.entries()) {

@@ -205,7 +205,7 @@ async function fileSHA256Hex(filePath) {
   const stream = fs.createReadStream(filePath);
   await new Promise((resolve, reject) => {
     stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
+    stream.on("error", (err) => { stream.destroy(); reject(err); });
     stream.on("end", resolve);
   });
   return hash.digest("hex");
