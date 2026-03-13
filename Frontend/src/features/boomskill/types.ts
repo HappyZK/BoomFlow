@@ -281,11 +281,14 @@ export type SkillToolTag =
   | "utility"
   | "schematic";
 
+export type SkillToolCategory = "capture" | "allegro";
+
 export interface SkillToolItem {
   id: string;
   title: string;
   description: string;
   tags: SkillToolTag[];
+  category: SkillToolCategory;
 }
 
 export interface IconNames {

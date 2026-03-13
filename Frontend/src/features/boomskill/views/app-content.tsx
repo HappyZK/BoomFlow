@@ -24,7 +24,6 @@ import { ExportSymbolView } from "@/features/boomskill/views/export-symbol-view"
 import { AutoViaView } from "@/features/boomskill/views/auto-via-view";
 import { AddDynShapeView } from "@/features/boomskill/views/add-dyn-shape-view";
 import { CreatePadView } from "@/features/boomskill/views/create-pad-view";
-import { PackageManagerView } from "@/features/boomskill/views/package-manager-view";
 import { CaptureBomView } from "@/features/boomskill/views/capture-bom-view";
 import { CaptureReannotateView } from "@/features/boomskill/views/capture-reannotate-view";
 
@@ -90,11 +89,7 @@ export function AppContent({
       return <CreatePadView />;
     }
 
-    if (currentView === "tool" && selectedToolId === "package-manager") {
-      return <PackageManagerView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "capture-bom") {
+if (currentView === "tool" && selectedToolId === "capture-bom") {
       return <CaptureBomView />;
     }
 

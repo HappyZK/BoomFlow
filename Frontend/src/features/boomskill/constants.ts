@@ -54,55 +54,57 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     id: "silk",
     title: "Silk Import Tool",
     description: "Text to BMP or direct BMP import.",
-    tags: ["import", "graphics"]
+    tags: ["import", "graphics"],
+    category: "allegro"
   },
   {
     id: "calculator",
     title: "Calculator",
     description: "Quick PCB-related calculations.",
-    tags: ["utility"]
+    tags: ["utility"],
+    category: "allegro"
   },
   {
     id: "export-symbol",
     title: "Export Symbol",
     description: "Export symbols from Allegro.",
-    tags: ["import", "management"]
+    tags: ["import", "management"],
+    category: "allegro"
   },
   {
     id: "auto-via",
     title: "Auto Via",
     description: "Automatically place vias on nets.",
-    tags: ["automation"]
+    tags: ["automation"],
+    category: "allegro"
   },
   {
     id: "add-dyn-shape",
     title: "Add Dynamic Shape",
     description: "Add dynamic copper shapes.",
-    tags: ["automation", "graphics"]
+    tags: ["automation", "graphics"],
+    category: "allegro"
   },
   {
     id: "create-pad",
     title: "Create Pad",
     description: "Create custom pad definitions.",
-    tags: ["management"]
-  },
-  {
-    id: "package-manager",
-    title: "Package Manager",
-    description: "Manage BoomSkill packages.",
-    tags: ["management"]
+    tags: ["management"],
+    category: "allegro"
   },
   {
     id: "capture-bom",
     title: "Capture BOM",
     description: "Read and export BOM from OrCAD Capture bridge.",
-    tags: ["schematic", "management"]
+    tags: ["schematic", "management"],
+    category: "capture"
   },
   {
     id: "capture-reannotate",
     title: "Capture Reannotate",
     description: "Re-annotate reference designators by schematic page.",
-    tags: ["schematic", "automation"]
+    tags: ["schematic", "automation"],
+    category: "capture"
   }
 ];
 

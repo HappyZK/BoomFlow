@@ -11,7 +11,9 @@ import {
   SKILL_TOOL_ITEMS
 } from "@/features/boomskill/constants";
 import type {
-  HomeToolFilterItem
+  HomeToolFilterItem,
+  SkillToolCategory,
+  SkillToolItem
 } from "@/features/boomskill/types";
 import { useAppStore } from "@/features/boomskill/store";
 import { buildToolRoutePath } from "@/features/boomskill/router";
@@ -26,6 +28,7 @@ import {
 } from "@/components/ui/item"
 import {
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger
 } from "@/components/ui/tabs";
@@ -40,17 +43,30 @@ export function HomeView() {
 
   const normalizedHomeSearchKeyword = homeSearchKeyword.trim().toLowerCase();
 
-  const visibleHomeToolItems = useMemo(() => {
-    return SKILL_TOOL_ITEMS.filter((tool) => {
-      const tags = Array.isArray(tool.tags) ? tool.tags : [];
-      const searchable = `${tool.title} ${tool.description} ${tags.join(" ")}`.toLowerCase();
-      const matchesSearch = !normalizedHomeSearchKeyword || searchable.includes(normalizedHomeSearchKeyword);
-      const matchesFilter =
-        homeActiveFilters.length === 0 ||
-        homeActiveFilters.some((filterId) => tags.includes(filterId));
-      return matchesSearch && matchesFilter;
-    });
-  }, [homeActiveFilters, normalizedHomeSearchKeyword]);
+  const filterTools = useCallback(
+    (tools: SkillToolItem[]) => {
+      return tools.filter((tool) => {
+        const tags = Array.isArray(tool.tags) ? tool.tags : [];
+        const searchable = `${tool.title} ${tool.description} ${tags.join(" ")}`.toLowerCase();
+        const matchesSearch = !normalizedHomeSearchKeyword || searchable.includes(normalizedHomeSearchKeyword);
+        const matchesFilter =
+          homeActiveFilters.length === 0 ||
+          homeActiveFilters.some((filterId) => tags.includes(filterId));
+        return matchesSearch && matchesFilter;
+      });
+    },
+    [homeActiveFilters, normalizedHomeSearchKeyword]
+  );
+
+  const captureTools = useMemo(
+    () => filterTools(SKILL_TOOL_ITEMS.filter((t) => t.category === "capture")),
+    [filterTools]
+  );
+
+  const allegroTools = useMemo(
+    () => filterTools(SKILL_TOOL_ITEMS.filter((t) => t.category === "allegro")),
+    [filterTools]
+  );
 
   const handleHomeFilterToggle = useCallback((filterId: HomeToolFilterItem["id"], pressed: boolean) => {
     setHomeActiveFilters((previous) => {
@@ -145,9 +161,9 @@ export function HomeView() {
         </div>
       </div>
 
-      <Tabs defaultValue="Capture">
+      <Tabs defaultValue="capture">
         <TabsList>
-          <TabsTrigger value="Capture">
+          <TabsTrigger value="capture">
             <IconPlaceholder
               lucide="CodeIcon"
               hugeicons="CodeIcon"
@@ -155,7 +171,7 @@ export function HomeView() {
             />
             Capture
           </TabsTrigger>
-          <TabsTrigger value="Allegro">
+          <TabsTrigger value="allegro">
             <IconPlaceholder
               lucide="AppWindowIcon"
               hugeicons="CursorInWindowIcon"
@@ -164,50 +180,56 @@ export function HomeView() {
             Allegro
           </TabsTrigger>
         </TabsList>
-      </Tabs>
 
-      {/* {item.content} */}
-      <ItemGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {visibleHomeToolItems.length ? (
-          visibleHomeToolItems.map((tool) => (
-            <div key={tool.id} className="h-full w-full">
-              <Item key={tool.id} variant="outline" asChild role="listitem">
-                <Link
-                  to={buildToolRoutePath(tool.id)}
-                  className={isInteractionLocked ? "cursor-not-allowed opacity-60" : undefined}
-                  onClick={handleToolLinkClick}
-                  aria-disabled={isInteractionLocked}
-                  tabIndex={isInteractionLocked ? -1 : undefined}
-                >
-                  <ItemMedia variant="image">
-                    <img
-                      src={boomGif}
-                      alt="BoomSkill preview"
-                      className="brightness-60 grayscale"
-                    />
-                  </ItemMedia>
-                  <ItemContent >
-                    <ItemTitle className="line-clamp-1">
-                      {tool.title}
-                    </ItemTitle>
-                    <ItemDescription className="line-clamp-1">
-                      {tool.description}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <IconPlaceholder className="size-4" lucide="SearchIcon" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
-                  </ItemActions>
-                </Link>
-              </Item>
-            </div>
-          ))
-        ) : (
-          <div className="col-span-full py-8 text-center text-muted-foreground">
-            <p className="text-lg font-semibold">No tools found</p>
-            <p className="text-sm">Try adjusting your search or filters.</p>
-          </div>
-        )}
-      </ItemGroup>
+        {(["capture", "allegro"] as SkillToolCategory[]).map((cat) => {
+          const tools = cat === "capture" ? captureTools : allegroTools;
+          return (
+            <TabsContent key={cat} value={cat}>
+              <ItemGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {tools.length ? (
+                  tools.map((tool) => (
+                    <div key={tool.id} className="h-full w-full">
+                      <Item variant="outline" asChild role="listitem">
+                        <Link
+                          to={buildToolRoutePath(tool.id)}
+                          className={isInteractionLocked ? "cursor-not-allowed opacity-60" : undefined}
+                          onClick={handleToolLinkClick}
+                          aria-disabled={isInteractionLocked}
+                          tabIndex={isInteractionLocked ? -1 : undefined}
+                        >
+                          <ItemMedia variant="image">
+                            <img
+                              src={boomGif}
+                              alt="BoomSkill preview"
+                              className="brightness-60 grayscale"
+                            />
+                          </ItemMedia>
+                          <ItemContent>
+                            <ItemTitle className="line-clamp-1">
+                              {tool.title}
+                            </ItemTitle>
+                            <ItemDescription className="line-clamp-1">
+                              {tool.description}
+                            </ItemDescription>
+                          </ItemContent>
+                          <ItemActions>
+                            <IconPlaceholder className="size-4" lucide="SearchIcon" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
+                          </ItemActions>
+                        </Link>
+                      </Item>
+                    </div>
+                  ))
+                ) : (
+                  <div className="col-span-full py-8 text-center text-muted-foreground">
+                    <p className="text-lg font-semibold">No tools found</p>
+                    <p className="text-sm">Try adjusting your search or filters.</p>
+                  </div>
+                )}
+              </ItemGroup>
+            </TabsContent>
+          );
+        })}
+      </Tabs>
     </div>
   );
 }
