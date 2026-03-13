@@ -1564,7 +1564,7 @@ ipcMain.handle(
       target: "expression",
       expression: commandExpr,
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "silk",
       bridgeTimeoutMs: placeMode === "pick" ? 300000 : 45000
     });
 
@@ -1610,7 +1610,7 @@ ipcMain.handle(
       command: "boomskill_AutoVia_Run",
       params: [netName, viaType, spacingMils, gridMils, layers],
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "auto_via",
       bridgeTimeoutMs: 120000
     });
 
@@ -1667,7 +1667,7 @@ ipcMain.handle(
         createKeepout
       ],
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "add_dyn_shape",
       bridgeTimeoutMs: 90000
     });
 
@@ -1761,7 +1761,7 @@ ipcMain.handle(
         outputDirSkill
       ],
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "create_pad",
       bridgeTimeoutMs: 90000
     });
 
@@ -1812,7 +1812,7 @@ ipcMain.handle(
       target: "expression",
       expression: commandExpr,
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "export_symbol",
       bridgeTimeoutMs: 120000
     });
 
@@ -1855,7 +1855,7 @@ ipcMain.handle(
       target: "expression",
       expression: commandExpr,
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "export_symbol",
       bridgeTimeoutMs: 120000
     });
 
@@ -1873,7 +1873,7 @@ ipcMain.handle(
       target: "expression",
       expression: commandExpr,
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "package_manager",
       bridgeTimeoutMs: 30000
     });
 
@@ -1907,7 +1907,7 @@ ipcMain.handle(
       target: "expression",
       expression: commandExpr,
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "package_manager",
       bridgeTimeoutMs: 120000
     });
 
@@ -1930,7 +1930,7 @@ ipcMain.handle(
       target: "expression",
       expression: commandExpr,
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "package_manager",
       bridgeTimeoutMs: 60000
     });
 
@@ -1953,7 +1953,7 @@ ipcMain.handle(
       target: "expression",
       expression: commandExpr,
       executionMode: "bridge",
-      loadMain: true,
+      toolFile: "package_manager",
       bridgeTimeoutMs: 120000
     });
 

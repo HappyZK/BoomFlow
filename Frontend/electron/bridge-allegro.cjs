@@ -365,6 +365,7 @@ async function executeSkillRequest(payload = {}) {
   const executionMode = normalizeExecutionMode(payload.executionMode);
   const target = String(payload.target || "command").trim().toLowerCase();
   const shouldLoadMain = Boolean(payload.loadMain);
+  const toolFile = String(payload.toolFile || "").trim();
   const timeoutMs = Math.max(
     1000,
     toFiniteNumber(
@@ -373,6 +374,9 @@ async function executeSkillRequest(payload = {}) {
     )
   );
   const ilPath = toSkillPath(_getBoomSkillMainPath());
+  const toolFilePath = toolFile
+    ? toSkillPath(path.join(path.dirname(_getBoomSkillMainPath()), "tools", `${toolFile}.il`))
+    : "";
 
   let cleanupInlineScript = null;
   let bridgeExpr = "";
@@ -416,6 +420,11 @@ async function executeSkillRequest(payload = {}) {
         throw appError("EMPTY_EXPRESSION", "SKILL expression is empty.");
       }
       bridgeExpr = expression;
+      // 从表达式中提取函数名作为 loadGuard（如 "boomskill_Foo(...)" → "boomskill_Foo"）
+      const exprFuncMatch = expression.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\(/);
+      if (exprFuncMatch) {
+        loadGuardFunction = exprFuncMatch[1];
+      }
     } else if (target === "script") {
       let scriptPath = String(payload.scriptPath || "").trim();
       const inlineScript = String(payload.script || "");
@@ -467,11 +476,14 @@ async function executeSkillRequest(payload = {}) {
       );
     }
 
-    if (shouldLoadMain) {
+    if (toolFilePath || shouldLoadMain) {
+      const loadPath = toolFilePath
+        ? toSkillPathLiteral(toolFilePath)
+        : toSkillPathLiteral(ilPath);
       bridgeExpr =
         `progn(` +
         `unless(getd('${loadGuardFunction}) ` +
-        `load(${toSkillPathLiteral(ilPath)})) ` +
+        `load(${loadPath})) ` +
         `${bridgeExpr})`;
     }
 
