@@ -136,7 +136,7 @@ function resolvePackagedResourceFilePath(relativePath) {
   if (normalized.startsWith("dist/")) {
     return path.join(__dirname, "..", ...normalized.split("/"));
   }
-  if (normalized.startsWith("Code/")) {
+  if (normalized.startsWith("Cadence/")) {
     return path.join(getPackagedBoomSkillRoot(), ...normalized.split("/"));
   }
   return "";
@@ -1068,7 +1068,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
     message: allegroRunning
       ? bridgeReady
         ? `Bridge is online: ${getBridgeDir()}`
-        : `Bridge is offline. In the open Allegro session, load Code/allegro/boomskill_bridge.il first.`
+        : `Bridge is offline. In the open Allegro session, load Cadence/allegro/boomskill_bridge.il first.`
       : "Bridge check skipped (Allegro not running)."
   });
 

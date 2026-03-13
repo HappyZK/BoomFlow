@@ -54,7 +54,7 @@ OrCAD Capture 不支持无头/批处理模式，所有 TCL 必须在 Capture GUI
 
 ### 文件清单
 
-#### 1.1 `Code/capture/capture_bridge.tcl`（核心 TCL Bridge 脚本）
+#### 1.1 `Cadence/capture/capture_bridge.tcl`（核心 TCL Bridge 脚本）
 
 功能：
 - 在 Capture Command Window 中 `source` 加载
@@ -138,7 +138,7 @@ namespace eval ::BoomSkill {
 
 > **注意**：OrCAD Capture 的 TCL 解释器可能不包含 json 包。需要实现简易 JSON 序列化/反序列化函数（TCL dict ↔ JSON string）。
 
-#### 1.2 `Code/capture/capture_bom.tcl`（BOM 功能模块）
+#### 1.2 `Cadence/capture/capture_bom.tcl`（BOM 功能模块）
 
 使用 Dbo Database API 遍历设计，收集元器件属性：
 ```tcl
@@ -163,7 +163,7 @@ proc ::BoomSkill::exportBom {params} {
 }
 ```
 
-#### 1.3 `Code/capture/capture_properties.tcl`（属性修改模块）
+#### 1.3 `Cadence/capture/capture_properties.tcl`（属性修改模块）
 
 ```tcl
 proc ::BoomSkill::batchSetProperties {params} {
@@ -177,7 +177,7 @@ proc ::BoomSkill::getPartProperties {params} {
 }
 ```
 
-#### 1.4 `Code/capture/capture_drc.tcl`（DRC 模块）
+#### 1.4 `Cadence/capture/capture_drc.tcl`（DRC 模块）
 
 ```tcl
 proc ::BoomSkill::runDrc {params} {
@@ -187,7 +187,7 @@ proc ::BoomSkill::runDrc {params} {
 }
 ```
 
-#### 1.5 `Code/capture/capture_library.tcl`（库管理模块）
+#### 1.5 `Cadence/capture/capture_library.tcl`（库管理模块）
 
 ```tcl
 proc ::BoomSkill::getLibParts {params} {
@@ -204,7 +204,7 @@ proc ::BoomSkill::getLibraryInfo {params} {
 }
 ```
 
-#### 1.6 `Code/capture/capture_json.tcl`（JSON 工具函数）
+#### 1.6 `Cadence/capture/capture_json.tcl`（JSON 工具函数）
 
 OrCAD Capture 的 TCL 可能没有 json 包，需要自行实现：
 ```tcl
@@ -778,12 +778,12 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 ### 新建文件（10 个）
 | 文件 | 用途 |
 |------|------|
-| `Code/capture/capture_bridge.tcl` | TCL Bridge 核心 + socket server |
-| `Code/capture/capture_json.tcl` | JSON 序列化/反序列化 |
-| `Code/capture/capture_bom.tcl` | BOM 功能 TCL 实现 |
-| `Code/capture/capture_properties.tcl` | 属性修改 TCL 实现 |
-| `Code/capture/capture_drc.tcl` | DRC 检查 TCL 实现 |
-| `Code/capture/capture_library.tcl` | 库管理 TCL 实现 |
+| `Cadence/capture/capture_bridge.tcl` | TCL Bridge 核心 + socket server |
+| `Cadence/capture/capture_json.tcl` | JSON 序列化/反序列化 |
+| `Cadence/capture/capture_bom.tcl` | BOM 功能 TCL 实现 |
+| `Cadence/capture/capture_properties.tcl` | 属性修改 TCL 实现 |
+| `Cadence/capture/capture_drc.tcl` | DRC 检查 TCL 实现 |
+| `Cadence/capture/capture_library.tcl` | 库管理 TCL 实现 |
 | `Frontend/src/features/boomskill/views/capture-bom-view.tsx` | BOM 工具 UI |
 | `Frontend/src/features/boomskill/views/capture-properties-view.tsx` | 属性修改 UI |
 | `Frontend/src/features/boomskill/views/capture-drc-view.tsx` | DRC 工具 UI |
@@ -831,7 +831,7 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 - `DboTclHelper_sMakeCString` / `DboTclHelper_sGetConstCharPtr` 是所有 Dbo API 的必要转换函数
 - TCL socket server 在 Capture 的 event loop 中运行，不会阻塞 UI，但每次只能处理一个请求（串行）
 - 所有文件路径在 TCL 中使用正斜杠 `/`，与 Allegro SKILL 保持一致
-- Capture TCL 脚本放在 `Code/capture/` 子目录，与 Allegro SKILL 代码分离
+- Capture TCL 脚本放在 `Cadence/capture/` 子目录，与 Allegro SKILL 代码分离
 
 ---
 

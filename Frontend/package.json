@@ -41,8 +41,8 @@
     ],
     "extraResources": [
       {
-        "from": "../Code",
-        "to": "boomskill/Code"
+        "from": "../Cadence",
+        "to": "boomskill/Cadence"
       }
     ],
     "win": {

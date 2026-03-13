@@ -1,6 +1,6 @@
 # BoomSkill Capture Bridge (MVP)
 # Usage in OrCAD Capture Command Window:
-#   source ".../Code/capture/capture_bridge.tcl"
+#   source ".../Cadence/capture/capture_bridge.tcl"
 # This starts a TCP server (default 8331).
 
 namespace eval ::BoomSkillCapture {

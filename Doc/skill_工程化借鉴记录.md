@@ -14,16 +14,16 @@
 ## 2. 与 BoomSkill 当前工程的对照
 
 - 当前安装入口直接加载单文件：`install.scr`。
-- 当前安装逻辑会向 `allegro.ilinit` 追加 `load(...)`：`Code/allegro/boomskill_bridge.il:556`、`Code/allegro/boomskill_bridge.il:562`。
+- 当前安装逻辑会向 `allegro.ilinit` 追加 `load(...)`：`Cadence/allegro/boomskill_bridge.il:556`、`Cadence/allegro/boomskill_bridge.il:562`。
 - Electron 侧执行脚本时也会拼接 `load(...)`：`Frontend/electron/main.cjs:1748`、`Frontend/electron/main.cjs:1788`。
-- SKILL 主文件体量较大（单文件维护成本高）：`Code/allegro/boomskill_bridge.il`（3334 行）。
-- 包管理功能已有 UI/IPC 入口，但 SKILL 侧仍是占位实现：`Code/allegro/boomskill_bridge.il:3314`、`Code/allegro/boomskill_bridge.il:3322`。
+- SKILL 主文件体量较大（单文件维护成本高）：`Cadence/allegro/boomskill_bridge.il`（3334 行）。
+- 包管理功能已有 UI/IPC 入口，但 SKILL 侧仍是占位实现：`Cadence/allegro/boomskill_bridge.il:3314`、`Cadence/allegro/boomskill_bridge.il:3322`。
 
 ## 3. 可借鉴方向（后续优化）
 
 - 拆分为 `bootstrap` + `modules` 架构。
 - 引入 `boomskill_import()`，统一模块加载与防重。
-- 约定模块目录（示例）：`Code/modules/utils`、`Code/modules/tools`、`Code/modules/ui`。
+- 约定模块目录（示例）：`Cadence/modules/utils`、`Cadence/modules/tools`、`Cadence/modules/ui`。
 - 明确加载策略：核心模块默认 `load`，配置/UI 初始化模块按需 `loadi`。
 - 为包管理补充元数据协议（包 ID、版本、依赖、入口文件）。
 

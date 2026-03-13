@@ -462,7 +462,7 @@ prog((cmdLine ret cid scriptPath)
 		boomskill_log_critical(">>BoomSkill TCP bridge unavailable (ipcBeginProcess/ipcIsAliveProcess missing). Verify cdsServIpc is installed and in PATH.\n")
 		return(nil)
 	)
-	scriptPath = strcat(boomskill_global->InstallPath "/Code/allegro/tcp_bridge_server.js")
+	scriptPath = strcat(boomskill_global->InstallPath "/Cadence/allegro/tcp_bridge_server.js")
 	unless(isFile(scriptPath)
 		boomskill_log_critical(">>BoomSkill TCP bridge server script not found: %s\n" scriptPath)
 		return(nil)
@@ -531,10 +531,10 @@ prog((file port InstallPath tt)
 			while(gets(n0 port)
 				when(rexMatchp("load.*boomskill_bridge.il\")+" n0)
 					InstallPath = axlOSSlash(cadr(parseString(n0 " ()\t\n\"")))
-					if(rexMatchp("/Code/allegro/boomskill_bridge.il$" InstallPath) then
+					if(rexMatchp("/Cadence/allegro/boomskill_bridge.il$" InstallPath) then
 						InstallPath = buildString(reverse(cdddr(reverse(parseString(InstallPath "/\\")))) "/")
 					else
-						if(rexMatchp("/Code/boomskill_bridge.il$" InstallPath) then
+						if(rexMatchp("/Cadence/boomskill_bridge.il$" InstallPath) then
 							InstallPath = buildString(reverse(cddr(reverse(parseString(InstallPath "/\\")))) "/")
 						else
 							InstallPath = car(axlDMFileParts(InstallPath))
@@ -562,7 +562,7 @@ let((tt file port)
 		when(tt
 			file = strcat(axlOSSlash(car(tt)) "/allegro.ilinit")
 			port = outfile(file "a")
-			fprintf(port "\nload(%L)" strcat(getWorkingDir() "/Code/allegro/boomskill_bridge.il"))
+			fprintf(port "\nload(%L)" strcat(getWorkingDir() "/Cadence/allegro/boomskill_bridge.il"))
 			close(port)
 		)
 	)
@@ -584,7 +584,7 @@ prog((form)
 ;------????form
 procedure( boomskill_calculator_createform()
 let((file port form)
-	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_calculator.form")
+	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_calculator.form")
 	form = nil
 	when(boomskill_form_file_exists(file "calculator")
 		when(boundp('calculator_form)
@@ -684,7 +684,7 @@ let((form)
 
 procedure( boomskill_Export_Symbol_createform()
 let((file form)
-	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_Export_Symbol.form")
+	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_Export_Symbol.form")
 	form = nil
 	when(boomskill_form_file_exists(file "export_symbol")
 		when(boundp('exportsymbol_form)
@@ -777,7 +777,7 @@ let((form)
 
 procedure( boomskill_create_pad_createform()
 let((file form)
-	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_create_pad.form")
+	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_create_pad.form")
 	form = nil
 	when(boomskill_form_file_exists(file "create_pad")
 		when(boundp('createpad_form)
@@ -1396,7 +1396,7 @@ let((form)
 procedure( boomskill_AutoVia_createform()
 let((file form)
 	
-	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_AutoVia.form")
+	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_AutoVia.form")
 	form = nil
 	when(boomskill_form_file_exists(file "auto_via")
 		when(boundp('AutoVia_form)
@@ -1835,7 +1835,7 @@ let((form)
 procedure( boomskill_AddDynShape_createform()
 let((file form)
 	
-	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_AddDynShape.form")
+	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_AddDynShape.form")
 	form = nil
 	when(boomskill_form_file_exists(file "add_dyn_shape")
 		when(boundp('AddDynShape_form)
@@ -1991,7 +1991,7 @@ let((form)
 
 procedure( boomskill_Logo_Createform()
 let((file form)
-	file = strcat(boomskill_global->InstallPath "/Code/form/boomskill_Logo.form")
+	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_Logo.form")
 	form = nil
 	when(boomskill_form_file_exists(file "logo")
 		when('boomskill_Logoform && boundp('boomskill_Logoform)

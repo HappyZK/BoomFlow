@@ -383,7 +383,7 @@ async function executeSkillRequest(payload = {}) {
       throw appError(
         "SPAWN_DISABLED",
         "Launching a new Allegro process from BoomSkill is disabled.",
-        "Please open Allegro manually and load Code/allegro/boomskill_bridge.il in that session."
+        "Please open Allegro manually and load Cadence/allegro/boomskill_bridge.il in that session."
       );
     }
 

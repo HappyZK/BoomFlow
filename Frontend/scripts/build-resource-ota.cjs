@@ -106,7 +106,7 @@ function main() {
     trim(args.out || process.env.BOOMSKILL_RESOURCE_OTA_DIST_DIR) || "dist-resource-ota"
   );
   const distDir = path.resolve(cwd, trim(args.dist || process.env.BOOMSKILL_RESOURCE_DIST_DIR) || "dist");
-  const codeDir = path.resolve(cwd, trim(args.code || process.env.BOOMSKILL_RESOURCE_CODE_DIR) || "..\\Code");
+  const codeDir = path.resolve(cwd, trim(args.code || process.env.BOOMSKILL_RESOURCE_CODE_DIR) || "..\\Cadence");
 
   if (!fs.existsSync(distDir)) {
     throw new Error(`Renderer dist directory does not exist: ${distDir}`);
@@ -120,7 +120,7 @@ function main() {
 
   const files = [];
   collectFiles(distDir, "dist", files);
-  collectFiles(codeDir, "Code", files);
+  collectFiles(codeDir, "Cadence", files);
   if (!files.length) {
     throw new Error("No resource files found.");
   }

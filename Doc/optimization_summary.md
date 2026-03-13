@@ -4,7 +4,7 @@
 
 ### 1. 代码优化
 
-#### TCP Server (`Code/allegro/tcp_bridge_server.js`)
+#### TCP Server (`Cadence/allegro/tcp_bridge_server.js`)
 - ✅ 添加固定端口支持（默认 12345，可通过环境变量配置）
 - ✅ 改进超时处理（添加 try-catch 防止 socket 已关闭时写入失败）
 - ✅ 添加 socket 可写性检查（发送响应前检查 `socket.writable`）
@@ -23,7 +23,7 @@
   - `tcp_bridge_verification.md` - 已合并到新文档
 
 #### 测试工具
-- ✅ 重新创建 `Code/test_tcp_bridge.js`（添加详细注释）
+- ✅ 重新创建 `Cadence/test_tcp_bridge.js`（添加详细注释）
 - ✅ 改进测试脚本的错误提示
 
 ### 2. 架构优势
@@ -85,10 +85,10 @@ Doc/
 #### 快速测试
 ```bash
 # 1. 在 Allegro 中加载
-load("E:/Code/BoomSkill/Code/allegro/boomskill_bridge.il")
+load("E:/Cadence/BoomSkill/Cadence/allegro/boomskill_bridge.il")
 
 # 2. 运行测试脚本
-node Code/test_tcp_bridge.js
+node Cadence/test_tcp_bridge.js
 
 # 3. 在 Electron 中执行功能
 # 点击 Place Silk 等功能
@@ -119,12 +119,12 @@ node Code/test_tcp_bridge.js
 ## 文件清单
 
 ### 核心代码
-- `Code/allegro/tcp_bridge_server.js` - TCP Server（已优化）
-- `Code/allegro/boomskill_bridge.il` - SKILL Bridge
+- `Cadence/allegro/tcp_bridge_server.js` - TCP Server（已优化）
+- `Cadence/allegro/boomskill_bridge.il` - SKILL Bridge
 - `Frontend/electron/main.cjs` - Electron Client
 
 ### 测试工具
-- `Code/test_tcp_bridge.js` - 测试脚本（已重建）
+- `Cadence/test_tcp_bridge.js` - 测试脚本（已重建）
 
 ### 文档
 - `Doc/tcp_bridge.md` - 使用指南（新建）

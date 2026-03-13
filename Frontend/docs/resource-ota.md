@@ -3,13 +3,13 @@
 This project keeps Electron for the desktop shell, and uses resource hot update as the only OTA channel for:
 
 - `dist/` renderer assets
-- `Code/` bridge / SKILL resources
+- `Cadence/` bridge / SKILL resources
 
 The goal is to avoid shipping the full Electron runtime for every update.
 
 ## How it works
 
-1. Build a resource snapshot from `dist/` and `../Code/`
+1. Build a resource snapshot from `dist/` and `../Cadence/`
 2. Generate `resource-manifest.json`
 3. Flatten files into OTA-safe artifact names
 4. Publish them through the `/ota/{channel}/{platform}/{arch}` backend
