@@ -47,16 +47,11 @@ export function ExportSymbolView() {
     }
   }, [getSymbolList]);
 
-  // Fetch once on mount, cleanup on unmount
   useEffect(() => {
     mountedRef.current = true;
-    if (bridgeAvailable) {
-      loadSymbols();
-    }
     return () => {
       mountedRef.current = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleToggleSymbol = useCallback((symbol: string, checked: boolean) => {
@@ -151,9 +146,10 @@ export function ExportSymbolView() {
               variant="outline"
               size="sm"
               onClick={loadSymbols}
-              disabled={isInteractionLocked}
+              disabled={isInteractionLocked || loading}
             >
-              Refresh
+              <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" />
+              {symbols.length ? "Refresh" : "Load Symbols"}
             </Button>
           </div>
 
@@ -161,13 +157,13 @@ export function ExportSymbolView() {
             <ScrollArea className="h-[400px]">
               {loading ? (
                 <div className="flex h-full items-center justify-center p-8 text-muted-foreground">
-                  <p>Loading symbols...</p>
+                  <p>Loading symbols... (Allegro may be temporarily unresponsive)</p>
                 </div>
               ) : symbols.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-muted-foreground">
                   <IconPlaceholder lucide="Package" hugeicons="PackageIcon" remixicon="RiArchiveLine" />
-                  <p>No symbols found</p>
-                  <p className="text-sm">Open a design with symbols to export</p>
+                  <p>Click &quot;Load Symbols&quot; to fetch the symbol list</p>
+                  <p className="text-sm">This will query the current design in Allegro</p>
                 </div>
               ) : (
                 <div className="space-y-1 p-4">

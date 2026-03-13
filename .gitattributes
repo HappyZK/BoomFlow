@@ -1,0 +1,6 @@
+# Cadence SKILL / form / JS files must use LF line endings.
+# Allegro's SKILL interpreter cannot parse CRLF.
+Cadence/**/*.il    text eol=lf
+Cadence/**/*.form  text eol=lf
+Cadence/**/*.js    text eol=lf
+Cadence/**/*.tcl   text eol=lf

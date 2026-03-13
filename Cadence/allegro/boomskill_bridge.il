@@ -292,22 +292,13 @@ procedure( boomskill_bridge_schedule_drain()
 	)
 )
 procedure( boomskill_bridge_is_command_allowed(cmdExpr)
-let((trimmed)
-	trimmed = pcreReplace(pcreCompile("^\\s+") cmdExpr "" 0)
-	; 允许 boomskill_ 前缀的函数调用
-	when(rexMatchp("^boomskill_" trimmed)
-		return(t)
+	; 允许 boomskill_ 前缀、progn() 包裹、load() 加载
+	cond(
+		(rexMatchp("^boomskill_" cmdExpr) t)
+		(rexMatchp("^progn(" cmdExpr) t)
+		(rexMatchp("^load(" cmdExpr) t)
+		(t nil)
 	)
-	; 允许 progn(...) 包裹的自动加载表达式（由 Electron executeSkillRequest 生成）
-	when(rexMatchp("^progn(" trimmed)
-		return(t)
-	)
-	; 允许 load() 加载脚本文件
-	when(rexMatchp("^load(" trimmed)
-		return(t)
-	)
-	nil
-)
 )
 procedure( boomskill_bridge_process_once()
 prog((reqId cmdExpr ret status cid response)
@@ -322,15 +313,25 @@ prog((reqId cmdExpr ret status cid response)
 	)
 	status = "OK"
 	boomskill_ensure_runtime_loaded()
-	; 验证命令是否在允许的白名单内
-	unless(boomskill_bridge_is_command_allowed(cmdExpr)
-		status = "ERROR:COMMAND_NOT_ALLOWED"
-		boomskill_log_critical(">>BoomSkill TCP bridge: command rejected (not in allowed list): %s\n" cmdExpr)
-		response = sprintf(nil "RESPONSE:%s:%s\n" reqId status)
-		ret = errset(ipcWriteProcess(cid response) t)
-		boomskill_global->BridgeCurrentRequestId = nil
-		boomskill_global->BridgeCurrentCommand = nil
-		return(t)
+	; 验证命令是否在允许的白名单内（errset 保护，防止异常锁死桥接）
+	ret = errset(boomskill_bridge_is_command_allowed(cmdExpr) t)
+	unless(ret && car(ret)
+		when(ret
+			; 白名单检查正常执行但返回 nil：命令被拒绝
+			status = "ERROR:COMMAND_NOT_ALLOWED"
+			boomskill_log_critical(">>BoomSkill TCP bridge: command rejected (not in allowed list): %s\n" cmdExpr)
+		)
+		unless(ret
+			; 白名单检查本身出错：记录错误但放行命令以避免桥接锁死
+			boomskill_log_critical(">>BoomSkill TCP bridge: whitelist check error, allowing command: %s\n" cmdExpr)
+		)
+		when(ret
+			response = sprintf(nil "RESPONSE:%s:%s\n" reqId status)
+			errset(ipcWriteProcess(cid response) t)
+			boomskill_global->BridgeCurrentRequestId = nil
+			boomskill_global->BridgeCurrentCommand = nil
+			return(t)
+		)
 	)
 	ret = errset(evalstring(cmdExpr) t)
 	unless(ret
@@ -355,7 +356,7 @@ prog((reqId cmdExpr ret status cid response)
 )
 )
 procedure( boomskill_bridge_process_pending()
-prog((processed)
+prog((processed ret)
 	unless(boundp('boomskill_global)
 		return(nil)
 	)
@@ -366,14 +367,29 @@ prog((processed)
 	boomskill_global->BridgeProcessing = t
 	processed = nil
 	boomskill_global->BridgePending = nil
-	while(boomskill_bridge_process_once()
-		processed = t
+	; errset 保护：确保 BridgeProcessing 在异常时也能复位
+	ret = errset(
+		while(boomskill_bridge_process_once()
+			processed = t
+		)
+	t)
+	unless(ret
+		boomskill_log_critical(">>BoomSkill TCP bridge: error in process_once loop, resetting state.\n")
+		boomskill_global->BridgeCurrentRequestId = nil
+		boomskill_global->BridgeCurrentCommand = nil
 	)
 	boomskill_global->BridgeProcessing = nil
 	when(boomskill_global->BridgePending
 		boomskill_global->BridgePending = nil
-		while(boomskill_bridge_process_once()
-			processed = t
+		ret = errset(
+			while(boomskill_bridge_process_once()
+				processed = t
+			)
+		t)
+		unless(ret
+			boomskill_log_critical(">>BoomSkill TCP bridge: error in pending process loop, resetting state.\n")
+			boomskill_global->BridgeCurrentRequestId = nil
+			boomskill_global->BridgeCurrentCommand = nil
 		)
 	)
 	processed
@@ -1956,6 +1972,7 @@ let((cmd port file)
 	fprintf(port "version 16.6\n")
 	case(mode
 		('fix_therm_width
+			when(fixp(setting) setting = float(setting))
 			fprintf(port "shape global param\n")
 			fprintf(port "setwindow form.dyn_xshape\n")
 			fprintf(port "FORM dyn_xshape therm_oversize_value_box YES\n")
@@ -3197,8 +3214,11 @@ let((form matchedLayer ret)
 	when(stringp(thermalReliefWidth)
 		thermalReliefWidth = atof(thermalReliefWidth)
 	)
+	when(fixp(thermalReliefWidth)
+		thermalReliefWidth = float(thermalReliefWidth)
+	)
 	unless(numberp(thermalReliefWidth) && thermalReliefWidth > 0
-		thermalReliefWidth = form->var->fix_therm_width
+		thermalReliefWidth = float(form->var->fix_therm_width)
 	)
 	form->var->unitsel = "mil"
 	form->var->fix_therm_width = thermalReliefWidth
