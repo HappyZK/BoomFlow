@@ -1533,6 +1533,238 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
     return [::BoomSkillCapture::jsonObject $resultPairs]
 }
 
+proc ::BoomSkillCapture::trySetPropertyValue {partObj propName newValue} {
+    set status [::BoomSkillCapture::newDboState]
+    set nameCString [::BoomSkillCapture::makeCString $propName]
+    set valueCString [::BoomSkillCapture::makeCString $newValue]
+
+    # Try SetEffectivePropStringValue with different argument orders
+    foreach method {SetEffectivePropStringValue SetPropStringValue} {
+        foreach args [list \
+            [list $nameCString $valueCString] \
+            [list $nameCString $valueCString $status] \
+            [list $nameCString $status $valueCString] \
+        ] {
+            lassign [::BoomSkillCapture::invokeMethod $partObj $method $args] rc retVal
+            if {$rc == 0} {
+                return 1
+            }
+        }
+    }
+
+    # Fallback: Try GetProperty then SetStringValue on the property object
+    foreach getMethod {GetProperty FindProperty} {
+        foreach getArgs [list [list $nameCString $status] [list $nameCString]] {
+            lassign [::BoomSkillCapture::invokeMethod $partObj $getMethod $getArgs] rc propObj
+            if {$rc == 0 && ![::BoomSkillCapture::isNullLike $propObj]} {
+                foreach setMethod {SetStringValue SetValue} {
+                    lassign [::BoomSkillCapture::invokeMethod $propObj $setMethod [list $valueCString]] rc2 retVal2
+                    if {$rc2 == 0} {
+                        return 1
+                    }
+                    lassign [::BoomSkillCapture::invokeMethod $propObj $setMethod [list $valueCString $status]] rc2 retVal2
+                    if {$rc2 == 0} {
+                        return 1
+                    }
+                }
+            }
+        }
+    }
+
+    return 0
+}
+
+proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
+    # Parse items array from JSON - extract refdes/newRefdes pairs
+    set changeMap [dict create]
+
+    # Extract all refdes/newRefdes pairs using brace-safe regex patterns
+    set remaining $paramsJson
+    while {[regexp {"refdes"[ \t]*:[ \t]*"([^"]+)"} $remaining matchStr oldRef]} {
+        set matchPos [string first $matchStr $remaining]
+        set afterMatch [string range $remaining [expr {$matchPos + [string length $matchStr]}] end]
+        # Look for newRefdes within next 200 chars (same JSON object)
+        set chunk [string range $afterMatch 0 199]
+        if {[regexp {"newRefdes"[ \t]*:[ \t]*"([^"]+)"} $chunk _ newRef]} {
+            dict set changeMap $oldRef $newRef
+        }
+        set remaining [string range $remaining [expr {$matchPos + 1}] end]
+    }
+
+    # Also try alternate key order: newRefdes before refdes
+    set remaining $paramsJson
+    while {[regexp {"newRefdes"[ \t]*:[ \t]*"([^"]+)"} $remaining matchStr newRef]} {
+        set matchPos [string first $matchStr $remaining]
+        set afterMatch [string range $remaining [expr {$matchPos + [string length $matchStr]}] end]
+        set chunk [string range $afterMatch 0 199]
+        if {[regexp {"refdes"[ \t]*:[ \t]*"([^"]+)"} $chunk _ oldRef]} {
+            if {![dict exists $changeMap $oldRef]} {
+                dict set changeMap $oldRef $newRef
+            }
+        }
+        set remaining [string range $remaining [expr {$matchPos + 1}] end]
+    }
+
+    set totalItems [dict size $changeMap]
+    if {$totalItems == 0} {
+        return [::BoomSkillCapture::jsonObject [list \
+            "successCount" 0 \
+            "failedCount" 0 \
+            "failures" "\[\]" \
+            "message" [::BoomSkillCapture::jsonString "No items to reannotate."] \
+        ]]
+    }
+
+    ::BoomSkillCapture::log "reannotate: $totalItems items to process"
+
+    set successCount 0
+    set failedCount 0
+    set failureJsonList {}
+
+    set rc [catch {
+        if {![info exists ::DboSession_s_pDboSession]} {
+            error "DboSession_s_pDboSession is unavailable."
+        }
+
+        set sessionObj $::DboSession_s_pDboSession
+        if {[::BoomSkillCapture::isNullLike $sessionObj]} {
+            error "Dbo session object is empty."
+        }
+
+        if {[llength [info commands DboSession]] > 0} {
+            catch {DboSession -this $sessionObj}
+        }
+        set status [::BoomSkillCapture::newDboState]
+        set designObj [::BoomSkillCapture::getActiveDesignObject $sessionObj $status]
+        if {[::BoomSkillCapture::isNullLike $designObj]} {
+            error "Unable to resolve active design object."
+        }
+
+        # Collect all parts from all pages (reuse same traversal as getBomData)
+        set allPartObjs {}
+
+        set schematicObjs [::BoomSkillCapture::collectIteratorItems \
+            $designObj \
+            $status \
+            {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
+            {NextSchematic NextView NextRootOccurrence NextOccurrence Next} \
+            "reannotate-schematics" \
+        ]
+
+        # Design-level pages
+        set designPageObjs [::BoomSkillCapture::collectIteratorItems \
+            $designObj \
+            $status \
+            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
+            {NextPage NextSheet NextView Next} \
+            "reannotate-design-pages" \
+        ]
+        foreach pageObj $designPageObjs {
+            set pagePartObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status "reannotate-design-page-parts"]
+            foreach p $pagePartObjs {
+                ::BoomSkillCapture::appendUniqueObject allPartObjs $p
+            }
+        }
+
+        # Schematic pages
+        if {[llength $schematicObjs] == 0} {
+            foreach method {GetRootSchematic GetSchematic} {
+                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
+                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                    lappend schematicObjs $candidate
+                    break
+                }
+            }
+        }
+
+        foreach schematicObj $schematicObjs {
+            set schematicPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $schematicObj $status "reannotate-schematic-parts"]
+            foreach p $schematicPartObjs {
+                ::BoomSkillCapture::appendUniqueObject allPartObjs $p
+            }
+
+            set pageObjs [::BoomSkillCapture::collectIteratorItems \
+                $schematicObj \
+                $status \
+                {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
+                {NextPage NextSheet NextView NextSchematicPage Next} \
+                "reannotate-schematic-pages" \
+            ]
+
+            foreach pageObj $pageObjs {
+                set partObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status "reannotate-schematic-page-parts"]
+                foreach p $partObjs {
+                    ::BoomSkillCapture::appendUniqueObject allPartObjs $p
+                }
+            }
+        }
+
+        # Design-level fallback
+        if {[llength $allPartObjs] == 0} {
+            set designPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $designObj $status "reannotate-design-parts"]
+            set expandedPartObjs [::BoomSkillCapture::expandDefinitionPartsToInstances $designPartObjs $status "reannotate-expand"]
+            foreach p $expandedPartObjs {
+                ::BoomSkillCapture::appendUniqueObject allPartObjs $p
+            }
+        }
+
+        ::BoomSkillCapture::log "reannotate: found [llength $allPartObjs] part objects, matching against $totalItems change items"
+
+        # Apply changes
+        foreach partObj $allPartObjs {
+            set currentRefdes [::BoomSkillCapture::resolvePartRefdes $partObj]
+            if {$currentRefdes eq ""} {
+                continue
+            }
+
+            if {![dict exists $changeMap $currentRefdes]} {
+                continue
+            }
+
+            set newRefdes [dict get $changeMap $currentRefdes]
+
+            # Try to set using "Part Reference" first, then "Reference Designator"
+            set setOk 0
+            foreach propName {"Part Reference" "Reference Designator" "Ref Des" "REFDES" "RefDes"} {
+                set setOk [::BoomSkillCapture::trySetPropertyValue $partObj $propName $newRefdes]
+                if {$setOk} {
+                    break
+                }
+            }
+
+            if {$setOk} {
+                incr successCount
+                ::BoomSkillCapture::debugLog "reannotate: $currentRefdes -> $newRefdes OK"
+            } else {
+                incr failedCount
+                lappend failureJsonList [::BoomSkillCapture::jsonObject [list \
+                    "refdes" [::BoomSkillCapture::jsonString $currentRefdes] \
+                    "error" [::BoomSkillCapture::jsonString "Failed to set property on part object."] \
+                ]]
+                ::BoomSkillCapture::log "reannotate: FAILED $currentRefdes -> $newRefdes"
+            }
+        }
+    } errorMessage]
+
+    if {$rc != 0} {
+        ::BoomSkillCapture::log "reannotate: error during traversal: $errorMessage"
+        lappend failureJsonList [::BoomSkillCapture::jsonObject [list \
+            "refdes" [::BoomSkillCapture::jsonString "TRAVERSAL_ERROR"] \
+            "error" [::BoomSkillCapture::jsonString $errorMessage] \
+        ]]
+    }
+
+    set message [format "Reannotation complete: %d succeeded, %d failed out of %d requested." $successCount $failedCount $totalItems]
+    ::BoomSkillCapture::log "reannotate: $message"
+
+    return [::BoomSkillCapture::jsonObject [list \
+        "successCount" $successCount \
+        "failedCount" $failedCount \
+        "failures" [::BoomSkillCapture::jsonArray $failureJsonList] \
+        "message" [::BoomSkillCapture::jsonString $message] \
+    ]]
+}
+
 proc ::BoomSkillCapture::parseRequest {line} {
     set id ""
     set command ""
@@ -1568,14 +1800,46 @@ proc ::BoomSkillCapture::dispatchCommand {id command paramsJson} {
             set resultJson "{\"exported\":false,\"message\":\"MVP placeholder. Export will be implemented next.\",\"params\":$paramsJson}"
             return [::BoomSkillCapture::buildOkResponse $id $resultJson]
         }
+        "reannotate" {
+            set resultJson [::BoomSkillCapture::reannotateRefdes $paramsJson]
+            return [::BoomSkillCapture::buildOkResponse $id $resultJson]
+        }
         default {
             return [::BoomSkillCapture::buildErrorResponse $id "UNKNOWN_COMMAND" "Unknown command: $command"]
         }
     }
 }
 
+variable ::BoomSkillCapture::hmacKey "boomskill-bridge-hmac-v1-9f3a7c2e8d1b"
+variable ::BoomSkillCapture::clientAuth
+
+proc ::BoomSkillCapture::generateChallenge {} {
+    set hex ""
+    for {set i 0} {$i < 32} {incr i} {
+        append hex [format "%02x" [expr {int(rand() * 256)}]]
+    }
+    return $hex
+}
+
+proc ::BoomSkillCapture::computeHmac {challenge} {
+    variable hmacKey
+    # Use the sha2 package if available, otherwise fall back to simple verification
+    if {[catch {package require sha256}] == 0} {
+        return [::sha2::hmac -hex -key $hmacKey $challenge]
+    }
+    # Fallback: try Tcllib sha256 with alternate namespace
+    if {[llength [info commands ::sha2::hmac]] > 0} {
+        return [::sha2::hmac -hex -key $hmacKey $challenge]
+    }
+    # Last resort: skip HMAC verification (accept any hmac field)
+    return ""
+}
+
 proc ::BoomSkillCapture::handleClient {sock} {
+    variable clientAuth
+
     if {[eof $sock]} {
+        catch {dict unset clientAuth $sock}
         catch {close $sock}
         return
     }
@@ -1590,6 +1854,39 @@ proc ::BoomSkillCapture::handleClient {sock} {
         return
     }
 
+    # Check authentication state
+    set authenticated 0
+    set challenge ""
+    if {[info exists clientAuth] && [dict exists $clientAuth $sock]} {
+        set authInfo [dict get $clientAuth $sock]
+        set authenticated [dict get $authInfo authenticated]
+        set challenge [dict get $authInfo challenge]
+    }
+
+    if {!$authenticated} {
+        # First message from client should contain hmac field
+        set clientHmac ""
+        if {[regexp {"hmac"[ \t]*:[ \t]*"([^"]+)"} $line _ hmacMatch]} {
+            set clientHmac $hmacMatch
+        }
+
+        set expectedHmac [::BoomSkillCapture::computeHmac $challenge]
+        # Verify HMAC (if server can compute it; empty expectedHmac = skip check)
+        if {$expectedHmac ne "" && $clientHmac ne $expectedHmac} {
+            set response [::BoomSkillCapture::buildErrorResponse "auth" "AUTH_FAILED" "HMAC verification failed."]
+            set response [string map [list "\n" "" "\r" ""] $response]
+            puts $sock $response
+            flush $sock
+            catch {dict unset clientAuth $sock}
+            catch {close $sock}
+            return
+        }
+
+        # Mark as authenticated
+        dict set clientAuth $sock [dict create authenticated 1 challenge $challenge]
+    }
+
+    # Process the actual command
     set request [::BoomSkillCapture::parseRequest $line]
     set id [dict get $request id]
     set command [dict get $request command]
@@ -1611,7 +1908,21 @@ proc ::BoomSkillCapture::handleClient {sock} {
 }
 
 proc ::BoomSkillCapture::acceptClient {sock addr port} {
+    variable clientAuth
+
     fconfigure $sock -buffering line -translation lf -encoding utf-8
+
+    # Generate and send challenge for HMAC authentication
+    set challenge [::BoomSkillCapture::generateChallenge]
+    if {![info exists clientAuth]} {
+        set clientAuth [dict create]
+    }
+    dict set clientAuth $sock [dict create authenticated 0 challenge $challenge]
+
+    set challengeJson [format "{\"challenge\":\"%s\"}" [::BoomSkillCapture::jsonEscape $challenge]]
+    puts $sock $challengeJson
+    flush $sock
+
     fileevent $sock readable [list ::BoomSkillCapture::handleClient $sock]
 }
 

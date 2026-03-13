@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld("boomskillApi", {
   capturePing: () => invokeChecked("capture:ping"),
   getCaptureBomData: (payload) => invokeChecked("capture:get-bom-data", payload || {}),
   exportCaptureBom: (payload) => invokeChecked("capture:export-bom", payload || {}),
+  captureReannotate: (payload) => invokeChecked("capture:reannotate", payload || {}),
   bridgeExec: (payload) => invokeChecked("allegro:bridge-exec", payload),
   runSkill: (command) => invokeChecked("allegro:run-skill", command),
   placeSilk: (payload) => invokeChecked("allegro:silk-place", payload),

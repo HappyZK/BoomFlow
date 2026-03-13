@@ -16,6 +16,8 @@ import type {
   InstallResult,
   PackageInfo,
   PlaceSilkPayload,
+  ReannotatePayload,
+  ReannotateResult,
   ResourceUpdateStatus,
   SaveTempSilkBmpResult,
   SettingsState,
@@ -60,6 +62,7 @@ export interface BoomskillApi {
   capturePing: () => Promise<BridgeCommandResult>;
   getCaptureBomData: (value?: Record<string, unknown>) => Promise<BomDataResult>;
   exportCaptureBom: (value: BomExportPayload) => Promise<BridgeCommandResult>;
+  captureReannotate: (value: ReannotatePayload) => Promise<ReannotateResult>;
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
   autoVia: (value: AutoViaPayload) => Promise<BridgeCommandResult>;
   addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
@@ -209,6 +212,7 @@ export const boomskillApi: BoomskillApi = {
   capturePing: bindApiMethod<[], BridgeCommandResult>("capturePing"),
   getCaptureBomData: bindApiMethod<[Record<string, unknown>?], BomDataResult>("getCaptureBomData"),
   exportCaptureBom: bindApiMethod<[BomExportPayload], BridgeCommandResult>("exportCaptureBom"),
+  captureReannotate: bindApiMethod<[ReannotatePayload], ReannotateResult>("captureReannotate"),
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
   autoVia: bindApiMethod<[AutoViaPayload], BridgeCommandResult>("autoVia"),
   addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape"),

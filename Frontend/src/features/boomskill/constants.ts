@@ -97,6 +97,12 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     title: "Capture BOM",
     description: "Read and export BOM from OrCAD Capture bridge.",
     tags: ["schematic", "management"]
+  },
+  {
+    id: "capture-reannotate",
+    title: "Capture Reannotate",
+    description: "Re-annotate reference designators by schematic page.",
+    tags: ["schematic", "automation"]
   }
 ];
 

@@ -115,11 +115,11 @@ function getRendererIndexPath() {
 }
 
 function getBoomSkillMainPath() {
-  return path.join(getBoomSkillRoot(), "Code", "allegro", "boomskill_bridge.il");
+  return path.join(getBoomSkillRoot(), "Cadence", "allegro", "boomskill_bridge.il");
 }
 
 function getBoomSkillCaptureBridgePath() {
-  return path.join(getBoomSkillRoot(), "Code", "capture", "capture_bridge.tcl");
+  return path.join(getBoomSkillRoot(), "Cadence", "capture", "capture_bridge.tcl");
 }
 
 function getSettingsPath() {
@@ -1472,6 +1472,20 @@ ipcMain.handle(
       params
     }, { timeoutMs: 120000 });
   }, "CAPTURE_EXPORT_BOM_FAILED")
+);
+
+ipcMain.handle(
+  "capture:reannotate",
+  invokeResult(async (_event, payload = {}) => {
+    const items = Array.isArray(payload?.items) ? payload.items : [];
+    if (!items.length) {
+      throw appError("REANNOTATE_EMPTY", "No items to reannotate.");
+    }
+    return await runViaCaptureBridge({
+      command: "reannotate",
+      params: { items }
+    }, { timeoutMs: 300000 });
+  }, "CAPTURE_REANNOTATE_FAILED")
 );
 
 ipcMain.handle(

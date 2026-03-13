@@ -227,6 +227,31 @@ export interface BomExportPayload {
   includeProperties?: string[];
 }
 
+export interface ReannotateItem {
+  refdes: string;
+  newRefdes: string;
+  value: string;
+  schematicPage: string;
+  pageIndex: number;
+}
+
+export interface ReannotatePreview {
+  designName: string;
+  pages: { pageIndex: number; pageName: string }[];
+  items: ReannotateItem[];
+  totalChanged: number;
+}
+
+export interface ReannotatePayload {
+  items: { refdes: string; newRefdes: string }[];
+}
+
+export interface ReannotateResult extends BridgeCommandResult {
+  successCount?: number;
+  failedCount?: number;
+  failures?: { refdes: string; error: string }[];
+}
+
 export interface PackageInfo {
   id: string;
   name: string;

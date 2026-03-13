@@ -26,6 +26,7 @@ import { AddDynShapeView } from "@/features/boomskill/views/add-dyn-shape-view";
 import { CreatePadView } from "@/features/boomskill/views/create-pad-view";
 import { PackageManagerView } from "@/features/boomskill/views/package-manager-view";
 import { CaptureBomView } from "@/features/boomskill/views/capture-bom-view";
+import { CaptureReannotateView } from "@/features/boomskill/views/capture-reannotate-view";
 
 interface AppContentProps {
   currentView: AppView;
@@ -95,6 +96,10 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "capture-bom") {
       return <CaptureBomView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "capture-reannotate") {
+      return <CaptureReannotateView />;
     }
 
     if (currentView === "tool") {
