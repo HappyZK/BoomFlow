@@ -82,17 +82,44 @@ function normalizeVersionLabel(inputValue) {
   return value;
 }
 
+function parseSemver(value) {
+  const match = String(value || "").trim().match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) {
+    return null;
+  }
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
+}
+
+function compareSemver(a, b) {
+  if (a.major !== b.major) return a.major - b.major;
+  if (a.minor !== b.minor) return a.minor - b.minor;
+  return a.patch - b.patch;
+}
+
+function isAppVersionCompatible(currentAppVersion, minAppVersion) {
+  const current = parseSemver(currentAppVersion);
+  const minimum = parseSemver(minAppVersion);
+  if (!current || !minimum) {
+    return true;
+  }
+  return compareSemver(current, minimum) >= 0;
+}
+
+function isSameMajorVersion(versionA, versionB) {
+  const a = parseSemver(versionA);
+  const b = parseSemver(versionB);
+  if (!a || !b) {
+    return true;
+  }
+  return a.major === b.major;
+}
+
 /**
  * 强制要求 URL 使用 HTTPS 协议，防止中间人攻击。
- * 开发模式（localhost/127.0.0.1）允许 HTTP 以便本地测试。
  */
 function requireSecureUrl(url, label) {
   const parsed = new URL(url);
   if (parsed.protocol === "https:") {
-    return;
-  }
-  const host = parsed.hostname;
-  if (host === "localhost" || host === "127.0.0.1" || host === "::1") {
     return;
   }
   throw new Error(
@@ -174,7 +201,6 @@ function toStatusSnapshot(state) {
     autoCheckOnStart: state.autoCheckOnStart,
     autoDownload: state.autoDownload,
     autoApplyOnNextStart: state.autoApplyOnNextStart,
-    devMode: state.devMode,
     usingPackagedResources: !state.activeVersion,
     canCheck:
       state.enabled &&
@@ -352,12 +378,10 @@ function initResourceUpdater(options = {}) {
       ? options.resolvePackagedFilePath
       : () => "";
   const feedUrl = trimSlashes(options.feedUrl);
-  const forceDevUpdate = toBoolean(options.forceDevUpdate, false);
   const autoCheckOnStart = toBoolean(options.autoCheckOnStart, true);
   const autoDownload = toBoolean(options.autoDownload, true);
   const autoApplyOnNextStart = toBoolean(options.autoApplyOnNextStart, true);
   const appVersion = String(options.appVersion || app.getVersion() || "0.0.0").trim() || "0.0.0";
-  const devMode = !app.isPackaged && forceDevUpdate;
 
   const updatesRoot = path.join(app.getPath("userData"), RESOURCE_UPDATES_DIR);
   const versionsRoot = path.join(updatesRoot, RESOURCE_VERSIONS_DIR);
@@ -383,8 +407,7 @@ function initResourceUpdater(options = {}) {
     lastError: "",
     autoCheckOnStart,
     autoDownload,
-    autoApplyOnNextStart,
-    devMode
+    autoApplyOnNextStart
   };
 
   function getVersionRoot(version) {
@@ -561,9 +584,9 @@ function initResourceUpdater(options = {}) {
     try {
       const parsed = JSON.parse(fs.readFileSync(statePath, "utf8"));
       const storedAppVersion = String(parsed && parsed.appVersion ? parsed.appVersion : "").trim();
-      if (storedAppVersion && storedAppVersion !== appVersion) {
+      if (storedAppVersion && !isSameMajorVersion(storedAppVersion, appVersion)) {
         log(
-          `[resource-update] App version changed from ${storedAppVersion} to ${appVersion}. Clearing cached resource overrides.`
+          `[resource-update] App major version changed from ${storedAppVersion} to ${appVersion}. Clearing cached resource overrides.`
         );
         removeDirectory(versionsRoot);
         removeDirectory(activeRoot);
@@ -598,6 +621,7 @@ function initResourceUpdater(options = {}) {
     const version = String(rawManifest.version || "").trim();
     const normalizedVersion = normalizeVersionLabel(version);
     const manifestAppVersion = String(rawManifest.appVersion || "").trim();
+    const manifestMinAppVersion = String(rawManifest.minAppVersion || rawManifest.appVersion || "").trim();
     if (!version) {
       throw new Error("Resource manifest is missing version.");
     }
@@ -607,9 +631,9 @@ function initResourceUpdater(options = {}) {
     if (!manifestAppVersion) {
       throw new Error("Resource manifest is missing appVersion.");
     }
-    if (manifestAppVersion !== appVersion) {
+    if (!isAppVersionCompatible(appVersion, manifestMinAppVersion)) {
       throw new Error(
-        `Resource manifest appVersion mismatch. expected=${appVersion} actual=${manifestAppVersion}`
+        `App version ${appVersion} is below the minimum required ${manifestMinAppVersion} for this resource update.`
       );
     }
     if (!Array.isArray(rawManifest.files) || !rawManifest.files.length) {
@@ -650,6 +674,7 @@ function initResourceUpdater(options = {}) {
       kind: String(rawManifest.kind || "").trim(),
       version: normalizedVersion,
       appVersion: manifestAppVersion,
+      minAppVersion: manifestMinAppVersion,
       generatedAt: String(rawManifest.generatedAt || "").trim(),
       totalSize: Number(rawManifest.totalSize || 0) || 0,
       manifestUrl,
@@ -712,12 +737,12 @@ function initResourceUpdater(options = {}) {
       return toStatusSnapshot(state);
     }
 
-    if (!app.isPackaged && !forceDevUpdate) {
+    if (!app.isPackaged) {
       persistState();
       cleanupVersionDirectories();
       setDisabled(
         "development-mode",
-        "Resource updater is disabled in development mode. Set BOOMSKILL_RESOURCE_OTA_FORCE_DEV_UPDATE=1 to test it locally."
+        "Resource updater is disabled in development mode."
       );
       return toStatusSnapshot(state);
     }

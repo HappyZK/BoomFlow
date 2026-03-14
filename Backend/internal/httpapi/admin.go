@@ -29,6 +29,25 @@ type updateVersionRequest struct {
 	NewVersion string `json:"newVersion"`
 }
 
+type deleteReleaseRequest struct {
+	Channel  string `json:"channel"`
+	Platform string `json:"platform"`
+	Arch     string `json:"arch"`
+}
+
+func (s *Server) handleDeleteRelease(writer http.ResponseWriter, request *http.Request) {
+	var body deleteReleaseRequest
+	if err := decodeJSONBody(request, &body); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, ota.NewError(ota.ErrCodeBadRequest, "Invalid request body", err.Error()))
+		return
+	}
+	if err := s.ota.DeleteRelease(body.Channel, body.Platform, body.Arch); err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleUpdateReleaseVersion(writer http.ResponseWriter, request *http.Request) {
 	var body updateVersionRequest
 	if err := decodeJSONBody(request, &body); err != nil {

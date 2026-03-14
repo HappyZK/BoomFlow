@@ -38,28 +38,8 @@ Important files:
 
 ## Publish
 
-Production:
-
 ```bash
 npm run publish:resource-ota
-```
-
-Local OTA server:
-
-```bash
-npm run publish:resource-ota:local
-```
-
-Local Electron smoke test:
-
-```bash
-npm run dev:electron:resource-ota-local
-```
-
-Auto-check / auto-download smoke test:
-
-```bash
-npm run dev:electron:resource-ota-local:auto
 ```
 
 The resource hot-update channel defaults to:
@@ -78,7 +58,6 @@ The resource hot-update channel defaults to:
 - `BOOMSKILL_RESOURCE_OTA_AUTO_CHECK_ON_START`
 - `BOOMSKILL_RESOURCE_OTA_AUTO_DOWNLOAD`
 - `BOOMSKILL_RESOURCE_OTA_AUTO_APPLY_ON_NEXT_START`
-- `BOOMSKILL_RESOURCE_OTA_FORCE_DEV_UPDATE`
 
 ## Notes
 

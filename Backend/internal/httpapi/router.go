@@ -49,6 +49,7 @@ func NewRouter(cfg config.Config, otaService *ota.Service) http.Handler {
 		router.Post("/uploads/{uploadId}/complete", server.handleCompleteUpload)
 		router.Post("/releases/publish", server.handlePublishRelease)
 		router.Get("/releases", server.handleListReleases)
+		router.Delete("/releases", server.handleDeleteRelease)
 		router.Patch("/releases/version", server.handleUpdateReleaseVersion)
 	})
 

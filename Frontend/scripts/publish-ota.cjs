@@ -247,7 +247,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
 
   const serverUrl = trimSlashes(
-    args.server || process.env.BOOMSKILL_RESOURCE_OTA_SERVER_URL
+    args.server || process.env.BOOMSKILL_RESOURCE_OTA_SERVER_URL || "https://flowota.boooom.cn"
   );
   const token = String(
     args.token || process.env.BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN || ""

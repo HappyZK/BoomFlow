@@ -630,7 +630,9 @@ function resolveResourceOtaFeedUrl() {
   if (explicitFeedUrl) {
     return explicitFeedUrl.replace(/\/+$/g, "");
   }
-  const baseUrl = String(process.env.BOOMSKILL_RESOURCE_OTA_BASE_URL || "").trim();
+  const baseUrl = String(
+    process.env.BOOMSKILL_RESOURCE_OTA_BASE_URL || "https://flowota.boooom.cn"
+  ).trim();
   if (!baseUrl) {
     return "";
   }
@@ -640,7 +642,6 @@ function resolveResourceOtaFeedUrl() {
 function resolveResourceOtaOptions() {
   return {
     feedUrl: resolveResourceOtaFeedUrl(),
-    forceDevUpdate: toBoolean(process.env.BOOMSKILL_RESOURCE_OTA_FORCE_DEV_UPDATE, false),
     autoCheckOnStart: toBoolean(process.env.BOOMSKILL_RESOURCE_OTA_AUTO_CHECK_ON_START, true),
     autoDownload: toBoolean(process.env.BOOMSKILL_RESOURCE_OTA_AUTO_DOWNLOAD, true),
     autoApplyOnNextStart: toBoolean(

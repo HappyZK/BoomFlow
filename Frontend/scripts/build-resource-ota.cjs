@@ -98,6 +98,7 @@ function main() {
   const packageJSONPath = path.join(cwd, "package.json");
   const packageJSON = JSON.parse(fs.readFileSync(packageJSONPath, "utf8"));
   const appVersion = trim(args.appVersion || process.env.BOOMSKILL_RESOURCE_OTA_APP_VERSION) || trim(packageJSON.version) || "0.0.0";
+  const minAppVersion = trim(args.minAppVersion || process.env.BOOMSKILL_RESOURCE_OTA_MIN_APP_VERSION) || appVersion;
   const rawVersion =
     trim(args.version || process.env.BOOMSKILL_RESOURCE_OTA_VERSION) || defaultResourceVersion(appVersion);
   const version = normalizeVersionLabel(rawVersion);
@@ -151,6 +152,7 @@ function main() {
     kind: "boomskill-resource-manifest",
     version,
     appVersion,
+    minAppVersion,
     generatedAt: new Date().toISOString(),
     totalSize,
     files: manifestFiles
@@ -172,7 +174,7 @@ function main() {
   fs.writeFileSync(path.join(outputDir, "latest.yml"), latestYmlLines.join("\n"), "utf8");
 
   process.stdout.write(
-    `Built resource OTA ${version} (${appVersion}) with ${manifestFiles.length} files into ${outputDir}\n`
+    `Built resource OTA ${version} (appVersion=${appVersion}, minAppVersion=${minAppVersion}) with ${manifestFiles.length} files into ${outputDir}\n`
   );
   process.stdout.write(`Total resource payload: ${(totalSize / (1024 * 1024)).toFixed(2)} MB\n`);
 }

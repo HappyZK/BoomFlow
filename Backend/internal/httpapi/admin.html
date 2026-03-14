@@ -38,6 +38,8 @@
     .btn-blue { background: var(--blue); color: #fff; }
     .btn-blue:hover { background: var(--blue-h); }
     .btn-green { background: var(--green); color: #fff; }
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-red:hover { background: #b91c1c; }
     .btn-out { background: transparent; border: 1px solid var(--border); color: var(--text); }
     .btn-out:hover { background: #f1f5f9; }
     .btn-sm { padding: 4px 10px; font-size: 0.78rem; }
@@ -115,7 +117,7 @@
   <h2 class="mb">Upload &amp; Publish</h2>
   <div class="grid4 mb">
     <div><label>Channel</label><input id="uc" value="stable" style="width:100%"></div>
-    <div><label>Platform</label><input id="up" value="win32" style="width:100%"></div>
+    <div><label>Platform</label><input id="up" value="resources-win32" style="width:100%"></div>
     <div><label>Arch</label><input id="ua" value="x64" style="width:100%"></div>
     <div><label>Version</label><input id="uv" placeholder="e.g. 0.0.2" style="width:100%"></div>
   </div>
@@ -192,7 +194,10 @@ function renderRel(list) {
     return '<div class="rel-item">' +
       '<div class="flex-between">' +
         '<span class="rel-key">' + esc(k) + '</span>' +
-        '<span class="rel-meta">' + esc(dt) + '</span>' +
+        '<div class="flex">' +
+          '<span class="rel-meta">' + esc(dt) + '</span>' +
+          '<button class="btn btn-red btn-sm" onclick="delRel(\'' + esc(r.channel) + '\',\'' + esc(r.platform) + '\',\'' + esc(r.arch) + '\')">Delete</button>' +
+        '</div>' +
       '</div>' +
       '<div class="rel-ver">' +
         '<span style="font-size:.82rem;color:var(--muted)">Version</span>' +
@@ -223,6 +228,16 @@ function bumpVer(id) {
   const parts = inp.value.trim().split('.');
   const last = parseInt(parts[parts.length - 1]);
   if (!isNaN(last)) { parts[parts.length - 1] = String(last + 1); inp.value = parts.join('.'); }
+}
+
+async function delRel(ch, pl, ar) {
+  const k = ch + '/' + pl + '/' + ar;
+  if (!confirm('Delete release ' + k + '?\n\nThis will permanently remove all artifacts for this release.')) return;
+  try {
+    await api('/api/admin/releases', { method: 'DELETE', body: { channel: ch, platform: pl, arch: ar } });
+    log('Deleted release ' + k, 's');
+    loadRel();
+  } catch (e) { log('Delete failed: ' + e.message, 'e'); }
 }
 
 /* ── File selection ── */

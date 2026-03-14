@@ -530,6 +530,46 @@ func (s *Service) UpdateReleaseVersion(channel, platform, arch, newVersion strin
 	return cloneReleaseRecord(release), nil
 }
 
+func (s *Service) DeleteRelease(channel, platform, arch string) error {
+	channel = normalizeIdentifier(channel)
+	platform = normalizeIdentifier(platform)
+	arch = normalizeIdentifier(arch)
+
+	if channel == "" || !identifierPattern.MatchString(channel) {
+		return NewError(ErrCodeValidation, "Invalid channel", channel)
+	}
+	if platform == "" || !identifierPattern.MatchString(platform) {
+		return NewError(ErrCodeValidation, "Invalid platform", platform)
+	}
+	if arch == "" || !identifierPattern.MatchString(arch) {
+		return NewError(ErrCodeValidation, "Invalid arch", arch)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := s.releaseKey(channel, platform, arch)
+	previous, ok := s.releasesByKey[key]
+	if !ok {
+		return NewError(ErrCodeNotFound, "Release not found", key)
+	}
+
+	delete(s.releasesByKey, key)
+	if err := s.persistReleasesLocked(); err != nil {
+		s.releasesByKey[key] = previous
+		return err
+	}
+
+	targetDir := filepath.Join(s.liveRoot(), channel, platform, arch)
+	if pathExists(targetDir) {
+		if err := os.RemoveAll(targetDir); err != nil {
+			log.Printf("[ota] warning: failed to remove release directory %s: %v", targetDir, err)
+		}
+	}
+
+	return nil
+}
+
 func (s *Service) ResolveArtifactPath(channel, platform, arch, artifact string) (string, error) {
 	channel = normalizeIdentifier(channel)
 	platform = normalizeIdentifier(platform)

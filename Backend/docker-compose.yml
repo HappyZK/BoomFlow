@@ -1,0 +1,12 @@
+services:
+  ota-server:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:8080"
+    environment:
+      - OTA_ADMIN_TOKEN=56ec1595aa8802d542ae0d47707003aee21e43823ea96c3da06f0ce87442767d
+      - OTA_PUBLIC_BASE_URL=https://flowota.boooom.cn
+      - OTA_DATA_DIR=/app/data/ota
+    volumes:
+      - ./data/ota:/app/data/ota
