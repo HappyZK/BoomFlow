@@ -8,7 +8,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 /** Extract the letter prefix from a refdes, e.g. "C12" → "C", "U3A" → "U" */
 function extractRefdesPrefix(refdes: string): string {
@@ -28,13 +29,7 @@ function extractRefdesNumber(refdes: string): number {
  * Rule: prefix + pageIndex + two-digit sequence (01-99).
  * If a page has more than 99 parts with the same prefix, expand to 3-digit sequence.
  */
-function buildReannotatePreview(
-  bomData: BomDataResult
-): ReannotateItem[] {
-  const items = bomData.items;
-  if (!items.length) return [];
-
-  // Determine unique page names in order of first appearance
+function getPageOrder(items: BomItem[]): string[] {
   const pageOrder: string[] = [];
   const pageSet = new Set<string>();
   for (const item of items) {
@@ -44,11 +39,54 @@ function buildReannotatePreview(
       pageOrder.push(page);
     }
   }
+  return pageOrder;
+}
 
-  // Group items by page
+function isRootSchematicName(pageName: string, allPages: string[]): boolean {
+  return allPages.some((p) => p !== pageName && p.startsWith(pageName + "/"));
+}
+
+function getActualPages(items: BomItem[]): string[] {
+  const allPages = getPageOrder(items);
+  return allPages.filter((p) => !isRootSchematicName(p, allPages));
+}
+
+function extractPageNumberFromName(pageName: string): number | null {
+  const slashIdx = pageName.lastIndexOf("/");
+  const segment = slashIdx >= 0 ? pageName.slice(slashIdx + 1) : pageName;
+  const match = segment.match(/(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
+function getSchematicRoot(pages: string[]): string {
+  if (!pages.length) return "";
+  const first = pages[0];
+  const slashIdx = first.indexOf("/");
+  if (slashIdx < 0) return "";
+  const prefix = first.slice(0, slashIdx);
+  if (pages.every((p) => p.startsWith(prefix + "/"))) return prefix;
+  return "";
+}
+
+function getShortPageName(pageName: string, root: string): string {
+  if (root && pageName.startsWith(root + "/")) return pageName.slice(root.length + 1);
+  return pageName;
+}
+
+function buildReannotatePreview(
+  bomData: BomDataResult,
+  pageNumberMap: Record<string, number>
+): ReannotateItem[] {
+  const items = bomData.items;
+  if (!items.length) return [];
+
+  const pageOrder = getPageOrder(items);
+  const actualPages = pageOrder.filter((p) => !isRootSchematicName(p, pageOrder));
+
   const byPage = new Map<string, BomItem[]>();
   for (const item of items) {
     const page = item.schematicPage || "Unknown";
+    if (isRootSchematicName(page, pageOrder)) continue;
     const list = byPage.get(page) || [];
     list.push(item);
     byPage.set(page, list);
@@ -56,9 +94,9 @@ function buildReannotatePreview(
 
   const result: ReannotateItem[] = [];
 
-  for (let pageIdx = 0; pageIdx < pageOrder.length; pageIdx++) {
-    const pageName = pageOrder[pageIdx];
-    const pageNumber = pageIdx + 1; // 1-based page index
+  for (let pageIdx = 0; pageIdx < actualPages.length; pageIdx++) {
+    const pageName = actualPages[pageIdx];
+    const pageNumber = pageNumberMap[pageName] ?? (pageIdx + 1);
     const pageItems = byPage.get(pageName) || [];
 
     // Group by prefix within this page
@@ -105,6 +143,7 @@ export function CaptureReannotateView() {
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
   const [bomData, setBomData] = useState<BomDataResult | null>(null);
+  const [pageNumberMap, setPageNumberMap] = useState<Record<string, number>>({});
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -125,11 +164,17 @@ export function CaptureReannotateView() {
     return () => { cancelled = true; };
   }, []);
 
-  // Compute preview from BOM data
+  const pageList = useMemo(() => {
+    if (!bomData || !Array.isArray(bomData.items) || !bomData.items.length) return [];
+    return getActualPages(bomData.items);
+  }, [bomData]);
+
+  const schematicRoot = useMemo(() => getSchematicRoot(pageList), [pageList]);
+
   const preview = useMemo(() => {
     if (!bomData || !Array.isArray(bomData.items) || !bomData.items.length) return [];
-    return buildReannotatePreview(bomData);
-  }, [bomData]);
+    return buildReannotatePreview(bomData, pageNumberMap);
+  }, [bomData, pageNumberMap]);
 
   // Group preview items by page for display
   const groupedByPage = useMemo(() => {
@@ -171,7 +216,21 @@ export function CaptureReannotateView() {
         message: typeof result?.message === "string" ? result.message : undefined
       };
       setBomData(normalized);
-      if (!normalized.items.length) {
+      if (normalized.items.length) {
+        const pages = getActualPages(normalized.items);
+        const defaultMap: Record<string, number> = {};
+        let fallbackSeq = 1;
+        for (const page of pages) {
+          const extracted = extractPageNumberFromName(page);
+          if (extracted !== null) {
+            defaultMap[page] = extracted;
+          } else {
+            defaultMap[page] = fallbackSeq++;
+          }
+        }
+        setPageNumberMap(defaultMap);
+      } else {
+        setPageNumberMap({});
         setError("No components found in the schematic.");
       }
     } catch (err) {
@@ -277,32 +336,52 @@ export function CaptureReannotateView() {
             ) : null}
           </div>
 
+          {pageList.length > 0 ? (
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">Page Number Configuration</Label>
+              {schematicRoot ? (
+                <div className="text-xs text-muted-foreground">{schematicRoot}</div>
+              ) : null}
+              <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 rounded-lg border p-3">
+                {pageList.map((pageName, idx) => (
+                  <div key={pageName} className="contents">
+                    <span className="truncate text-sm text-muted-foreground" title={pageName}>
+                      {getShortPageName(pageName, schematicRoot)}
+                    </span>
+                    <Input
+                      type="number"
+                      min={0}
+                      className="w-20 text-center"
+                      value={pageNumberMap[pageName] ?? idx + 1}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        if (!Number.isFinite(val) || val < 0) return;
+                        setPageNumberMap((prev) => ({ ...prev, [pageName]: val }));
+                      }}
+                      disabled={isInteractionLocked}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {groupedByPage.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-muted/40">
-                  <tr>
-                    <th className="px-3 py-2">Page</th>
-                    <th className="px-3 py-2">Old RefDes</th>
-                    <th className="px-3 py-2">New RefDes</th>
-                    <th className="px-3 py-2">Value</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {groupedByPage.map((group, gIdx) => (
-                    <>
-                      {gIdx > 0 ? (
-                        <tr key={`sep-${group.pageIndex}`}>
-                          <td colSpan={4} className="p-0">
-                            <Separator />
-                          </td>
-                        </tr>
-                      ) : null}
-                      <tr key={`hdr-${group.pageIndex}`} className="bg-muted/20">
-                        <td colSpan={4} className="px-3 py-1.5 text-xs font-medium text-muted-foreground">
-                          Page {group.pageIndex}: {group.pageName}
-                        </td>
+            <div className="space-y-3">
+              {groupedByPage.map((group) => (
+                <div key={group.pageIndex} className="overflow-x-auto rounded-lg border">
+                  <div className="bg-muted/20 px-3 py-2 text-sm font-medium text-muted-foreground">
+                    Page {group.pageIndex}: {getShortPageName(group.pageName, schematicRoot)}
+                  </div>
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-muted/40">
+                      <tr>
+                        <th className="px-3 py-2">Old RefDes</th>
+                        <th className="px-3 py-2">New RefDes</th>
+                        <th className="px-3 py-2">Value</th>
                       </tr>
+                    </thead>
+                    <tbody>
                       {group.items.map((item, iIdx) => {
                         const changed = item.refdes !== item.newRefdes;
                         return (
@@ -310,7 +389,6 @@ export function CaptureReannotateView() {
                             key={`${group.pageIndex}-${item.refdes}-${iIdx}`}
                             className={changed ? "border-t" : "border-t text-muted-foreground"}
                           >
-                            <td className="px-3 py-1.5" />
                             <td className="px-3 py-1.5 font-mono">{item.refdes}</td>
                             <td className="px-3 py-1.5 font-mono">
                               {changed ? (
@@ -323,10 +401,10 @@ export function CaptureReannotateView() {
                           </tr>
                         );
                       })}
-                    </>
-                  ))}
-                </tbody>
-              </table>
+                    </tbody>
+                  </table>
+                </div>
+              ))}
             </div>
           ) : (
             bomData ? (
