@@ -1,0 +1,10 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M256 80 L408.416 168 V344 L256 432 L103.584 344 V168 L256 80Z" fill="url(#hex_gradient)"/>
+  <path d="M281 156 L181 296 H251 L231 356 L331 216 H261 L281 156Z" fill="white"/>
+  <defs>
+    <linearGradient id="hex_gradient" x1="256" y1="80" x2="256" y2="432" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F38BA8"/>
+      <stop offset="1" stop-color="#FAB387"/>
+    </linearGradient>
+  </defs>
+</svg>

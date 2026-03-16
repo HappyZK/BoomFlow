@@ -1,38 +1,18 @@
-<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <title>BoomFlow mark</title>
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="240" y="80" width="32" height="80" rx="16" fill="url(#boomflow_grad)" transform="rotate(0 256 256)"/>
+  <rect x="240" y="40" width="32" height="120" rx="16" fill="url(#boomflow_grad)" transform="rotate(45 256 256)"/>
+  <rect x="240" y="100" width="32" height="60" rx="16" fill="url(#boomflow_grad)" transform="rotate(90 256 256)"/>
+  <rect x="240" y="20" width="32" height="140" rx="16" fill="url(#boomflow_grad)" transform="rotate(135 256 256)"/>
+  <rect x="240" y="70" width="32" height="90" rx="16" fill="url(#boomflow_grad)" transform="rotate(180 256 256)"/>
+  <rect x="240" y="50" width="32" height="110" rx="16" fill="url(#boomflow_grad)" transform="rotate(225 256 256)"/>
+  <rect x="240" y="90" width="32" height="70" rx="16" fill="url(#boomflow_grad)" transform="rotate(270 256 256)"/>
+  <rect x="240" y="30" width="32" height="130" rx="16" fill="url(#boomflow_grad)" transform="rotate(315 256 256)"/>
+  <circle cx="256" cy="256" r="64" fill="url(#boomflow_grad)"/>
   <defs>
-    <linearGradient id="boomflow-gradient" x1="22" y1="18" x2="112" y2="110" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#2DD4BF" />
-      <stop offset="0.52" stop-color="#60A5FA" />
-      <stop offset="1" stop-color="#8B5CF6" />
+    <linearGradient id="boomflow_grad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF0076"/>
+      <stop offset="0.5" stop-color="#8A2BE2"/>
+      <stop offset="1" stop-color="#00D2FF"/>
     </linearGradient>
-    <linearGradient id="boomflow-shell" x1="14" y1="10" x2="112" y2="118" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#0F172A" stop-opacity="0.22" />
-      <stop offset="1" stop-color="#1E293B" stop-opacity="0.06" />
-    </linearGradient>
-    <filter id="boomflow-shadow" x="18" y="10" width="98" height="108" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feFlood flood-opacity="0" result="BackgroundImageFix" />
-      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha" />
-      <feOffset dy="3" />
-      <feGaussianBlur stdDeviation="4" />
-      <feComposite in2="hardAlpha" operator="out" />
-      <feColorMatrix type="matrix" values="0 0 0 0 0.0588235 0 0 0 0 0.0901961 0 0 0 0 0.164706 0 0 0 0.18 0" />
-      <feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_1_2" />
-      <feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_1_2" result="shape" />
-    </filter>
   </defs>
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#boomflow-shell)" />
-  <g filter="url(#boomflow-shadow)">
-    <path d="M34 24V104" stroke="url(#boomflow-gradient)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
-    <path d="M34 24H66C81 24 92 33 92 44C92 56 81 64 66 64H34" stroke="url(#boomflow-gradient)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
-    <path d="M34 64H72C88 64 100 74 100 86C100 98 88 104 72 104H34" stroke="url(#boomflow-gradient)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
-    <path d="M78 43H106" stroke="url(#boomflow-gradient)" stroke-width="8" stroke-linecap="round" />
-    <path d="M88 86H110" stroke="url(#boomflow-gradient)" stroke-width="6" stroke-linecap="round" stroke-opacity="0.55" />
-    <path d="M100 37L110 43L100 49" stroke="url(#boomflow-gradient)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-    <circle cx="34" cy="24" r="6" fill="#2DD4BF" />
-    <circle cx="34" cy="64" r="6" fill="#60A5FA" />
-    <circle cx="34" cy="104" r="6" fill="#8B5CF6" />
-    <circle cx="92" cy="44" r="5" fill="#22D3EE" />
-    <circle cx="100" cy="86" r="5" fill="#A78BFA" />
-  </g>
 </svg>

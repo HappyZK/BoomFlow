@@ -9,6 +9,7 @@ import {
   SETTINGS_ROUTE_PATH,
   resolveAppRouteState
 } from "@/features/boomskill/router";
+import boomFlowMark from "@/assets/boomflow-mark.svg";
 
 const DRAG_STYLE = { WebkitAppRegion: "drag" } as CSSProperties;
 const NO_DRAG_STYLE = { WebkitAppRegion: "no-drag" } as CSSProperties;
@@ -29,7 +30,7 @@ export function AppHeader() {
     navigate(currentView === "settings" ? HOME_ROUTE_PATH : SETTINGS_ROUTE_PATH);
   }
 
-  const appTitle = showWindowControls ? "BoomSkill Desktop" : "BoomSkill Web Preview";
+  const appTitle = showWindowControls ? "BoomFlow" : "BoomFlow Web Preview";
   const headerStyle = showWindowControls ? DRAG_STYLE : undefined;
   const controlsStyle = showWindowControls ? NO_DRAG_STYLE : undefined;
 
@@ -40,6 +41,7 @@ export function AppHeader() {
     >
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
         <div className="flex items-center gap-3">
+          <img src={boomFlowMark} alt="BoomFlow Logo" className="h-6 w-6 select-none" draggable={false} />
           <p className="select-none text-sm font-semibold">{appTitle}</p>
         </div>
         <div className="flex items-center gap-2" style={controlsStyle}>
