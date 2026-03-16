@@ -1,6 +1,6 @@
-# BoomSkill
+# BoomFlow
 
-BoomSkill 是一个面向 Cadence Allegro / OrCAD Capture 的工具集合仓库，包含：
+BoomFlow 是一个面向 Cadence Allegro / OrCAD Capture 的工具集合仓库，包含：
 - `SKILL` 脚本与桥接代码（`Code/`）
 - React + Electron 桌面前端（`Frontend/`）
 - 使用文档与 API 资料（`Doc/`）
@@ -24,9 +24,9 @@ BoomSkill 是一个面向 Cadence Allegro / OrCAD Capture 的工具集合仓库�
 ## 仓库结构
 
 ```text
-BoomSkill/
+BoomFlow/
 ├─ Code/                     # SKILL 脚本与桥接代码
-│  ├─ allegro/boomskill_bridge.il
+│  ├─ allegro/boomflow_bridge.il
 │  ├─ allegro/tcp_bridge_server.js
 │  └─ ...
 ├─ Frontend/                 # React + Vite + Electron 前端
@@ -121,4 +121,4 @@ npm run build:electron:dir
 
 ---
 
-如需贡献新工具，建议先在 `Code/` 中完成 SKILL 能力，再在 `Frontend/src/features/boomskill/` 中增加对应 UI 与桥接调用。
+如需贡献新工具，建议先在 `Code/` 中完成 SKILL 能力，再在 `Frontend/src/features/boomflow/` 中增加对应 UI 与桥接调用。

@@ -35,8 +35,8 @@ if (!args.length) {
   process.exit(1);
 }
 
-const versionOverride = String(process.env.BOOMSKILL_APP_VERSION || "").trim();
-const outputDirOverride = String(process.env.BOOMSKILL_ELECTRON_OUTPUT_DIR || "").trim();
+const versionOverride = String(process.env.BOOMFLOW_APP_VERSION || "").trim();
+const outputDirOverride = String(process.env.BOOMFLOW_ELECTRON_OUTPUT_DIR || "").trim();
 const normalizedArgs = [...args];
 if (versionOverride) {
   normalizedArgs.push(`--config.extraMetadata.version=${versionOverride}`);

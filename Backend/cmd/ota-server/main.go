@@ -8,9 +8,9 @@ import (
 	"syscall"
 	"time"
 
-	"boomskill/backend/internal/config"
-	"boomskill/backend/internal/httpapi"
-	"boomskill/backend/internal/ota"
+	"boomflow/backend/internal/config"
+	"boomflow/backend/internal/httpapi"
+	"boomflow/backend/internal/ota"
 )
 
 func main() {
@@ -39,7 +39,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("BoomSkill OTA server listening on %s", cfg.HTTPAddr)
+		log.Printf("BoomFlow OTA server listening on %s", cfg.HTTPAddr)
 		log.Printf("OTA public base URL: %s", cfg.PublicBaseURL)
 		if cfg.DownloadBaseURL != "" {
 			log.Printf("OTA download base URL: %s (latest.yml URLs will be rewritten)", cfg.DownloadBaseURL)

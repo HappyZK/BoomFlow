@@ -1,8 +1,8 @@
-# BoomSkill Bridge 架构说明
+# BoomFlow Bridge 架构说明
 
 ## 概述
 
-BoomSkill Bridge 是连接 Electron 前端和 Allegro SKILL 后端的通信桥梁，采用 TCP Socket 架构实现低延迟、高可靠的双向通信。
+BoomFlow Bridge 是连接 Electron 前端和 Allegro SKILL 后端的通信桥梁，采用 TCP Socket 架构实现低延迟、高可靠的双向通信。
 
 ## 架构图
 
@@ -11,7 +11,7 @@ BoomSkill Bridge 是连接 Electron 前端和 Allegro SKILL 后端的通信桥�
 │  Electron App   │         │   TCP Server     │         │  Allegro SKILL  │
 │   (Node.js)     │◄───────►│   (Node.js)      │◄───────►│   (Parent)      │
 │                 │  TCP    │   (IPC Child)    │  IPC    │                 │
-│  main.cjs       │  Socket │  tcp_bridge_     │  stdio  │  boomskill_     │
+│  main.cjs       │  Socket │  tcp_bridge_     │  stdio  │  boomflow_     │
 │                 │         │  server.js       │         │  bridge.il      │
 └─────────────────┘         └──────────────────┘         └─────────────────┘
       客户端                      中间桥梁                      父进程
@@ -22,14 +22,14 @@ BoomSkill Bridge 是连接 Electron 前端和 Allegro SKILL 后端的通信桥�
 ### 1. TCP Server (`Cadence/allegro/tcp_bridge_server.js`)
 - **职责**: 作为 Electron 和 Allegro 之间的通信桥梁
 - **启动方式**: 由 Allegro SKILL 通过 `ipcBeginProcess` 启动
-- **监听端口**: 12345（可通过环境变量 `BOOMSKILL_TCP_PORT` 配置）
+- **监听端口**: 12345（可通过环境变量 `BOOMFLOW_TCP_PORT` 配置）
 - **通信协议**:
   - 接收 Electron 的 JSON 请求（TCP Socket）
   - 通过 stdout 转发给 Allegro（IPC）
   - 通过 stdin 接收 Allegro 响应（IPC）
   - 转发 JSON 响应给 Electron（TCP Socket）
 
-### 2. SKILL Bridge (`Cadence/allegro/boomskill_bridge.il`)
+### 2. SKILL Bridge (`Cadence/allegro/boomflow_bridge.il`)
 - **职责**: 管理 TCP Server 生命周期，处理命令执行
 - **核心功能**:
   - 启动和监控 TCP Server 子进程
@@ -79,7 +79,7 @@ RESPONSE:1772381037375-bf2d5415:OK:"17.4"
 
 1. **Allegro 加载 SKILL**
    ```skill
-   load("E:/Code/BoomSkill/Cadence/allegro/boomskill_bridge.il")
+   load("E:/Code/BoomFlow/Cadence/allegro/boomflow_bridge.il")
    ```
 
 2. **SKILL 启动 TCP Server**
@@ -180,7 +180,7 @@ RESPONSE:1772381037375-bf2d5415:OK:"17.4"
 ### 快速测试
 ```bash
 # 1. 在 Allegro 中加载
-load("E:/Code/BoomSkill/Cadence/allegro/boomskill_bridge.il")
+load("E:/Code/BoomFlow/Cadence/allegro/boomflow_bridge.il")
 
 # 2. 运行测试脚本
 node Cadence/test_tcp_bridge.js
@@ -196,7 +196,7 @@ node Cadence/test_tcp_bridge.js
 ```
 Cadence/
 ├── tcp_bridge_server.js      # TCP Server 实现
-├── boomskill_bridge.il        # SKILL Bridge 实现
+├── boomflow_bridge.il        # SKILL Bridge 实现
 └── test_tcp_bridge.js         # 测试脚本
 
 Frontend/electron/
@@ -209,7 +209,7 @@ Doc/
 ## 维护建议
 
 1. **日志监控**: 关注 Allegro 控制台和 Electron 开发者工具的日志
-2. **端口冲突**: 如果 12345 端口被占用，修改 `BOOMSKILL_TCP_PORT` 环境变量
+2. **端口冲突**: 如果 12345 端口被占用，修改 `BOOMFLOW_TCP_PORT` 环境变量
 3. **性能优化**: 当前短连接模式已足够高效，无需改为长连接
 4. **错误处理**: 所有错误都有详细日志，便于排查问题
 

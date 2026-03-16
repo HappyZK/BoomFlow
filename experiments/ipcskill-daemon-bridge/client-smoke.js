@@ -5,7 +5,7 @@ const net = require("net");
 
 function parseArgs(argv) {
   const opts = {
-    pipe: process.platform === "win32" ? "boomskill-ipcskill-poc" : "/tmp/boomskill-ipcskill-poc.sock",
+    pipe: process.platform === "win32" ? "boomflow-ipcskill-poc" : "/tmp/boomflow-ipcskill-poc.sock",
     host: "127.0.0.1",
     port: 0,
     timeoutMs: 4000,
@@ -58,10 +58,10 @@ function parseArgs(argv) {
 function normalizePipePath(pipeArg) {
   const raw = String(pipeArg || "").trim();
   if (process.platform !== "win32") {
-    return raw || "/tmp/boomskill-ipcskill-poc.sock";
+    return raw || "/tmp/boomflow-ipcskill-poc.sock";
   }
   if (!raw) {
-    return "\\\\.\\pipe\\boomskill-ipcskill-poc";
+    return "\\\\.\\pipe\\boomflow-ipcskill-poc";
   }
   if (raw.startsWith("\\\\.\\pipe\\")) {
     return raw;

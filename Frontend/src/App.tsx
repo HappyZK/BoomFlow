@@ -2,18 +2,18 @@ import { useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { ErrorBoundary } from "@/components/error-boundary";
-import { boomskillApi } from "@/features/boomskill/api/boomskill-api";
-import { STARTUP_DIAGNOSE_DELAY_MS } from "@/features/boomskill/constants";
-import { useBmpPreview } from "@/features/boomskill/hooks/use-bmp-preview";
-import { AppFooter } from "@/features/boomskill/layout/app-footer";
-import { AppHeader } from "@/features/boomskill/layout/app-header";
+import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { STARTUP_DIAGNOSE_DELAY_MS } from "@/features/boomflow/constants";
+import { useBmpPreview } from "@/features/boomflow/hooks/use-bmp-preview";
+import { AppFooter } from "@/features/boomflow/layout/app-footer";
+import { AppHeader } from "@/features/boomflow/layout/app-header";
 import {
   HOME_ROUTE_PATH,
   resolveAppRouteState
-} from "@/features/boomskill/router";
-import { useAppStore } from "@/features/boomskill/store";
-import { resolveError } from "@/features/boomskill/utils";
-import { AppContent } from "@/features/boomskill/views/app-content";
+} from "@/features/boomflow/router";
+import { useAppStore } from "@/features/boomflow/store";
+import { resolveError } from "@/features/boomflow/utils";
+import { AppContent } from "@/features/boomflow/views/app-content";
 
 /**
  * Bridge status 轮询间隔 (ms)
@@ -76,12 +76,12 @@ export default function App() {
     let disposeLog: (() => void) | null = null;
     let disposeResourceUpdate: (() => void) | null = null;
     if (bridgeAvailable) {
-      const api = boomskillApi;
+      const api = boomflowApi;
       disposeLog = api.onLog((line: unknown) => {
         useAppStore.getState().appendLog(String(line));
       });
       disposeResourceUpdate = api.onResourceUpdateStatus((status: unknown) => {
-        useAppStore.getState().setResourceUpdateStatus(status as import("@/features/boomskill/types").ResourceUpdateStatus);
+        useAppStore.getState().setResourceUpdateStatus(status as import("@/features/boomflow/types").ResourceUpdateStatus);
       });
     }
 
@@ -113,7 +113,7 @@ export default function App() {
         const store = useAppStore.getState();
         try {
           await store.saveSettings();
-          await boomskillApi.diagnose();
+          await boomflowApi.diagnose();
         } catch { /* background diagnose - ignore */ }
       }, STARTUP_DIAGNOSE_DELAY_MS);
 

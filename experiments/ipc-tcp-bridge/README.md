@@ -43,10 +43,10 @@ Electron (Node.js)              Allegro (SKILL + PowerShell TCP Server)
 
 ### 1. 启动 Allegro TCP Server
 
-在 SKILL 中修改 `boomskill_bridge_write_watcher_script`:
+在 SKILL 中修改 `boomflow_bridge_write_watcher_script`:
 
 ```lisp
-procedure( boomskill_bridge_write_watcher_script(scriptFile bridgeDir)
+procedure( boomflow_bridge_write_watcher_script(scriptFile bridgeDir)
 let((port)
     port = outfile(scriptFile)
     fprintf(port "param([string]$BridgeDir, [int]$Port = 0)\n")
@@ -98,7 +98,7 @@ let((port)
 ### 2. 测试 TCP 客户端
 
 ```bash
-# 确保 Allegro 已启动并加载 BoomSkill
+# 确保 Allegro 已启动并加载 BoomFlow
 node tcp-bridge-client.cjs 'printf("Hello TCP!\\n")'
 ```
 
@@ -166,7 +166,7 @@ wait
 
 ## 下一步
 
-1. 完整集成到 `boomskill_bridge.il`
+1. 完整集成到 `boomflow_bridge.il`
 2. 添加完整的错误处理和降级逻辑
 3. 性能测试和优化
 4. 文档更新

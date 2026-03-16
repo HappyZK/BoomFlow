@@ -2,36 +2,36 @@
 ;	2019-09-13?????
 ; 2019-05-15 maintenance notes
 ;---------
-procedure( boomskill_Export_Symbol()
+procedure( boomflow_Export_Symbol()
 let((form)
 
-	form = boomskill_Export_Symbol_createform()
+	form = boomflow_Export_Symbol_createform()
 	when(form
-		boomskill_Export_Symbol_int_var(form)
-		boomskill_Export_Symbol_update_form(form)
+		boomflow_Export_Symbol_int_var(form)
+		boomflow_Export_Symbol_update_form(form)
 	)
 
 )
 )
 
-procedure( boomskill_Export_Symbol_createform()
+procedure( boomflow_Export_Symbol_createform()
 let((file form)
-	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_Export_Symbol.form")
+	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_Export_Symbol.form")
 	form = nil
-	when(boomskill_form_file_exists(file "export_symbol")
+	when(boomflow_form_file_exists(file "export_symbol")
 		when(boundp('exportsymbol_form)
 			when(axlIsFormType(eval('exportsymbol_form))
 				axlFormClose(eval('exportsymbol_form))
 			)
 		)
-		form = axlFormCreate('exportsymbol_form file nil 'boomskill_Export_Symbol_CB t)
+		form = axlFormCreate('exportsymbol_form file nil 'boomflow_Export_Symbol_CB t)
 	)
 	form
 
 )
 )
 
-procedure( boomskill_Export_Symbol_CB(form)
+procedure( boomflow_Export_Symbol_CB(form)
 let((tt symdefs OldDir SavePath symdefids)
 	case(form->curField
 		("export"
@@ -64,14 +64,14 @@ let((tt symdefs OldDir SavePath symdefids)
 )
 
 
-procedure( boomskill_Export_Symbol_int_var(form)
+procedure( boomflow_Export_Symbol_int_var(form)
 let(()
 	tt = setof(x0 axlDBGetDesign()->symdefs (x0->instances != nil))
 	form->symbols = sort(tt~>name 'axlStrcmpAlpNum)
 )
 )
 
-procedure( boomskill_Export_Symbol_update_form(form)
+procedure( boomflow_Export_Symbol_update_form(form)
 let((tt)
 	unless(form->isChanged
 		form->Items = nil
@@ -88,7 +88,7 @@ let((tt)
 
 
 ; Export Symbol - Get list of symbols in current design
-procedure( boomskill_GetSymbolList()
+procedure( boomflow_GetSymbolList()
 let((symbolList dbid jsonStr first)
 	symbolList = nil
 
@@ -123,7 +123,7 @@ let((symbolList dbid jsonStr first)
 )  ; end procedure
 
 ; Export Symbol - Export symbols to directory
-procedure( boomskill_ExportSymbols(symbolsJson outputDir)
+procedure( boomflow_ExportSymbols(symbolsJson outputDir)
 let((symbols symbolList success count i len symbolName)
 	symbols = nil
 	symbolList = list()

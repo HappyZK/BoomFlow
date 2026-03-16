@@ -4,7 +4,7 @@ import (
 	_ "embed"
 	"net/http"
 
-	"boomskill/backend/internal/ota"
+	"boomflow/backend/internal/ota"
 )
 
 //go:embed admin.html

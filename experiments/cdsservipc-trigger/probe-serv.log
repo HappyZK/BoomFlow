@@ -2,7 +2,7 @@ cdsServIpc protocol probe notes (2026-02-25)
 
 1) stdin injection code verification
 cmd:
-  node experiments/cdsservipc-trigger/protocol-lab.js --cmd "cmd /c z:\Code\BoomSkill\experiments\cdsservipc-trigger\stdin-echo.cmd" --duration 3000 --send-payload 0x7dc:ABC
+  node experiments/cdsservipc-trigger/protocol-lab.js --cmd "cmd /c z:\Code\BoomFlow\experiments\cdsservipc-trigger\stdin-echo.cmd" --duration 3000 --send-payload 0x7dc:ABC
 result:
   frames:
     pair 0x00000001 value=<child pid>

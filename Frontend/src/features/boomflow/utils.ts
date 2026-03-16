@@ -1,0 +1,300 @@
+import {
+  DEFAULT_FONT_FAMILY_OPTIONS,
+  FONT_STYLE_TOGGLE_ORDER
+} from "@/features/boomflow/constants";
+import type {
+  ApiError,
+  BmpTextRenderInput,
+  FontStyleToggle,
+  FontStyleValue,
+  LogEntry,
+  ResolvedError
+} from "@/features/boomflow/types";
+
+const FONT_STYLE_LABEL_MAP: Record<FontStyleToggle, string> = {
+  bold: "Bold",
+  italic: "Italic",
+  underline: "Underline"
+};
+
+export function mergeFontFamilyOptions(systemFonts: string[] = []): string[] {
+  const normalize = (value: unknown): string => String(value ?? "").trim();
+  const seen = new Set<string>();
+  const preferred: string[] = [];
+  const extras: string[] = [];
+
+  for (const fontName of DEFAULT_FONT_FAMILY_OPTIONS) {
+    const normalized = normalize(fontName);
+    if (!normalized) {
+      continue;
+    }
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    preferred.push(normalized);
+  }
+
+  for (const fontName of Array.isArray(systemFonts) ? systemFonts : []) {
+    const normalized = normalize(fontName);
+    if (!normalized) {
+      continue;
+    }
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    extras.push(normalized);
+  }
+
+  extras.sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base", numeric: true })
+  );
+
+  return [...preferred, ...extras];
+}
+
+export function normalizeFontStyleToggles(style: FontStyleValue): FontStyleToggle[] {
+  const asList = Array.isArray(style)
+    ? style
+    : String(style ?? "")
+        .split(/[,\s|]+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+  const legacyMap: Record<string, FontStyleToggle[]> = {
+    regular: [],
+    bold: ["bold"],
+    italic: ["italic"],
+    underline: ["underline"],
+    "bold, italic": ["bold", "italic"],
+    "italic, bold": ["bold", "italic"],
+    "bold italic": ["bold", "italic"],
+    "italic bold": ["bold", "italic"],
+    strikeout: []
+  };
+
+  if (!Array.isArray(style)) {
+    const legacyKey = String(style ?? "").trim().toLowerCase();
+    const legacy = legacyMap[legacyKey];
+    if (legacy) {
+      return legacy;
+    }
+  }
+
+  return FONT_STYLE_TOGGLE_ORDER.filter((token) =>
+    asList.some((item) => String(item ?? "").toLowerCase() === token)
+  );
+}
+
+export function formatFontStyleFromToggles(
+  values: readonly string[] | null | undefined
+): string {
+  const normalized = FONT_STYLE_TOGGLE_ORDER.filter(
+    (token) => Array.isArray(values) && values.includes(token)
+  );
+
+  if (!normalized.length) {
+    return "Regular";
+  }
+
+  return normalized.map((token) => FONT_STYLE_LABEL_MAP[token]).join(", ");
+}
+
+export function resolveCanvasFontStyle(style: FontStyleValue): string {
+  const toggles = normalizeFontStyleToggles(style);
+  const isBold = toggles.includes("bold");
+  const isItalic = toggles.includes("italic");
+
+  if (isBold && isItalic) {
+    return "italic bold";
+  }
+  if (isBold) {
+    return "bold";
+  }
+  if (isItalic) {
+    return "italic";
+  }
+  return "normal";
+}
+
+export function toFiniteNumber(value: unknown, fallback = 0): number {
+  const next = Number(value);
+  return Number.isFinite(next) ? next : fallback;
+}
+
+export function toFileUrl(filePath: string): string {
+  const normalized = String(filePath ?? "").trim().replace(/\\/g, "/");
+  if (!normalized) {
+    return "";
+  }
+  if (/^[a-zA-Z]:\//.test(normalized)) {
+    return encodeURI(`file:///${normalized}`);
+  }
+  if (normalized.startsWith("/")) {
+    return encodeURI(`file://${normalized}`);
+  }
+  return encodeURI(`file:///${normalized}`);
+}
+
+export function resolveError(
+  error: unknown,
+  fallbackCode = "UNKNOWN_ERROR"
+): ResolvedError {
+  const unknownError = error as Partial<Error> & {
+    meta?: Partial<ApiError["meta"]>;
+  };
+  const meta = unknownError.meta;
+
+  return {
+    code: meta?.code ?? fallbackCode,
+    message: meta?.message ?? unknownError.message ?? "Unknown error",
+    detail: meta?.detail ?? ""
+  };
+}
+
+export function normalizeLogEntry(entry: unknown): LogEntry {
+  const fallbackTimestamp = Date.now();
+  if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+    const row = entry as Record<string, unknown>;
+    const message = String(row.message ?? row.line ?? "").trim();
+    const rawType = String(row.type ?? "").trim().toLowerCase();
+    const timestamp = toFiniteNumber(row.timestamp, fallbackTimestamp);
+
+    return {
+      timestamp,
+      type:
+        rawType === "stderr" || rawType === "stdout" || rawType === "system"
+          ? rawType
+          : "system",
+      message: message || JSON.stringify(row)
+    };
+  }
+
+  const message = String(entry ?? "").trim();
+  const lowered = message.toLowerCase();
+  return {
+    timestamp: fallbackTimestamp,
+    type:
+      lowered.includes("[error]") || lowered.includes("[error-detail]")
+        ? "stderr"
+        : lowered.includes("[warn]")
+          ? "system"
+          : "stdout",
+    message
+  };
+}
+
+export function buildMonochromeBmpFromText({
+  text,
+  font,
+  style,
+  sizeMm
+}: BmpTextRenderInput): number[] {
+  const safeText = String(text ?? "").replace(/\r?\n/g, " ").trim();
+  if (!safeText) {
+    throw new Error("Text is empty.");
+  }
+
+  const styleToggles = normalizeFontStyleToggles(style);
+  const fontPx = Math.max(120, Math.min(600, Math.round(Number(sizeMm || 3) * 40)));
+  const margin = Math.max(12, Math.ceil(fontPx * 0.3));
+  const cssStyle = resolveCanvasFontStyle(style);
+  const safeFont = String(font ?? "Arial").replace(/"/g, "");
+  const fontSpec = `${cssStyle} ${fontPx}px "${safeFont}"`;
+
+  const measureCanvas = document.createElement("canvas");
+  const mctx = measureCanvas.getContext("2d");
+  if (!mctx) {
+    throw new Error("Cannot create canvas context.");
+  }
+
+  mctx.font = fontSpec;
+  const metrics = mctx.measureText(safeText);
+  const ascent = Math.ceil(metrics.actualBoundingBoxAscent || fontPx * 0.8);
+  const descent = Math.ceil(metrics.actualBoundingBoxDescent || fontPx * 0.2);
+  const width = Math.max(1, Math.ceil(metrics.width) + margin * 2);
+  const height = Math.max(1, ascent + descent + margin * 2);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Cannot create render context.");
+  }
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+  ctx.font = fontSpec;
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#000000";
+  ctx.fillText(safeText, margin, margin + ascent);
+
+  if (styleToggles.includes("underline")) {
+    ctx.strokeStyle = "#000000";
+    ctx.lineWidth = Math.max(1, Math.round(fontPx * 0.07));
+    const y = margin + ascent + Math.ceil(fontPx * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(margin, y);
+    ctx.lineTo(width - margin, y);
+    ctx.stroke();
+  }
+
+  const rgba = ctx.getImageData(0, 0, width, height).data;
+  const rowBytesRaw = Math.ceil(width / 8);
+  const rowBytesPadded = Math.ceil(rowBytesRaw / 4) * 4;
+  const imageSize = rowBytesPadded * height;
+  const offset = 14 + 40 + 8;
+  const fileSize = offset + imageSize;
+  const bytes = new Uint8Array(fileSize);
+  const view = new DataView(bytes.buffer);
+
+  bytes[0] = 0x42;
+  bytes[1] = 0x4d;
+  view.setUint32(2, fileSize, true);
+  view.setUint32(10, offset, true);
+  view.setUint32(14, 40, true);
+  view.setInt32(18, width, true);
+  view.setInt32(22, height, true);
+  view.setUint16(26, 1, true);
+  view.setUint16(28, 1, true);
+  view.setUint32(30, 0, true);
+  view.setUint32(34, imageSize, true);
+  view.setInt32(38, 2835, true);
+  view.setInt32(42, 2835, true);
+  view.setUint32(46, 2, true);
+  view.setUint32(50, 0, true);
+
+  bytes[54] = 0x00;
+  bytes[55] = 0x00;
+  bytes[56] = 0x00;
+  bytes[57] = 0x00;
+  bytes[58] = 0xff;
+  bytes[59] = 0xff;
+  bytes[60] = 0xff;
+  bytes[61] = 0x00;
+
+  for (let row = 0; row < height; row += 1) {
+    const srcY = height - 1 - row;
+    const rowOffset = offset + row * rowBytesPadded;
+    for (let x = 0; x < width; x += 1) {
+      const pixelIndex = (srcY * width + x) * 4;
+      const r = rgba[pixelIndex];
+      const g = rgba[pixelIndex + 1];
+      const b = rgba[pixelIndex + 2];
+      const a = rgba[pixelIndex + 3];
+      const luminance = (r * 299 + g * 587 + b * 114) / 1000;
+      const isWhite = a < 16 || luminance > 180;
+
+      if (isWhite) {
+        const byteIndex = rowOffset + Math.floor(x / 8);
+        bytes[byteIndex] |= 1 << (7 - (x % 8));
+      }
+    }
+  }
+
+  return Array.from(bytes);
+}

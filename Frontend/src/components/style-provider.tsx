@@ -134,9 +134,9 @@ interface StyleContextValue {
   applyPreset: (presetName: PresetName) => void
 }
 
-const STYLE_STORAGE_KEY = "boomskill-style"
-const FONT_STORAGE_KEY = "boomskill-font"
-const ICON_LIBRARY_STORAGE_KEY = "boomskill-icon-library"
+const STYLE_STORAGE_KEY = "boomflow-style"
+const FONT_STORAGE_KEY = "boomflow-font"
+const ICON_LIBRARY_STORAGE_KEY = "boomflow-icon-library"
 
 const DEFAULT_STYLE: StyleName = "nova"
 const DEFAULT_FONT: FontName = "geist"

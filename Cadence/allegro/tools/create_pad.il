@@ -5,37 +5,37 @@
 
 
 
-procedure( boomskill_create_pad()
+procedure( boomflow_create_pad()
 let((form)
 
-	form = boomskill_create_pad_createform()
+	form = boomflow_create_pad_createform()
 	when(form
-		boomskill_create_pad_int_var(form)
-		boomskill_create_pad_update_form(form)
+		boomflow_create_pad_int_var(form)
+		boomflow_create_pad_update_form(form)
 	)
 
 )
 )
 
 
-procedure( boomskill_create_pad_createform()
+procedure( boomflow_create_pad_createform()
 let((file form)
-	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_create_pad.form")
+	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_create_pad.form")
 	form = nil
-	when(boomskill_form_file_exists(file "create_pad")
+	when(boomflow_form_file_exists(file "create_pad")
 		when(boundp('createpad_form)
 			when(axlIsFormType(eval('createpad_form))
 				axlFormClose(eval('createpad_form))
 			)
 		)
-		form = axlFormCreate('createpad_form file nil 'boomskill_create_pad_CB t)
+		form = axlFormCreate('createpad_form file nil 'boomflow_create_pad_CB t)
 	)
 	form
 
 )
 )
 
-procedure( boomskill_create_pad_int_var(form)
+procedure( boomflow_create_pad_int_var(form)
 let(()
 
 	form->pop = ncons(nil)
@@ -81,7 +81,7 @@ t
 )
 
 
-procedure( boomskill_create_pad_CB(form)
+procedure( boomflow_create_pad_CB(form)
 let((SavePath tt)
 	case(form->curField
 		("pad_name" | "value_W" | "value_H" | "value_D1" | "value_D2" | "sold_val"
@@ -111,7 +111,7 @@ let((SavePath tt)
 		("cpad"
 			SavePath = axlDMDirectoryBrowse("." t ?title "Pick a directory")
 			when(SavePath
-				tt = boomskill_create_pad_CreateAction(form)
+				tt = boomflow_create_pad_CreateAction(form)
 				when(tt
 					axlOSFileMove(tt strcat(SavePath "/" tt))
 				)
@@ -165,14 +165,14 @@ let((SavePath tt)
 		)
 	)
 	unless(form->curField == ""
-		boomskill_create_pad_update_form(form)
+		boomflow_create_pad_update_form(form)
 	)
 t
 )
 )
 
 
-procedure( boomskill_create_pad_update_form(form)
+procedure( boomflow_create_pad_update_form(form)
 let((tt)
 
 	form->var->W_name = "W"
@@ -237,7 +237,7 @@ let((tt)
 		)
 	)
 
-	boomskill_create_pad_RenamePad(form)
+	boomflow_create_pad_RenamePad(form)
 	foreach(n0 form->vis->?
 		tt = member(n0 form->vis)
 		axlFormSetFieldVisible(form symbolToString(car(tt)) cadr(tt))
@@ -250,7 +250,7 @@ let((tt)
 		tt = member(n0 form->var)
 		axlFormSetField(form symbolToString(car(tt)) cadr(tt))
 	)
-	handle = axlGRPDrwInit(form "pad_view" 'boomskill_create_pad_GrawView)
+	handle = axlGRPDrwInit(form "pad_view" 'boomflow_create_pad_GrawView)
 	handle->form = form
 	unless(member(form->curField list("pad_name" "unitsel" "value_W" "value_H" "value_D1" "value_D2" "sold_val" "cpad"))
 		axlGRPDrwUpdate(handle)
@@ -262,7 +262,7 @@ let((tt)
 )
 
 
-procedure( boomskill_create_pad_GrawView(handle)
+procedure( boomflow_create_pad_GrawView(handle)
 let((form s_xy xy_l xy_r)
 	form = handle->form
 	cond(
@@ -406,7 +406,7 @@ let((form s_xy xy_l xy_r)
 )
 
 
-procedure( boomskill_create_pad_RenamePad(form)
+procedure( boomflow_create_pad_RenamePad(form)
 let((ttW ttH ttD1 ttD2)
 	case(form->var->padtype
 		("padtype_smd"
@@ -506,7 +506,7 @@ let((ttW ttH ttD1 ttD2)
 )
 )
 
-procedure( boomskill_create_pad_CreateAction(form)
+procedure( boomflow_create_pad_CreateAction(form)
 let((ttW ttH ttD1 ttD2 ttS figure file)
 	file = nil
 	case(form->var->padtype
@@ -626,7 +626,7 @@ let((ttW ttH ttD1 ttD2 ttS figure file)
 ; ============================================================================
 
 ; Create Pad - Runtime wrapper for Electron/Desktop flow
-procedure( boomskill_CreatePad(padType padShape holeShape padName units width height holeDiameter1 holeDiameter2 soldermaskExpansion outputDir)
+procedure( boomflow_CreatePad(padType padShape holeShape padName units width height holeDiameter1 holeDiameter2 soldermaskExpansion outputDir)
 let((form generatedFile targetFile)
 	unless(axlDBGetDesign()
 		printf(">>CreatePad failed: no design is open.\n")
@@ -762,7 +762,7 @@ let((form generatedFile targetFile)
 		form->var->pad_name = lowerCase(padName)
 	)
 	when(!form->var->pad_name || form->var->pad_name == ""
-		boomskill_create_pad_RenamePad(form)
+		boomflow_create_pad_RenamePad(form)
 	)
 	unless(form->var->pad_name && form->var->pad_name != ""
 		printf(">>CreatePad pad name is empty.\n")
@@ -775,7 +775,7 @@ let((form generatedFile targetFile)
 	)
 
 	targetFile = strcat(outputDir "/" form->var->pad_name ".pad")
-	generatedFile = boomskill_create_pad_CreateAction(form)
+	generatedFile = boomflow_create_pad_CreateAction(form)
 	unless(generatedFile && isFile(generatedFile)
 		when(isFile(targetFile)
 			return(strcat("EXISTS:" targetFile))

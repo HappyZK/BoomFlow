@@ -1,5 +1,5 @@
-axlCmdRegister("boomskill_CutClines_Lines_Shapes" 'boomskill_CutClines_Lines_Shapes ?cmdType "interactive")
-procedure( boomskill_CutClines_Lines_Shapes()
+axlCmdRegister("boomflow_CutClines_Lines_Shapes" 'boomflow_CutClines_Lines_Shapes ?cmdType "interactive")
+procedure( boomflow_CutClines_Lines_Shapes()
 let((tt tt0 minleng mypopup sels mypath poly0 linesets poly1 mark selbox lineleng linexy0 linexy1)
 	mark = axlDBTransactionStart()
 	minleng = expt(0.1 cadr(axlDBGetDesignUnits()))
@@ -99,8 +99,8 @@ let((tt tt0 minleng mypopup sels mypath poly0 linesets poly1 mark selbox linelen
 )
 )
 
-axlCmdRegister("boomskill_Cline_Cross" 'boomskill_Cline_Cross ?cmdType "interactive")
-procedure( boomskill_Cline_Cross()
+axlCmdRegister("boomflow_Cline_Cross" 'boomflow_Cline_Cross ?cmdType "interactive")
+procedure( boomflow_Cline_Cross()
 let((selbox mark mypopup sels file port segs cline0 cline1 linex startxy0 startxy1 tt tt0 line0xy line1xy)
 	mark = axlDBTransactionStart()
 	mypopup = axlUIPopupDefine(nil

@@ -1,5 +1,5 @@
 ; Package Manager - Get installed packages (placeholder)
-procedure( boomskill_GetInstalledPackages()
+procedure( boomflow_GetInstalledPackages()
 let((packages)
 	packages = "[]"
 	packages
@@ -7,16 +7,16 @@ let((packages)
 )
 
 ; Package Manager - Install package (placeholder)
-procedure( boomskill_InstallPackage(packageId)
+procedure( boomflow_InstallPackage(packageId)
 	nil
 )
 
 ; Package Manager - Uninstall package (placeholder)
-procedure( boomskill_UninstallPackage(packageId)
+procedure( boomflow_UninstallPackage(packageId)
 	nil
 )
 
 ; Package Manager - Update package (placeholder)
-procedure( boomskill_UpdatePackage(packageId)
+procedure( boomflow_UpdatePackage(packageId)
 	nil
 )

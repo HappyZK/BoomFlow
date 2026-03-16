@@ -732,7 +732,7 @@ function initResourceUpdater(options = {}) {
       cleanupVersionDirectories();
       setDisabled(
         "feed-url-empty",
-        "Resource updater is disabled. Set BOOMSKILL_RESOURCE_OTA_FEED_URL or BOOMSKILL_RESOURCE_OTA_BASE_URL."
+        "Resource updater is disabled. Set BOOMFLOW_RESOURCE_OTA_FEED_URL or BOOMFLOW_RESOURCE_OTA_BASE_URL."
       );
       return toStatusSnapshot(state);
     }

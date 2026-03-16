@@ -1,4 +1,4 @@
-# BoomSkill TCP Bridge - 代码优化总结
+# BoomFlow TCP Bridge - 代码优化总结
 
 ## 优化内容
 
@@ -41,7 +41,7 @@
 #### 固定端口
 - **问题**: 之前每次启动使用随机端口
 - **解决**: 使用固定端口 12345，便于调试和防火墙配置
-- **配置**: 可通过环境变量 `BOOMSKILL_TCP_PORT` 修改
+- **配置**: 可通过环境变量 `BOOMFLOW_TCP_PORT` 修改
 
 #### 客户端端口变化
 - **现象**: 日志显示客户端端口频繁变化（52078, 57820...）
@@ -85,7 +85,7 @@ Doc/
 #### 快速测试
 ```bash
 # 1. 在 Allegro 中加载
-load("E:/Cadence/BoomSkill/Cadence/allegro/boomskill_bridge.il")
+load("E:/Cadence/BoomFlow/Cadence/allegro/boomflow_bridge.il")
 
 # 2. 运行测试脚本
 node Cadence/test_tcp_bridge.js
@@ -120,7 +120,7 @@ node Cadence/test_tcp_bridge.js
 
 ### 核心代码
 - `Cadence/allegro/tcp_bridge_server.js` - TCP Server（已优化）
-- `Cadence/allegro/boomskill_bridge.il` - SKILL Bridge
+- `Cadence/allegro/boomflow_bridge.il` - SKILL Bridge
 - `Frontend/electron/main.cjs` - Electron Client
 
 ### 测试工具

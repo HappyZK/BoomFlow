@@ -11,11 +11,11 @@ Electron (Node.js)  ←→  TCP Server (Node.js)  ←→  Allegro SKILL
 
 1. **TCP Server** (`Cadence/allegro/tcp_bridge_server.js`)
    - 由 Allegro SKILL 通过 `ipcBeginProcess` 启动
-   - 监听固定端口 12345（可通过环境变量 `BOOMSKILL_TCP_PORT` 覆盖）
+   - 监听固定端口 12345（可通过环境变量 `BOOMFLOW_TCP_PORT` 覆盖）
    - 接收 Electron 的 JSON 请求，通过 stdout 转发给 Allegro
    - 接收 Allegro 的响应（通过 stdin），转发回 Electron
 
-2. **Allegro SKILL** (`Cadence/allegro/boomskill_bridge.il`)
+2. **Allegro SKILL** (`Cadence/allegro/boomflow_bridge.il`)
    - 启动并管理 TCP Server 子进程
    - 监听 TCP Server 的 stdout 接收请求
    - 执行 SKILL 命令
@@ -61,21 +61,21 @@ Electron
 ### 在 Allegro 中加载
 
 ```skill
-load("E:/Cadence/BoomSkill/Cadence/allegro/boomskill_bridge.il")
+load("E:/Cadence/BoomFlow/Cadence/allegro/boomflow_bridge.il")
 ```
 
 应该看到：
 ```
->>BoomSkill TCP bridge server started: <cid>
->>BoomSkill TCP bridge ready on port: 12345
->>BoomSkill TCP bridge ready: C:\Users\...\Temp\boomskill_bridge
+>>BoomFlow TCP bridge server started: <cid>
+>>BoomFlow TCP bridge ready on port: 12345
+>>BoomFlow TCP bridge ready: C:\Users\...\Temp\boomflow_bridge
 ```
 
 ### 检查状态
 
 ```bash
 # 查看 bridge.ready 文件
-cat C:\Users\ZK\AppData\Local\Temp\boomskill_bridge\bridge.ready
+cat C:\Users\ZK\AppData\Local\Temp\boomflow_bridge\bridge.ready
 # 输出: ready tcp 12345
 
 # 查看 TCP 监听端口
@@ -102,8 +102,8 @@ netstat -ano | findstr "LISTENING" | findstr "127.0.0.1:12345"
 
 **Allegro 控制台**
 ```
->>BoomSkill TCP bridge: received request 1772376695009-3379fd7f
->>BoomSkill TCP bridge: sent response for request 1772376695009-3379fd7f
+>>BoomFlow TCP bridge: received request 1772376695009-3379fd7f
+>>BoomFlow TCP bridge: sent response for request 1772376695009-3379fd7f
 ```
 
 **TCP Server 日志（stderr）**
@@ -140,7 +140,7 @@ Sending request: {"id":"test-1772376695009","command":"axlVersion()","timeout":5
 
 ```powershell
 # 读取端口号
-$port = (Get-Content "$env:TEMP\boomskill_bridge\bridge.ready" | Select-String -Pattern "tcp (\d+)").Matches.Groups[1].Value
+$port = (Get-Content "$env:TEMP\boomflow_bridge\bridge.ready" | Select-String -Pattern "tcp (\d+)").Matches.Groups[1].Value
 
 # 测试连接
 Test-NetConnection -ComputerName 127.0.0.1 -Port $port
@@ -170,7 +170,7 @@ Test-NetConnection -ComputerName 127.0.0.1 -Port $port
 3. 查看 Allegro 控制台错误信息
 
 **解决**:
-- 重新加载 `boomskill_bridge.il`
+- 重新加载 `boomflow_bridge.il`
 - 检查 Node.js 路径是否在 PATH 中
 
 ### 端口连接失败
@@ -183,7 +183,7 @@ Test-NetConnection -ComputerName 127.0.0.1 -Port $port
 3. 端口是否被占用: `netstat -ano | findstr "12345"`
 
 **解决**:
-- 修改环境变量 `BOOMSKILL_TCP_PORT` 使用其他端口
+- 修改环境变量 `BOOMFLOW_TCP_PORT` 使用其他端口
 - 关闭占用端口的程序
 
 ### 命令执行失败
@@ -192,12 +192,12 @@ Test-NetConnection -ComputerName 127.0.0.1 -Port $port
 
 **检查**:
 1. SKILL 语法是否正确
-2. BoomSkill 运行时是否已加载
+2. BoomFlow 运行时是否已加载
 3. Allegro 控制台的错误信息
 
 **解决**:
 - 在 Allegro 中手动执行命令验证语法
-- 重新加载 BoomSkill 运行时
+- 重新加载 BoomFlow 运行时
 
 ### 客户端端口频繁变化
 
@@ -252,7 +252,7 @@ RESPONSE:req-123:OK:"17.4"
 修改端口:
 ```bash
 # Windows
-set BOOMSKILL_TCP_PORT=54321
+set BOOMFLOW_TCP_PORT=54321
 
 # 或在 SKILL 启动前设置
 ```
@@ -275,7 +275,7 @@ set BOOMSKILL_TCP_PORT=54321
 
 ### 核心文件
 - `Cadence/allegro/tcp_bridge_server.js` - TCP Server 实现
-- `Cadence/allegro/boomskill_bridge.il` - SKILL 桥梁实现
+- `Cadence/allegro/boomflow_bridge.il` - SKILL 桥梁实现
 - `Frontend/electron/main.cjs` - Electron 客户端实现
 
 ### 测试文件
@@ -285,6 +285,6 @@ set BOOMSKILL_TCP_PORT=54321
 - `Doc/tcp_bridge.md` - 本文档（统一文档）
 
 ### 运行时文件
-- `%TEMP%\boomskill_bridge\bridge.ready` - 端口信息文件（仅在启动时写入一次）
+- `%TEMP%\boomflow_bridge\bridge.ready` - 端口信息文件（仅在启动时写入一次）
 
 **注意**: `bridge.ready` 文件仅用于端口发现，不再用于心跳检测。文件内容在 TCP Server 启动后写入一次，之后不会更新。

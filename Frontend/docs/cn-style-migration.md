@@ -1,10 +1,10 @@
 # cn-* Style System Migration Guide
 
-> BoomSkill Frontend: shadcn/ui v4 Style Switching System Migration
+> BoomFlow Frontend: shadcn/ui v4 Style Switching System Migration
 
 ## Overview
 
-This document describes how to migrate the BoomSkill Frontend project from **CVA inline Tailwind** to **cn-\* semantic class names**, enabling runtime style switching (Nova/Vega/Lyra/Maia/Mira) like the official shadcn/ui `/create` page.
+This document describes how to migrate the BoomFlow Frontend project from **CVA inline Tailwind** to **cn-\* semantic class names**, enabling runtime style switching (Nova/Vega/Lyra/Maia/Mira) like the official shadcn/ui `/create` page.
 
 **Official source reference:** `official-shadcn-create/apps/v4/`
 
@@ -137,7 +137,7 @@ const buttonVariants = cva(
 | `src/index.css` | Import style CSS + add custom-variants |
 | `src/main.tsx` | Wrap app with `<StyleProvider>` |
 | `src/components/ui/*.tsx` (23 files) | Replace inline Tailwind with cn-* classes |
-| `src/features/boomskill/views/settings-view.tsx` | Add Style picker section |
+| `src/features/boomflow/views/settings-view.tsx` | Add Style picker section |
 
 ---
 
@@ -218,7 +218,7 @@ const StyleContext = createContext<StyleContextValue>({
   setStyle: () => {},
 })
 
-const STORAGE_KEY = "boomskill-style"
+const STORAGE_KEY = "boomflow-style"
 
 export function StyleProvider({ children }: { children: React.ReactNode }) {
   const [style, setStyleState] = useState<StyleName>(() => {

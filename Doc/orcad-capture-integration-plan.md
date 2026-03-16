@@ -2,7 +2,7 @@
 
 ## Context
 
-BoomSkill 当前通过 SKILL + TCP Bridge 架构与 Cadence Allegro PCB Designer 通信，已实现 7 个 PCB 工具。用户需要新增 **OrCAD Capture（原理图编辑器）** 支持，实现 4 个工具：
+BoomFlow 当前通过 SKILL + TCP Bridge 架构与 Cadence Allegro PCB Designer 通信，已实现 7 个 PCB 工具。用户需要新增 **OrCAD Capture（原理图编辑器）** 支持，实现 4 个工具：
 
 1. **BOM 导出/管理** — 从原理图提取物料清单
 2. **批量修改属性** — 批量修改元器件属性（Reference、Value、Footprint、自定义属性）
@@ -62,11 +62,11 @@ OrCAD Capture 不支持无头/批处理模式，所有 TCL 必须在 Capture GUI
 - 接收 JSON 格式请求：`{"id":"xxx","command":"proc_name","params":{...}}`
 - 路由到对应 TCL 处理函数
 - 返回 JSON 响应：`{"id":"xxx","status":"OK","result":{...}}` 或 `{"id":"xxx","error":"CODE","message":"..."}`
-- 写 bridge.ready 文件到 `%TEMP%/boomskill_capture_bridge/bridge.ready`，内容 `ready tcp 12346`
+- 写 bridge.ready 文件到 `%TEMP%/boomflow_capture_bridge/bridge.ready`，内容 `ready tcp 12346`
 
 核心结构：
 ```tcl
-namespace eval ::BoomSkill {
+namespace eval ::BoomFlow {
     variable bridgePort 12346
     variable bridgeSocket ""
     variable pendingRequests [dict create]
@@ -77,7 +77,7 @@ namespace eval ::BoomSkill {
         variable bridgeSocket
         set bridgeSocket [socket -server [namespace code acceptClient] $port]
         writeBridgeReady $port
-        puts "BoomSkill Capture Bridge started on port $port"
+        puts "BoomFlow Capture Bridge started on port $port"
     }
 
     proc acceptClient {sock addr port} {
@@ -120,7 +120,7 @@ namespace eval ::BoomSkill {
 
     proc writeBridgeReady {port} {
         variable bridgeReadyDir
-        set tmpDir [file join [getTempDir] "boomskill_capture_bridge"]
+        set tmpDir [file join [getTempDir] "boomflow_capture_bridge"]
         file mkdir $tmpDir
         set bridgeReadyDir $tmpDir
         set f [open [file join $tmpDir "bridge.ready"] w]
@@ -142,7 +142,7 @@ namespace eval ::BoomSkill {
 
 使用 Dbo Database API 遍历设计，收集元器件属性：
 ```tcl
-proc ::BoomSkill::getBomData {params} {
+proc ::BoomFlow::getBomData {params} {
     set lSession $::DboSession_s_pDboSession
     DboSession -this $lSession
     set lStatus [DboState]
@@ -155,7 +155,7 @@ proc ::BoomSkill::getBomData {params} {
     # Return as dict list
 }
 
-proc ::BoomSkill::exportBom {params} {
+proc ::BoomFlow::exportBom {params} {
     set bomData [getBomData $params]
     set outputPath [dict get $params outputPath]
     set format [dict getdef $params format "csv"]
@@ -166,12 +166,12 @@ proc ::BoomSkill::exportBom {params} {
 #### 1.3 `Cadence/capture/capture_properties.tcl`（属性修改模块）
 
 ```tcl
-proc ::BoomSkill::batchSetProperties {params} {
+proc ::BoomFlow::batchSetProperties {params} {
     # params: {parts: [{refdes: "U1", properties: {Value: "100nF", ...}}, ...]}
     # Use DboPlacedInst SetEffectivePropStringValue
 }
 
-proc ::BoomSkill::getPartProperties {params} {
+proc ::BoomFlow::getPartProperties {params} {
     # params: {refdes: "U1"} or {all: true}
     # Return all properties for specified parts
 }
@@ -180,7 +180,7 @@ proc ::BoomSkill::getPartProperties {params} {
 #### 1.4 `Cadence/capture/capture_drc.tcl`（DRC 模块）
 
 ```tcl
-proc ::BoomSkill::runDrc {params} {
+proc ::BoomFlow::runDrc {params} {
     # Trigger DRC via User Action commands
     # Or implement custom checks using Dbo API
     # Return: {violations: [{type: "...", message: "...", location: "..."}, ...]}
@@ -190,16 +190,16 @@ proc ::BoomSkill::runDrc {params} {
 #### 1.5 `Cadence/capture/capture_library.tcl`（库管理模块）
 
 ```tcl
-proc ::BoomSkill::getLibParts {params} {
+proc ::BoomFlow::getLibParts {params} {
     # Open .olb file, iterate DboLib -> DboCell -> DboSymbol
     # Return part list with metadata
 }
 
-proc ::BoomSkill::exportSymbols {params} {
+proc ::BoomFlow::exportSymbols {params} {
     # Export selected symbols from library
 }
 
-proc ::BoomSkill::getLibraryInfo {params} {
+proc ::BoomFlow::getLibraryInfo {params} {
     # Return library metadata: path, part count, etc.
 }
 ```
@@ -208,9 +208,9 @@ proc ::BoomSkill::getLibraryInfo {params} {
 
 OrCAD Capture 的 TCL 可能没有 json 包，需要自行实现：
 ```tcl
-proc ::BoomSkill::parseJson {str} { ... }
-proc ::BoomSkill::toJson {dict_or_list} { ... }
-proc ::BoomSkill::jsonEscape {str} { ... }
+proc ::BoomFlow::parseJson {str} { ... }
+proc ::BoomFlow::toJson {dict_or_list} { ... }
+proc ::BoomFlow::jsonEscape {str} { ... }
 ```
 
 ---
@@ -224,7 +224,7 @@ proc ::BoomSkill::jsonEscape {str} { ... }
 ```javascript
 // --- Capture Bridge Constants ---
 const CAPTURE_BRIDGE_PORT_DEFAULT = 12346;
-const CAPTURE_BRIDGE_DIR = "boomskill_capture_bridge";
+const CAPTURE_BRIDGE_DIR = "boomflow_capture_bridge";
 
 function getCaptureBridgeDir() {
   return path.join(os.tmpdir(), CAPTURE_BRIDGE_DIR);
@@ -490,7 +490,7 @@ async function discoverCaptureExecutables({ preferredPath = "", timeoutMs = 9000
 
 ### 修改文件：`Frontend/electron/preload.cjs`
 
-在 `contextBridge.exposeInMainWorld("boomskillApi", { ... })` 中新增：
+在 `contextBridge.exposeInMainWorld("boomflowApi", { ... })` 中新增：
 
 ```javascript
 // Capture Bridge
@@ -518,7 +518,7 @@ getCaptureLibraryInfo: (payload) => invokeChecked("capture:get-library-info", pa
 
 ## 阶段四：前端 TypeScript 类型 + API 绑定
 
-### 4.1 修改 `Frontend/src/features/boomskill/types.ts`
+### 4.1 修改 `Frontend/src/features/boomflow/types.ts`
 
 新增类型定义：
 
@@ -623,9 +623,9 @@ export interface AppFormState {
 }
 ```
 
-### 4.2 修改 `Frontend/src/features/boomskill/api/boomskill-api.ts`
+### 4.2 修改 `Frontend/src/features/boomflow/api/boomflow-api.ts`
 
-在 `BoomskillApi` interface 中新增：
+在 `BoomFlowApi` interface 中新增：
 
 ```typescript
 // Capture Bridge
@@ -649,9 +649,9 @@ exportCaptureSymbols: (value: ExportCaptureSymbolsPayload) => Promise<BridgeComm
 getCaptureLibraryInfo: (value?: Record<string, unknown>) => Promise<LibraryInfo>;
 ```
 
-对应 `boomskillApi` 对象中新增 `bindApiMethod` 绑定。
+对应 `boomflowApi` 对象中新增 `bindApiMethod` 绑定。
 
-### 4.3 修改 `Frontend/src/features/boomskill/constants.ts`
+### 4.3 修改 `Frontend/src/features/boomflow/constants.ts`
 
 新增工具注册 + 新增 tag `"schematic"`：
 
@@ -697,7 +697,7 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 
 ## 阶段五：前端 4 个工具页面
 
-### 5.1 `Frontend/src/features/boomskill/views/capture-bom-view.tsx`
+### 5.1 `Frontend/src/features/boomflow/views/capture-bom-view.tsx`
 
 **功能**：
 - "Load BOM Data" 按钮从 Capture 读取当前设计的所有元器件
@@ -708,7 +708,7 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 
 **Props 模式**：同现有工具，接收 `busy`, `captureBridgeAvailable`, `pickDirectory`, 以及对应 action handlers。
 
-### 5.2 `Frontend/src/features/boomskill/views/capture-properties-view.tsx`
+### 5.2 `Frontend/src/features/boomflow/views/capture-properties-view.tsx`
 
 **功能**：
 - "Load Parts" 按钮读取所有元器件及其属性
@@ -722,7 +722,7 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 - 右侧：属性编辑面板
 - 底部：操作按钮
 
-### 5.3 `Frontend/src/features/boomskill/views/capture-drc-view.tsx`
+### 5.3 `Frontend/src/features/boomflow/views/capture-drc-view.tsx`
 
 **功能**：
 - 显示可选的 DRC 检查项（checkbox）
@@ -731,7 +731,7 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 - 按严重程度分组/排序（Error > Warning > Info）
 - 显示统计摘要
 
-### 5.4 `Frontend/src/features/boomskill/views/capture-library-view.tsx`
+### 5.4 `Frontend/src/features/boomflow/views/capture-library-view.tsx`
 
 **功能**：
 - "Browse .olb" 按钮选择库文件路径
@@ -753,7 +753,7 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 - Settings 相关函数（load/save）适配新字段
 - 将新 handlers 传递给 `AppContent`
 
-### 6.2 修改 `Frontend/src/features/boomskill/views/app-content.tsx`
+### 6.2 修改 `Frontend/src/features/boomflow/views/app-content.tsx`
 
 - import 4 个新 view
 - `AppContentProps` 新增对应 props
@@ -784,20 +784,20 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 | `Cadence/capture/capture_properties.tcl` | 属性修改 TCL 实现 |
 | `Cadence/capture/capture_drc.tcl` | DRC 检查 TCL 实现 |
 | `Cadence/capture/capture_library.tcl` | 库管理 TCL 实现 |
-| `Frontend/src/features/boomskill/views/capture-bom-view.tsx` | BOM 工具 UI |
-| `Frontend/src/features/boomskill/views/capture-properties-view.tsx` | 属性修改 UI |
-| `Frontend/src/features/boomskill/views/capture-drc-view.tsx` | DRC 工具 UI |
-| `Frontend/src/features/boomskill/views/capture-library-view.tsx` | 库管理 UI |
+| `Frontend/src/features/boomflow/views/capture-bom-view.tsx` | BOM 工具 UI |
+| `Frontend/src/features/boomflow/views/capture-properties-view.tsx` | 属性修改 UI |
+| `Frontend/src/features/boomflow/views/capture-drc-view.tsx` | DRC 工具 UI |
+| `Frontend/src/features/boomflow/views/capture-library-view.tsx` | 库管理 UI |
 
 ### 修改文件（7 个）
 | 文件 | 修改内容 |
 |------|---------|
 | `Frontend/electron/main.cjs` | 新增 Capture bridge 连接管理 + 8 个 IPC handlers + Capture 检测 + Settings 扩展 |
 | `Frontend/electron/preload.cjs` | 新增 10 个 Capture API 方法暴露 |
-| `Frontend/src/features/boomskill/types.ts` | 新增 Capture 相关类型 ~60 行 + AppFormState 扩展 |
-| `Frontend/src/features/boomskill/api/boomskill-api.ts` | BoomskillApi 接口 + 绑定新增 ~30 行 |
-| `Frontend/src/features/boomskill/constants.ts` | 新增 4 个工具项 + "Schematic" filter |
-| `Frontend/src/features/boomskill/views/app-content.tsx` | 新增 4 个工具路由 |
+| `Frontend/src/features/boomflow/types.ts` | 新增 Capture 相关类型 ~60 行 + AppFormState 扩展 |
+| `Frontend/src/features/boomflow/api/boomflow-api.ts` | BoomFlowApi 接口 + 绑定新增 ~30 行 |
+| `Frontend/src/features/boomflow/constants.ts` | 新增 4 个工具项 + "Schematic" filter |
+| `Frontend/src/features/boomflow/views/app-content.tsx` | 新增 4 个工具路由 |
 | `Frontend/src/App.tsx` | 新增 Capture state/actions + Settings 适配 |
 
 ---
@@ -806,7 +806,7 @@ export type SkillToolTag = "import" | "graphics" | "automation" | "management" |
 
 1. **Phase 1**：`capture_bridge.tcl` + `capture_json.tcl` — 先通 ping/pong 验证 TCP 通信
 2. **Phase 2**：`main.cjs` Capture bridge 管理 + `preload.cjs` + Settings 扩展
-3. **Phase 3**：`types.ts` + `boomskill-api.ts` + `constants.ts` 类型/注册
+3. **Phase 3**：`types.ts` + `boomflow-api.ts` + `constants.ts` 类型/注册
 4. **Phase 4**：按工具逐个实现（每个工具 = TCL 模块 + IPC handler + View）：
    - 4a: BOM Export（最直观，适合验证整个链路）
    - 4b: Batch Properties

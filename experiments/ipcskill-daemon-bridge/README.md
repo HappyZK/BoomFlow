@@ -1,4 +1,4 @@
-﻿# ipcSkillProcess Daemon Bridge (No `bridge.cmd`) PoC
+# ipcSkillProcess Daemon Bridge (No `bridge.cmd`) PoC
 
 ## Goal
 Build a minimal communication path without the `bridge.cmd` file mailbox:
@@ -32,33 +32,33 @@ Response examples:
 ## How to run (Allegro side)
 1. In Allegro CIW, load PoC IL:
 ```skill
-load("z:/Code/BoomSkill/experiments/ipcskill-daemon-bridge/allegro_poc.il")
+load("z:/Code/BoomFlow/experiments/ipcskill-daemon-bridge/allegro_poc.il")
 ```
 2. Start daemon from Allegro:
 ```skill
-boomskill_poc_start("boomskill-ipcskill-poc")
+boomflow_poc_start("boomflow-ipcskill-poc")
 ```
-Or run command: `BoomSkillPocStart`.
+Or run command: `BoomFlowPocStart`.
 
 3. Check status:
 ```skill
-boomskill_poc_status()
+boomflow_poc_status()
 ```
 
 ## How to test from tool side
 Ping:
 ```powershell
-node experiments/ipcskill-daemon-bridge/client-smoke.js --pipe boomskill-ipcskill-poc --ping
+node experiments/ipcskill-daemon-bridge/client-smoke.js --pipe boomflow-ipcskill-poc --ping
 ```
 
 Eval:
 ```powershell
-node experiments/ipcskill-daemon-bridge/client-smoke.js --pipe boomskill-ipcskill-poc --eval "(axlGetVersion t)"
+node experiments/ipcskill-daemon-bridge/client-smoke.js --pipe boomflow-ipcskill-poc --eval "(axlGetVersion t)"
 ```
 
 Shutdown:
 ```powershell
-node experiments/ipcskill-daemon-bridge/client-smoke.js --pipe boomskill-ipcskill-poc --shutdown
+node experiments/ipcskill-daemon-bridge/client-smoke.js --pipe boomflow-ipcskill-poc --shutdown
 ```
 
 ## Notes and limitations

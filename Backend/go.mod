@@ -1,4 +1,4 @@
-module boomskill/backend
+module boomflow/backend
 
 go 1.25
 

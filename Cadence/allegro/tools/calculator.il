@@ -1,28 +1,28 @@
 ;------????????????--------------
 ;------??????
-procedure( boomskill_calculator_main()
+procedure( boomflow_calculator_main()
 prog((form)
-	form = boomskill_calculator_createform()
+	form = boomflow_calculator_createform()
 	when(form
-		boomskill_calculator_int_var(form)
-		boomskill_calculator_update_form(form)
+		boomflow_calculator_int_var(form)
+		boomflow_calculator_update_form(form)
 	)
 )
 )
 
 
 ;------????form
-procedure( boomskill_calculator_createform()
+procedure( boomflow_calculator_createform()
 let((file port form)
-	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_calculator.form")
+	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_calculator.form")
 	form = nil
-	when(boomskill_form_file_exists(file "calculator")
+	when(boomflow_form_file_exists(file "calculator")
 		when(boundp('calculator_form)
 			when(axlIsFormType(eval('calculator_form))
 				axlFormClose(eval('calculator_form))
 			)
 		)
-		form = axlFormCreate('calculator_form file nil 'boomskill_calculator_CB t)
+		form = axlFormCreate('calculator_form file nil 'boomflow_calculator_CB t)
 	)
 	form
 )
@@ -30,7 +30,7 @@ let((file port form)
 
 
 ;------form?????
-procedure( boomskill_calculator_int_var(form)
+procedure( boomflow_calculator_int_var(form)
 let(()
 	form->var = ncons(nil)
 	form->var->mils_input = nil
@@ -39,7 +39,7 @@ let(()
 )
 
 ;------form????
-procedure( boomskill_calculator_update_form(form)
+procedure( boomflow_calculator_update_form(form)
 let((tt)
 
 	foreach(n0 form->var->?
@@ -52,7 +52,7 @@ let((tt)
 )
 
 ;------form????????
-procedure( boomskill_calculator_CB(form)
+procedure( boomflow_calculator_CB(form)
 let((tt update)
 	update = t
 	case(form->curField
@@ -91,7 +91,7 @@ let((tt update)
     )
 	)
 	when(update
-		boomskill_calculator_update_form(form)
+		boomflow_calculator_update_form(form)
 	)
 )
 )

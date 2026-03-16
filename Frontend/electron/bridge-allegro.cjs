@@ -17,12 +17,12 @@ const {
   getBridgeProbeErrorDetail
 } = require("./bridge-comm.cjs");
 
-const ALLEGRO_BRIDGE_SIGNATURE = "boomskill-allegro-bridge";
+const ALLEGRO_BRIDGE_SIGNATURE = "boomflow-allegro-bridge";
 
 // 由 init() 注入的外部依赖
 let _sendLog = () => {};
 let _getBridgeTcpPort = () => 8330;
-let _getBoomSkillMainPath = () => "";
+let _getBoomFlowMainPath = () => "";
 let _getBridgeDir = () => "";
 let _ensureBridgeDir = () => {};
 let _readSettings = () => ({ allegroExe: "", captureExe: "" });
@@ -35,7 +35,7 @@ let _isExistingFile = () => false;
 function init(deps) {
   if (deps.sendLog) _sendLog = deps.sendLog;
   if (deps.getBridgeTcpPort) _getBridgeTcpPort = deps.getBridgeTcpPort;
-  if (deps.getBoomSkillMainPath) _getBoomSkillMainPath = deps.getBoomSkillMainPath;
+  if (deps.getBoomFlowMainPath) _getBoomFlowMainPath = deps.getBoomFlowMainPath;
   if (deps.getBridgeDir) _getBridgeDir = deps.getBridgeDir;
   if (deps.ensureBridgeDir) _ensureBridgeDir = deps.ensureBridgeDir;
   if (deps.readSettings) _readSettings = deps.readSettings;
@@ -185,7 +185,7 @@ async function probeAllegroBridge() {
         ready: false,
         reason: "unexpected",
         mode: "unknown",
-        detail: `127.0.0.1:${port} is reachable but not BoomSkill Allegro bridge (signature=${signature || "empty"}).`
+        detail: `127.0.0.1:${port} is reachable but not BoomFlow Allegro bridge (signature=${signature || "empty"}).`
       };
     }
 
@@ -243,13 +243,13 @@ async function runViaBridge(commandExpr, { timeoutMs = 45000 } = {}) {
       throw appError(
         "BRIDGE_PORT_CONFLICT",
         "Allegro bridge port is occupied by another service.",
-        bridgeProbe.detail || `Expected BoomSkill Allegro bridge on 127.0.0.1:${tcpPort}.`
+        bridgeProbe.detail || `Expected BoomFlow Allegro bridge on 127.0.0.1:${tcpPort}.`
       );
     }
     throw appError(
       "BRIDGE_OFFLINE",
-      "BoomSkill TCP bridge is offline.",
-      `Ensure BoomSkill is loaded in the open Allegro session (127.0.0.1:${tcpPort}).`
+      "BoomFlow TCP bridge is offline.",
+      `Ensure BoomFlow is loaded in the open Allegro session (127.0.0.1:${tcpPort}).`
     );
   }
 
@@ -373,21 +373,21 @@ async function executeSkillRequest(payload = {}) {
       45000
     )
   );
-  const ilPath = toSkillPath(_getBoomSkillMainPath());
+  const ilPath = toSkillPath(_getBoomFlowMainPath());
   const toolFilePath = toolFile
-    ? toSkillPath(path.join(path.dirname(_getBoomSkillMainPath()), "tools", `${toolFile}.il`))
+    ? toSkillPath(path.join(path.dirname(_getBoomFlowMainPath()), "tools", `${toolFile}.il`))
     : "";
 
   let cleanupInlineScript = null;
   let bridgeExpr = "";
-  let loadGuardFunction = "boomskill_bridge_init";
+  let loadGuardFunction = "boomflow_bridge_init";
 
   try {
     if (executionMode === "spawn") {
       throw appError(
         "SPAWN_DISABLED",
-        "Launching a new Allegro process from BoomSkill is disabled.",
-        "Please open Allegro manually and load Cadence/allegro/boomskill_bridge.il in that session."
+        "Launching a new Allegro process from BoomFlow is disabled.",
+        "Please open Allegro manually and load Cadence/allegro/boomflow_bridge.il in that session."
       );
     }
 
@@ -420,7 +420,7 @@ async function executeSkillRequest(payload = {}) {
         throw appError("EMPTY_EXPRESSION", "SKILL expression is empty.");
       }
       bridgeExpr = expression;
-      // 从表达式中提取函数名作为 loadGuard（如 "boomskill_Foo(...)" → "boomskill_Foo"）
+      // 从表达式中提取函数名作为 loadGuard（如 "boomflow_Foo(...)" → "boomflow_Foo"）
       const exprFuncMatch = expression.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\(/);
       if (exprFuncMatch) {
         loadGuardFunction = exprFuncMatch[1];

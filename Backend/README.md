@@ -1,4 +1,4 @@
-# BoomSkill OTA Backend (Go)
+# BoomFlow OTA Backend (Go)
 
 ## Environment variables
 

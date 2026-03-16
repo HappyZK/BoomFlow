@@ -1,0 +1,537 @@
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+
+import {
+  FONT_OPTIONS,
+  ICON_LIBRARY_OPTIONS,
+  type FontName,
+  type IconLibraryName,
+  PRESETS,
+  type PresetName,
+  type StyleName,
+  useStyle
+} from "@/components/style-provider";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import type { ResourceUpdateStatus } from "@/features/boomflow/types";
+import { useAppStore } from "@/features/boomflow/store";
+
+const STYLE_OPTIONS: Array<{
+  value: StyleName;
+  id: string;
+  label: string;
+  description: string;
+}> = [
+    {
+      value: "nova",
+      id: "style-nova",
+      label: "Nova",
+      description: "Compact layout with reduced padding."
+    },
+    {
+      value: "vega",
+      id: "style-vega",
+      label: "Vega",
+      description: "Classic look with generous spacing."
+    },
+    {
+      value: "lyra",
+      id: "style-lyra",
+      label: "Lyra",
+      description: "Minimal and sharp with lighter visual weight."
+    },
+    {
+      value: "maia",
+      id: "style-maia",
+      label: "Maia",
+      description: "Rounded and warm with larger spacing."
+    },
+    {
+      value: "mira",
+      id: "style-mira",
+      label: "Mira",
+      description: "Dense and compact with small-radius controls."
+    }
+  ];
+
+function formatBytes(bytes: number | undefined): string {
+  const value = Number(bytes || 0);
+  if (!Number.isFinite(value) || value <= 0) {
+    return "0 B";
+  }
+  const units = ["B", "KB", "MB", "GB"];
+  let size = value;
+  let unitIndex = 0;
+  while (size >= 1024 && unitIndex < units.length - 1) {
+    size /= 1024;
+    unitIndex += 1;
+  }
+  const fixed = size >= 100 || unitIndex === 0 ? 0 : size >= 10 ? 1 : 2;
+  return `${size.toFixed(fixed)} ${units[unitIndex]}`;
+}
+
+function resolveResourceUpdatePhaseLabel(status: ResourceUpdateStatus | null): string {
+  switch (status?.phase) {
+    case "disabled":
+      return "Disabled";
+    case "idle":
+      return "Ready";
+    case "checking":
+      return "Checking";
+    case "available":
+      return "Update Available";
+    case "not-available":
+      return "Up to Date";
+    case "downloading":
+      return "Downloading";
+    case "downloaded":
+      return "Ready to Apply";
+    case "applying":
+      return "Applying";
+    case "error":
+      return "Error";
+    default:
+      return "Unknown";
+  }
+}
+
+export function SettingsView() {
+  const form = useAppStore((s) => s.form);
+  const setForm = useAppStore((s) => s.setForm);
+  const busy = useAppStore((s) => s.busy);
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const resourceUpdateStatus = useAppStore((s) => s.resourceUpdateStatus);
+  const resourceUpdateBusy = useAppStore((s) => s.resourceUpdateBusy);
+  const logs = useAppStore((s) => s.logs);
+  const clearLogs = useAppStore((s) => s.clearLogs);
+
+  const {
+    handleSettingsAutoDetect: autoDetectAllegro,
+    handleSettingsAutoDetectCapture: autoDetectCapture,
+    handleSettingsBrowseExecutable: pickExecutable,
+    handleSettingsBrowseCaptureExecutable: pickCaptureExecutable,
+    handleSettingsSave: saveSettings,
+    handleSettingsDiagnose: runDiagnose,
+    handleSettingsInstall: runInstall,
+    refreshResourceUpdateStatus,
+    checkForResourceUpdates,
+    downloadResourceUpdate,
+    applyResourceUpdate
+  } = useAppStore.getState();
+
+  const actionDisabled = busy || !bridgeAvailable;
+  const {
+    style,
+    setStyle,
+    font,
+    setFont,
+    iconLibrary,
+    setIconLibrary,
+    preset,
+    applyPreset
+  } = useStyle();
+
+  const activePresetDescription =
+    preset === "custom"
+      ? "Custom (manually adjusted)"
+      : PRESETS.find((presetOption) => presetOption.name === preset)?.description || "Custom";
+
+  return (
+    <Card>
+      <CardContent>
+        <FieldGroup>
+          <FieldSet>
+            <FieldLegend variant="label">Runtime Settings</FieldLegend>
+            <FieldDescription>Configure Allegro and OrCAD Capture executables.</FieldDescription>
+            {!bridgeAvailable ? (
+              <FieldDescription className="text-muted-foreground">
+                Electron bridge is unavailable in browser preview mode.
+              </FieldDescription>
+            ) : null}
+
+            <Field>
+              <FieldLabel htmlFor="allegroExe">Allegro executable</FieldLabel>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+                <Input
+                  id="allegroExe"
+                  value={form.allegroExe}
+                  onChange={(event) =>
+                    setForm((previous) => ({ ...previous, allegroExe: event.target.value }))
+                  }
+                  placeholder="C:\\Cadence\\SPB_17.4\\tools\\bin\\allegro.exe"
+                  disabled={actionDisabled}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void autoDetectAllegro()}
+                  disabled={actionDisabled}
+                >
+                  <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
+                  Auto Detect
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void pickExecutable()}
+                  disabled={actionDisabled}
+                >
+                  <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
+                  Browse
+                </Button>
+              </div>
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="captureExe">OrCAD Capture executable</FieldLabel>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+                <Input
+                  id="captureExe"
+                  value={form.captureExe}
+                  onChange={(event) =>
+                    setForm((previous) => ({ ...previous, captureExe: event.target.value }))
+                  }
+                  placeholder="C:\\Cadence\\SPB_17.4\\tools\\capture\\capture.exe"
+                  disabled={actionDisabled}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void autoDetectCapture()}
+                  disabled={actionDisabled}
+                >
+                  <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
+                  Auto Detect
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void pickCaptureExecutable()}
+                  disabled={actionDisabled}
+                >
+                  <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
+                  Browse
+                </Button>
+              </div>
+            </Field>
+
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => void saveSettings()} disabled={actionDisabled}>
+                Save
+              </Button>
+              <Button type="button" onClick={() => void runDiagnose()} disabled={actionDisabled}>
+                Diagnose
+              </Button>
+            </div>
+          </FieldSet>
+
+          <FieldSeparator />
+
+          <FieldSet>
+            <FieldLegend variant="label">SKILL Runner</FieldLegend>
+            <FieldDescription>
+              Install bridge startup entries for Allegro and OrCAD Capture.
+            </FieldDescription>
+
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => void runInstall()} disabled={actionDisabled}>
+                Install
+              </Button>
+            </div>
+          </FieldSet>
+
+          <FieldSeparator />
+
+          <FieldSet>
+            <FieldLegend variant="label">Resource Hot Update</FieldLegend>
+            <FieldDescription>
+              Downloads changed renderer and `Code/` resources, then applies them on restart.
+            </FieldDescription>
+
+            <Field>
+              <FieldLabel>Status</FieldLabel>
+              <FieldDescription>
+                {resolveResourceUpdatePhaseLabel(resourceUpdateStatus)}
+                {resourceUpdateStatus?.devMode ? " · Dev Test Mode" : ""}
+                {resourceUpdateStatus?.usingPackagedResources ? " · Packaged Resources" : ""}
+              </FieldDescription>
+              <FieldDescription className="text-xs">
+                {resourceUpdateStatus?.message || "Resource updater status is not available yet."}
+              </FieldDescription>
+              {resourceUpdateStatus?.lastError ? (
+                <FieldDescription className="text-xs text-destructive">
+                  {resourceUpdateStatus.lastError}
+                </FieldDescription>
+              ) : null}
+            </Field>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field>
+                <FieldLabel>Current Resources</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {resourceUpdateStatus?.currentVersion || "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Pending / Latest</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {resourceUpdateStatus?.pendingVersion ||
+                    resourceUpdateStatus?.availableVersion ||
+                    "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Feed URL</FieldLabel>
+                <FieldDescription className="break-all text-xs">
+                  {resourceUpdateStatus?.feedUrl || "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Download Progress</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {resourceUpdateStatus?.phase === "downloading" ||
+                  resourceUpdateStatus?.pendingVersion
+                    ? `${Number(resourceUpdateStatus?.downloadPercent || 0).toFixed(1)}% · ${formatBytes(resourceUpdateStatus?.transferredBytes)} / ${formatBytes(resourceUpdateStatus?.totalBytes)}`
+                    : "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Manifest</FieldLabel>
+                <FieldDescription className="break-all text-xs">
+                  {resourceUpdateStatus?.manifestUrl || "-"}
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Base App Version</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {resourceUpdateStatus?.appVersion || "-"}
+                </FieldDescription>
+              </Field>
+            </div>
+
+            <FieldDescription className="text-xs">
+              Startup: {resourceUpdateStatus?.autoCheckOnStart ? "auto-check" : "manual"} · Download:{" "}
+              {resourceUpdateStatus?.autoDownload ? "auto" : "manual"} · Apply:{" "}
+              {resourceUpdateStatus?.autoApplyOnNextStart ? "next launch" : "manual"}
+            </FieldDescription>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void refreshResourceUpdateStatus()}
+                disabled={resourceUpdateBusy || !bridgeAvailable}
+              >
+                Refresh Status
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void checkForResourceUpdates()}
+                disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canCheck}
+              >
+                Check Resources
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void downloadResourceUpdate()}
+                disabled={
+                  resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload
+                }
+              >
+                Download Resources
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void applyResourceUpdate()}
+                disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canApply}
+              >
+                Apply & Restart
+              </Button>
+            </div>
+          </FieldSet>
+
+          <FieldSeparator />
+
+          <FieldSet>
+            <FieldLegend variant="label">Appearance</FieldLegend>
+            <FieldDescription>Preset controls style, font, and icon library together.</FieldDescription>
+
+            <div className="space-y-6">
+              <Field>
+                <FieldLabel>Preset</FieldLabel>
+                <FieldDescription className="text-xs">Current: {activePresetDescription}</FieldDescription>
+                <RadioGroup
+                  value={preset === "custom" ? "" : preset}
+                  onValueChange={(value) => {
+                    if (PRESETS.some((presetOption) => presetOption.name === value)) {
+                      applyPreset(value as PresetName);
+                    }
+                  }}
+                >
+                  {PRESETS.map((presetOption) => {
+                    const presetId = `preset-${presetOption.name}`;
+                    return (
+                      <Field key={presetOption.name} orientation="horizontal">
+                        <RadioGroupItem value={presetOption.name} id={presetId} />
+                        <FieldLabel htmlFor={presetId}>
+                          <div>
+                            <div className="font-medium">{presetOption.title}</div>
+                            <div className="text-muted-foreground text-xs">
+                              {presetOption.description}
+                            </div>
+                          </div>
+                        </FieldLabel>
+                      </Field>
+                    );
+                  })}
+                </RadioGroup>
+              </Field>
+
+              <Field>
+                <FieldLabel>Style</FieldLabel>
+                <RadioGroup
+                  value={style}
+                  onValueChange={(value) => {
+                    if (STYLE_OPTIONS.some((option) => option.value === value)) {
+                      setStyle(value as StyleName);
+                    }
+                  }}
+                >
+                  {STYLE_OPTIONS.map((option) => (
+                    <Field key={option.value} orientation="horizontal">
+                      <RadioGroupItem value={option.value} id={option.id} />
+                      <FieldLabel htmlFor={option.id}>
+                        <div>
+                          <div className="font-medium">{option.label}</div>
+                          <div className="text-muted-foreground text-xs">
+                            {option.description}
+                          </div>
+                        </div>
+                      </FieldLabel>
+                    </Field>
+                  ))}
+                </RadioGroup>
+              </Field>
+
+              <Field>
+                <FieldLabel>Font</FieldLabel>
+                <RadioGroup
+                  value={font}
+                  onValueChange={(value) => {
+                    if (FONT_OPTIONS.some((option) => option.value === value)) {
+                      setFont(value as FontName);
+                    }
+                  }}
+                >
+                  {FONT_OPTIONS.map((option) => {
+                    const fontId = `font-${option.value}`;
+                    return (
+                      <Field key={option.value} orientation="horizontal">
+                        <RadioGroupItem value={option.value} id={fontId} />
+                        <FieldLabel htmlFor={fontId}>
+                          <div>
+                            <div className="font-medium" style={{ fontFamily: option.family }}>
+                              {option.label}
+                            </div>
+                            <div className="text-muted-foreground text-xs">{option.family}</div>
+                          </div>
+                        </FieldLabel>
+                      </Field>
+                    );
+                  })}
+                </RadioGroup>
+              </Field>
+
+              <Field>
+                <FieldLabel>Icon Library</FieldLabel>
+                <RadioGroup
+                  value={iconLibrary}
+                  onValueChange={(value) => {
+                    if (ICON_LIBRARY_OPTIONS.some((option) => option.value === value)) {
+                      setIconLibrary(value as IconLibraryName);
+                    }
+                  }}
+                >
+                  {ICON_LIBRARY_OPTIONS.map((option) => {
+                    const iconLibraryId = `icon-library-${option.value}`;
+                    return (
+                      <Field key={option.value} orientation="horizontal">
+                        <RadioGroupItem value={option.value} id={iconLibraryId} />
+                        <FieldLabel htmlFor={iconLibraryId}>
+                          <div>
+                            <div className="font-medium">{option.label}</div>
+                            <div className="text-muted-foreground text-xs">{option.description}</div>
+                          </div>
+                        </FieldLabel>
+                      </Field>
+                    );
+                  })}
+                </RadioGroup>
+              </Field>
+            </div>
+          </FieldSet>
+
+          <FieldSeparator />
+
+          <FieldSet>
+            <FieldLegend variant="label">Process Log</FieldLegend>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={clearLogs}
+            >
+              Clear Logs
+            </Button>
+            <Card className="p-0">
+                <ScrollArea className="h-64 rounded-md bg-muted/30">
+                  <div className="space-y-1 p-3 font-mono text-xs">
+                    {logs.map((log, index) => (
+                      <div
+                        key={`${log.timestamp}-${index}`}
+                        className="break-all whitespace-pre-wrap"
+                        data-allow-select="true"
+                      >
+                        <span className="text-muted-foreground mr-2">
+                          {new Date(log.timestamp).toLocaleTimeString()}
+                        </span>
+                        <span
+                          className={
+                            log.type === "stderr"
+                              ? "text-destructive"
+                              : log.type === "stdout"
+                                ? "text-foreground"
+                                : "text-blue-500"
+                          }
+                        >
+                          {log.message}
+                        </span>
+                      </div>
+                    ))}
+                    {logs.length === 0 ? (
+                      <div className="text-muted-foreground italic">No logs available.</div>
+                    ) : null}
+                  </div>
+                </ScrollArea>
+            </Card>
+          </FieldSet>
+        </FieldGroup>
+      </CardContent>
+    </Card>
+  );
+}

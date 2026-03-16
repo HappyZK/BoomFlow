@@ -247,32 +247,32 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
 
   const serverUrl = trimSlashes(
-    args.server || process.env.BOOMSKILL_RESOURCE_OTA_SERVER_URL || "https://flowota.boooom.cn"
+    args.server || process.env.BOOMFLOW_RESOURCE_OTA_SERVER_URL || "https://flowota.boooom.cn"
   );
   const token = String(
-    args.token || process.env.BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN || ""
+    args.token || process.env.BOOMFLOW_RESOURCE_OTA_ADMIN_TOKEN || ""
   ).trim();
   const defaultDistDir = "dist-resource-ota";
   const distDir = path.resolve(
     process.cwd(),
-    String(args.dist || process.env.BOOMSKILL_RESOURCE_OTA_DIST_DIR || defaultDistDir)
+    String(args.dist || process.env.BOOMFLOW_RESOURCE_OTA_DIST_DIR || defaultDistDir)
   );
   const channel = String(
-    args.channel || process.env.BOOMSKILL_RESOURCE_OTA_CHANNEL || "stable"
+    args.channel || process.env.BOOMFLOW_RESOURCE_OTA_CHANNEL || "stable"
   ).trim();
   const platform = String(
-    args.platform || process.env.BOOMSKILL_RESOURCE_OTA_PLATFORM || "resources-win32"
+    args.platform || process.env.BOOMFLOW_RESOURCE_OTA_PLATFORM || "resources-win32"
   ).trim();
-  const arch = String(args.arch || process.env.BOOMSKILL_RESOURCE_OTA_ARCH || "x64").trim();
+  const arch = String(args.arch || process.env.BOOMFLOW_RESOURCE_OTA_ARCH || "x64").trim();
   const chunkSize = Number(
-    args.chunkSize || process.env.BOOMSKILL_RESOURCE_OTA_CHUNK_SIZE || 4 * 1024 * 1024
+    args.chunkSize || process.env.BOOMFLOW_RESOURCE_OTA_CHUNK_SIZE || 4 * 1024 * 1024
   );
 
   if (!serverUrl) {
-    throw new Error("Missing OTA server URL. Use --server or BOOMSKILL_RESOURCE_OTA_SERVER_URL.");
+    throw new Error("Missing OTA server URL. Use --server or BOOMFLOW_RESOURCE_OTA_SERVER_URL.");
   }
   if (!token) {
-    throw new Error("Missing OTA admin token. Use --token or BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN.");
+    throw new Error("Missing OTA admin token. Use --token or BOOMFLOW_RESOURCE_OTA_ADMIN_TOKEN.");
   }
   if (!fs.existsSync(distDir)) {
     throw new Error(`dist directory does not exist: ${distDir}`);

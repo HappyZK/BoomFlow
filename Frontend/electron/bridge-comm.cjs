@@ -13,7 +13,7 @@ const { toFiniteNumber, appError } = require("./utils.cjs");
  * 共享 HMAC 密钥 — 与 tcp_bridge_server.js 中的 BRIDGE_HMAC_KEY 保持一致。
  * 用于 Challenge-Response 握手，防止非授权进程连接桥接端口。
  */
-const BRIDGE_HMAC_KEY = "boomskill-bridge-hmac-v1-9f3a7c2e8d1b";
+const BRIDGE_HMAC_KEY = "boomflow-bridge-hmac-v1-9f3a7c2e8d1b";
 
 const BRIDGE_PROBE_TIMEOUT_MS = 1200;
 

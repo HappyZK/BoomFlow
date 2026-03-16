@@ -10,7 +10,7 @@ async function invokeChecked(channel, ...args) {
   return result;
 }
 
-contextBridge.exposeInMainWorld("boomskillApi", {
+contextBridge.exposeInMainWorld("boomflowApi", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settingsPatch) => ipcRenderer.invoke("settings:save", settingsPatch),
   autoDetectAllegro: (payload) => invokeChecked("settings:auto-detect-allegro", payload || {}),

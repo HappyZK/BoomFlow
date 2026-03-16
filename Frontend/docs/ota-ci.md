@@ -7,8 +7,8 @@ Installer-package OTA has been removed. The remaining CI workflow publishes reso
 
 Required GitHub secrets:
 
-- `BOOMSKILL_RESOURCE_OTA_SERVER_URL`
-- `BOOMSKILL_RESOURCE_OTA_ADMIN_TOKEN`
+- `BOOMFLOW_RESOURCE_OTA_SERVER_URL`
+- `BOOMFLOW_RESOURCE_OTA_ADMIN_TOKEN`
 
 The workflow runs:
 

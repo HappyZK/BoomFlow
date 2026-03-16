@@ -12,9 +12,9 @@ Check whether `cdsServIpc.exe` can provide a trigger-style control channel, espe
 1. Probe stdout/stderr/exit frames:
    - `node experiments/cdsservipc-trigger/protocol-lab.js --cmd "cmd /c echo OUT && echo ERR 1>&2" --duration 2500`
 2. Probe stdin injection:
-   - `node experiments/cdsservipc-trigger/protocol-lab.js --cmd "cmd /c z:\Code\BoomSkill\experiments\cdsservipc-trigger\stdin-echo.cmd" --duration 3000 --send-payload 0x7dc:ABC`
+   - `node experiments/cdsservipc-trigger/protocol-lab.js --cmd "cmd /c z:\Code\BoomFlow\experiments\cdsservipc-trigger\stdin-echo.cmd" --duration 3000 --send-payload 0x7dc:ABC`
 3. Probe control frames:
-   - `node experiments/cdsservipc-trigger/protocol-lab.js --cmd "cmd /c z:\Code\BoomSkill\experiments\cdsservipc-trigger\stdin-echo.cmd" --duration 5000 --send-pair 0x7f2:0`
+   - `node experiments/cdsservipc-trigger/protocol-lab.js --cmd "cmd /c z:\Code\BoomFlow\experiments\cdsservipc-trigger\stdin-echo.cmd" --duration 5000 --send-pair 0x7f2:0`
    - Same test for `0x7f4` and `0x7fb`.
 
 ## Protocol Map (observed)

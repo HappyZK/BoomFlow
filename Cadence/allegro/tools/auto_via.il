@@ -1,10 +1,10 @@
-procedure( boomskill_AutoVia()
+procedure( boomflow_AutoVia()
 let((form)
 
-	form = boomskill_AutoVia_createform()
+	form = boomflow_AutoVia_createform()
 	when(form
-		boomskill_AutoVia_int_var(form)
-		boomskill_AutoVia_update_form(form)
+		boomflow_AutoVia_int_var(form)
+		boomflow_AutoVia_update_form(form)
 	)
 
 )
@@ -12,18 +12,18 @@ let((form)
 
 
 
-procedure( boomskill_AutoVia_createform()
+procedure( boomflow_AutoVia_createform()
 let((file form)
 
-	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_AutoVia.form")
+	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_AutoVia.form")
 	form = nil
-	when(boomskill_form_file_exists(file "auto_via")
+	when(boomflow_form_file_exists(file "auto_via")
 		when(boundp('AutoVia_form)
 			when(axlIsFormType(eval('AutoVia_form))
 				axlFormClose(eval('AutoVia_form))
 			)
 		)
-		form = axlFormCreate('AutoVia_form file nil 'boomskill_AutoVia_CB t)
+		form = axlFormCreate('AutoVia_form file nil 'boomflow_AutoVia_CB t)
 	)
 	form
 )
@@ -31,7 +31,7 @@ let((file form)
 
 
 
-procedure( boomskill_AutoVia_CB(form)
+procedure( boomflow_AutoVia_CB(form)
 prog(()
 	when(!axlOKToProceed()
 	  axlUIConfirm("Please Finish current command!")
@@ -49,9 +49,9 @@ prog(()
 		("addvias"
 			axlDBTransactionMark(form->mark)
 			if(form->var->placetype == "matrixSel" then
-				axlDBCloak('boomskill_AutoVia_Matrix(form) 'shape)
+				axlDBCloak('boomflow_AutoVia_Matrix(form) 'shape)
 			else
-				boomskill_AutoVia_Side(form)
+				boomflow_AutoVia_Side(form)
 			)
 		)
 		("delvia"
@@ -62,12 +62,12 @@ prog(()
 			return(nil)
 		)
 	)
-	boomskill_AutoVia_update_form(form)
+	boomflow_AutoVia_update_form(form)
 )
 )
 
 
-procedure( boomskill_AutoVia_int_var(form)
+procedure( boomflow_AutoVia_int_var(form)
 let((sels vianame)
 	axlClearSelSet()
 	axlSetFindFilter(?enabled list("NOALL" "invisible" "VIAS") ?onButtons list("VIAS"))
@@ -100,7 +100,7 @@ let((sels vianame)
 )
 
 
-procedure( boomskill_AutoVia_update_form(form)
+procedure( boomflow_AutoVia_update_form(form)
 let((tt)
 
 	foreach(n0 form->pop->?
@@ -117,7 +117,7 @@ let((tt)
 )
 
 
-procedure( boomskill_AutoVia_Matrix(form)
+procedure( boomflow_AutoVia_Matrix(form)
 let((tt sels visfirst keepinshape M_xy ttSP v_x v_xs v_y v_ys via_xys mypath viapoly polysels vias)
 	visfirst = axlVisibleGet()
 	axlVisibleDesign(nil)
@@ -211,13 +211,13 @@ let((tt sels visfirst keepinshape M_xy ttSP v_x v_xs v_y v_ys via_xys mypath via
 )
 )
 
-procedure( boomskill_AutoVia_Side(form)
+procedure( boomflow_AutoVia_Side(form)
 let((tt)
 	t
 )
 )
 
-procedure( boomskill_AutoVia_Run(netName viaName spacingMils gridMils @optional layers)
+procedure( boomflow_AutoVia_Run(netName viaName spacingMils gridMils @optional layers)
 let((form matchedVia ret)
 	unless(axlDBGetDesign()
 		printf(">>AutoVia failed: no design is open.\n")
@@ -225,7 +225,7 @@ let((form matchedVia ret)
 	)
 
 	form = ncons(nil)
-	boomskill_AutoVia_int_var(form)
+	boomflow_AutoVia_int_var(form)
 	unless(form->var && form->pop
 		printf(">>AutoVia initialization failed.\n")
 		return(nil)
@@ -269,7 +269,7 @@ let((form matchedVia ret)
 	form->var->placetype = "matrixSel"
 
 	axlDBTransactionMark(form->mark)
-	ret = errset(axlDBCloak(boomskill_AutoVia_Matrix(form) 'shape) t)
+	ret = errset(axlDBCloak(boomflow_AutoVia_Matrix(form) 'shape) t)
 	if(ret then
 		axlDBTransactionCommit(form->mark)
 		t

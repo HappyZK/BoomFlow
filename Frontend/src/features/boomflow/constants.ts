@@ -1,0 +1,137 @@
+
+import type {
+  FontStyleToggle,
+  HomeToolFilterItem,
+  SkillToolItem
+} from "@/features/boomflow/types";
+
+export const FONT_STYLE_TOGGLE_ORDER: FontStyleToggle[] = [
+  "bold",
+  "italic",
+  "underline"
+];
+
+export const DEFAULT_FONT_FAMILY_OPTIONS: string[] = [
+  "Arial",
+  "Calibri",
+  "Cambria",
+  "Candara",
+  "Consolas",
+  "Courier New",
+  "Segoe UI",
+  "Tahoma",
+  "Times New Roman",
+  "Trebuchet MS",
+  "Verdana",
+  "Microsoft YaHei",
+  "SimSun",
+  "SimHei",
+  "KaiTi",
+  "FangSong"
+];
+
+export const LAYER_CLASS_OPTIONS: string[] = [
+  "BOARD GEOMETRY",
+  "PACKAGE GEOMETRY",
+  "SILKSCREEN"
+];
+
+export const LAYER_SUBCLASS_OPTIONS: string[] = [
+  "DIMENSION",
+  "TOP",
+  "BOTTOM",
+  "SOLDERMASK_TOP",
+  "SOLDERMASK_BOTTOM",
+  "SILKSCREEN_TOP",
+  "SILKSCREEN_BOTTOM"
+];
+
+export const STARTUP_DIAGNOSE_DELAY_MS = 1200;
+export const BRIDGE_STATUS_REFRESH_MS = 2000;
+
+export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
+  {
+    id: "silk",
+    title: "Silk Import Tool",
+    description: "Text to BMP or direct BMP import.",
+    tags: ["import", "graphics"],
+    category: "allegro"
+  },
+  {
+    id: "calculator",
+    title: "Calculator",
+    description: "Quick PCB-related calculations.",
+    tags: ["utility"],
+    category: "allegro"
+  },
+  {
+    id: "export-symbol",
+    title: "Export Symbol",
+    description: "Export symbols from Allegro.",
+    tags: ["import", "management"],
+    category: "allegro"
+  },
+  {
+    id: "auto-via",
+    title: "Auto Via",
+    description: "Automatically place vias on nets.",
+    tags: ["automation"],
+    category: "allegro"
+  },
+  {
+    id: "add-dyn-shape",
+    title: "Add Dynamic Shape",
+    description: "Add dynamic copper shapes.",
+    tags: ["automation", "graphics"],
+    category: "allegro"
+  },
+  {
+    id: "create-pad",
+    title: "Create Pad",
+    description: "Create custom pad definitions.",
+    tags: ["management"],
+    category: "allegro"
+  },
+  {
+    id: "capture-bom",
+    title: "Capture BOM",
+    description: "Read and export BOM from OrCAD Capture bridge.",
+    tags: ["schematic", "management"],
+    category: "capture"
+  },
+  {
+    id: "capture-reannotate",
+    title: "Capture Reannotate",
+    description: "Re-annotate reference designators by schematic page.",
+    tags: ["schematic", "automation"],
+    category: "capture"
+  }
+];
+
+export const HOME_TOOL_FILTER_ITEMS: HomeToolFilterItem[] = [
+  {
+    id: "import",
+    label: "Import",
+    icon: { lucide: "FolderOpen", hugeicons: "FolderOpenIcon", remixicon: "RiFolderOpenLine" }
+  },
+  {
+    id: "graphics",
+    label: "Graphics",
+    icon: { lucide: "ImageIcon", hugeicons: "Image01Icon", remixicon: "RiImageLine" }
+  },
+  {
+    id: "automation",
+    label: "Automation",
+    icon: { lucide: "Terminal", hugeicons: "ComputerTerminal01Icon", remixicon: "RiTerminalBoxLine" }
+  },
+  {
+    id: "management",
+    label: "Management",
+    icon: { lucide: "BookmarkIcon", hugeicons: "Bookmark01Icon", remixicon: "RiBookmarkLine" }
+  },
+  {
+    id: "schematic",
+    label: "Schematic",
+    icon: { lucide: "FileText", hugeicons: "File01Icon", remixicon: "RiFileTextLine" }
+  }
+];

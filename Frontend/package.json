@@ -1,9 +1,9 @@
 {
-  "name": "boomskill",
-  "author": "BoomSkill Team",
+  "name": "boomflow",
+  "author": "BoomFlow Team",
   "private": true,
   "version": "0.1.0",
-  "description": "BoomSkill frontend with optional Electron desktop bridge",
+  "description": "BoomFlow frontend with optional Electron desktop bridge",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
@@ -16,13 +16,13 @@
     "build:electron:nsis": "npm run build && node scripts/run-electron-builder.cjs --win nsis",
     "build:electron:dir": "npm run build && node scripts/run-electron-builder.cjs --win --dir",
     "build:resource-ota": "npm run build && node scripts/build-resource-ota.cjs",
-    "publish:resource-ota": "npm run build:resource-ota && cross-env BOOMSKILL_RESOURCE_OTA_DIST_DIR=dist-resource-ota BOOMSKILL_RESOURCE_OTA_PLATFORM=resources-win32 node scripts/publish-ota.cjs",
+    "publish:resource-ota": "npm run build:resource-ota && cross-env BOOMFLOW_RESOURCE_OTA_DIST_DIR=dist-resource-ota BOOMFLOW_RESOURCE_OTA_PLATFORM=resources-win32 node scripts/publish-ota.cjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "build": {
-    "appId": "com.boomskill.desktop",
-    "productName": "BoomSkill Desktop",
+    "appId": "com.boomflow.desktop",
+    "productName": "BoomFlow Desktop",
     "compression": "maximum",
     "npmRebuild": false,
     "electronDownload": {
@@ -39,7 +39,7 @@
     "extraResources": [
       {
         "from": "../Cadence",
-        "to": "boomskill/Cadence"
+        "to": "boomflow/Cadence"
       }
     ],
     "win": {

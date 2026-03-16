@@ -119,7 +119,7 @@ async function isTcpBridgeAvailable(bridgeDir) {
  */
 async function runViaBridgeTcp(commandExpr, { timeoutMs = 45000, bridgeDir } = {}) {
   if (!bridgeDir) {
-    bridgeDir = path.join(os.tmpdir(), 'boomskill_bridge');
+    bridgeDir = path.join(os.tmpdir(), 'boomflow_bridge');
   }
 
   const bridgeCmdPath = path.join(bridgeDir, 'bridge.cmd');
@@ -204,7 +204,7 @@ async function main() {
   const expr = process.argv.slice(2).join(' ').trim() || 'printf("Hello from TCP bridge!\\n")';
 
   try {
-    const bridgeDir = path.join(os.tmpdir(), 'boomskill_bridge');
+    const bridgeDir = path.join(os.tmpdir(), 'boomflow_bridge');
 
     // 检查 TCP 可用性
     const available = await isTcpBridgeAvailable(bridgeDir);

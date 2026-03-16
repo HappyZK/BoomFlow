@@ -1,9 +1,9 @@
-# BoomSkill Capture Bridge (MVP)
+# BoomFlow Capture Bridge (MVP)
 # Usage in OrCAD Capture Command Window:
 #   source ".../Cadence/capture/capture_bridge.tcl"
 # This starts a TCP server (default 8331).
 
-namespace eval ::BoomSkillCapture {
+namespace eval ::BoomFlowCapture {
     variable bridgePort 8331
     variable bridgeServer ""
     variable started 0
@@ -11,26 +11,26 @@ namespace eval ::BoomSkillCapture {
     variable partPropsCache [dict create]
 }
 
-proc ::BoomSkillCapture::log {message} {
-    puts "BoomSkill Capture Bridge: $message"
+proc ::BoomFlowCapture::log {message} {
+    puts "BoomFlow Capture Bridge: $message"
 }
 
-proc ::BoomSkillCapture::debugLog {message} {
+proc ::BoomFlowCapture::debugLog {message} {
     variable verbose
     if {!$verbose} {
         return
     }
-    ::BoomSkillCapture::log $message
+    ::BoomFlowCapture::log $message
 }
 
-proc ::BoomSkillCapture::jsonEscape {value} {
+proc ::BoomFlowCapture::jsonEscape {value} {
     set text [string map [list "\\" "\\\\" "\"" "\\\"" "\n" "\\n" "\r" "\\r" "\t" "\\t"] $value]
     # Remove any remaining control characters (U+0000 - U+001F) that could break JSON
     regsub -all {[\x00-\x08\x0b\x0c\x0e-\x1f]} $text "" text
     return $text
 }
 
-proc ::BoomSkillCapture::getTempDir {} {
+proc ::BoomFlowCapture::getTempDir {} {
     if {[info exists ::env(TEMP)] && $::env(TEMP) ne ""} {
         return $::env(TEMP)
     }
@@ -40,35 +40,35 @@ proc ::BoomSkillCapture::getTempDir {} {
     return "/tmp"
 }
 
-proc ::BoomSkillCapture::getBridgeDir {} {
-    return [file join [::BoomSkillCapture::getTempDir] "boomskill_capture_bridge"]
+proc ::BoomFlowCapture::getBridgeDir {} {
+    return [file join [::BoomFlowCapture::getTempDir] "boomflow_capture_bridge"]
 }
 
-proc ::BoomSkillCapture::buildOkResponse {id resultJson} {
-    return "{\"id\":\"[::BoomSkillCapture::jsonEscape $id]\",\"status\":\"OK\",\"result\":$resultJson}"
+proc ::BoomFlowCapture::buildOkResponse {id resultJson} {
+    return "{\"id\":\"[::BoomFlowCapture::jsonEscape $id]\",\"status\":\"OK\",\"result\":$resultJson}"
 }
 
-proc ::BoomSkillCapture::buildErrorResponse {id code message} {
-    return "{\"id\":\"[::BoomSkillCapture::jsonEscape $id]\",\"error\":\"[::BoomSkillCapture::jsonEscape $code]\",\"message\":\"[::BoomSkillCapture::jsonEscape $message]\"}"
+proc ::BoomFlowCapture::buildErrorResponse {id code message} {
+    return "{\"id\":\"[::BoomFlowCapture::jsonEscape $id]\",\"error\":\"[::BoomFlowCapture::jsonEscape $code]\",\"message\":\"[::BoomFlowCapture::jsonEscape $message]\"}"
 }
 
-proc ::BoomSkillCapture::jsonString {value} {
-    return "\"[::BoomSkillCapture::jsonEscape $value]\""
+proc ::BoomFlowCapture::jsonString {value} {
+    return "\"[::BoomFlowCapture::jsonEscape $value]\""
 }
 
-proc ::BoomSkillCapture::jsonArray {items} {
+proc ::BoomFlowCapture::jsonArray {items} {
     return [format "\[%s\]" [join $items ","]]
 }
 
-proc ::BoomSkillCapture::jsonObject {pairs} {
+proc ::BoomFlowCapture::jsonObject {pairs} {
     set chunks {}
     foreach {key valueJson} $pairs {
-        lappend chunks "\"[::BoomSkillCapture::jsonEscape $key]\":$valueJson"
+        lappend chunks "\"[::BoomFlowCapture::jsonEscape $key]\":$valueJson"
     }
     return [format "{%s}" [join $chunks ","]]
 }
 
-proc ::BoomSkillCapture::isNullLike {value} {
+proc ::BoomFlowCapture::isNullLike {value} {
     set text [string trim [string tolower [string trim "$value"]]]
     if {$text eq ""} { return 1 }
     if {$text eq "null"} { return 1 }
@@ -78,7 +78,7 @@ proc ::BoomSkillCapture::isNullLike {value} {
     return 0
 }
 
-proc ::BoomSkillCapture::newDboState {} {
+proc ::BoomFlowCapture::newDboState {} {
     if {[llength [info commands DboState]] > 0} {
         if {[catch {set state [DboState]}] == 0} {
             return $state
@@ -87,7 +87,7 @@ proc ::BoomSkillCapture::newDboState {} {
     return ""
 }
 
-proc ::BoomSkillCapture::makeCString {text} {
+proc ::BoomFlowCapture::makeCString {text} {
     if {[llength [info commands DboTclHelper_sMakeCString]] > 0} {
         if {[catch {set ctext [DboTclHelper_sMakeCString $text]}] == 0} {
             return $ctext
@@ -96,7 +96,7 @@ proc ::BoomSkillCapture::makeCString {text} {
     return $text
 }
 
-proc ::BoomSkillCapture::isDboHandleText {text} {
+proc ::BoomFlowCapture::isDboHandleText {text} {
     set value [string trim "$text"]
     if {$value eq ""} {
         return 0
@@ -111,7 +111,7 @@ proc ::BoomSkillCapture::isDboHandleText {text} {
     return 0
 }
 
-proc ::BoomSkillCapture::getDboClassName {obj} {
+proc ::BoomFlowCapture::getDboClassName {obj} {
     set value [string trim "$obj"]
     if {$value eq ""} {
         return ""
@@ -122,21 +122,21 @@ proc ::BoomSkillCapture::getDboClassName {obj} {
     return ""
 }
 
-proc ::BoomSkillCapture::isDefinitionObjectClass {className} {
+proc ::BoomFlowCapture::isDefinitionObjectClass {className} {
     if {$className in {DboPart DboLibPart DboPackage DboDevice DboSymbol DboCachePart}} {
         return 1
     }
     return 0
 }
 
-proc ::BoomSkillCapture::isLibraryContainerClass {className} {
+proc ::BoomFlowCapture::isLibraryContainerClass {className} {
     if {$className in {DboLib DboCache DboPackage DboDevice DboSymbol}} {
         return 1
     }
     return 0
 }
 
-proc ::BoomSkillCapture::isLikelyBomObjectClass {className} {
+proc ::BoomFlowCapture::isLikelyBomObjectClass {className} {
     if {$className eq ""} {
         return 1
     }
@@ -149,25 +149,25 @@ proc ::BoomSkillCapture::isLikelyBomObjectClass {className} {
     return 1
 }
 
-proc ::BoomSkillCapture::sanitizeTextValue {text} {
+proc ::BoomFlowCapture::sanitizeTextValue {text} {
     set value [string trim "$text"]
-    if {[::BoomSkillCapture::isDboHandleText $value]} {
+    if {[::BoomFlowCapture::isDboHandleText $value]} {
         return ""
     }
     return $value
 }
 
-proc ::BoomSkillCapture::cstringToString {value} {
+proc ::BoomFlowCapture::cstringToString {value} {
     if {[llength [info commands DboTclHelper_sGetConstCharPtr]] > 0} {
         if {[catch {set text [DboTclHelper_sGetConstCharPtr $value]}] == 0} {
-            return [::BoomSkillCapture::sanitizeTextValue $text]
+            return [::BoomFlowCapture::sanitizeTextValue $text]
         }
     }
-    return [::BoomSkillCapture::sanitizeTextValue $value]
+    return [::BoomFlowCapture::sanitizeTextValue $value]
 }
 
-proc ::BoomSkillCapture::invokeMethod {obj method argList} {
-    if {[::BoomSkillCapture::isNullLike $obj]} {
+proc ::BoomFlowCapture::invokeMethod {obj method argList} {
+    if {[::BoomFlowCapture::isNullLike $obj]} {
         return [list 1 "OBJECT_NULL"]
     }
     set cmd [list $obj $method]
@@ -178,9 +178,9 @@ proc ::BoomSkillCapture::invokeMethod {obj method argList} {
     return [list $rc $value]
 }
 
-proc ::BoomSkillCapture::invokeMethodWithOptionalStatus {obj method status} {
+proc ::BoomFlowCapture::invokeMethodWithOptionalStatus {obj method status} {
     foreach args [list [list $status] [list]] {
-        lassign [::BoomSkillCapture::invokeMethod $obj $method $args] rc value
+        lassign [::BoomFlowCapture::invokeMethod $obj $method $args] rc value
         if {$rc == 0} {
             return [list 0 $value]
         }
@@ -188,12 +188,12 @@ proc ::BoomSkillCapture::invokeMethodWithOptionalStatus {obj method status} {
     return [list 1 ""]
 }
 
-proc ::BoomSkillCapture::getOccurrencesFromObject {obj status} {
+proc ::BoomFlowCapture::getOccurrencesFromObject {obj status} {
     set occObjs {}
     set occCount 0
 
     foreach countMethod {GetOccurrencesCount} {
-        lassign [::BoomSkillCapture::invokeMethod $obj $countMethod [list]] rc countVal
+        lassign [::BoomFlowCapture::invokeMethod $obj $countMethod [list]] rc countVal
         if {$rc == 0} {
             if {[catch {set maybeCount [expr {int($countVal)}]}] == 0 && $maybeCount > 0} {
                 set occCount $maybeCount
@@ -201,7 +201,7 @@ proc ::BoomSkillCapture::getOccurrencesFromObject {obj status} {
             }
         }
 
-        lassign [::BoomSkillCapture::invokeMethod $obj $countMethod [list $status]] rc countVal
+        lassign [::BoomFlowCapture::invokeMethod $obj $countMethod [list $status]] rc countVal
         if {$rc == 0} {
             if {[catch {set maybeCount [expr {int($countVal)}]}] == 0 && $maybeCount > 0} {
                 set occCount $maybeCount
@@ -217,57 +217,57 @@ proc ::BoomSkillCapture::getOccurrencesFromObject {obj status} {
     for {set i 0} {$i < $occCount} {incr i} {
         set occObj ""
         foreach args [list [list $i $status] [list $i]] {
-            lassign [::BoomSkillCapture::invokeMethod $obj GetOccurrencesAtPos $args] rc candidate
-            if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+            lassign [::BoomFlowCapture::invokeMethod $obj GetOccurrencesAtPos $args] rc candidate
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
                 set occObj $candidate
                 break
             }
         }
-        if {![::BoomSkillCapture::isNullLike $occObj]} {
-            ::BoomSkillCapture::appendUniqueObject occObjs $occObj
+        if {![::BoomFlowCapture::isNullLike $occObj]} {
+            ::BoomFlowCapture::appendUniqueObject occObjs $occObj
         }
     }
     return $occObjs
 }
 
-proc ::BoomSkillCapture::tryGetTextByMethod {obj method} {
-    set status [::BoomSkillCapture::newDboState]
+proc ::BoomFlowCapture::tryGetTextByMethod {obj method} {
+    set status [::BoomFlowCapture::newDboState]
 
-    set outCString [::BoomSkillCapture::makeCString ""]
-    lassign [::BoomSkillCapture::invokeMethod $obj $method [list $outCString]] rc value
+    set outCString [::BoomFlowCapture::makeCString ""]
+    lassign [::BoomFlowCapture::invokeMethod $obj $method [list $outCString]] rc value
     if {$rc == 0} {
-        set text [::BoomSkillCapture::cstringToString $outCString]
+        set text [::BoomFlowCapture::cstringToString $outCString]
         if {$text eq ""} {
-            set text [::BoomSkillCapture::cstringToString $value]
+            set text [::BoomFlowCapture::cstringToString $value]
         }
         if {$text ne ""} {
             return $text
         }
     }
 
-    set outCString [::BoomSkillCapture::makeCString ""]
-    lassign [::BoomSkillCapture::invokeMethod $obj $method [list $outCString $status]] rc value
+    set outCString [::BoomFlowCapture::makeCString ""]
+    lassign [::BoomFlowCapture::invokeMethod $obj $method [list $outCString $status]] rc value
     if {$rc == 0} {
-        set text [::BoomSkillCapture::cstringToString $outCString]
+        set text [::BoomFlowCapture::cstringToString $outCString]
         if {$text eq ""} {
-            set text [::BoomSkillCapture::cstringToString $value]
+            set text [::BoomFlowCapture::cstringToString $value]
         }
         if {$text ne ""} {
             return $text
         }
     }
 
-    lassign [::BoomSkillCapture::invokeMethod $obj $method [list $status]] rc value
+    lassign [::BoomFlowCapture::invokeMethod $obj $method [list $status]] rc value
     if {$rc == 0} {
-        set text [::BoomSkillCapture::cstringToString $value]
+        set text [::BoomFlowCapture::cstringToString $value]
         if {$text ne ""} {
             return $text
         }
     }
 
-    lassign [::BoomSkillCapture::invokeMethod $obj $method [list]] rc value
+    lassign [::BoomFlowCapture::invokeMethod $obj $method [list]] rc value
     if {$rc == 0} {
-        set text [::BoomSkillCapture::cstringToString $value]
+        set text [::BoomFlowCapture::cstringToString $value]
         if {$text ne ""} {
             return $text
         }
@@ -276,9 +276,9 @@ proc ::BoomSkillCapture::tryGetTextByMethod {obj method} {
     return ""
 }
 
-proc ::BoomSkillCapture::tryGetObjectName {obj} {
+proc ::BoomFlowCapture::tryGetObjectName {obj} {
     foreach method {GetPageName GetName GetDisplayName GetTitle GetPathName GetPath} {
-        set nameText [::BoomSkillCapture::tryGetTextByMethod $obj $method]
+        set nameText [::BoomFlowCapture::tryGetTextByMethod $obj $method]
         if {$nameText ne ""} {
             return $nameText
         }
@@ -286,20 +286,20 @@ proc ::BoomSkillCapture::tryGetObjectName {obj} {
     return ""
 }
 
-proc ::BoomSkillCapture::tryGetPropertyValue {partObj propNames} {
-    set status [::BoomSkillCapture::newDboState]
+proc ::BoomFlowCapture::tryGetPropertyValue {partObj propNames} {
+    set status [::BoomFlowCapture::newDboState]
     foreach propName $propNames {
-        set nameCString [::BoomSkillCapture::makeCString $propName]
+        set nameCString [::BoomFlowCapture::makeCString $propName]
 
         # Phase 1: Try string-value methods (return string directly)
         foreach method {GetEffectivePropStringValue GetPropStringValue} {
             # (name, outValue)
-            set valueCString [::BoomSkillCapture::makeCString ""]
-            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $valueCString]] rc retVal
+            set valueCString [::BoomFlowCapture::makeCString ""]
+            lassign [::BoomFlowCapture::invokeMethod $partObj $method [list $nameCString $valueCString]] rc retVal
             if {$rc == 0} {
-                set propValue [::BoomSkillCapture::cstringToString $valueCString]
+                set propValue [::BoomFlowCapture::cstringToString $valueCString]
                 if {$propValue eq ""} {
-                    set propValue [::BoomSkillCapture::cstringToString $retVal]
+                    set propValue [::BoomFlowCapture::cstringToString $retVal]
                 }
                 if {$propValue ne ""} {
                     return $propValue
@@ -307,12 +307,12 @@ proc ::BoomSkillCapture::tryGetPropertyValue {partObj propNames} {
             }
 
             # (name, outValue, status)
-            set valueCString [::BoomSkillCapture::makeCString ""]
-            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $valueCString $status]] rc retVal
+            set valueCString [::BoomFlowCapture::makeCString ""]
+            lassign [::BoomFlowCapture::invokeMethod $partObj $method [list $nameCString $valueCString $status]] rc retVal
             if {$rc == 0} {
-                set propValue [::BoomSkillCapture::cstringToString $valueCString]
+                set propValue [::BoomFlowCapture::cstringToString $valueCString]
                 if {$propValue eq ""} {
-                    set propValue [::BoomSkillCapture::cstringToString $retVal]
+                    set propValue [::BoomFlowCapture::cstringToString $retVal]
                 }
                 if {$propValue ne ""} {
                     return $propValue
@@ -320,12 +320,12 @@ proc ::BoomSkillCapture::tryGetPropertyValue {partObj propNames} {
             }
 
             # (name, status, outValue)
-            set valueCString [::BoomSkillCapture::makeCString ""]
-            lassign [::BoomSkillCapture::invokeMethod $partObj $method [list $nameCString $status $valueCString]] rc retVal
+            set valueCString [::BoomFlowCapture::makeCString ""]
+            lassign [::BoomFlowCapture::invokeMethod $partObj $method [list $nameCString $status $valueCString]] rc retVal
             if {$rc == 0} {
-                set propValue [::BoomSkillCapture::cstringToString $valueCString]
+                set propValue [::BoomFlowCapture::cstringToString $valueCString]
                 if {$propValue eq ""} {
-                    set propValue [::BoomSkillCapture::cstringToString $retVal]
+                    set propValue [::BoomFlowCapture::cstringToString $retVal]
                 }
                 if {$propValue ne ""} {
                     return $propValue
@@ -336,11 +336,11 @@ proc ::BoomSkillCapture::tryGetPropertyValue {partObj propNames} {
         # Phase 2: Try GetProperty which returns a property OBJECT, then read value from it
         foreach getMethod {GetProperty FindProperty} {
             foreach getArgs [list [list $nameCString $status] [list $nameCString]] {
-                lassign [::BoomSkillCapture::invokeMethod $partObj $getMethod $getArgs] rc propObj
-                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $propObj]} {
+                lassign [::BoomFlowCapture::invokeMethod $partObj $getMethod $getArgs] rc propObj
+                if {$rc == 0 && ![::BoomFlowCapture::isNullLike $propObj]} {
                     # propObj is a DboProperty/DboEffectiveProp — extract its string value
                     foreach valueMethod {GetStringValue GetEffectiveStringValue GetValue GetDisplayValue} {
-                        set propValue [::BoomSkillCapture::tryGetTextByMethod $propObj $valueMethod]
+                        set propValue [::BoomFlowCapture::tryGetTextByMethod $propObj $valueMethod]
                         if {$propValue ne ""} {
                             return $propValue
                         }
@@ -352,7 +352,7 @@ proc ::BoomSkillCapture::tryGetPropertyValue {partObj propNames} {
     return ""
 }
 
-proc ::BoomSkillCapture::normalizeRefdesToken {value} {
+proc ::BoomFlowCapture::normalizeRefdesToken {value} {
     set text [string trim "$value"]
     if {$text eq ""} {
         return ""
@@ -370,7 +370,7 @@ proc ::BoomSkillCapture::normalizeRefdesToken {value} {
     return $text
 }
 
-proc ::BoomSkillCapture::looksLikeFullRefdes {value} {
+proc ::BoomFlowCapture::looksLikeFullRefdes {value} {
     set text [string trim "$value"]
     if {$text eq ""} {
         return 0
@@ -385,7 +385,7 @@ proc ::BoomSkillCapture::looksLikeFullRefdes {value} {
     return [expr {[regexp -nocase {^[A-Za-z_]{1,10}[0-9]{1,6}[A-Za-z]?$} $text] ? 1 : 0}]
 }
 
-proc ::BoomSkillCapture::isClearlyInvalidRefdes {value} {
+proc ::BoomFlowCapture::isClearlyInvalidRefdes {value} {
     set text [string trim "$value"]
     if {$text eq ""} {
         return 1
@@ -409,12 +409,12 @@ proc ::BoomSkillCapture::isClearlyInvalidRefdes {value} {
     return 0
 }
 
-proc ::BoomSkillCapture::isWeakRefdes {value} {
+proc ::BoomFlowCapture::isWeakRefdes {value} {
     set text [string trim "$value"]
     if {$text eq ""} {
         return 1
     }
-    if {[::BoomSkillCapture::isClearlyInvalidRefdes $text]} {
+    if {[::BoomFlowCapture::isClearlyInvalidRefdes $text]} {
         return 1
     }
     if {[regexp -nocase {^[A-Za-z_]+\?$} $text]} {
@@ -423,8 +423,8 @@ proc ::BoomSkillCapture::isWeakRefdes {value} {
     return 0
 }
 
-proc ::BoomSkillCapture::resolveRefdesOnObject {obj} {
-    set refdes [::BoomSkillCapture::tryGetPropertyValue $obj {
+proc ::BoomFlowCapture::resolveRefdesOnObject {obj} {
+    set refdes [::BoomFlowCapture::tryGetPropertyValue $obj {
         "Part Reference"
         "Reference Designator"
         "Ref Des"
@@ -440,21 +440,21 @@ proc ::BoomSkillCapture::resolveRefdesOnObject {obj} {
         Name
         Reference
     }]
-    set refdes [::BoomSkillCapture::normalizeRefdesToken $refdes]
-    if {[::BoomSkillCapture::isClearlyInvalidRefdes $refdes]} {
+    set refdes [::BoomFlowCapture::normalizeRefdesToken $refdes]
+    if {[::BoomFlowCapture::isClearlyInvalidRefdes $refdes]} {
         set refdes ""
     }
 
     set methodRefdes ""
     foreach method {GetRefDes GetRefdes GetReferenceDesignator GetReference GetInstanceName GetName GetDisplayName} {
-        set candidate [::BoomSkillCapture::normalizeRefdesToken [::BoomSkillCapture::tryGetTextByMethod $obj $method]]
+        set candidate [::BoomFlowCapture::normalizeRefdesToken [::BoomFlowCapture::tryGetTextByMethod $obj $method]]
         if {$candidate eq ""} {
             continue
         }
-        if {[::BoomSkillCapture::isClearlyInvalidRefdes $candidate]} {
+        if {[::BoomFlowCapture::isClearlyInvalidRefdes $candidate]} {
             continue
         }
-        if {[::BoomSkillCapture::looksLikeFullRefdes $candidate]} {
+        if {[::BoomFlowCapture::looksLikeFullRefdes $candidate]} {
             return $candidate
         }
         if {$methodRefdes eq ""} {
@@ -462,19 +462,19 @@ proc ::BoomSkillCapture::resolveRefdesOnObject {obj} {
         }
     }
 
-    if {[::BoomSkillCapture::looksLikeFullRefdes $refdes]} {
+    if {[::BoomFlowCapture::looksLikeFullRefdes $refdes]} {
         return $refdes
     }
 
-    if {[::BoomSkillCapture::looksLikeFullRefdes $methodRefdes]} {
+    if {[::BoomFlowCapture::looksLikeFullRefdes $methodRefdes]} {
         return $methodRefdes
     }
 
-    set objectName [::BoomSkillCapture::normalizeRefdesToken [::BoomSkillCapture::tryGetObjectName $obj]]
-    if {[::BoomSkillCapture::isClearlyInvalidRefdes $objectName]} {
+    set objectName [::BoomFlowCapture::normalizeRefdesToken [::BoomFlowCapture::tryGetObjectName $obj]]
+    if {[::BoomFlowCapture::isClearlyInvalidRefdes $objectName]} {
         set objectName ""
     }
-    if {[::BoomSkillCapture::looksLikeFullRefdes $objectName]} {
+    if {[::BoomFlowCapture::looksLikeFullRefdes $objectName]} {
         return $objectName
     }
 
@@ -487,9 +487,9 @@ proc ::BoomSkillCapture::resolveRefdesOnObject {obj} {
     return $objectName
 }
 
-proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
-    set bestRefdes [::BoomSkillCapture::resolveRefdesOnObject $partObj]
-    if {[::BoomSkillCapture::looksLikeFullRefdes $bestRefdes]} {
+proc ::BoomFlowCapture::resolvePartRefdes {partObj} {
+    set bestRefdes [::BoomFlowCapture::resolveRefdesOnObject $partObj]
+    if {[::BoomFlowCapture::looksLikeFullRefdes $bestRefdes]} {
         return $bestRefdes
     }
 
@@ -498,7 +498,7 @@ proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
     for {set depth 0} {$depth < 8 && [llength $frontier] > 0} {incr depth} {
         set nextFrontier {}
         foreach currentObj $frontier {
-            if {[::BoomSkillCapture::isNullLike $currentObj]} {
+            if {[::BoomFlowCapture::isNullLike $currentObj]} {
                 continue
             }
             set objId [string trim "$currentObj"]
@@ -507,13 +507,13 @@ proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
             }
             dict set seenObjIds $objId 1
 
-            set candidateRefdes [::BoomSkillCapture::resolveRefdesOnObject $currentObj]
-            if {[::BoomSkillCapture::looksLikeFullRefdes $candidateRefdes]} {
+            set candidateRefdes [::BoomFlowCapture::resolveRefdesOnObject $currentObj]
+            if {[::BoomFlowCapture::looksLikeFullRefdes $candidateRefdes]} {
                 return $candidateRefdes
             }
             if {$bestRefdes eq "" && $candidateRefdes ne ""} {
                 set bestRefdes $candidateRefdes
-            } elseif {[::BoomSkillCapture::isWeakRefdes $bestRefdes] && ![::BoomSkillCapture::isWeakRefdes $candidateRefdes]} {
+            } elseif {[::BoomFlowCapture::isWeakRefdes $bestRefdes] && ![::BoomFlowCapture::isWeakRefdes $candidateRefdes]} {
                 set bestRefdes $candidateRefdes
             }
 
@@ -533,13 +533,13 @@ proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
                 GetContainer
                 GetObject
             } {
-                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $currentObj $method [::BoomSkillCapture::newDboState]] rc candidate
-                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $currentObj $method [::BoomFlowCapture::newDboState]] rc candidate
+                if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
                     lappend nextFrontier $candidate
                 }
             }
 
-            set occObjs [::BoomSkillCapture::getOccurrencesFromObject $currentObj [::BoomSkillCapture::newDboState]]
+            set occObjs [::BoomFlowCapture::getOccurrencesFromObject $currentObj [::BoomFlowCapture::newDboState]]
             foreach occObj $occObjs {
                 lappend nextFrontier $occObj
             }
@@ -550,12 +550,12 @@ proc ::BoomSkillCapture::resolvePartRefdes {partObj} {
     return $bestRefdes
 }
 
-proc ::BoomSkillCapture::collectIteratorItems {parentObj status createMethodCandidates nextMethodCandidates {debugLabel ""}} {
+proc ::BoomFlowCapture::collectIteratorItems {parentObj status createMethodCandidates nextMethodCandidates {debugLabel ""}} {
     set hasIterator 0
     foreach createMethod $createMethodCandidates {
         foreach createArgs [list [list $status] [list]] {
-            lassign [::BoomSkillCapture::invokeMethod $parentObj $createMethod $createArgs] createRc iterObj
-            if {$createRc != 0 || [::BoomSkillCapture::isNullLike $iterObj]} {
+            lassign [::BoomFlowCapture::invokeMethod $parentObj $createMethod $createArgs] createRc iterObj
+            if {$createRc != 0 || [::BoomFlowCapture::isNullLike $iterObj]} {
                 continue
             }
             set hasIterator 1
@@ -567,8 +567,8 @@ proc ::BoomSkillCapture::collectIteratorItems {parentObj status createMethodCand
                 set nextObj ""
                 foreach nextMethod $nextMethodCandidates {
                     foreach nextArgs [list [list $status] [list]] {
-                        lassign [::BoomSkillCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
-                        if {$nextRc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                        lassign [::BoomFlowCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
+                        if {$nextRc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
                             set hasNext 1
                             set nextObj $candidate
                             set usedNextMethod $nextMethod
@@ -578,14 +578,14 @@ proc ::BoomSkillCapture::collectIteratorItems {parentObj status createMethodCand
                     if {$hasNext} { break }
                 }
 
-                if {!$hasNext || [::BoomSkillCapture::isNullLike $nextObj]} {
+                if {!$hasNext || [::BoomFlowCapture::isNullLike $nextObj]} {
                     break
                 }
                 lappend items $nextObj
             }
 
             if {$debugLabel ne ""} {
-                ::BoomSkillCapture::debugLog "collectIterator($debugLabel): $createMethod -> [llength $items] items (next=$usedNextMethod)"
+                ::BoomFlowCapture::debugLog "collectIterator($debugLabel): $createMethod -> [llength $items] items (next=$usedNextMethod)"
             }
 
             if {[llength $items] > 0} {
@@ -594,18 +594,18 @@ proc ::BoomSkillCapture::collectIteratorItems {parentObj status createMethodCand
         }
     }
     if {$debugLabel ne "" && !$hasIterator} {
-        ::BoomSkillCapture::debugLog "collectIterator($debugLabel): no working iterator found"
+        ::BoomFlowCapture::debugLog "collectIterator($debugLabel): no working iterator found"
     }
     return {}
 }
 
-proc ::BoomSkillCapture::collectIteratorItemsAll {parentObj status createMethodCandidates nextMethodCandidates {debugLabel ""}} {
+proc ::BoomFlowCapture::collectIteratorItemsAll {parentObj status createMethodCandidates nextMethodCandidates {debugLabel ""}} {
     set hasIterator 0
     set allItems {}
     foreach createMethod $createMethodCandidates {
         foreach createArgs [list [list $status] [list]] {
-            lassign [::BoomSkillCapture::invokeMethod $parentObj $createMethod $createArgs] createRc iterObj
-            if {$createRc != 0 || [::BoomSkillCapture::isNullLike $iterObj]} {
+            lassign [::BoomFlowCapture::invokeMethod $parentObj $createMethod $createArgs] createRc iterObj
+            if {$createRc != 0 || [::BoomFlowCapture::isNullLike $iterObj]} {
                 continue
             }
             set hasIterator 1
@@ -617,8 +617,8 @@ proc ::BoomSkillCapture::collectIteratorItemsAll {parentObj status createMethodC
                 set nextObj ""
                 foreach nextMethod $nextMethodCandidates {
                     foreach nextArgs [list [list $status] [list]] {
-                        lassign [::BoomSkillCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
-                        if {$nextRc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                        lassign [::BoomFlowCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
+                        if {$nextRc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
                             set hasNext 1
                             set nextObj $candidate
                             set usedNextMethod $nextMethod
@@ -628,40 +628,40 @@ proc ::BoomSkillCapture::collectIteratorItemsAll {parentObj status createMethodC
                     if {$hasNext} { break }
                 }
 
-                if {!$hasNext || [::BoomSkillCapture::isNullLike $nextObj]} {
+                if {!$hasNext || [::BoomFlowCapture::isNullLike $nextObj]} {
                     break
                 }
                 lappend items $nextObj
             }
 
             if {$debugLabel ne ""} {
-                ::BoomSkillCapture::debugLog "collectIterator($debugLabel): $createMethod -> [llength $items] items (next=$usedNextMethod)"
+                ::BoomFlowCapture::debugLog "collectIterator($debugLabel): $createMethod -> [llength $items] items (next=$usedNextMethod)"
             }
 
             foreach obj $items {
-                ::BoomSkillCapture::appendUniqueObject allItems $obj
+                ::BoomFlowCapture::appendUniqueObject allItems $obj
             }
         }
     }
     if {$debugLabel ne "" && !$hasIterator} {
-        ::BoomSkillCapture::debugLog "collectIterator($debugLabel): no working iterator found"
+        ::BoomFlowCapture::debugLog "collectIterator($debugLabel): no working iterator found"
     }
     return $allItems
 }
 
-proc ::BoomSkillCapture::getActiveDesignObject {sessionObj status} {
+proc ::BoomFlowCapture::getActiveDesignObject {sessionObj status} {
     foreach method {GetActiveDesign GetCurrentDesign GetDesign} {
-        lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $sessionObj $method $status] rc designObj
-        if {$rc == 0 && ![::BoomSkillCapture::isNullLike $designObj]} {
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $sessionObj $method $status] rc designObj
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $designObj]} {
             return $designObj
         }
     }
     return ""
 }
 
-proc ::BoomSkillCapture::appendUniqueObject {varName obj} {
+proc ::BoomFlowCapture::appendUniqueObject {varName obj} {
     upvar 1 $varName objList
-    if {[::BoomSkillCapture::isNullLike $obj]} {
+    if {[::BoomFlowCapture::isNullLike $obj]} {
         return
     }
     set key [string trim "$obj"]
@@ -673,10 +673,10 @@ proc ::BoomSkillCapture::appendUniqueObject {varName obj} {
     }
 }
 
-proc ::BoomSkillCapture::summarizeObjectClasses {objList {maxClasses 8}} {
+proc ::BoomFlowCapture::summarizeObjectClasses {objList {maxClasses 8}} {
     set counts [dict create]
     foreach obj $objList {
-        set className [::BoomSkillCapture::getDboClassName $obj]
+        set className [::BoomFlowCapture::getDboClassName $obj]
         if {$className eq ""} {
             set className "UnknownClass"
         }
@@ -706,26 +706,26 @@ proc ::BoomSkillCapture::summarizeObjectClasses {objList {maxClasses 8}} {
     return [join $parts ","]
 }
 
-proc ::BoomSkillCapture::normalizeBomCandidateObject {obj status} {
-    if {[::BoomSkillCapture::isNullLike $obj]} {
+proc ::BoomFlowCapture::normalizeBomCandidateObject {obj status} {
+    if {[::BoomFlowCapture::isNullLike $obj]} {
         return ""
     }
 
-    set objClass [::BoomSkillCapture::getDboClassName $obj]
+    set objClass [::BoomFlowCapture::getDboClassName $obj]
     if {$objClass ni {DboInstOccurrence DboOccurrence}} {
         return $obj
     }
 
     foreach method {GetPartInst GetCompInst GetPlacedInst GetInstance GetInst GetObject GetParent} {
-        lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $obj $method $status] rc candidate
-        if {$rc != 0 || [::BoomSkillCapture::isNullLike $candidate]} {
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $obj $method $status] rc candidate
+        if {$rc != 0 || [::BoomFlowCapture::isNullLike $candidate]} {
             continue
         }
-        set candidateClass [::BoomSkillCapture::getDboClassName $candidate]
-        if {[::BoomSkillCapture::isDefinitionObjectClass $candidateClass]} {
+        set candidateClass [::BoomFlowCapture::getDboClassName $candidate]
+        if {[::BoomFlowCapture::isDefinitionObjectClass $candidateClass]} {
             continue
         }
-        if {![::BoomSkillCapture::isLikelyBomObjectClass $candidateClass]} {
+        if {![::BoomFlowCapture::isLikelyBomObjectClass $candidateClass]} {
             continue
         }
         return $candidate
@@ -734,15 +734,15 @@ proc ::BoomSkillCapture::normalizeBomCandidateObject {obj status} {
     return $obj
 }
 
-proc ::BoomSkillCapture::appendPartsWithPage {listVarName pageMapVarName partObjs pageName} {
+proc ::BoomFlowCapture::appendPartsWithPage {listVarName pageMapVarName partObjs pageName} {
     upvar 1 $listVarName partList
     upvar 1 $pageMapVarName partPageMap
     foreach partObj $partObjs {
-        if {[::BoomSkillCapture::isNullLike $partObj]} {
+        if {[::BoomFlowCapture::isNullLike $partObj]} {
             continue
         }
-        set objClass [::BoomSkillCapture::getDboClassName $partObj]
-        if {[::BoomSkillCapture::isDefinitionObjectClass $objClass]} {
+        set objClass [::BoomFlowCapture::getDboClassName $partObj]
+        if {[::BoomFlowCapture::isDefinitionObjectClass $objClass]} {
             continue
         }
         set key [string trim "$partObj"]
@@ -757,7 +757,7 @@ proc ::BoomSkillCapture::appendPartsWithPage {listVarName pageMapVarName partObj
     }
 }
 
-proc ::BoomSkillCapture::expandPartContainerCandidates {containerObj status} {
+proc ::BoomFlowCapture::expandPartContainerCandidates {containerObj status} {
     set candidateObjs {}
     set frontier [list $containerObj]
     set seenObjIds [dict create]
@@ -765,7 +765,7 @@ proc ::BoomSkillCapture::expandPartContainerCandidates {containerObj status} {
     for {set depth 0} {$depth < 3 && [llength $frontier] > 0} {incr depth} {
         set nextFrontier {}
         foreach currentObj $frontier {
-            if {[::BoomSkillCapture::isNullLike $currentObj]} {
+            if {[::BoomFlowCapture::isNullLike $currentObj]} {
                 continue
             }
             set objId [string trim "$currentObj"]
@@ -773,7 +773,7 @@ proc ::BoomSkillCapture::expandPartContainerCandidates {containerObj status} {
                 continue
             }
             dict set seenObjIds $objId 1
-            ::BoomSkillCapture::appendUniqueObject candidateObjs $currentObj
+            ::BoomFlowCapture::appendUniqueObject candidateObjs $currentObj
 
             foreach method {
                 GetSchematic
@@ -789,8 +789,8 @@ proc ::BoomSkillCapture::expandPartContainerCandidates {containerObj status} {
                 GetParent
                 GetObject
             } {
-                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $currentObj $method $status] rc candidate
-                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $currentObj $method $status] rc candidate
+                if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
                     lappend nextFrontier $candidate
                 }
             }
@@ -801,13 +801,13 @@ proc ::BoomSkillCapture::expandPartContainerCandidates {containerObj status} {
     return $candidateObjs
 }
 
-proc ::BoomSkillCapture::getPartObjectsFromContainer {containerObj status {debugLabel ""}} {
-    set containers [::BoomSkillCapture::expandPartContainerCandidates $containerObj $status]
+proc ::BoomFlowCapture::getPartObjectsFromContainer {containerObj status {debugLabel ""}} {
+    set containers [::BoomFlowCapture::expandPartContainerCandidates $containerObj $status]
     set rawPartObjs {}
     set candidateIndex 0
     foreach candidateObj $containers {
         set label $debugLabel
-        set containerClass [::BoomSkillCapture::getDboClassName $candidateObj]
+        set containerClass [::BoomFlowCapture::getDboClassName $candidateObj]
         if {$debugLabel ne ""} {
             set className $containerClass
             if {$className eq ""} {
@@ -816,7 +816,7 @@ proc ::BoomSkillCapture::getPartObjectsFromContainer {containerObj status {debug
             set label "$debugLabel#container$candidateIndex:$className"
         }
 
-        set partObjs [::BoomSkillCapture::collectIteratorItemsAll \
+        set partObjs [::BoomFlowCapture::collectIteratorItemsAll \
             $candidateObj \
             $status \
             {NewCompInstsIter NewCompInstIter NewComponentInstsIter NewPartInstsIter NewPartInstIter NewPartInstancesIter NewPlacedInstsIter NewPlacedInstIter NewPlacedInstancesIter NewOccInstsIter NewOccInstIter NewInstOccurrencesIter NewInstOccurrenceIter NewOccurrencesIter NewOccurrenceIter NewObjectsIter NewObjInstsIter NewInstancesIter NewPartsIter} \
@@ -824,7 +824,7 @@ proc ::BoomSkillCapture::getPartObjectsFromContainer {containerObj status {debug
             $label \
         ]
         foreach partObj $partObjs {
-            ::BoomSkillCapture::appendUniqueObject rawPartObjs $partObj
+            ::BoomFlowCapture::appendUniqueObject rawPartObjs $partObj
         }
         incr candidateIndex
     }
@@ -834,52 +834,52 @@ proc ::BoomSkillCapture::getPartObjectsFromContainer {containerObj status {debug
     }
 
     if {$debugLabel ne ""} {
-        ::BoomSkillCapture::debugLog "collectParts($debugLabel): raw=[llength $rawPartObjs] classes=[::BoomSkillCapture::summarizeObjectClasses $rawPartObjs]"
+        ::BoomFlowCapture::debugLog "collectParts($debugLabel): raw=[llength $rawPartObjs] classes=[::BoomFlowCapture::summarizeObjectClasses $rawPartObjs]"
     }
 
-    set expandedPartObjs [::BoomSkillCapture::expandDefinitionPartsToInstances $rawPartObjs $status "${debugLabel}-expand-all"]
+    set expandedPartObjs [::BoomFlowCapture::expandDefinitionPartsToInstances $rawPartObjs $status "${debugLabel}-expand-all"]
     if {[llength $expandedPartObjs] == 0} {
         return {}
     }
 
     if {$debugLabel ne ""} {
-        ::BoomSkillCapture::debugLog "collectParts($debugLabel): expanded=[llength $expandedPartObjs] classes=[::BoomSkillCapture::summarizeObjectClasses $expandedPartObjs]"
+        ::BoomFlowCapture::debugLog "collectParts($debugLabel): expanded=[llength $expandedPartObjs] classes=[::BoomFlowCapture::summarizeObjectClasses $expandedPartObjs]"
     }
 
     set filteredPartObjs {}
     foreach obj $expandedPartObjs {
-        set objClass [::BoomSkillCapture::getDboClassName $obj]
-        if {[::BoomSkillCapture::isDefinitionObjectClass $objClass]} {
+        set objClass [::BoomFlowCapture::getDboClassName $obj]
+        if {[::BoomFlowCapture::isDefinitionObjectClass $objClass]} {
             continue
         }
-        if {![::BoomSkillCapture::isLikelyBomObjectClass $objClass]} {
+        if {![::BoomFlowCapture::isLikelyBomObjectClass $objClass]} {
             continue
         }
-        ::BoomSkillCapture::appendUniqueObject filteredPartObjs $obj
+        ::BoomFlowCapture::appendUniqueObject filteredPartObjs $obj
     }
 
     if {$debugLabel ne ""} {
-        ::BoomSkillCapture::debugLog "collectParts($debugLabel): filtered=[llength $filteredPartObjs] classes=[::BoomSkillCapture::summarizeObjectClasses $filteredPartObjs]"
+        ::BoomFlowCapture::debugLog "collectParts($debugLabel): filtered=[llength $filteredPartObjs] classes=[::BoomFlowCapture::summarizeObjectClasses $filteredPartObjs]"
     }
 
     if {[llength $filteredPartObjs] > 0} {
         set normalizedPartObjs {}
         foreach obj $filteredPartObjs {
-            set normalizedObj [::BoomSkillCapture::normalizeBomCandidateObject $obj $status]
-            if {[::BoomSkillCapture::isNullLike $normalizedObj]} {
+            set normalizedObj [::BoomFlowCapture::normalizeBomCandidateObject $obj $status]
+            if {[::BoomFlowCapture::isNullLike $normalizedObj]} {
                 continue
             }
-            set normalizedClass [::BoomSkillCapture::getDboClassName $normalizedObj]
-            if {[::BoomSkillCapture::isDefinitionObjectClass $normalizedClass]} {
+            set normalizedClass [::BoomFlowCapture::getDboClassName $normalizedObj]
+            if {[::BoomFlowCapture::isDefinitionObjectClass $normalizedClass]} {
                 continue
             }
-            if {![::BoomSkillCapture::isLikelyBomObjectClass $normalizedClass]} {
+            if {![::BoomFlowCapture::isLikelyBomObjectClass $normalizedClass]} {
                 continue
             }
-            ::BoomSkillCapture::appendUniqueObject normalizedPartObjs $normalizedObj
+            ::BoomFlowCapture::appendUniqueObject normalizedPartObjs $normalizedObj
         }
         if {$debugLabel ne ""} {
-            ::BoomSkillCapture::debugLog "collectParts($debugLabel): normalized=[llength $normalizedPartObjs] classes=[::BoomSkillCapture::summarizeObjectClasses $normalizedPartObjs]"
+            ::BoomFlowCapture::debugLog "collectParts($debugLabel): normalized=[llength $normalizedPartObjs] classes=[::BoomFlowCapture::summarizeObjectClasses $normalizedPartObjs]"
         }
         if {[llength $normalizedPartObjs] > 0} {
             return $normalizedPartObjs
@@ -889,21 +889,21 @@ proc ::BoomSkillCapture::getPartObjectsFromContainer {containerObj status {debug
     return {}
 }
 
-proc ::BoomSkillCapture::expandDefinitionPartsToInstances {partObjs status {debugLabel ""}} {
+proc ::BoomFlowCapture::expandDefinitionPartsToInstances {partObjs status {debugLabel ""}} {
     set expandedObjs {}
     set idx 0
     foreach partObj $partObjs {
-        if {[::BoomSkillCapture::isNullLike $partObj]} {
+        if {[::BoomFlowCapture::isNullLike $partObj]} {
             continue
         }
-        set className [::BoomSkillCapture::getDboClassName $partObj]
+        set className [::BoomFlowCapture::getDboClassName $partObj]
 
         # Definition objects tend to return template refdes (U?, R?, ...). Prefer instance/occurrence objects.
-        if {[::BoomSkillCapture::isDefinitionObjectClass $className]} {
-            set occObjs [::BoomSkillCapture::getOccurrencesFromObject $partObj $status]
+        if {[::BoomFlowCapture::isDefinitionObjectClass $className]} {
+            set occObjs [::BoomFlowCapture::getOccurrencesFromObject $partObj $status]
             if {[llength $occObjs] > 0} {
                 foreach occObj $occObjs {
-                    ::BoomSkillCapture::appendUniqueObject expandedObjs $occObj
+                    ::BoomFlowCapture::appendUniqueObject expandedObjs $occObj
                 }
                 incr idx
                 continue
@@ -913,7 +913,7 @@ proc ::BoomSkillCapture::expandDefinitionPartsToInstances {partObjs status {debu
             if {$debugLabel ne ""} {
                 set label "$debugLabel#$idx:$className"
             }
-            set instObjs [::BoomSkillCapture::collectIteratorItems \
+            set instObjs [::BoomFlowCapture::collectIteratorItems \
                 $partObj \
                 $status \
                 {NewCompInstsIter NewCompInstIter NewComponentInstsIter NewPartInstsIter NewPartInstIter NewPartInstancesIter NewPlacedInstsIter NewPlacedInstIter NewPlacedInstancesIter NewOccInstsIter NewOccInstIter NewInstOccurrencesIter NewInstOccurrenceIter NewOccurrencesIter NewOccurrenceIter NewInstancesIter} \
@@ -922,20 +922,20 @@ proc ::BoomSkillCapture::expandDefinitionPartsToInstances {partObjs status {debu
             ]
             if {[llength $instObjs] > 0} {
                 foreach instObj $instObjs {
-                    ::BoomSkillCapture::appendUniqueObject expandedObjs $instObj
+                    ::BoomFlowCapture::appendUniqueObject expandedObjs $instObj
                 }
                 incr idx
                 continue
             }
         }
 
-        ::BoomSkillCapture::appendUniqueObject expandedObjs $partObj
+        ::BoomFlowCapture::appendUniqueObject expandedObjs $partObj
         incr idx
     }
     return $expandedObjs
 }
 
-proc ::BoomSkillCapture::isLikelyPageName {name} {
+proc ::BoomFlowCapture::isLikelyPageName {name} {
     set text [string trim "$name"]
     if {$text eq ""} {
         return 0
@@ -951,13 +951,13 @@ proc ::BoomSkillCapture::isLikelyPageName {name} {
         return 0
     }
     # Reject SWIG handles
-    if {[::BoomSkillCapture::isDboHandleText $text]} {
+    if {[::BoomFlowCapture::isDboHandleText $text]} {
         return 0
     }
     return 1
 }
 
-proc ::BoomSkillCapture::composeSchematicPageName {schematicName pageName} {
+proc ::BoomFlowCapture::composeSchematicPageName {schematicName pageName} {
     set schematic [string trim "$schematicName"]
     set page [string trim "$pageName"]
 
@@ -988,14 +988,14 @@ proc ::BoomSkillCapture::composeSchematicPageName {schematicName pageName} {
     return "$schematic/$page"
 }
 
-proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
+proc ::BoomFlowCapture::resolvePartPageName {partObj fallbackPageName} {
     set schematicName ""
     if {$fallbackPageName ne "" && $fallbackPageName ne "Unknown Page"} {
         set schematicName [string trim "$fallbackPageName"]
     }
 
     # Try reading explicit page fields from part properties.
-    set explicitPageName [::BoomSkillCapture::tryGetPropertyValue $partObj {
+    set explicitPageName [::BoomFlowCapture::tryGetPropertyValue $partObj {
         "Page Name"
         PageName
         "Schematic Page"
@@ -1006,14 +1006,14 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
         "Page Path"
         "Sheet Path"
     }]
-    if {$explicitPageName ne "" && [::BoomSkillCapture::isLikelyPageName $explicitPageName]} {
-        return [::BoomSkillCapture::composeSchematicPageName $schematicName $explicitPageName]
+    if {$explicitPageName ne "" && [::BoomFlowCapture::isLikelyPageName $explicitPageName]} {
+        return [::BoomFlowCapture::composeSchematicPageName $schematicName $explicitPageName]
     }
 
     # Fallback: scan all discovered properties for anything page/sheet-like.
-    set allProps [::BoomSkillCapture::getAllPartPropertiesCached $partObj]
+    set allProps [::BoomFlowCapture::getAllPartPropertiesCached $partObj]
     if {[dict size $allProps] > 0} {
-        set propPageName [::BoomSkillCapture::lookupFromPropDict $allProps {
+        set propPageName [::BoomFlowCapture::lookupFromPropDict $allProps {
             "Page Name"
             PageName
             "Schematic Page"
@@ -1024,8 +1024,8 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
             "Page Path"
             "Sheet Path"
         }]
-        if {$propPageName ne "" && [::BoomSkillCapture::isLikelyPageName $propPageName]} {
-            return [::BoomSkillCapture::composeSchematicPageName $schematicName $propPageName]
+        if {$propPageName ne "" && [::BoomFlowCapture::isLikelyPageName $propPageName]} {
+            return [::BoomFlowCapture::composeSchematicPageName $schematicName $propPageName]
         }
 
         dict for {pKey pVal} $allProps {
@@ -1035,14 +1035,14 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
             if {![regexp -nocase {(page|sheet)} $pKey]} {
                 continue
             }
-            if {[::BoomSkillCapture::isLikelyPageName $pVal]} {
-                return [::BoomSkillCapture::composeSchematicPageName $schematicName $pVal]
+            if {[::BoomFlowCapture::isLikelyPageName $pVal]} {
+                return [::BoomFlowCapture::composeSchematicPageName $schematicName $pVal]
             }
         }
     }
 
     # Walk related owner/container links to find the nearest page-like object.
-    set partName [::BoomSkillCapture::tryGetObjectName $partObj]
+    set partName [::BoomFlowCapture::tryGetObjectName $partObj]
     set frontier [list $partObj]
     set seenObjIds [dict create]
     set firstChainName ""
@@ -1050,7 +1050,7 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
     for {set depth 0} {$depth < 8 && [llength $frontier] > 0} {incr depth} {
         set nextFrontier {}
         foreach currentObj $frontier {
-            if {[::BoomSkillCapture::isNullLike $currentObj]} {
+            if {[::BoomFlowCapture::isNullLike $currentObj]} {
                 continue
             }
             set objId [string trim "$currentObj"]
@@ -1059,8 +1059,8 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
             }
             dict set seenObjIds $objId 1
 
-            set maybeName [::BoomSkillCapture::tryGetObjectName $currentObj]
-            if {[::BoomSkillCapture::isLikelyPageName $maybeName] && $maybeName ne $partName} {
+            set maybeName [::BoomFlowCapture::tryGetObjectName $currentObj]
+            if {[::BoomFlowCapture::isLikelyPageName $maybeName] && $maybeName ne $partName} {
                 if {$schematicName ne ""} {
                     if {[string equal -nocase $schematicName $maybeName]} {
                         # Keep searching for a more specific child page name.
@@ -1071,7 +1071,7 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
                 if {$schematicName eq "" && $firstChainName eq ""} {
                     set firstChainName $maybeName
                 } elseif {$schematicName eq "" && ![string equal -nocase $firstChainName $maybeName]} {
-                    return [::BoomSkillCapture::composeSchematicPageName $firstChainName $maybeName]
+                    return [::BoomFlowCapture::composeSchematicPageName $firstChainName $maybeName]
                 }
             }
 
@@ -1091,8 +1091,8 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
                 GetOwnerOccurrence
                 GetRootOccurrence
             } {
-                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $currentObj $method [::BoomSkillCapture::newDboState]] rc candidate
-                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $currentObj $method [::BoomFlowCapture::newDboState]] rc candidate
+                if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
                     lappend nextFrontier $candidate
                 }
             }
@@ -1101,7 +1101,7 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
     }
 
     if {$schematicName ne "" && $specificChainName ne ""} {
-        return [::BoomSkillCapture::composeSchematicPageName $schematicName $specificChainName]
+        return [::BoomFlowCapture::composeSchematicPageName $schematicName $specificChainName]
     }
     if {$schematicName ne ""} {
         return $schematicName
@@ -1112,15 +1112,15 @@ proc ::BoomSkillCapture::resolvePartPageName {partObj fallbackPageName} {
     return $fallbackPageName
 }
 
-proc ::BoomSkillCapture::getAllPartProperties {partObj} {
+proc ::BoomFlowCapture::getAllPartProperties {partObj} {
     set propDict [dict create]
-    set status [::BoomSkillCapture::newDboState]
+    set status [::BoomFlowCapture::newDboState]
 
     # Iterate all properties using NewPropsIter/NextProp pattern
     foreach createMethod {NewPropsIter NewPropIter NewDisplayPropsIter NewEffectivePropsIter NewUserPropsIter} {
         foreach createArgs [list [list $status] [list]] {
-            lassign [::BoomSkillCapture::invokeMethod $partObj $createMethod $createArgs] createRc iterObj
-            if {$createRc != 0 || [::BoomSkillCapture::isNullLike $iterObj]} {
+            lassign [::BoomFlowCapture::invokeMethod $partObj $createMethod $createArgs] createRc iterObj
+            if {$createRc != 0 || [::BoomFlowCapture::isNullLike $iterObj]} {
                 continue
             }
 
@@ -1131,7 +1131,7 @@ proc ::BoomSkillCapture::getAllPartProperties {partObj} {
                 set propObj ""
                 foreach nextMethod {NextProp NextDisplayProp NextEffectiveProp NextUserProp Next} {
                     foreach nextArgs [list [list $status] [list]] {
-                        lassign [::BoomSkillCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
+                        lassign [::BoomFlowCapture::invokeMethod $iterObj $nextMethod $nextArgs] nextRc candidate
                         if {$nextRc == 0} {
                             set hasNext 1
                             set propObj $candidate
@@ -1141,14 +1141,14 @@ proc ::BoomSkillCapture::getAllPartProperties {partObj} {
                     if {$hasNext} { break }
                 }
 
-                if {!$hasNext || [::BoomSkillCapture::isNullLike $propObj]} {
+                if {!$hasNext || [::BoomFlowCapture::isNullLike $propObj]} {
                     break
                 }
 
                 # Extract property name
                 set pName ""
                 foreach nameMethod {GetName GetDisplayName GetId} {
-                    set nameVal [::BoomSkillCapture::tryGetTextByMethod $propObj $nameMethod]
+                    set nameVal [::BoomFlowCapture::tryGetTextByMethod $propObj $nameMethod]
                     if {$nameVal ne ""} {
                         set pName $nameVal
                         break
@@ -1161,7 +1161,7 @@ proc ::BoomSkillCapture::getAllPartProperties {partObj} {
                 # Extract property value
                 set pValue ""
                 foreach valueMethod {GetStringValue GetEffectiveStringValue GetValue GetDisplayValue} {
-                    set valueVal [::BoomSkillCapture::tryGetTextByMethod $propObj $valueMethod]
+                    set valueVal [::BoomFlowCapture::tryGetTextByMethod $propObj $valueMethod]
                     if {$valueVal ne ""} {
                         set pValue $valueVal
                         break
@@ -1187,12 +1187,12 @@ proc ::BoomSkillCapture::getAllPartProperties {partObj} {
     return $propDict
 }
 
-proc ::BoomSkillCapture::clearPartPropsCache {} {
+proc ::BoomFlowCapture::clearPartPropsCache {} {
     variable partPropsCache
     set partPropsCache [dict create]
 }
 
-proc ::BoomSkillCapture::getAllPartPropertiesCached {partObj} {
+proc ::BoomFlowCapture::getAllPartPropertiesCached {partObj} {
     variable partPropsCache
 
     set key [string trim "$partObj"]
@@ -1203,12 +1203,12 @@ proc ::BoomSkillCapture::getAllPartPropertiesCached {partObj} {
         return [dict get $partPropsCache $key]
     }
 
-    set props [::BoomSkillCapture::getAllPartProperties $partObj]
+    set props [::BoomFlowCapture::getAllPartProperties $partObj]
     dict set partPropsCache $key $props
     return $props
 }
 
-proc ::BoomSkillCapture::lookupFromPropDict {propDict candidates} {
+proc ::BoomFlowCapture::lookupFromPropDict {propDict candidates} {
     foreach name $candidates {
         if {[dict exists $propDict $name]} {
             set v [dict get $propDict $name]
@@ -1229,7 +1229,7 @@ proc ::BoomSkillCapture::lookupFromPropDict {propDict candidates} {
     return ""
 }
 
-proc ::BoomSkillCapture::cleanPartName {name} {
+proc ::BoomFlowCapture::cleanPartName {name} {
     set text [string trim "$name"]
     if {$text eq ""} {
         return ""
@@ -1252,53 +1252,53 @@ proc ::BoomSkillCapture::cleanPartName {name} {
     return [string trim $text]
 }
 
-proc ::BoomSkillCapture::buildBomItemJson {pageName partObj} {
-    set refdes [::BoomSkillCapture::resolvePartRefdes $partObj]
-    if {[::BoomSkillCapture::isClearlyInvalidRefdes $refdes]} {
+proc ::BoomFlowCapture::buildBomItemJson {pageName partObj} {
+    set refdes [::BoomFlowCapture::resolvePartRefdes $partObj]
+    if {[::BoomFlowCapture::isClearlyInvalidRefdes $refdes]} {
         set refdes ""
     }
 
-    set value [::BoomSkillCapture::tryGetPropertyValue $partObj {Value VALUE}]
-    set footprint [::BoomSkillCapture::tryGetPropertyValue $partObj {"PCB Footprint" Footprint}]
-    set partName [::BoomSkillCapture::tryGetPropertyValue $partObj {"Part Name" Part Device PartNumber}]
+    set value [::BoomFlowCapture::tryGetPropertyValue $partObj {Value VALUE}]
+    set footprint [::BoomFlowCapture::tryGetPropertyValue $partObj {"PCB Footprint" Footprint}]
+    set partName [::BoomFlowCapture::tryGetPropertyValue $partObj {"Part Name" Part Device PartNumber}]
 
-    set needsRefdesUpgrade [expr {$refdes eq "" || [::BoomSkillCapture::isWeakRefdes $refdes]}]
+    set needsRefdesUpgrade [expr {$refdes eq "" || [::BoomFlowCapture::isWeakRefdes $refdes]}]
 
     # If any key field is empty (or refdes is weak), try the property iteration fallback.
     if {$value eq "" || $footprint eq "" || $partName eq "" || $needsRefdesUpgrade} {
-        set allProps [::BoomSkillCapture::getAllPartPropertiesCached $partObj]
+        set allProps [::BoomFlowCapture::getAllPartPropertiesCached $partObj]
         if {[dict size $allProps] > 0} {
             if {$needsRefdesUpgrade} {
-                set propRefdes [::BoomSkillCapture::normalizeRefdesToken \
-                    [::BoomSkillCapture::lookupFromPropDict $allProps \
+                set propRefdes [::BoomFlowCapture::normalizeRefdesToken \
+                    [::BoomFlowCapture::lookupFromPropDict $allProps \
                         {"Part Reference" "Reference Designator" "Ref Des" REFDES RefDes Refdes "Component Reference" Designator Reference Name}]]
-                if {[::BoomSkillCapture::isClearlyInvalidRefdes $propRefdes]} {
+                if {[::BoomFlowCapture::isClearlyInvalidRefdes $propRefdes]} {
                     set propRefdes ""
                 }
-                if {[::BoomSkillCapture::looksLikeFullRefdes $propRefdes]} {
+                if {[::BoomFlowCapture::looksLikeFullRefdes $propRefdes]} {
                     set refdes $propRefdes
-                } elseif {$refdes eq "" || [::BoomSkillCapture::isWeakRefdes $refdes]} {
+                } elseif {$refdes eq "" || [::BoomFlowCapture::isWeakRefdes $refdes]} {
                     set refdes $propRefdes
                 }
             }
             if {$value eq ""} {
-                set value [::BoomSkillCapture::lookupFromPropDict $allProps {Value VALUE Val}]
+                set value [::BoomFlowCapture::lookupFromPropDict $allProps {Value VALUE Val}]
             }
             if {$footprint eq ""} {
-                set footprint [::BoomSkillCapture::lookupFromPropDict $allProps {"PCB Footprint" Footprint FOOTPRINT "PCB_Footprint"}]
+                set footprint [::BoomFlowCapture::lookupFromPropDict $allProps {"PCB Footprint" Footprint FOOTPRINT "PCB_Footprint"}]
             }
             if {$partName eq ""} {
-                set partName [::BoomSkillCapture::lookupFromPropDict $allProps {"Part Name" Part PART Device PartNumber "Part Number" "Source Part"}]
+                set partName [::BoomFlowCapture::lookupFromPropDict $allProps {"Part Name" Part PART Device PartNumber "Part Number" "Source Part"}]
             }
         }
     }
 
     if {$partName eq ""} {
-        set partName [::BoomSkillCapture::tryGetObjectName $partObj]
+        set partName [::BoomFlowCapture::tryGetObjectName $partObj]
     }
 
     # Clean OrCAD internal suffixes from partName (e.g. INA193AIDBVR_0.Normal -> INA193AIDBVR)
-    set partName [::BoomSkillCapture::cleanPartName $partName]
+    set partName [::BoomFlowCapture::cleanPartName $partName]
 
     # Drop objects that do not look like BOM components.
     if {$refdes eq "" && $value eq "" && $footprint eq "" && $partName eq ""} {
@@ -1307,35 +1307,35 @@ proc ::BoomSkillCapture::buildBomItemJson {pageName partObj} {
 
     # Build all-properties JSON including iterated properties
     set propPairs [list \
-        "Reference" [::BoomSkillCapture::jsonString $refdes] \
-        "Value" [::BoomSkillCapture::jsonString $value] \
-        "Footprint" [::BoomSkillCapture::jsonString $footprint] \
-        "PartName" [::BoomSkillCapture::jsonString $partName] \
+        "Reference" [::BoomFlowCapture::jsonString $refdes] \
+        "Value" [::BoomFlowCapture::jsonString $value] \
+        "Footprint" [::BoomFlowCapture::jsonString $footprint] \
+        "PartName" [::BoomFlowCapture::jsonString $partName] \
     ]
 
     # Include all discovered properties in the properties map
     if {[info exists allProps] && [dict size $allProps] > 0} {
         dict for {pKey pVal} $allProps {
             if {$pKey ni {Reference Value Footprint PartName}} {
-                lappend propPairs $pKey [::BoomSkillCapture::jsonString $pVal]
+                lappend propPairs $pKey [::BoomFlowCapture::jsonString $pVal]
             }
         }
     }
 
-    set propsJson [::BoomSkillCapture::jsonObject $propPairs]
+    set propsJson [::BoomFlowCapture::jsonObject $propPairs]
 
-    return [::BoomSkillCapture::jsonObject [list \
-        "refdes" [::BoomSkillCapture::jsonString $refdes] \
-        "value" [::BoomSkillCapture::jsonString $value] \
-        "footprint" [::BoomSkillCapture::jsonString $footprint] \
-        "partName" [::BoomSkillCapture::jsonString $partName] \
+    return [::BoomFlowCapture::jsonObject [list \
+        "refdes" [::BoomFlowCapture::jsonString $refdes] \
+        "value" [::BoomFlowCapture::jsonString $value] \
+        "footprint" [::BoomFlowCapture::jsonString $footprint] \
+        "partName" [::BoomFlowCapture::jsonString $partName] \
         "quantity" 1 \
-        "schematicPage" [::BoomSkillCapture::jsonString $pageName] \
+        "schematicPage" [::BoomFlowCapture::jsonString $pageName] \
         "properties" $propsJson \
     ]]
 }
 
-proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
+proc ::BoomFlowCapture::getBomDataResultJson {paramsJson} {
     set designName "Capture"
     set itemJsonList {}
     set message "MVP bridge connected. No parts found in active design."
@@ -1346,7 +1346,7 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
     set expandedDesignPartCount 0
     set directSchematicPartCount 0
 
-    ::BoomSkillCapture::clearPartPropsCache
+    ::BoomFlowCapture::clearPartPropsCache
 
     set rc [catch {
         if {![info exists ::DboSession_s_pDboSession]} {
@@ -1354,20 +1354,20 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
         }
 
         set sessionObj $::DboSession_s_pDboSession
-        if {[::BoomSkillCapture::isNullLike $sessionObj]} {
+        if {[::BoomFlowCapture::isNullLike $sessionObj]} {
             error "Dbo session object is empty."
         }
 
         if {[llength [info commands DboSession]] > 0} {
             catch {DboSession -this $sessionObj}
         }
-        set status [::BoomSkillCapture::newDboState]
-        set designObj [::BoomSkillCapture::getActiveDesignObject $sessionObj $status]
-        if {[::BoomSkillCapture::isNullLike $designObj]} {
+        set status [::BoomFlowCapture::newDboState]
+        set designObj [::BoomFlowCapture::getActiveDesignObject $sessionObj $status]
+        if {[::BoomFlowCapture::isNullLike $designObj]} {
             error "Unable to resolve active design object."
         }
 
-        set maybeDesignName [::BoomSkillCapture::tryGetObjectName $designObj]
+        set maybeDesignName [::BoomFlowCapture::tryGetObjectName $designObj]
         if {$maybeDesignName ne ""} {
             set designName $maybeDesignName
         }
@@ -1376,7 +1376,7 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
         set partPageMap [dict create]
         set schematicNameList {}
 
-        set schematicObjs [::BoomSkillCapture::collectIteratorItems \
+        set schematicObjs [::BoomFlowCapture::collectIteratorItems \
             $designObj \
             $status \
             {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
@@ -1386,7 +1386,7 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
         set schematicCount [llength $schematicObjs]
 
         # Phase 1: Try design-level pages first
-        set designPageObjs [::BoomSkillCapture::collectIteratorItems \
+        set designPageObjs [::BoomFlowCapture::collectIteratorItems \
             $designObj \
             $status \
             {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
@@ -1396,23 +1396,23 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
 
         foreach pageObj $designPageObjs {
             incr pageCount
-            set pageName [::BoomSkillCapture::tryGetObjectName $pageObj]
+            set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
             if {$pageName eq ""} {
                 set pageName "Unknown Page"
             }
-            set pagePartObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status "design-page-parts"]
-            ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $pagePartObjs $pageName
+            set pagePartObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "design-page-parts"]
+            ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $pagePartObjs $pageName
         }
 
         # Phase 2: Iterate schematics — in OrCAD Dbo, each schematic IS a page
         # Also try direct GetSchematic/GetRootSchematic methods
         if {[llength $schematicObjs] == 0} {
             foreach method {GetRootSchematic GetSchematic} {
-                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
-                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
+                if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
                     lappend schematicObjs $candidate
                     set schematicCount [llength $schematicObjs]
-                    ::BoomSkillCapture::log "getBomData: Got schematic via $method"
+                    ::BoomFlowCapture::log "getBomData: Got schematic via $method"
                     break
                 }
             }
@@ -1422,7 +1422,7 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
             # Try GetPageName first (most specific), then generic name methods
             set schematicName ""
             foreach nameMethod {GetPageName GetName GetDisplayName GetTitle} {
-                set candidate [::BoomSkillCapture::tryGetTextByMethod $schematicObj $nameMethod]
+                set candidate [::BoomFlowCapture::tryGetTextByMethod $schematicObj $nameMethod]
                 if {$candidate ne "" && ![regexp -nocase {\.dsn$} $candidate]} {
                     set schematicName $candidate
                     break
@@ -1436,12 +1436,12 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
             }
 
             # Get parts directly from the schematic (schematic IS a page in OrCAD Dbo)
-            set schematicPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $schematicObj $status "schematic-parts"]
+            set schematicPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $schematicObj $status "schematic-parts"]
             set directSchematicPartCount [expr {$directSchematicPartCount + [llength $schematicPartObjs]}]
-            ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $schematicPartObjs $schematicName
+            ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $schematicPartObjs $schematicName
 
             # Phase 3: Some designs have sub-pages under schematics
-            set pageObjs [::BoomSkillCapture::collectIteratorItems \
+            set pageObjs [::BoomFlowCapture::collectIteratorItems \
                 $schematicObj \
                 $status \
                 {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
@@ -1451,32 +1451,32 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
 
             foreach pageObj $pageObjs {
                 incr pageCount
-                set pageName [::BoomSkillCapture::tryGetObjectName $pageObj]
+                set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
                 if {$pageName eq ""} {
                     set pageName $schematicName
                 }
 
-                set partObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status "schematic-page-parts"]
-                ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $partObjs $pageName
+                set partObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "schematic-page-parts"]
+                ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $partObjs $pageName
             }
         }
 
         # Phase 4: Use design-level parts if nothing found from schematics/pages
-        set designPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $designObj $status "design-parts"]
+        set designPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $designObj $status "design-parts"]
         set directDesignPartCount [llength $designPartObjs]
-        set expandedDesignPartObjs [::BoomSkillCapture::expandDefinitionPartsToInstances $designPartObjs $status "design-parts-expand"]
+        set expandedDesignPartObjs [::BoomFlowCapture::expandDefinitionPartsToInstances $designPartObjs $status "design-parts-expand"]
         set expandedDesignPartCount [llength $expandedDesignPartObjs]
 
         if {[llength $uniquePartObjs] == 0 && [llength $expandedDesignPartObjs] > 0} {
             set designLevelFallbackPage "Unknown Page"
             if {[llength $schematicNameList] == 1} {
                 set onlySchematicName [lindex $schematicNameList 0]
-                if {$onlySchematicName ne "" && [::BoomSkillCapture::isLikelyPageName $onlySchematicName]} {
+                if {$onlySchematicName ne "" && [::BoomFlowCapture::isLikelyPageName $onlySchematicName]} {
                     set designLevelFallbackPage $onlySchematicName
                 }
             }
-            ::BoomSkillCapture::log "getBomData: Using design-level parts (raw=$directDesignPartCount expanded=$expandedDesignPartCount), fallbackPage=$designLevelFallbackPage"
-            ::BoomSkillCapture::appendPartsWithPage uniquePartObjs partPageMap $expandedDesignPartObjs $designLevelFallbackPage
+            ::BoomFlowCapture::log "getBomData: Using design-level parts (raw=$directDesignPartCount expanded=$expandedDesignPartCount), fallbackPage=$designLevelFallbackPage"
+            ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $expandedDesignPartObjs $designLevelFallbackPage
         }
 
         set bomDebugCount 0
@@ -1485,8 +1485,8 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
             if {[dict exists $partPageMap $partObj]} {
                 set fallbackPageName [dict get $partPageMap $partObj]
             }
-            set pageName [::BoomSkillCapture::resolvePartPageName $partObj $fallbackPageName]
-            set itemJson [::BoomSkillCapture::buildBomItemJson $pageName $partObj]
+            set pageName [::BoomFlowCapture::resolvePartPageName $partObj $fallbackPageName]
+            set itemJson [::BoomFlowCapture::buildBomItemJson $pageName $partObj]
             if {$itemJson eq ""} {
                 continue
             }
@@ -1494,16 +1494,16 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
 
             # Debug log for first 3 parts
             if {$bomDebugCount < 3} {
-                set partClass [::BoomSkillCapture::getDboClassName $partObj]
+                set partClass [::BoomFlowCapture::getDboClassName $partObj]
                 if {$partClass eq ""} {
                     set partClass "UnknownClass"
                 }
-                ::BoomSkillCapture::debugLog "BOM sample #$bomDebugCount: class=$partClass page=$pageName fallback=$fallbackPageName json=$itemJson"
+                ::BoomFlowCapture::debugLog "BOM sample #$bomDebugCount: class=$partClass page=$pageName fallback=$fallbackPageName json=$itemJson"
                 incr bomDebugCount
             }
         }
 
-        ::BoomSkillCapture::log [format "getBomData: schematics=%d pages=%d uniqueParts=%d directDesignParts=%d expandedDesignParts=%d directSchematicParts=%d" \
+        ::BoomFlowCapture::log [format "getBomData: schematics=%d pages=%d uniqueParts=%d directDesignParts=%d expandedDesignParts=%d directSchematicParts=%d" \
             $schematicCount $pageCount [llength $uniquePartObjs] $directDesignPartCount $expandedDesignPartCount $directSchematicPartCount]
 
         if {[llength $itemJsonList] > 0} {
@@ -1516,27 +1516,27 @@ proc ::BoomSkillCapture::getBomDataResultJson {paramsJson} {
     if {$rc != 0} {
         set message "BOM extraction failed. Returning empty result."
         set errorDetail "$errorMessage"
-        ::BoomSkillCapture::log "getBomData failed: $errorDetail"
+        ::BoomFlowCapture::log "getBomData failed: $errorDetail"
     }
 
     set resultPairs [list \
-        "designName" [::BoomSkillCapture::jsonString $designName] \
+        "designName" [::BoomFlowCapture::jsonString $designName] \
         "totalParts" [llength $itemJsonList] \
-        "items" [::BoomSkillCapture::jsonArray $itemJsonList] \
-        "message" [::BoomSkillCapture::jsonString $message] \
+        "items" [::BoomFlowCapture::jsonArray $itemJsonList] \
+        "message" [::BoomFlowCapture::jsonString $message] \
     ]
 
     if {$errorDetail ne ""} {
-        lappend resultPairs "errorDetail" [::BoomSkillCapture::jsonString $errorDetail]
+        lappend resultPairs "errorDetail" [::BoomFlowCapture::jsonString $errorDetail]
     }
 
-    return [::BoomSkillCapture::jsonObject $resultPairs]
+    return [::BoomFlowCapture::jsonObject $resultPairs]
 }
 
-proc ::BoomSkillCapture::trySetPropertyValue {partObj propName newValue} {
-    set status [::BoomSkillCapture::newDboState]
-    set nameCString [::BoomSkillCapture::makeCString $propName]
-    set valueCString [::BoomSkillCapture::makeCString $newValue]
+proc ::BoomFlowCapture::trySetPropertyValue {partObj propName newValue} {
+    set status [::BoomFlowCapture::newDboState]
+    set nameCString [::BoomFlowCapture::makeCString $propName]
+    set valueCString [::BoomFlowCapture::makeCString $newValue]
 
     # Try SetEffectivePropStringValue with different argument orders
     foreach method {SetEffectivePropStringValue SetPropStringValue} {
@@ -1545,7 +1545,7 @@ proc ::BoomSkillCapture::trySetPropertyValue {partObj propName newValue} {
             [list $nameCString $valueCString $status] \
             [list $nameCString $status $valueCString] \
         ] {
-            lassign [::BoomSkillCapture::invokeMethod $partObj $method $args] rc retVal
+            lassign [::BoomFlowCapture::invokeMethod $partObj $method $args] rc retVal
             if {$rc == 0} {
                 return 1
             }
@@ -1555,14 +1555,14 @@ proc ::BoomSkillCapture::trySetPropertyValue {partObj propName newValue} {
     # Fallback: Try GetProperty then SetStringValue on the property object
     foreach getMethod {GetProperty FindProperty} {
         foreach getArgs [list [list $nameCString $status] [list $nameCString]] {
-            lassign [::BoomSkillCapture::invokeMethod $partObj $getMethod $getArgs] rc propObj
-            if {$rc == 0 && ![::BoomSkillCapture::isNullLike $propObj]} {
+            lassign [::BoomFlowCapture::invokeMethod $partObj $getMethod $getArgs] rc propObj
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $propObj]} {
                 foreach setMethod {SetStringValue SetValue} {
-                    lassign [::BoomSkillCapture::invokeMethod $propObj $setMethod [list $valueCString]] rc2 retVal2
+                    lassign [::BoomFlowCapture::invokeMethod $propObj $setMethod [list $valueCString]] rc2 retVal2
                     if {$rc2 == 0} {
                         return 1
                     }
-                    lassign [::BoomSkillCapture::invokeMethod $propObj $setMethod [list $valueCString $status]] rc2 retVal2
+                    lassign [::BoomFlowCapture::invokeMethod $propObj $setMethod [list $valueCString $status]] rc2 retVal2
                     if {$rc2 == 0} {
                         return 1
                     }
@@ -1574,7 +1574,7 @@ proc ::BoomSkillCapture::trySetPropertyValue {partObj propName newValue} {
     return 0
 }
 
-proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
+proc ::BoomFlowCapture::reannotateRefdes {paramsJson} {
     # Parse items array from JSON - extract refdes/newRefdes pairs
     set changeMap [dict create]
 
@@ -1607,15 +1607,15 @@ proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
 
     set totalItems [dict size $changeMap]
     if {$totalItems == 0} {
-        return [::BoomSkillCapture::jsonObject [list \
+        return [::BoomFlowCapture::jsonObject [list \
             "successCount" 0 \
             "failedCount" 0 \
             "failures" "\[\]" \
-            "message" [::BoomSkillCapture::jsonString "No items to reannotate."] \
+            "message" [::BoomFlowCapture::jsonString "No items to reannotate."] \
         ]]
     }
 
-    ::BoomSkillCapture::log "reannotate: $totalItems items to process"
+    ::BoomFlowCapture::log "reannotate: $totalItems items to process"
 
     set successCount 0
     set failedCount 0
@@ -1627,23 +1627,23 @@ proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
         }
 
         set sessionObj $::DboSession_s_pDboSession
-        if {[::BoomSkillCapture::isNullLike $sessionObj]} {
+        if {[::BoomFlowCapture::isNullLike $sessionObj]} {
             error "Dbo session object is empty."
         }
 
         if {[llength [info commands DboSession]] > 0} {
             catch {DboSession -this $sessionObj}
         }
-        set status [::BoomSkillCapture::newDboState]
-        set designObj [::BoomSkillCapture::getActiveDesignObject $sessionObj $status]
-        if {[::BoomSkillCapture::isNullLike $designObj]} {
+        set status [::BoomFlowCapture::newDboState]
+        set designObj [::BoomFlowCapture::getActiveDesignObject $sessionObj $status]
+        if {[::BoomFlowCapture::isNullLike $designObj]} {
             error "Unable to resolve active design object."
         }
 
         # Collect all parts from all pages (reuse same traversal as getBomData)
         set allPartObjs {}
 
-        set schematicObjs [::BoomSkillCapture::collectIteratorItems \
+        set schematicObjs [::BoomFlowCapture::collectIteratorItems \
             $designObj \
             $status \
             {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
@@ -1652,7 +1652,7 @@ proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
         ]
 
         # Design-level pages
-        set designPageObjs [::BoomSkillCapture::collectIteratorItems \
+        set designPageObjs [::BoomFlowCapture::collectIteratorItems \
             $designObj \
             $status \
             {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
@@ -1660,17 +1660,17 @@ proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
             "reannotate-design-pages" \
         ]
         foreach pageObj $designPageObjs {
-            set pagePartObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status "reannotate-design-page-parts"]
+            set pagePartObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "reannotate-design-page-parts"]
             foreach p $pagePartObjs {
-                ::BoomSkillCapture::appendUniqueObject allPartObjs $p
+                ::BoomFlowCapture::appendUniqueObject allPartObjs $p
             }
         }
 
         # Schematic pages
         if {[llength $schematicObjs] == 0} {
             foreach method {GetRootSchematic GetSchematic} {
-                lassign [::BoomSkillCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
-                if {$rc == 0 && ![::BoomSkillCapture::isNullLike $candidate]} {
+                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
+                if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
                     lappend schematicObjs $candidate
                     break
                 }
@@ -1678,12 +1678,12 @@ proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
         }
 
         foreach schematicObj $schematicObjs {
-            set schematicPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $schematicObj $status "reannotate-schematic-parts"]
+            set schematicPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $schematicObj $status "reannotate-schematic-parts"]
             foreach p $schematicPartObjs {
-                ::BoomSkillCapture::appendUniqueObject allPartObjs $p
+                ::BoomFlowCapture::appendUniqueObject allPartObjs $p
             }
 
-            set pageObjs [::BoomSkillCapture::collectIteratorItems \
+            set pageObjs [::BoomFlowCapture::collectIteratorItems \
                 $schematicObj \
                 $status \
                 {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
@@ -1692,27 +1692,27 @@ proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
             ]
 
             foreach pageObj $pageObjs {
-                set partObjs [::BoomSkillCapture::getPartObjectsFromContainer $pageObj $status "reannotate-schematic-page-parts"]
+                set partObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "reannotate-schematic-page-parts"]
                 foreach p $partObjs {
-                    ::BoomSkillCapture::appendUniqueObject allPartObjs $p
+                    ::BoomFlowCapture::appendUniqueObject allPartObjs $p
                 }
             }
         }
 
         # Design-level fallback
         if {[llength $allPartObjs] == 0} {
-            set designPartObjs [::BoomSkillCapture::getPartObjectsFromContainer $designObj $status "reannotate-design-parts"]
-            set expandedPartObjs [::BoomSkillCapture::expandDefinitionPartsToInstances $designPartObjs $status "reannotate-expand"]
+            set designPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $designObj $status "reannotate-design-parts"]
+            set expandedPartObjs [::BoomFlowCapture::expandDefinitionPartsToInstances $designPartObjs $status "reannotate-expand"]
             foreach p $expandedPartObjs {
-                ::BoomSkillCapture::appendUniqueObject allPartObjs $p
+                ::BoomFlowCapture::appendUniqueObject allPartObjs $p
             }
         }
 
-        ::BoomSkillCapture::log "reannotate: found [llength $allPartObjs] part objects, matching against $totalItems change items"
+        ::BoomFlowCapture::log "reannotate: found [llength $allPartObjs] part objects, matching against $totalItems change items"
 
         # Apply changes
         foreach partObj $allPartObjs {
-            set currentRefdes [::BoomSkillCapture::resolvePartRefdes $partObj]
+            set currentRefdes [::BoomFlowCapture::resolvePartRefdes $partObj]
             if {$currentRefdes eq ""} {
                 continue
             }
@@ -1726,7 +1726,7 @@ proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
             # Try to set using "Part Reference" first, then "Reference Designator"
             set setOk 0
             foreach propName {"Part Reference" "Reference Designator" "Ref Des" "REFDES" "RefDes"} {
-                set setOk [::BoomSkillCapture::trySetPropertyValue $partObj $propName $newRefdes]
+                set setOk [::BoomFlowCapture::trySetPropertyValue $partObj $propName $newRefdes]
                 if {$setOk} {
                     break
                 }
@@ -1734,38 +1734,38 @@ proc ::BoomSkillCapture::reannotateRefdes {paramsJson} {
 
             if {$setOk} {
                 incr successCount
-                ::BoomSkillCapture::debugLog "reannotate: $currentRefdes -> $newRefdes OK"
+                ::BoomFlowCapture::debugLog "reannotate: $currentRefdes -> $newRefdes OK"
             } else {
                 incr failedCount
-                lappend failureJsonList [::BoomSkillCapture::jsonObject [list \
-                    "refdes" [::BoomSkillCapture::jsonString $currentRefdes] \
-                    "error" [::BoomSkillCapture::jsonString "Failed to set property on part object."] \
+                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                    "refdes" [::BoomFlowCapture::jsonString $currentRefdes] \
+                    "error" [::BoomFlowCapture::jsonString "Failed to set property on part object."] \
                 ]]
-                ::BoomSkillCapture::log "reannotate: FAILED $currentRefdes -> $newRefdes"
+                ::BoomFlowCapture::log "reannotate: FAILED $currentRefdes -> $newRefdes"
             }
         }
     } errorMessage]
 
     if {$rc != 0} {
-        ::BoomSkillCapture::log "reannotate: error during traversal: $errorMessage"
-        lappend failureJsonList [::BoomSkillCapture::jsonObject [list \
-            "refdes" [::BoomSkillCapture::jsonString "TRAVERSAL_ERROR"] \
-            "error" [::BoomSkillCapture::jsonString $errorMessage] \
+        ::BoomFlowCapture::log "reannotate: error during traversal: $errorMessage"
+        lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+            "refdes" [::BoomFlowCapture::jsonString "TRAVERSAL_ERROR"] \
+            "error" [::BoomFlowCapture::jsonString $errorMessage] \
         ]]
     }
 
     set message [format "Reannotation complete: %d succeeded, %d failed out of %d requested." $successCount $failedCount $totalItems]
-    ::BoomSkillCapture::log "reannotate: $message"
+    ::BoomFlowCapture::log "reannotate: $message"
 
-    return [::BoomSkillCapture::jsonObject [list \
+    return [::BoomFlowCapture::jsonObject [list \
         "successCount" $successCount \
         "failedCount" $failedCount \
-        "failures" [::BoomSkillCapture::jsonArray $failureJsonList] \
-        "message" [::BoomSkillCapture::jsonString $message] \
+        "failures" [::BoomFlowCapture::jsonArray $failureJsonList] \
+        "message" [::BoomFlowCapture::jsonString $message] \
     ]]
 }
 
-proc ::BoomSkillCapture::parseRequest {line} {
+proc ::BoomFlowCapture::parseRequest {line} {
     set id ""
     set command ""
     set paramsJson "{}"
@@ -1783,37 +1783,37 @@ proc ::BoomSkillCapture::parseRequest {line} {
     return [dict create id $id command $command paramsJson $paramsJson]
 }
 
-proc ::BoomSkillCapture::dispatchCommand {id command paramsJson} {
+proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
     switch -exact -- $command {
         "ping" {
             set currentPort 0
-            if {[info exists ::BoomSkillCapture::bridgePort]} {
-                set currentPort $::BoomSkillCapture::bridgePort
+            if {[info exists ::BoomFlowCapture::bridgePort]} {
+                set currentPort $::BoomFlowCapture::bridgePort
             }
-            return [::BoomSkillCapture::buildOkResponse $id "{\"pong\":true,\"bridge\":\"boomskill-capture-bridge\",\"port\":$currentPort}"]
+            return [::BoomFlowCapture::buildOkResponse $id "{\"pong\":true,\"bridge\":\"boomflow-capture-bridge\",\"port\":$currentPort}"]
         }
         "getBomData" {
-            set resultJson [::BoomSkillCapture::getBomDataResultJson $paramsJson]
-            return [::BoomSkillCapture::buildOkResponse $id $resultJson]
+            set resultJson [::BoomFlowCapture::getBomDataResultJson $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         "exportBom" {
             set resultJson "{\"exported\":false,\"message\":\"MVP placeholder. Export will be implemented next.\",\"params\":$paramsJson}"
-            return [::BoomSkillCapture::buildOkResponse $id $resultJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         "reannotate" {
-            set resultJson [::BoomSkillCapture::reannotateRefdes $paramsJson]
-            return [::BoomSkillCapture::buildOkResponse $id $resultJson]
+            set resultJson [::BoomFlowCapture::reannotateRefdes $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         default {
-            return [::BoomSkillCapture::buildErrorResponse $id "UNKNOWN_COMMAND" "Unknown command: $command"]
+            return [::BoomFlowCapture::buildErrorResponse $id "UNKNOWN_COMMAND" "Unknown command: $command"]
         }
     }
 }
 
-variable ::BoomSkillCapture::hmacKey "boomskill-bridge-hmac-v1-9f3a7c2e8d1b"
-variable ::BoomSkillCapture::clientAuth
+variable ::BoomFlowCapture::hmacKey "boomflow-bridge-hmac-v1-9f3a7c2e8d1b"
+variable ::BoomFlowCapture::clientAuth
 
-proc ::BoomSkillCapture::generateChallenge {} {
+proc ::BoomFlowCapture::generateChallenge {} {
     set hex ""
     for {set i 0} {$i < 32} {incr i} {
         append hex [format "%02x" [expr {int(rand() * 256)}]]
@@ -1821,7 +1821,7 @@ proc ::BoomSkillCapture::generateChallenge {} {
     return $hex
 }
 
-proc ::BoomSkillCapture::computeHmac {challenge} {
+proc ::BoomFlowCapture::computeHmac {challenge} {
     variable hmacKey
     # Use the sha2 package if available, otherwise fall back to simple verification
     if {[catch {package require sha256}] == 0} {
@@ -1835,7 +1835,7 @@ proc ::BoomSkillCapture::computeHmac {challenge} {
     return ""
 }
 
-proc ::BoomSkillCapture::handleClient {sock} {
+proc ::BoomFlowCapture::handleClient {sock} {
     variable clientAuth
 
     if {[eof $sock]} {
@@ -1870,10 +1870,10 @@ proc ::BoomSkillCapture::handleClient {sock} {
             set clientHmac $hmacMatch
         }
 
-        set expectedHmac [::BoomSkillCapture::computeHmac $challenge]
+        set expectedHmac [::BoomFlowCapture::computeHmac $challenge]
         # Verify HMAC (if server can compute it; empty expectedHmac = skip check)
         if {$expectedHmac ne "" && $clientHmac ne $expectedHmac} {
-            set response [::BoomSkillCapture::buildErrorResponse "auth" "AUTH_FAILED" "HMAC verification failed."]
+            set response [::BoomFlowCapture::buildErrorResponse "auth" "AUTH_FAILED" "HMAC verification failed."]
             set response [string map [list "\n" "" "\r" ""] $response]
             puts $sock $response
             flush $sock
@@ -1887,46 +1887,46 @@ proc ::BoomSkillCapture::handleClient {sock} {
     }
 
     # Process the actual command
-    set request [::BoomSkillCapture::parseRequest $line]
+    set request [::BoomFlowCapture::parseRequest $line]
     set id [dict get $request id]
     set command [dict get $request command]
     set paramsJson [dict get $request paramsJson]
 
     if {$id eq ""} {
-        set response [::BoomSkillCapture::buildErrorResponse "unknown" "INVALID_REQUEST" "Missing request id"]
+        set response [::BoomFlowCapture::buildErrorResponse "unknown" "INVALID_REQUEST" "Missing request id"]
     } elseif {$command eq ""} {
-        set response [::BoomSkillCapture::buildErrorResponse $id "INVALID_REQUEST" "Missing command"]
+        set response [::BoomFlowCapture::buildErrorResponse $id "INVALID_REQUEST" "Missing command"]
     } else {
-        set response [::BoomSkillCapture::dispatchCommand $id $command $paramsJson]
+        set response [::BoomFlowCapture::dispatchCommand $id $command $paramsJson]
     }
 
     # Sanitize: ensure response has no embedded newlines (would break line-delimited protocol)
     set response [string map [list "\n" "" "\r" ""] $response]
-    ::BoomSkillCapture::debugLog "Response length: [string length $response] chars for command=$command"
+    ::BoomFlowCapture::debugLog "Response length: [string length $response] chars for command=$command"
     puts $sock $response
     flush $sock
 }
 
-proc ::BoomSkillCapture::acceptClient {sock addr port} {
+proc ::BoomFlowCapture::acceptClient {sock addr port} {
     variable clientAuth
 
     fconfigure $sock -buffering line -translation lf -encoding utf-8
 
     # Generate and send challenge for HMAC authentication
-    set challenge [::BoomSkillCapture::generateChallenge]
+    set challenge [::BoomFlowCapture::generateChallenge]
     if {![info exists clientAuth]} {
         set clientAuth [dict create]
     }
     dict set clientAuth $sock [dict create authenticated 0 challenge $challenge]
 
-    set challengeJson [format "{\"challenge\":\"%s\"}" [::BoomSkillCapture::jsonEscape $challenge]]
+    set challengeJson [format "{\"challenge\":\"%s\"}" [::BoomFlowCapture::jsonEscape $challenge]]
     puts $sock $challengeJson
     flush $sock
 
-    fileevent $sock readable [list ::BoomSkillCapture::handleClient $sock]
+    fileevent $sock readable [list ::BoomFlowCapture::handleClient $sock]
 }
 
-proc ::BoomSkillCapture::stopBridge {} {
+proc ::BoomFlowCapture::stopBridge {} {
     variable bridgeServer
     variable started
 
@@ -1935,34 +1935,34 @@ proc ::BoomSkillCapture::stopBridge {} {
         set bridgeServer ""
     }
     set started 0
-    ::BoomSkillCapture::log "stopped"
+    ::BoomFlowCapture::log "stopped"
 }
 
-proc ::BoomSkillCapture::startBridge {{port 8331}} {
+proc ::BoomFlowCapture::startBridge {{port 8331}} {
     variable bridgePort
     variable bridgeServer
     variable started
 
     if {$started} {
-        ::BoomSkillCapture::log "already running on port $bridgePort"
+        ::BoomFlowCapture::log "already running on port $bridgePort"
         return $bridgePort
     }
 
     set bridgePort $port
-    set rc [catch {socket -server ::BoomSkillCapture::acceptClient $bridgePort} serverOrError]
+    set rc [catch {socket -server ::BoomFlowCapture::acceptClient $bridgePort} serverOrError]
     if {$rc != 0} {
         return -code error "failed to listen on port $bridgePort: $serverOrError"
     }
     set bridgeServer $serverOrError
     set started 1
-    ::BoomSkillCapture::log "started on port $bridgePort"
+    ::BoomFlowCapture::log "started on port $bridgePort"
     return $bridgePort
 }
 
 # Auto-start on source for MVP workflow.
-if {![info exists ::BoomSkillCapture::started] || !$::BoomSkillCapture::started} {
-    set rc [catch {::BoomSkillCapture::startBridge 8331} err]
+if {![info exists ::BoomFlowCapture::started] || !$::BoomFlowCapture::started} {
+    set rc [catch {::BoomFlowCapture::startBridge 8331} err]
     if {$rc != 0} {
-        ::BoomSkillCapture::log "start failed: $err"
+        ::BoomFlowCapture::log "start failed: $err"
     }
 }

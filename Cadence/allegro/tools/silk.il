@@ -1,12 +1,12 @@
-axlCmdRegister("boomskill_Logo" 'boomskill_Logo ?cmdType "interactive")
-procedure( boomskill_Logo()
+axlCmdRegister("boomflow_Logo" 'boomflow_Logo ?cmdType "interactive")
+procedure( boomflow_Logo()
 let((form)
 
 	axlShell("noappmode")
-	form = boomskill_Logo_Createform()
+	form = boomflow_Logo_Createform()
 	when(form
-		boomskill_Logo_Int_Var(form)
-		boomskill_Logo_Update_form(form)
+		boomflow_Logo_Int_Var(form)
+		boomflow_Logo_Update_form(form)
 	)
 )
 )
@@ -14,17 +14,17 @@ let((form)
 
 
 
-procedure( boomskill_Logo_Createform()
+procedure( boomflow_Logo_Createform()
 let((file form)
-	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_Logo.form")
+	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_Logo.form")
 	form = nil
-	when(boomskill_form_file_exists(file "logo")
-		when('boomskill_Logoform && boundp('boomskill_Logoform)
-			when(axlIsFormType(eval('boomskill_Logoform))
-				axlFormClose(eval('boomskill_Logoform))
+	when(boomflow_form_file_exists(file "logo")
+		when('boomflow_Logoform && boundp('boomflow_Logoform)
+			when(axlIsFormType(eval('boomflow_Logoform))
+				axlFormClose(eval('boomflow_Logoform))
 			)
 		)
-		form = axlFormCreate('boomskill_Logoform file nil 'boomskill_Logo_CB t)
+		form = axlFormCreate('boomflow_Logoform file nil 'boomflow_Logo_CB t)
 	)
 	
 	form
@@ -32,7 +32,7 @@ let((file form)
 )
 
 
-procedure( boomskill_Logo_Int_Var(form)
+procedure( boomflow_Logo_Int_Var(form)
 let((_getFontList)
 	form->pop = ncons(nil)
 	form->pop->layerclass = list("BOARD GEOMETRY" "PACKAGE GEOMETRY" "MANUFACTURING" "ETCH" "DRAWING FORMAT")
@@ -42,14 +42,14 @@ let((_getFontList)
 	form->var->layersubclass = "DIMENSION"
 	form->var->pic_size = 3.0
 	form->var->neg = nil
-	form->var->logo_text = "BoomSkill"
+	form->var->logo_text = "BoomFlow"
 	form->var->logo_font = "Arial"
 	form->logo_style = "Regular"
 	form->auto_bmp_file = nil
 	form->preview_bmp_file = nil
 )
 )
-procedure( boomskill_Logo_CB(form)
+procedure( boomflow_Logo_CB(form)
 prog((tt width height pixel_size box pick)
 	case(form->curField
 		("layerclass"
@@ -79,7 +79,7 @@ prog((tt width height pixel_size box pick)
 			axlVisibleUpdate(t)
 		)
 		("font_pick"
-			tt = boomskill_Logo_PickFont(form->var->logo_font form->logo_style)
+			tt = boomflow_Logo_PickFont(form->var->logo_font form->logo_style)
 			when(tt
 				form->var->logo_font = car(tt)
 				when(cadr(tt)
@@ -134,7 +134,7 @@ prog((tt width height pixel_size box pick)
 				)
 				form->preview_bmp_file = nil
 			)
-			tt = boomskill_Logo_TextToBmp(form)
+			tt = boomflow_Logo_TextToBmp(form)
 			when(tt
 				form->auto_bmp_file = tt
 				form->var->bmpinput = tt
@@ -161,7 +161,7 @@ prog((tt width height pixel_size box pick)
 				pick = axlEnterPoint()
 				axlClearDynamics()
 				when(pick
-					axlDBCloak(boomskill_Logo_addshape(form pick) 'shape)
+					axlDBCloak(boomflow_Logo_addshape(form pick) 'shape)
 					when(form->auto_bmp_file && form->var->bmpinput && equal(form->auto_bmp_file form->var->bmpinput)
 						when(isFile(form->auto_bmp_file)
 							deleteFile(form->auto_bmp_file)
@@ -186,10 +186,10 @@ prog((tt width height pixel_size box pick)
 			return(t)
 		)
 	)
-	boomskill_Logo_Update_form(form)
+	boomflow_Logo_Update_form(form)
 )
 )
-procedure( boomskill_Logo_Update_form(form)
+procedure( boomflow_Logo_Update_form(form)
 let((tt port bmpdate)
 
 	form->pop->layersubclass = nil
@@ -217,7 +217,7 @@ let((tt port bmpdate)
 	)
 	when(member(form->curField list("load" "txt2bmp")) && form->var->bmpinput
 		form->bmpsize = fileLength(form->var->bmpinput)
-		if(numberp(form->bmpsize) && form->bmpsize > 62 && form->bmpsize <= boomskill_logo_max_bmp_bytes then
+		if(numberp(form->bmpsize) && form->bmpsize > 62 && form->bmpsize <= boomflow_logo_max_bmp_bytes then
 			tt = form->var->bmpinput
 			when(form->preview_bmp_file && isFile(form->preview_bmp_file)
 				tt = form->preview_bmp_file
@@ -248,17 +248,17 @@ let((tt port bmpdate)
 	axlFormDisplay(form)
 )
 )
-procedure( boomskill_Logo_PickFont(curFont @optional curStyle)
+procedure( boomflow_Logo_PickFont(curFont @optional curStyle)
 let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun tt fontName fontStyle line)
-	tmpRoot = boomskill_bridge_get_tempdir()
-	unless(boundp('boomskill_logo_tmp_counter)
-		boomskill_logo_tmp_counter = 0
+	tmpRoot = boomflow_bridge_get_tempdir()
+	unless(boundp('boomflow_logo_tmp_counter)
+		boomflow_logo_tmp_counter = 0
 	)
-	boomskill_logo_tmp_counter = boomskill_logo_tmp_counter + 1
-	tmpTag = sprintf(nil "%d" boomskill_logo_tmp_counter)
-	psfile = strcat(tmpRoot "/boomskill_fontpick.ps1")
-	vbsfile = strcat(tmpRoot "/boomskill_fontpick.vbs")
-	retfile = strcat(tmpRoot "/boomskill_fontpick_" tmpTag ".txt")
+	boomflow_logo_tmp_counter = boomflow_logo_tmp_counter + 1
+	tmpTag = sprintf(nil "%d" boomflow_logo_tmp_counter)
+	psfile = strcat(tmpRoot "/boomflow_fontpick.ps1")
+	vbsfile = strcat(tmpRoot "/boomflow_fontpick.vbs")
+	retfile = strcat(tmpRoot "/boomflow_fontpick_" tmpTag ".txt")
 
 	when(curFont == nil || curFont == ""
 		curFont = "Arial"
@@ -310,7 +310,7 @@ let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun 
 
 	okRun = nil
 	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L" vbsfile "powershell.exe" psfile curFont curStyle retfile)
-	if(boomskill_bridge_function_defined('ipcBeginProcess) && boomskill_bridge_function_defined('ipcWait) then
+	if(boomflow_bridge_function_defined('ipcBeginProcess) && boomflow_bridge_function_defined('ipcWait) then
 		cid = ipcBeginProcess(cmdLine)
 		when(cid
 			ipcWait(cid)
@@ -320,7 +320,7 @@ let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun 
 	unless(okRun
 		when(boundp('axlRunBatchDBProgram)
 			cmdFmt = strcat(cmdLine " \"%s\"")
-			runRet = axlRunBatchDBProgram("boomskill_fontpick" cmdFmt)
+			runRet = axlRunBatchDBProgram("boomflow_fontpick" cmdFmt)
 			when(runRet == t
 				okRun = t
 			)
@@ -359,7 +359,7 @@ let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun 
 	)
 )
 )
-procedure( boomskill_Logo_ReadBmpFile(bmpFile)
+procedure( boomflow_Logo_ReadBmpFile(bmpFile)
 let((bmpsize port bmpdate)
 	unless(isFile(bmpFile)
 		printf(">>BMP file not found: %L\n" bmpFile)
@@ -370,8 +370,8 @@ let((bmpsize port bmpdate)
 		printf(">>Invalid BMP file: %L\n" bmpFile)
 		return(nil)
 	)
-	when(numberp(boomskill_logo_max_bmp_bytes) && bmpsize > boomskill_logo_max_bmp_bytes
-		printf(">>BMP file too large (max %L bytes): %L\n" boomskill_logo_max_bmp_bytes bmpFile)
+	when(numberp(boomflow_logo_max_bmp_bytes) && bmpsize > boomflow_logo_max_bmp_bytes
+		printf(">>BMP file too large (max %L bytes): %L\n" boomflow_logo_max_bmp_bytes bmpFile)
 		return(nil)
 	)
 	port = infile(bmpFile)
@@ -384,7 +384,7 @@ let((bmpsize port bmpdate)
 )
 )
 
-procedure( boomskill_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy)
+procedure( boomflow_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy)
 prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid imagesize path polys symbolid targetLayer processDenom polyDenom rowBase runStart runEnd runWidth max_column)
 	offset = (bmpdate[13] << 24) + (bmpdate[12] << 16) + (bmpdate[11] << 8) + bmpdate[10]
 	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
@@ -504,8 +504,8 @@ prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid
 	t
 )
 )
-procedure( boomskill_Logo_addshape(form pickxy)
-	boomskill_Logo_addshape_core(
+procedure( boomflow_Logo_addshape(form pickxy)
+	boomflow_Logo_addshape_core(
 		form->bmpdate
 		form->bmpsize
 		form->var->pic_size
@@ -519,7 +519,7 @@ procedure( boomskill_Logo_addshape(form pickxy)
 
 
 
-procedure( boomskill_Logo_TextToBmpCore(textval fontname fontstyle size_mm @optional previewMaxW previewMaxH)
+procedure( boomflow_Logo_TextToBmpCore(textval fontname fontstyle size_mm @optional previewMaxW previewMaxH)
 let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun includePreview)
 	when(textval == nil || textval == ""
 		printf(">>Please input text first.\n")
@@ -543,17 +543,17 @@ let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid r
 	fontpx = fix(min(600 max(120 size_mm * 40)))
 
 	; Keep all temp artifacts under system temp directory.
-	tmpRoot = boomskill_bridge_get_tempdir()
-	unless(boundp('boomskill_logo_tmp_counter)
-		boomskill_logo_tmp_counter = 0
+	tmpRoot = boomflow_bridge_get_tempdir()
+	unless(boundp('boomflow_logo_tmp_counter)
+		boomflow_logo_tmp_counter = 0
 	)
-	boomskill_logo_tmp_counter = boomskill_logo_tmp_counter + 1
-	tmpTag = sprintf(nil "%d" boomskill_logo_tmp_counter)
-	txtfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".txt")
-	bmpfile = strcat(tmpRoot "/boomskill_logo_" tmpTag "_src.bmp")
-	previewfile = when(includePreview strcat(tmpRoot "/boomskill_logo_" tmpTag "_preview.bmp"))
-	psfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".ps1")
-	vbsfile = strcat(tmpRoot "/boomskill_logo_" tmpTag ".vbs")
+	boomflow_logo_tmp_counter = boomflow_logo_tmp_counter + 1
+	tmpTag = sprintf(nil "%d" boomflow_logo_tmp_counter)
+	txtfile = strcat(tmpRoot "/boomflow_logo_" tmpTag ".txt")
+	bmpfile = strcat(tmpRoot "/boomflow_logo_" tmpTag "_src.bmp")
+	previewfile = when(includePreview strcat(tmpRoot "/boomflow_logo_" tmpTag "_preview.bmp"))
+	psfile = strcat(tmpRoot "/boomflow_logo_" tmpTag ".ps1")
+	vbsfile = strcat(tmpRoot "/boomflow_logo_" tmpTag ".vbs")
 
 	foreach(n0 remove(nil list(txtfile bmpfile previewfile psfile vbsfile))
 		when(isFile(n0)
@@ -635,7 +635,7 @@ let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid r
 	else
 		cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx))
 	)
-	if(boomskill_bridge_function_defined('ipcBeginProcess) && boomskill_bridge_function_defined('ipcWait) then
+	if(boomflow_bridge_function_defined('ipcBeginProcess) && boomflow_bridge_function_defined('ipcWait) then
 		cid = ipcBeginProcess(cmdLine)
 		when(cid
 			ipcWait(cid)
@@ -645,7 +645,7 @@ let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid r
 	unless(okRun
 		when(boundp('axlRunBatchDBProgram)
 			cmdFmt = strcat(cmdLine " \"%s\"")
-			runRet = axlRunBatchDBProgram("boomskill_text2bmp" cmdFmt)
+			runRet = axlRunBatchDBProgram("boomflow_text2bmp" cmdFmt)
 			when(runRet == t
 				okRun = t
 			)
@@ -694,10 +694,10 @@ let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid r
 )
 
 ; Form-based wrapper: extracts params from form, generates BMP with preview.
-procedure( boomskill_Logo_TextToBmp(form)
+procedure( boomflow_Logo_TextToBmp(form)
 let((result)
 	form->preview_bmp_file = nil
-	result = boomskill_Logo_TextToBmpCore(
+	result = boomflow_Logo_TextToBmpCore(
 		form->var->logo_text
 		form->var->logo_font
 		form->logo_style
@@ -715,16 +715,16 @@ let((result)
 )
 
 ; Standalone wrapper: direct parameters, no preview.
-procedure( boomskill_Logo_TextToBmp_NoForm(textval @optional fontname fontstyle size_mm)
+procedure( boomflow_Logo_TextToBmp_NoForm(textval @optional fontname fontstyle size_mm)
 let((result)
-	result = boomskill_Logo_TextToBmpCore(textval fontname fontstyle size_mm)
+	result = boomflow_Logo_TextToBmpCore(textval fontname fontstyle size_mm)
 	when(result
 		car(result)
 	)
 )
 )
 
-procedure( boomskill_Logo_PickPointFromCursor(bmpdate pic_size_mm)
+procedure( boomflow_Logo_PickPointFromCursor(bmpdate pic_size_mm)
 let((width height tt pixel_size box pick)
 	pick = nil
 	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
@@ -748,33 +748,33 @@ let((width height tt pixel_size box pick)
 )
 )
 
-procedure( boomskill_Logo_CleanupFile(filePath)
+procedure( boomflow_Logo_CleanupFile(filePath)
 	when(filePath && filePath != "" && isFile(filePath)
 		deleteFile(filePath)
 	)
 )
 
-procedure( boomskill_Logo_QueueBridgePlace(@optional window timerId elapsedTime)
+procedure( boomflow_Logo_QueueBridgePlace(@optional window timerId elapsedTime)
 let((pending ret)
 	pending = nil
-	when(boundp('boomskill_global)
-		pending = boomskill_global->LogoPickPending
+	when(boundp('boomflow_global)
+		pending = boomflow_global->LogoPickPending
 	)
 	when(pending
 		axlShell("noappmode")
-		ret = errset(boomskill_Logo_BridgePlace() t)
+		ret = errset(boomflow_Logo_BridgePlace() t)
 	)
 )
 )
 
-procedure( boomskill_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile @optional cleanupBmpFile)
+procedure( boomflow_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile @optional cleanupBmpFile)
 let((pending result)
 	result = "PENDING"
-	unless(boundp('boomskill_global)
-		defvar(boomskill_global ncons(nil))
+	unless(boundp('boomflow_global)
+		defvar(boomflow_global ncons(nil))
 	)
-	if(boomskill_global->LogoPickPending then
-		boomskill_Logo_CleanupFile(cleanupBmpFile)
+	if(boomflow_global->LogoPickPending then
+		boomflow_Logo_CleanupFile(cleanupBmpFile)
 	else
 		pending = ncons(nil)
 		pending->layerclass = layerclass
@@ -783,43 +783,43 @@ let((pending result)
 		pending->neg = neg
 		pending->bmpFile = bmpFile
 		pending->cleanupBmpFile = cleanupBmpFile
-		boomskill_global->LogoPickPending = pending
-		boomskill_global->LogoPickTimerId = axlUIWTimerAdd(nil 80 t 'boomskill_Logo_QueueBridgePlace)
+		boomflow_global->LogoPickPending = pending
+		boomflow_global->LogoPickTimerId = axlUIWTimerAdd(nil 80 t 'boomflow_Logo_QueueBridgePlace)
 	)
 	result
 )
 )
 
-procedure( boomskill_Logo_BridgePlace()
+procedure( boomflow_Logo_BridgePlace()
 let((pending tt pickxy ret targetLayer result)
 	result = "NO_PENDING"
-	when(boundp('boomskill_global)
-		pending = boomskill_global->LogoPickPending
-		boomskill_global->LogoPickPending = nil
+	when(boundp('boomflow_global)
+		pending = boomflow_global->LogoPickPending
+		boomflow_global->LogoPickPending = nil
 		when(pending
 			targetLayer = strcat(pending->layerclass "/" pending->layersubclass)
 			if(!axlIsLayer(targetLayer) then
-				boomskill_Logo_CleanupFile(pending->cleanupBmpFile)
+				boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
 				result = nil
 			else
 				axlShell("noappmode")
 				axlVisibleLayer(targetLayer t)
-				tt = boomskill_Logo_ReadBmpFile(pending->bmpFile)
+				tt = boomflow_Logo_ReadBmpFile(pending->bmpFile)
 				if(!tt then
-					boomskill_Logo_CleanupFile(pending->cleanupBmpFile)
+					boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
 					result = nil
 				else
-					pickxy = boomskill_Logo_PickPointFromCursor(cadr(tt) pending->pic_size_mm)
+					pickxy = boomflow_Logo_PickPointFromCursor(cadr(tt) pending->pic_size_mm)
 					if(pickxy then
-						ret = errset(axlDBCloak(boomskill_Logo_addshape_core(cadr(tt) car(tt) pending->pic_size_mm pending->neg pending->layerclass pending->layersubclass pickxy) 'shape) t)
-						boomskill_Logo_CleanupFile(pending->cleanupBmpFile)
+						ret = errset(axlDBCloak(boomflow_Logo_addshape_core(cadr(tt) car(tt) pending->pic_size_mm pending->neg pending->layerclass pending->layersubclass pickxy) 'shape) t)
+						boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
 						if(ret then
 							result = "PLACED"
 						else
 							result = nil
 						)
 					else
-						boomskill_Logo_CleanupFile(pending->cleanupBmpFile)
+						boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
 						result = "CANCEL"
 					)
 				)
@@ -830,7 +830,7 @@ let((pending tt pickxy ret targetLayer result)
 )
 )
 
-procedure( boomskill_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
+procedure( boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
 let((tt pickxy targetLayer placeMode ret result)
 	result = nil
 	when(layerclass == nil || layerclass == ""
@@ -874,25 +874,25 @@ let((tt pickxy targetLayer placeMode ret result)
 	targetLayer = strcat(layerclass "/" layersubclass)
 	if(!axlIsLayer(targetLayer) then
 		printf(">>Layer not found: %L\n" targetLayer)
-		boomskill_Logo_CleanupFile(cleanupBmpFile)
+		boomflow_Logo_CleanupFile(cleanupBmpFile)
 		result = nil
 	else
 		if(equal(placeMode "pick") then
-			result = boomskill_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile cleanupBmpFile)
+			result = boomflow_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile cleanupBmpFile)
 		else
 			axlShell("noappmode")
 			axlVisibleLayer(targetLayer t)
-			tt = boomskill_Logo_ReadBmpFile(bmpFile)
+			tt = boomflow_Logo_ReadBmpFile(bmpFile)
 			if(!tt then
-				boomskill_Logo_CleanupFile(cleanupBmpFile)
+				boomflow_Logo_CleanupFile(cleanupBmpFile)
 				result = nil
 			else
 				pickxy = list(
 					axlMKS2UU(sprintf(nil "%L mm" x_mm))
 					axlMKS2UU(sprintf(nil "%L mm" y_mm))
 				)
-				ret = errset(axlDBCloak(boomskill_Logo_addshape_core(cadr(tt) car(tt) pic_size_mm neg layerclass layersubclass pickxy) 'shape) t)
-				boomskill_Logo_CleanupFile(cleanupBmpFile)
+				ret = errset(axlDBCloak(boomflow_Logo_addshape_core(cadr(tt) car(tt) pic_size_mm neg layerclass layersubclass pickxy) 'shape) t)
+				boomflow_Logo_CleanupFile(cleanupBmpFile)
 				if(ret then
 					result = "PLACED"
 				else
@@ -905,7 +905,7 @@ let((tt pickxy targetLayer placeMode ret result)
 )
 )
 
-procedure( boomskill_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
+procedure( boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
 let((bmpFile ret)
 	ret = nil
 	when(logo_font == nil || logo_font == ""
@@ -914,38 +914,38 @@ let((bmpFile ret)
 	when(logo_style == nil || logo_style == ""
 		logo_style = "Regular"
 	)
-	bmpFile = boomskill_Logo_TextToBmp_NoForm(logo_text logo_font logo_style pic_size_mm)
+	bmpFile = boomflow_Logo_TextToBmp_NoForm(logo_text logo_font logo_style pic_size_mm)
 	if(!bmpFile then
 		printf(">>Text to BMP failed.\n")
 		ret = nil
 	else
-		ret = boomskill_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode bmpFile)
+		ret = boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode bmpFile)
 	)
 	ret
 )
 )
 
 ; Silk naming aliases for Electron/Desktop flow.
-procedure( boomskill_Silk_PlaceBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
+procedure( boomflow_Silk_PlaceBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
 let((result)
-	result = boomskill_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode cleanupBmpFile)
+	result = boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode cleanupBmpFile)
 	; "PENDING" is returned by ApplyBmp when pick mode is used via timer.
 	; Complete the placement synchronously for bridge callers.
 	when(equal(result "PENDING")
-		result = boomskill_Logo_BridgePlace()
+		result = boomflow_Logo_BridgePlace()
 	)
 	result
 )
 )
 
-procedure( boomskill_Silk_PlaceText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
-	boomskill_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text logo_font logo_style place_mode)
+procedure( boomflow_Silk_PlaceText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
+	boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text logo_font logo_style place_mode)
 )
-unless(boundp('boomskill_logo_bridge_cmd_registered)
-	axlCmdRegister("boomskill_Logo_BridgePlace" 'boomskill_Logo_BridgePlace ?cmdType "interactive")
-	boomskill_logo_bridge_cmd_registered = t
+unless(boundp('boomflow_logo_bridge_cmd_registered)
+	axlCmdRegister("boomflow_Logo_BridgePlace" 'boomflow_Logo_BridgePlace ?cmdType "interactive")
+	boomflow_logo_bridge_cmd_registered = t
 )
-unless(boundp('boomskill_silk_bridge_cmd_registered)
-	axlCmdRegister("boomskill_Silk_BridgePlace" 'boomskill_Logo_BridgePlace ?cmdType "interactive")
-	boomskill_silk_bridge_cmd_registered = t
+unless(boundp('boomflow_silk_bridge_cmd_registered)
+	axlCmdRegister("boomflow_Silk_BridgePlace" 'boomflow_Logo_BridgePlace ?cmdType "interactive")
+	boomflow_silk_bridge_cmd_registered = t
 )

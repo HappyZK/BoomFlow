@@ -4,7 +4,7 @@
  *
  * 工作原理：
  * 1. 由 Allegro SKILL 通过 ipcBeginProcess 启动
- * 2. 监听固定端口 8330（可通过环境变量 BOOMSKILL_TCP_PORT 覆盖）
+ * 2. 监听固定端口 8330（可通过环境变量 BOOMFLOW_TCP_PORT 覆盖）
  * 3. 接收 Electron 的命令请求，通过 stdout 转发给 Allegro
  * 4. 接收 Allegro 的响应（通过 stdin），转发回 Electron
  *
@@ -20,14 +20,14 @@ const net = require('net');
 const readline = require('readline');
 
 // 固定端口（可通过环境变量覆盖）
-const FIXED_PORT = parseInt(process.env.BOOMSKILL_TCP_PORT || '8330', 10);
-const BRIDGE_SIGNATURE = 'boomskill-allegro-bridge';
+const FIXED_PORT = parseInt(process.env.BOOMFLOW_TCP_PORT || '8330', 10);
+const BRIDGE_SIGNATURE = 'boomflow-allegro-bridge';
 
 /**
  * 共享 HMAC 密钥 — 与 Electron main.cjs 中的 BRIDGE_HMAC_KEY 保持一致。
  * 用于 Challenge-Response 握手，防止非授权进程连接桥接端口。
  */
-const BRIDGE_HMAC_KEY = 'boomskill-bridge-hmac-v1-9f3a7c2e8d1b';
+const BRIDGE_HMAC_KEY = 'boomflow-bridge-hmac-v1-9f3a7c2e8d1b';
 
 // 存储活跃的请求
 const pendingRequests = new Map();

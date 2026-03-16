@@ -15,8 +15,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"gopkg.in/yaml.v3"
 
-	"boomskill/backend/internal/config"
-	"boomskill/backend/internal/ota"
+	"boomflow/backend/internal/config"
+	"boomflow/backend/internal/ota"
 )
 
 var contentRangePattern = regexp.MustCompile(`^bytes (\d+)-(\d+)/(\d+)$`)

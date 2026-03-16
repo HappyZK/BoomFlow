@@ -15,7 +15,7 @@ const {
   getBridgeProbeErrorDetail
 } = require("./bridge-comm.cjs");
 
-const CAPTURE_BRIDGE_SIGNATURE = "boomskill-capture-bridge";
+const CAPTURE_BRIDGE_SIGNATURE = "boomflow-capture-bridge";
 
 // 由 init() 注入的外部依赖
 let _sendLog = () => {};
@@ -76,7 +76,7 @@ async function probeCaptureBridge() {
         ready: false,
         reason: "unexpected",
         mode: "unknown",
-        detail: `127.0.0.1:${port} is reachable but not BoomSkill Capture bridge (signature=${signature || "empty"}).`
+        detail: `127.0.0.1:${port} is reachable but not BoomFlow Capture bridge (signature=${signature || "empty"}).`
       };
     }
 
@@ -110,7 +110,7 @@ async function runViaCaptureBridge(commandObj, { timeoutMs = 45000 } = {}) {
       throw appError(
         "CAPTURE_BRIDGE_PORT_CONFLICT",
         "Capture bridge port is occupied by another service.",
-        bridgeProbe.detail || `Expected BoomSkill Capture bridge on 127.0.0.1:${tcpPort}.`
+        bridgeProbe.detail || `Expected BoomFlow Capture bridge on 127.0.0.1:${tcpPort}.`
       );
     }
     throw appError(

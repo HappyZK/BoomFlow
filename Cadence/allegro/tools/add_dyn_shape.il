@@ -1,11 +1,11 @@
-axlCmdRegister("boomskill_AddDynShape" 'boomskill_AddDynShape ?cmdType "interactive")
-procedure( boomskill_AddDynShape()
+axlCmdRegister("boomflow_AddDynShape" 'boomflow_AddDynShape ?cmdType "interactive")
+procedure( boomflow_AddDynShape()
 let((form)
 
-	form = boomskill_AddDynShape_createform()
+	form = boomflow_AddDynShape_createform()
 	when(form
-		boomskill_AddDynShape_int_var(form)
-		boomskill_AddDynShape_update_form(form)
+		boomflow_AddDynShape_int_var(form)
+		boomflow_AddDynShape_update_form(form)
 	)
 
 )
@@ -13,25 +13,25 @@ let((form)
 
 
 
-procedure( boomskill_AddDynShape_createform()
+procedure( boomflow_AddDynShape_createform()
 let((file form)
 
-	file = strcat(boomskill_global->InstallPath "/Cadence/form/boomskill_AddDynShape.form")
+	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_AddDynShape.form")
 	form = nil
-	when(boomskill_form_file_exists(file "add_dyn_shape")
+	when(boomflow_form_file_exists(file "add_dyn_shape")
 		when(boundp('AddDynShape_form)
 			when(axlIsFormType(eval('AddDynShape_form))
 				axlFormClose(eval('AddDynShape_form))
 			)
 		)
-		form = axlFormCreate('AddDynShape_form file nil 'boomskill_AddDynShape_CB t)
+		form = axlFormCreate('AddDynShape_form file nil 'boomflow_AddDynShape_CB t)
 	)
 	form
 )
 )
 
 
-procedure( boomskill_AddDynShape_CB(form)
+procedure( boomflow_AddDynShape_CB(form)
 prog(()
 	case(form->curField
 		("layersel" | "unitsel" | "netname" | "create_keepout"
@@ -39,21 +39,21 @@ prog(()
 		)
 		("fix_therm_width"
 			form->var->fix_therm_width = form->curValue
-			boomskill_RunScrFile('fix_therm_width form->curValue)
+			boomflow_RunScrFile('fix_therm_width form->curValue)
 		)
 		("addshape"
-			axlDBCloak('boomskill_AddDynShape_action(form) 'shape)
+			axlDBCloak('boomflow_AddDynShape_action(form) 'shape)
 		)
 		(t
 			return(t)
 		)
 	)
-	boomskill_AddDynShape_update_form(form)
+	boomflow_AddDynShape_update_form(form)
 )
 )
 
 
-procedure( boomskill_AddDynShape_int_var(form)
+procedure( boomflow_AddDynShape_int_var(form)
 let(()
 
 	form->pop = ncons(nil)
@@ -71,7 +71,7 @@ let(()
 )
 
 
-procedure( boomskill_AddDynShape_update_form(form)
+procedure( boomflow_AddDynShape_update_form(form)
 let((tt)
 
 	axlVisibleDesign(nil)
@@ -95,7 +95,7 @@ let((tt)
 
 
 
-procedure( boomskill_AddDynShape_action(form)
+procedure( boomflow_AddDynShape_action(form)
 let((selbox mypath poly0 poly1 sels)
 	selbox = axlExtentDB()
 	mypath = axlMakeDynamicsPath(list(
@@ -127,9 +127,9 @@ let((selbox mypath poly0 poly1 sels)
 )
 )
 
-procedure( boomskill_RunScrFile(mode @optional setting)
+procedure( boomflow_RunScrFile(mode @optional setting)
 let((cmd port file)
-	file = boomskill_temp_file_path("boomskill_scrfile" ".scr")
+	file = boomflow_temp_file_path("boomflow_scrfile" ".scr")
 	when(isFile(file)
 		deleteFile(file)
 	)
@@ -154,7 +154,7 @@ let((cmd port file)
 )
 
 
-procedure( boomskill_AddDynShape_Run(netName layer thermalReliefWidth @optional fillType shapeType voidSpacingMils thermalReliefGap priority createKeepout)
+procedure( boomflow_AddDynShape_Run(netName layer thermalReliefWidth @optional fillType shapeType voidSpacingMils thermalReliefGap priority createKeepout)
 let((form matchedLayer ret)
 	unless(axlDBGetDesign()
 		printf(">>AddDynShape failed: no design is open.\n")
@@ -162,7 +162,7 @@ let((form matchedLayer ret)
 	)
 
 	form = ncons(nil)
-	boomskill_AddDynShape_int_var(form)
+	boomflow_AddDynShape_int_var(form)
 	unless(form->var && form->pop
 		printf(">>AddDynShape initialization failed.\n")
 		return(nil)
@@ -207,8 +207,8 @@ let((form matchedLayer ret)
 		)
 	)
 
-	boomskill_RunScrFile('fix_therm_width form->var->fix_therm_width)
-	ret = errset(axlDBCloak(boomskill_AddDynShape_action(form) 'shape) t)
+	boomflow_RunScrFile('fix_therm_width form->var->fix_therm_width)
+	ret = errset(axlDBCloak(boomflow_AddDynShape_action(form) 'shape) t)
 	if(ret then
 		t
 	else

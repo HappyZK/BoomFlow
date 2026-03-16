@@ -63,20 +63,20 @@ function toBridgeTcpPort(value, fallbackPort) {
 }
 
 const ALLEGRO_BRIDGE_TCP_PORT = toBridgeTcpPort(
-  process.env.BOOMSKILL_TCP_PORT,
+  process.env.BOOMFLOW_TCP_PORT,
   DEFAULT_ALLEGRO_BRIDGE_TCP_PORT
 );
 const CAPTURE_BRIDGE_TCP_PORT = toBridgeTcpPort(
-  process.env.BOOMSKILL_CAPTURE_TCP_PORT,
+  process.env.BOOMFLOW_CAPTURE_TCP_PORT,
   DEFAULT_CAPTURE_BRIDGE_TCP_PORT
 );
 
 let mainWindow = null;
 let resourceController = null;
 
-function getPackagedBoomSkillRoot() {
+function getPackagedBoomFlowRoot() {
   if (app.isPackaged) {
-    return path.join(process.resourcesPath, "boomskill");
+    return path.join(process.resourcesPath, "boomflow");
   }
   return path.resolve(__dirname, "..", "..");
 }
@@ -88,7 +88,7 @@ function getActiveResourceRoot() {
   return String(resourceController.getActiveRoot() || "").trim();
 }
 
-function getBoomSkillRoot() {
+function getBoomFlowRoot() {
   const activeRoot = getActiveResourceRoot();
   if (activeRoot) {
     const codeRoot = path.join(activeRoot, "Code");
@@ -96,7 +96,7 @@ function getBoomSkillRoot() {
       return activeRoot;
     }
   }
-  return getPackagedBoomSkillRoot();
+  return getPackagedBoomFlowRoot();
 }
 
 function getPackagedRendererIndexPath() {
@@ -114,12 +114,12 @@ function getRendererIndexPath() {
   return getPackagedRendererIndexPath();
 }
 
-function getBoomSkillMainPath() {
-  return path.join(getBoomSkillRoot(), "Cadence", "allegro", "boomskill_bridge.il");
+function getBoomFlowMainPath() {
+  return path.join(getBoomFlowRoot(), "Cadence", "allegro", "boomflow_bridge.il");
 }
 
-function getBoomSkillCaptureBridgePath() {
-  return path.join(getBoomSkillRoot(), "Cadence", "capture", "capture_bridge.tcl");
+function getBoomFlowCaptureBridgePath() {
+  return path.join(getBoomFlowRoot(), "Cadence", "capture", "capture_bridge.tcl");
 }
 
 function getSettingsPath() {
@@ -137,7 +137,7 @@ function resolvePackagedResourceFilePath(relativePath) {
     return path.join(__dirname, "..", ...normalized.split("/"));
   }
   if (normalized.startsWith("Cadence/")) {
-    return path.join(getPackagedBoomSkillRoot(), ...normalized.split("/"));
+    return path.join(getPackagedBoomFlowRoot(), ...normalized.split("/"));
   }
   return "";
 }
@@ -442,20 +442,20 @@ function normalizeLineForCompare(line) {
     .toLowerCase();
 }
 
-function buildBoomSkillLoadLine(boomskillMainPath) {
-  const normalizedSkillPath = toSkillPath(boomskillMainPath).replace(/"/g, '\\"');
+function buildBoomFlowLoadLine(boomflowMainPath) {
+  const normalizedSkillPath = toSkillPath(boomflowMainPath).replace(/"/g, '\\"');
   return `load("${normalizedSkillPath}")`;
 }
 
-function upsertBoomSkillIlinit(ilinitPath, boomskillMainPath) {
+function upsertBoomFlowIlinit(ilinitPath, boomflowMainPath) {
   const targetPath = normalizeWindowsPath(ilinitPath);
   if (!targetPath) {
     throw appError("ILINIT_PATH_INVALID", "Target allegro.ilinit path is invalid.");
   }
 
-  const loadLine = buildBoomSkillLoadLine(boomskillMainPath);
+  const loadLine = buildBoomFlowLoadLine(boomflowMainPath);
   const normalizedTargetLine = normalizeLineForCompare(loadLine);
-  const bridgeLoadPattern = /load\s*\([^)\r\n]*boomskill_bridge\.il[^)\r\n]*\)/i;
+  const bridgeLoadPattern = /load\s*\([^)\r\n]*boomflow_bridge\.il[^)\r\n]*\)/i;
   let previousText = "";
   let exists = false;
 
@@ -548,10 +548,10 @@ async function resolveInstallAllegroExe(settings = readSettings()) {
   return { path: "", autoDetected: false };
 }
 
-async function installBoomSkillOffline() {
-  const boomskillMainPath = getBoomSkillMainPath();
-  if (!isExistingFile(boomskillMainPath)) {
-    throw appError("SKILL_MAIN_MISSING", "Missing boomskill_bridge.il.", boomskillMainPath);
+async function installBoomFlowOffline() {
+  const boomflowMainPath = getBoomFlowMainPath();
+  if (!isExistingFile(boomflowMainPath)) {
+    throw appError("SKILL_MAIN_MISSING", "Missing boomflow_bridge.il.", boomflowMainPath);
   }
 
   const settings = readSettings();
@@ -578,7 +578,7 @@ async function installBoomSkillOffline() {
   const ilinitPath = pickOfflineInstallIlinitPath(ilinitCandidates);
   let installResult = null;
   try {
-    installResult = upsertBoomSkillIlinit(ilinitPath, boomskillMainPath);
+    installResult = upsertBoomFlowIlinit(ilinitPath, boomflowMainPath);
   } catch (error) {
     const fallbackPath = getUserPcbenvIlinitPath();
     const canFallback =
@@ -591,14 +591,14 @@ async function installBoomSkillOffline() {
     sendLog(
       `[install][warn] Failed to update ${ilinitPath}. Falling back to ${fallbackPath}.`
     );
-    installResult = upsertBoomSkillIlinit(fallbackPath, boomskillMainPath);
+    installResult = upsertBoomFlowIlinit(fallbackPath, boomflowMainPath);
   }
   sendLog(`[install] allegro.ilinit: ${installResult.targetPath}`);
 
   if (installResult.status === "already_configured") {
-    sendLog("[install] BoomSkill load entry already configured.");
+    sendLog("[install] BoomFlow load entry already configured.");
   } else {
-    sendLog(`[install] BoomSkill load entry ${installResult.status}.`);
+    sendLog(`[install] BoomFlow load entry ${installResult.status}.`);
   }
   sendLog("[install] Restart Allegro to apply ilinit changes.");
 
@@ -613,25 +613,25 @@ async function installBoomSkillOffline() {
 
 function resolveResourceOtaPlatform() {
   return String(
-    process.env.BOOMSKILL_RESOURCE_OTA_PLATFORM || `resources-${process.platform || "win32"}`
+    process.env.BOOMFLOW_RESOURCE_OTA_PLATFORM || `resources-${process.platform || "win32"}`
   ).trim();
 }
 
 function resolveResourceOtaArch() {
-  return String(process.env.BOOMSKILL_RESOURCE_OTA_ARCH || process.arch || "x64").trim();
+  return String(process.env.BOOMFLOW_RESOURCE_OTA_ARCH || process.arch || "x64").trim();
 }
 
 function resolveResourceOtaChannel() {
-  return String(process.env.BOOMSKILL_RESOURCE_OTA_CHANNEL || "stable").trim();
+  return String(process.env.BOOMFLOW_RESOURCE_OTA_CHANNEL || "stable").trim();
 }
 
 function resolveResourceOtaFeedUrl() {
-  const explicitFeedUrl = String(process.env.BOOMSKILL_RESOURCE_OTA_FEED_URL || "").trim();
+  const explicitFeedUrl = String(process.env.BOOMFLOW_RESOURCE_OTA_FEED_URL || "").trim();
   if (explicitFeedUrl) {
     return explicitFeedUrl.replace(/\/+$/g, "");
   }
   const baseUrl = String(
-    process.env.BOOMSKILL_RESOURCE_OTA_BASE_URL || "https://flowota.boooom.cn"
+    process.env.BOOMFLOW_RESOURCE_OTA_BASE_URL || "https://flowota.boooom.cn"
   ).trim();
   if (!baseUrl) {
     return "";
@@ -642,10 +642,10 @@ function resolveResourceOtaFeedUrl() {
 function resolveResourceOtaOptions() {
   return {
     feedUrl: resolveResourceOtaFeedUrl(),
-    autoCheckOnStart: toBoolean(process.env.BOOMSKILL_RESOURCE_OTA_AUTO_CHECK_ON_START, true),
-    autoDownload: toBoolean(process.env.BOOMSKILL_RESOURCE_OTA_AUTO_DOWNLOAD, true),
+    autoCheckOnStart: toBoolean(process.env.BOOMFLOW_RESOURCE_OTA_AUTO_CHECK_ON_START, true),
+    autoDownload: toBoolean(process.env.BOOMFLOW_RESOURCE_OTA_AUTO_DOWNLOAD, true),
     autoApplyOnNextStart: toBoolean(
-      process.env.BOOMSKILL_RESOURCE_OTA_AUTO_APPLY_ON_NEXT_START,
+      process.env.BOOMFLOW_RESOURCE_OTA_AUTO_APPLY_ON_NEXT_START,
       true
     )
   };
@@ -769,13 +769,13 @@ function pickCaptureAutoloadDir(candidates) {
 function buildCaptureAutoloadScript(captureBridgePath) {
   const normalizedBridgePath = toSkillPath(captureBridgePath).replace(/"/g, '\\"');
   return [
-    "# Auto-generated by BoomSkill.",
+    "# Auto-generated by BoomFlow.",
     "# Loads capture_bridge.tcl on OrCAD Capture startup via capAutoLoad.",
-    "if {![info exists ::BoomSkillCapture::started] || !$::BoomSkillCapture::started} {",
+    "if {![info exists ::BoomFlowCapture::started] || !$::BoomFlowCapture::started} {",
     `  if {[file exists "${normalizedBridgePath}"]} {`,
     `    set rc [catch {source "${normalizedBridgePath}"} err]`,
     "    if {$rc != 0} {",
-    "      puts \"BoomSkill Capture Bridge autoload failed: $err\"",
+    "      puts \"BoomFlow Capture Bridge autoload failed: $err\"",
     "    }",
     "  }",
     "}"
@@ -795,7 +795,7 @@ function upsertCaptureAutoloadScript(capAutoLoadDir, captureBridgePath) {
     );
   }
 
-  const targetPath = normalizeWindowsPath(path.join(targetDir, "boomskill_autoload.tcl"));
+  const targetPath = normalizeWindowsPath(path.join(targetDir, "boomflow_autoload.tcl"));
   const nextText = `${buildCaptureAutoloadScript(captureBridgePath)}\n`;
   let previousText = "";
   let exists = false;
@@ -864,7 +864,7 @@ async function resolveInstallCaptureExe(settings = readSettings()) {
 }
 
 async function installCaptureBridgeAutoload() {
-  const captureBridgePath = getBoomSkillCaptureBridgePath();
+  const captureBridgePath = getBoomFlowCaptureBridgePath();
   if (!isExistingFile(captureBridgePath)) {
     throw appError("CAPTURE_BRIDGE_SCRIPT_MISSING", "Missing capture_bridge.tcl.", captureBridgePath);
   }
@@ -891,9 +891,9 @@ async function installCaptureBridgeAutoload() {
   sendLog(`[install-capture] capAutoLoad script: ${installResult.targetPath}`);
 
   if (installResult.status === "already_configured") {
-    sendLog("[install-capture] BoomSkill Capture autoload entry already configured.");
+    sendLog("[install-capture] BoomFlow Capture autoload entry already configured.");
   } else {
-    sendLog(`[install-capture] BoomSkill Capture autoload entry ${installResult.status}.`);
+    sendLog(`[install-capture] BoomFlow Capture autoload entry ${installResult.status}.`);
   }
   sendLog("[install-capture] Restart OrCAD Capture to apply autoload changes.");
 
@@ -906,8 +906,8 @@ async function installCaptureBridgeAutoload() {
   };
 }
 
-async function installBoomSkillForAllegroAndCapture() {
-  const allegroResult = await installBoomSkillOffline();
+async function installBoomFlowForAllegroAndCapture() {
+  const allegroResult = await installBoomFlowOffline();
   const captureResult = await installCaptureBridgeAutoload();
 
   return {
@@ -921,7 +921,7 @@ async function installBoomSkillForAllegroAndCapture() {
 }
 
 function getBridgeDir() {
-  return path.join(os.tmpdir(), "boomskill_bridge");
+  return path.join(os.tmpdir(), "boomflow_bridge");
 }
 
 function ensureBridgeDir() {
@@ -958,7 +958,7 @@ systemDiscovery.init({ sendLog });
 bridgeAllegro.init({
   sendLog,
   getBridgeTcpPort: () => ALLEGRO_BRIDGE_TCP_PORT,
-  getBoomSkillMainPath,
+  getBoomFlowMainPath,
   getBridgeDir,
   ensureBridgeDir,
   readSettings,
@@ -1006,7 +1006,7 @@ function invokeResult(fn, fallbackCode) {
 async function diagnoseEnvironment(customSettings = readSettings()) {
   const checks = [];
   const allegroExe = String(customSettings.allegroExe || "").trim();
-  const boomskillMainPath = getBoomSkillMainPath();
+  const boomflowMainPath = getBoomFlowMainPath();
   const rendererIndex = getRendererIndexPath();
   const inDevMode = Boolean(process.env.VITE_DEV_SERVER_URL);
   const sessionState = await getAllegroSessionState(customSettings);
@@ -1036,11 +1036,11 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
   });
 
   checks.push({
-    key: "boomskillMainIl",
-    ok: isExistingFile(boomskillMainPath),
-    message: isExistingFile(boomskillMainPath)
-      ? `Found SKILL entry: ${boomskillMainPath}`
-      : `Missing SKILL entry: ${boomskillMainPath}`
+    key: "boomflowMainIl",
+    ok: isExistingFile(boomflowMainPath),
+    message: isExistingFile(boomflowMainPath)
+      ? `Found SKILL entry: ${boomflowMainPath}`
+      : `Missing SKILL entry: ${boomflowMainPath}`
   });
 
   checks.push({
@@ -1058,7 +1058,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
     ok: true,
     message: allegroRunning
       ? sessionState.detectedBy === "bridge"
-        ? "Detected active Allegro session via BoomSkill bridge."
+        ? "Detected active Allegro session via BoomFlow bridge."
         : "Detected running Allegro process."
       : "No running Allegro process detected."
   });
@@ -1069,7 +1069,7 @@ async function diagnoseEnvironment(customSettings = readSettings()) {
     message: allegroRunning
       ? bridgeReady
         ? `Bridge is online: ${getBridgeDir()}`
-        : `Bridge is offline. In the open Allegro session, load Cadence/allegro/boomskill_bridge.il first.`
+        : `Bridge is offline. In the open Allegro session, load Cadence/allegro/boomflow_bridge.il first.`
       : "Bridge check skipped (Allegro not running)."
   });
 
@@ -1103,7 +1103,7 @@ function loadFallbackHtml(title, detail) {
     <html>
       <head>
         <meta charset="utf-8" />
-        <title>BoomSkill Startup Error</title>
+        <title>BoomFlow Startup Error</title>
         <style>
           body { font-family: Segoe UI, sans-serif; background:#111d32; color:#d9ebff; padding:24px; }
           h1 { margin:0 0 12px; font-size:22px; }
@@ -1170,8 +1170,8 @@ function createWindow() {
         `Code: ${errorCode}\n` +
         `Description: ${errorDescription}\n` +
         `URL: ${validatedURL || "(empty)"}`;
-      showUiLoadError("BoomSkill UI failed to load.", detail);
-      loadFallbackHtml("BoomSkill UI failed to load.", detail);
+      showUiLoadError("BoomFlow UI failed to load.", detail);
+      loadFallbackHtml("BoomFlow UI failed to load.", detail);
     }
   );
 
@@ -1492,7 +1492,7 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:install",
   invokeResult(async () => {
-    return installBoomSkillForAllegroAndCapture();
+    return installBoomFlowForAllegroAndCapture();
   }, "INSTALL_FAILED")
 );
 
@@ -1549,7 +1549,7 @@ ipcMain.handle(
       }
       const cleanupArg = cleanupBmp ? ` ${toSkillPathLiteral(bmpPath)}` : "";
       commandExpr =
-        `boomskill_Silk_PlaceBmp(` +
+        `boomflow_Silk_PlaceBmp(` +
         `${commonArgs} ${toSkillPathLiteral(bmpPath)} ${toSkillLiteral(placeMode)}${cleanupArg})`;
     } else {
       throw appError(
@@ -1608,7 +1608,7 @@ ipcMain.handle(
     );
     const execResult = await executeSkillRequest({
       target: "command",
-      command: "boomskill_AutoVia_Run",
+      command: "boomflow_AutoVia_Run",
       params: [netName, viaType, spacingMils, gridMils, layers],
       executionMode: "bridge",
       toolFile: "auto_via",
@@ -1655,7 +1655,7 @@ ipcMain.handle(
     );
     const execResult = await executeSkillRequest({
       target: "command",
-      command: "boomskill_AddDynShape_Run",
+      command: "boomflow_AddDynShape_Run",
       params: [
         netName,
         layer,
@@ -1747,7 +1747,7 @@ ipcMain.handle(
     );
     const execResult = await executeSkillRequest({
       target: "command",
-      command: "boomskill_CreatePad",
+      command: "boomflow_CreatePad",
       params: [
         padType,
         padShape,
@@ -1806,7 +1806,7 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:get-symbol-list",
   invokeResult(async () => {
-    const commandExpr = `boomskill_GetSymbolList()`;
+    const commandExpr = `boomflow_GetSymbolList()`;
 
     sendLog("[symbols] Getting symbol list...");
     const execResult = await executeSkillRequest({
@@ -1847,7 +1847,7 @@ ipcMain.handle(
 
     const symbolsJson = JSON.stringify(symbols);
     const commandExpr =
-      `boomskill_ExportSymbols(` +
+      `boomflow_ExportSymbols(` +
       `${toSkillLiteral(symbolsJson)} ` +
       `${toSkillPathLiteral(outputDir)})`;
 
@@ -1867,7 +1867,7 @@ ipcMain.handle(
 ipcMain.handle(
   "allegro:get-packages",
   invokeResult(async () => {
-    const commandExpr = `boomskill_GetInstalledPackages()`;
+    const commandExpr = `boomflow_GetInstalledPackages()`;
 
     sendLog("[packages] Getting package list...");
     const execResult = await executeSkillRequest({
@@ -1901,7 +1901,7 @@ ipcMain.handle(
       throw appError("INSTALL_PACKAGE_ID_EMPTY", "Package ID is empty.");
     }
 
-    const commandExpr = `boomskill_InstallPackage(${toSkillLiteral(packageId)})`;
+    const commandExpr = `boomflow_InstallPackage(${toSkillLiteral(packageId)})`;
 
     sendLog(`[package] Installing package: ${packageId}...`);
     const execResult = await executeSkillRequest({
@@ -1924,7 +1924,7 @@ ipcMain.handle(
       throw appError("UNINSTALL_PACKAGE_ID_EMPTY", "Package ID is empty.");
     }
 
-    const commandExpr = `boomskill_UninstallPackage(${toSkillLiteral(packageId)})`;
+    const commandExpr = `boomflow_UninstallPackage(${toSkillLiteral(packageId)})`;
 
     sendLog(`[package] Uninstalling package: ${packageId}...`);
     const execResult = await executeSkillRequest({
@@ -1947,7 +1947,7 @@ ipcMain.handle(
       throw appError("UPDATE_PACKAGE_ID_EMPTY", "Package ID is empty.");
     }
 
-    const commandExpr = `boomskill_UpdatePackage(${toSkillLiteral(packageId)})`;
+    const commandExpr = `boomflow_UpdatePackage(${toSkillLiteral(packageId)})`;
 
     sendLog(`[package] Updating package: ${packageId}...`);
     const execResult = await executeSkillRequest({

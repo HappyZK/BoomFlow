@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"boomskill/backend/internal/config"
-	"boomskill/backend/internal/ota"
+	"boomflow/backend/internal/config"
+	"boomflow/backend/internal/ota"
 )
 
 func TestPublicArtifactRangeRequest(t *testing.T) {

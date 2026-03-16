@@ -10,7 +10,7 @@ async function main(){
     console.error('usage: node send-bridge-command.cjs <skill-expr>');
     process.exit(1);
   }
-  const bridgeDir = path.join(os.tmpdir(), 'boomskill_bridge');
+  const bridgeDir = path.join(os.tmpdir(), 'boomflow_bridge');
   const cmdPath = path.join(bridgeDir, 'bridge.cmd');
   if(!fs.existsSync(bridgeDir)){
     console.error('bridgeDir missing:', bridgeDir);

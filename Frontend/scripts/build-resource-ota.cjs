@@ -97,17 +97,17 @@ function main() {
   const cwd = process.cwd();
   const packageJSONPath = path.join(cwd, "package.json");
   const packageJSON = JSON.parse(fs.readFileSync(packageJSONPath, "utf8"));
-  const appVersion = trim(args.appVersion || process.env.BOOMSKILL_RESOURCE_OTA_APP_VERSION) || trim(packageJSON.version) || "0.0.0";
-  const minAppVersion = trim(args.minAppVersion || process.env.BOOMSKILL_RESOURCE_OTA_MIN_APP_VERSION) || appVersion;
+  const appVersion = trim(args.appVersion || process.env.BOOMFLOW_RESOURCE_OTA_APP_VERSION) || trim(packageJSON.version) || "0.0.0";
+  const minAppVersion = trim(args.minAppVersion || process.env.BOOMFLOW_RESOURCE_OTA_MIN_APP_VERSION) || appVersion;
   const rawVersion =
-    trim(args.version || process.env.BOOMSKILL_RESOURCE_OTA_VERSION) || defaultResourceVersion(appVersion);
+    trim(args.version || process.env.BOOMFLOW_RESOURCE_OTA_VERSION) || defaultResourceVersion(appVersion);
   const version = normalizeVersionLabel(rawVersion);
   const outputDir = path.resolve(
     cwd,
-    trim(args.out || process.env.BOOMSKILL_RESOURCE_OTA_DIST_DIR) || "dist-resource-ota"
+    trim(args.out || process.env.BOOMFLOW_RESOURCE_OTA_DIST_DIR) || "dist-resource-ota"
   );
-  const distDir = path.resolve(cwd, trim(args.dist || process.env.BOOMSKILL_RESOURCE_DIST_DIR) || "dist");
-  const codeDir = path.resolve(cwd, trim(args.code || process.env.BOOMSKILL_RESOURCE_CODE_DIR) || "..\\Cadence");
+  const distDir = path.resolve(cwd, trim(args.dist || process.env.BOOMFLOW_RESOURCE_DIST_DIR) || "dist");
+  const codeDir = path.resolve(cwd, trim(args.code || process.env.BOOMFLOW_RESOURCE_CODE_DIR) || "..\\Cadence");
 
   if (!fs.existsSync(distDir)) {
     throw new Error(`Renderer dist directory does not exist: ${distDir}`);
@@ -149,7 +149,7 @@ function main() {
   manifestFiles.sort((left, right) => left.path.localeCompare(right.path));
 
   const manifest = {
-    kind: "boomskill-resource-manifest",
+    kind: "boomflow-resource-manifest",
     version,
     appVersion,
     minAppVersion,

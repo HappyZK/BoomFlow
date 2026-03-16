@@ -1,8 +1,8 @@
-unless(boundp('boomskill_poc_global)
-	defvar(boomskill_poc_global ncons(nil))
+unless(boundp('boomflow_poc_global)
+	defvar(boomflow_poc_global ncons(nil))
 )
 
-procedure( boomskill_poc_extract_message(@optional a b c)
+procedure( boomflow_poc_extract_message(@optional a b c)
 let((msg)
 	msg = nil
 	when(stringp(c)
@@ -25,37 +25,37 @@ let((msg)
 )
 )
 
-procedure( boomskill_poc_on_stdout(@optional a b c)
+procedure( boomflow_poc_on_stdout(@optional a b c)
 let((line)
-	line = boomskill_poc_extract_message(a b c)
+	line = boomflow_poc_extract_message(a b c)
 	when(line && line != ""
 		printf(">>[POC] daemon: %s\n" line)
 	)
 )
 )
 
-procedure( boomskill_poc_on_stderr(@optional a b c)
+procedure( boomflow_poc_on_stderr(@optional a b c)
 let((line)
-	line = boomskill_poc_extract_message(a b c)
+	line = boomflow_poc_extract_message(a b c)
 	when(line && line != ""
 		printf(">>[POC] daemon stderr: %s\n" line)
 	)
 )
 )
 
-procedure( boomskill_poc_on_exit(@optional cid status)
-	when(boundp('boomskill_poc_global)
-		boomskill_poc_global->ChildId = nil
+procedure( boomflow_poc_on_exit(@optional cid status)
+	when(boundp('boomflow_poc_global)
+		boomflow_poc_global->ChildId = nil
 	)
 	printf(">>[POC] daemon exited: %L\n" status)
 )
 
-procedure( boomskill_poc_is_alive()
+procedure( boomflow_poc_is_alive()
 prog((cid ret)
-	unless(boundp('boomskill_poc_global)
+	unless(boundp('boomflow_poc_global)
 		return(nil)
 	)
-	cid = boomskill_poc_global->ChildId
+	cid = boomflow_poc_global->ChildId
 	unless(cid
 		return(nil)
 	)
@@ -71,18 +71,18 @@ prog((cid ret)
 )
 )
 
-procedure( boomskill_poc_start(@optional pipeName)
+procedure( boomflow_poc_start(@optional pipeName)
 prog((scriptPath safePipe cmdLine ret cid)
-	unless(boundp('boomskill_poc_global)
-		defvar(boomskill_poc_global ncons(nil))
+	unless(boundp('boomflow_poc_global)
+		defvar(boomflow_poc_global ncons(nil))
 	)
-	when(boomskill_poc_is_alive()
-		printf(">>[POC] daemon already running: %L\n" boomskill_poc_global->ChildId)
-		return(boomskill_poc_global->ChildId)
+	when(boomflow_poc_is_alive()
+		printf(">>[POC] daemon already running: %L\n" boomflow_poc_global->ChildId)
+		return(boomflow_poc_global->ChildId)
 	)
 	safePipe = pipeName
 	unless(safePipe && safePipe != ""
-		safePipe = "boomskill-ipcskill-poc"
+		safePipe = "boomflow-ipcskill-poc"
 	)
 	scriptPath = strcat(getWorkingDir() "/experiments/ipcskill-daemon-bridge/ipcskill-daemon.js")
 	unless(isFile(scriptPath)
@@ -94,9 +94,9 @@ prog((scriptPath safePipe cmdLine ret cid)
 		return(nil)
 	)
 	cmdLine = sprintf(nil "node %L --pipe %L" scriptPath safePipe)
-	ret = errset(ipcSkillProcess(cmdLine "" "boomskill_poc_on_stdout" "boomskill_poc_on_stderr" "boomskill_poc_on_exit") t)
+	ret = errset(ipcSkillProcess(cmdLine "" "boomflow_poc_on_stdout" "boomflow_poc_on_stderr" "boomflow_poc_on_exit") t)
 	unless(ret
-		ret = errset(ipcSkillProcess(cmdLine "" 'boomskill_poc_on_stdout 'boomskill_poc_on_stderr 'boomskill_poc_on_exit) t)
+		ret = errset(ipcSkillProcess(cmdLine "" 'boomflow_poc_on_stdout 'boomflow_poc_on_stderr 'boomflow_poc_on_exit) t)
 	)
 	cid = nil
 	when(ret
@@ -106,19 +106,19 @@ prog((scriptPath safePipe cmdLine ret cid)
 		printf(">>[POC] daemon start failed.\n")
 		return(nil)
 	)
-	boomskill_poc_global->ChildId = cid
-	boomskill_poc_global->PipeName = safePipe
+	boomflow_poc_global->ChildId = cid
+	boomflow_poc_global->PipeName = safePipe
 	printf(">>[POC] daemon started: %L pipe=%s\n" cid safePipe)
 	cid
 )
 )
 
-procedure( boomskill_poc_stop()
+procedure( boomflow_poc_stop()
 prog((cid ret)
-	unless(boundp('boomskill_poc_global)
+	unless(boundp('boomflow_poc_global)
 		return(nil)
 	)
-	cid = boomskill_poc_global->ChildId
+	cid = boomflow_poc_global->ChildId
 	unless(cid
 		printf(">>[POC] daemon is not running.\n")
 		return(nil)
@@ -127,31 +127,31 @@ prog((cid ret)
 	when(boundp('ipcKillProcess)
 		ret = errset(ipcKillProcess(cid) t)
 	)
-	boomskill_poc_global->ChildId = nil
+	boomflow_poc_global->ChildId = nil
 	printf(">>[POC] stop requested for %L.\n" cid)
 	if(ret then t else nil)
 )
 )
 
-procedure( boomskill_poc_status()
+procedure( boomflow_poc_status()
 prog((cid alive pipe)
-	unless(boundp('boomskill_poc_global)
+	unless(boundp('boomflow_poc_global)
 		return(list(nil nil nil))
 	)
-	cid = boomskill_poc_global->ChildId
-	alive = boomskill_poc_is_alive()
-	pipe = boomskill_poc_global->PipeName
+	cid = boomflow_poc_global->ChildId
+	alive = boomflow_poc_is_alive()
+	pipe = boomflow_poc_global->PipeName
 	printf(">>[POC] cid=%L alive=%L pipe=%L\n" cid alive pipe)
 	list(cid alive pipe)
 )
 )
 
 when(boundp('axlCmdRegister)
-	unless(boundp('boomskill_poc_cmd_registered)
-		axlCmdRegister("BoomSkillPocStart" 'boomskill_poc_start ?cmdType "general")
-		axlCmdRegister("BoomSkillPocStop" 'boomskill_poc_stop ?cmdType "general")
-		axlCmdRegister("BoomSkillPocStatus" 'boomskill_poc_status ?cmdType "general")
-		boomskill_poc_cmd_registered = t
+	unless(boundp('boomflow_poc_cmd_registered)
+		axlCmdRegister("BoomFlowPocStart" 'boomflow_poc_start ?cmdType "general")
+		axlCmdRegister("BoomFlowPocStop" 'boomflow_poc_stop ?cmdType "general")
+		axlCmdRegister("BoomFlowPocStatus" 'boomflow_poc_status ?cmdType "general")
+		boomflow_poc_cmd_registered = t
 	)
 )
 
