@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BoomFlow 元件库管理</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f5f5;color:#333}
+  .header{background:#1a1a2e;color:#fff;padding:16px 24px;display:flex;align-items:center;gap:12px}
+  .header h1{font-size:18px;font-weight:600}
+  .container{max-width:1200px;margin:0 auto;padding:20px}
+  .auth-box{background:#fff;border-radius:8px;padding:32px;max-width:400px;margin:80px auto;box-shadow:0 2px 8px rgba(0,0,0,.1)}
+  .auth-box h2{margin-bottom:16px}
+  .form-group{margin-bottom:16px}
+  .form-group label{display:block;font-size:13px;font-weight:500;margin-bottom:4px;color:#555}
+  input,select,textarea{width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px;outline:none;transition:border .2s}
+  input:focus,select:focus,textarea:focus{border-color:#4361ee}
+  textarea{resize:vertical;min-height:60px}
+  .btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border:none;border-radius:6px;font-size:14px;cursor:pointer;transition:background .2s}
+  .btn-primary{background:#4361ee;color:#fff}.btn-primary:hover{background:#3a56d4}
+  .btn-danger{background:#e63946;color:#fff}.btn-danger:hover{background:#c5303c}
+  .btn-secondary{background:#e9ecef;color:#333}.btn-secondary:hover{background:#dee2e6}
+  .btn-sm{padding:4px 10px;font-size:12px}
+  .card{background:#fff;border-radius:8px;padding:20px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tabs{display:flex;gap:4px;margin-bottom:20px;border-bottom:2px solid #e9ecef;padding-bottom:0}
+  .tab{padding:8px 16px;cursor:pointer;border:none;background:none;font-size:14px;color:#666;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}
+  .tab.active{color:#4361ee;border-bottom-color:#4361ee;font-weight:500}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #eee;font-size:13px}
+  th{background:#f8f9fa;font-weight:600;color:#555}
+  tr:hover td{background:#f8f9ff}
+  .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:500}
+  .badge-active{background:#d4edda;color:#155724}
+  .badge-deprecated{background:#fff3cd;color:#856404}
+  .badge-obsolete{background:#f8d7da;color:#721c24}
+  .toolbar{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;align-items:center}
+  .search-input{width:300px}
+  .modal-overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:100;align-items:center;justify-content:center}
+  .modal-overlay.open{display:flex}
+  .modal{background:#fff;border-radius:12px;padding:24px;width:600px;max-width:90vw;max-height:90vh;overflow-y:auto}
+  .modal h3{margin-bottom:16px}
+  .modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:20px}
+  .file-list{list-style:none}
+  .file-list li{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f0f0f0}
+  .stats{display:flex;gap:16px;margin-bottom:20px}
+  .stat-card{background:#fff;border-radius:8px;padding:16px 20px;flex:1;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .stat-card .num{font-size:28px;font-weight:700;color:#4361ee}
+  .stat-card .label{font-size:12px;color:#888;margin-top:4px}
+  .empty{text-align:center;color:#999;padding:40px}
+  .msg{padding:10px 16px;border-radius:6px;margin-bottom:12px;font-size:13px}
+  .msg-success{background:#d4edda;color:#155724}
+  .msg-error{background:#f8d7da;color:#721c24}
+  .hidden{display:none}
+  .inline-form{display:flex;gap:8px;align-items:end}
+  .inline-form .form-group{margin-bottom:0;flex:1}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+  <h1>BoomFlow 元件库管理后台</h1>
+</div>
+
+<div class="container" id="app">
+  <!-- Auth -->
+  <div id="auth-view" class="auth-box">
+    <h2>登录</h2>
+    <div class="form-group">
+      <label>Admin Token</label>
+      <input type="password" id="token-input" placeholder="输入管理密钥">
+    </div>
+    <button class="btn btn-primary" onclick="doLogin()">登录</button>
+  </div>
+
+  <!-- Main -->
+  <div id="main-view" class="hidden">
+    <div class="stats" id="stats"></div>
+    <div class="tabs">
+      <button class="tab active" data-tab="components" onclick="switchTab('components')">元件管理</button>
+      <button class="tab" data-tab="categories" onclick="switchTab('categories')">分类管理</button>
+      <button class="tab" data-tab="import" onclick="switchTab('import')">CSV 导入</button>
+    </div>
+
+    <!-- Components Tab -->
+    <div id="tab-components">
+      <div class="toolbar">
+        <input class="search-input" id="search-input" placeholder="搜索料号、描述、厂商..." oninput="debounceSearch()">
+        <button class="btn btn-primary" onclick="openCreateModal()">+ 新增元件</button>
+      </div>
+      <div class="card">
+        <table>
+          <thead><tr><th>料号</th><th>描述</th><th>厂商</th><th>封装</th><th>状态</th><th>文件</th><th>操作</th></tr></thead>
+          <tbody id="comp-table"></tbody>
+        </table>
+        <div id="comp-empty" class="empty hidden">暂无元件数据</div>
+        <div id="pagination" style="margin-top:12px;display:flex;gap:8px;justify-content:center"></div>
+      </div>
+    </div>
+
+    <!-- Categories Tab -->
+    <div id="tab-categories" class="hidden">
+      <div class="card">
+        <div class="inline-form" style="margin-bottom:16px">
+          <div class="form-group"><input id="cat-name" placeholder="分类名称"></div>
+          <button class="btn btn-primary" onclick="createCategory()">添加分类</button>
+        </div>
+        <table>
+          <thead><tr><th>ID</th><th>名称</th><th>操作</th></tr></thead>
+          <tbody id="cat-table"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Import Tab -->
+    <div id="tab-import" class="hidden">
+      <div class="card">
+        <h3 style="margin-bottom:12px">CSV 批量导入</h3>
+        <p style="font-size:13px;color:#666;margin-bottom:16px">CSV 文件需包含表头行。必填列: part_number。可选列: description, manufacturer, package_type, value, datasheet_url, status。其他列会作为参数导入。</p>
+        <input type="file" id="csv-file" accept=".csv">
+        <button class="btn btn-primary" style="margin-top:12px" onclick="importCSV()">导入</button>
+        <div id="import-result" class="hidden" style="margin-top:16px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Create/Edit Modal -->
+<div class="modal-overlay" id="comp-modal">
+  <div class="modal">
+    <h3 id="modal-title">新增元件</h3>
+    <input type="hidden" id="edit-id">
+    <div class="form-group"><label>料号 *</label><input id="edit-pn"></div>
+    <div class="form-group"><label>描述</label><textarea id="edit-desc"></textarea></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="form-group"><label>厂商</label><input id="edit-mfr"></div>
+      <div class="form-group"><label>封装</label><input id="edit-pkg"></div>
+      <div class="form-group"><label>值/规格</label><input id="edit-val"></div>
+      <div class="form-group"><label>状态</label><select id="edit-status"><option value="active">Active</option><option value="deprecated">Deprecated</option><option value="obsolete">Obsolete</option></select></div>
+    </div>
+    <div class="form-group"><label>Datasheet URL</label><input id="edit-ds"></div>
+    <div class="form-group"><label>分类</label><select id="edit-cat"><option value="">-- 无 --</option></select></div>
+
+    <!-- File upload (only in edit mode) -->
+    <div id="file-section" class="hidden" style="margin-top:16px;border-top:1px solid #eee;padding-top:16px">
+      <h4 style="margin-bottom:8px">CAD 文件</h4>
+      <ul class="file-list" id="file-list"></ul>
+      <div style="margin-top:8px;display:flex;gap:8px;align-items:end">
+        <div class="form-group" style="margin-bottom:0"><label>文件类型</label><select id="upload-type"><option value="olb">olb (符号)</option><option value="dra">dra (封装)</option><option value="pad">pad</option><option value="psm">psm</option><option value="bsm">bsm</option></select></div>
+        <input type="file" id="upload-file" style="flex:1">
+        <button class="btn btn-secondary btn-sm" onclick="uploadFile()">上传</button>
+      </div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="saveComponent()">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let TOKEN='',BASE='',currentPage=1,searchTimer=null;
+
+function api(path,opts={}){
+  const headers={'Authorization':'Bearer '+TOKEN,...(opts.headers||{})};
+  if(opts.body&&typeof opts.body==='object'&&!(opts.body instanceof FormData)){
+    headers['Content-Type']='application/json';
+    opts.body=JSON.stringify(opts.body);
+  }
+  return fetch(BASE+path,{...opts,headers}).then(async r=>{
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.error?.message||r.statusText);
+    return d;
+  });
+}
+
+function doLogin(){
+  TOKEN=document.getElementById('token-input').value.trim();
+  BASE=location.origin;
+  api('/api/categories').then(()=>{
+    document.getElementById('auth-view').classList.add('hidden');
+    document.getElementById('main-view').classList.remove('hidden');
+    loadAll();
+  }).catch(e=>alert('认证失败: '+e.message));
+}
+
+function loadAll(){loadComponents();loadCategories();loadStats();}
+
+async function loadStats(){
+  try{
+    const d=await api('/api/components?per_page=1');
+    document.getElementById('stats').innerHTML=`
+      <div class="stat-card"><div class="num">${d.total||0}</div><div class="label">元件总数</div></div>
+    `;
+  }catch(e){}
+}
+
+async function loadComponents(){
+  const q=document.getElementById('search-input').value.trim();
+  const params=new URLSearchParams({page:currentPage,per_page:20});
+  if(q)params.set('q',q);
+  const d=await api('/api/components?'+params);
+  const tb=document.getElementById('comp-table');
+  const empty=document.getElementById('comp-empty');
+  if(!d.items||!d.items.length){tb.innerHTML='';empty.classList.remove('hidden');return;}
+  empty.classList.add('hidden');
+  tb.innerHTML=d.items.map(c=>`<tr>
+    <td><strong>${esc(c.partNumber)}</strong></td>
+    <td>${esc(c.description).substring(0,60)}</td>
+    <td>${esc(c.manufacturer)}</td>
+    <td>${esc(c.packageType)}</td>
+    <td><span class="badge badge-${c.status}">${c.status}</span></td>
+    <td>${(c.files||[]).length} 个</td>
+    <td>
+      <button class="btn btn-secondary btn-sm" onclick="openEditModal(${c.id})">编辑</button>
+      <button class="btn btn-danger btn-sm" onclick="deleteComp(${c.id},'${esc(c.partNumber)}')">删除</button>
+    </td>
+  </tr>`).join('');
+  // Pagination
+  const pages=Math.ceil((d.total||0)/(d.perPage||20));
+  const pg=document.getElementById('pagination');
+  if(pages<=1){pg.innerHTML='';return;}
+  let html='';
+  for(let i=1;i<=pages;i++){
+    html+=`<button class="btn btn-sm ${i===d.page?'btn-primary':'btn-secondary'}" onclick="goPage(${i})">${i}</button>`;
+  }
+  pg.innerHTML=html;
+}
+
+function goPage(p){currentPage=p;loadComponents();}
+function debounceSearch(){clearTimeout(searchTimer);searchTimer=setTimeout(()=>{currentPage=1;loadComponents()},300);}
+
+async function loadCategories(){
+  const d=await api('/api/categories');
+  const cats=d.categories||[];
+  // Table
+  document.getElementById('cat-table').innerHTML=cats.map(c=>`<tr>
+    <td>${c.id}</td><td>${esc(c.name)}</td>
+    <td><button class="btn btn-danger btn-sm" onclick="deleteCat(${c.id})">删除</button></td>
+  </tr>`).join('')||'<tr><td colspan="3" class="empty">暂无分类</td></tr>';
+  // Select in modal
+  const sel=document.getElementById('edit-cat');
+  sel.innerHTML='<option value="">-- 无 --</option>'+cats.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+}
+
+async function createCategory(){
+  const name=document.getElementById('cat-name').value.trim();
+  if(!name)return;
+  await api('/api/admin/categories',{method:'POST',body:{name}});
+  document.getElementById('cat-name').value='';
+  loadCategories();
+}
+
+async function deleteCat(id){
+  if(!confirm('确定删除此分类?'))return;
+  await api('/api/admin/categories/'+id,{method:'DELETE'});
+  loadCategories();
+}
+
+function openCreateModal(){
+  document.getElementById('modal-title').textContent='新增元件';
+  document.getElementById('edit-id').value='';
+  document.getElementById('edit-pn').value='';
+  document.getElementById('edit-desc').value='';
+  document.getElementById('edit-mfr').value='';
+  document.getElementById('edit-pkg').value='';
+  document.getElementById('edit-val').value='';
+  document.getElementById('edit-ds').value='';
+  document.getElementById('edit-status').value='active';
+  document.getElementById('edit-cat').value='';
+  document.getElementById('file-section').classList.add('hidden');
+  document.getElementById('comp-modal').classList.add('open');
+}
+
+async function openEditModal(id){
+  const c=await api('/api/components/'+id);
+  document.getElementById('modal-title').textContent='编辑元件';
+  document.getElementById('edit-id').value=c.id;
+  document.getElementById('edit-pn').value=c.partNumber;
+  document.getElementById('edit-desc').value=c.description;
+  document.getElementById('edit-mfr').value=c.manufacturer;
+  document.getElementById('edit-pkg').value=c.packageType;
+  document.getElementById('edit-val').value=c.value;
+  document.getElementById('edit-ds').value=c.datasheetUrl;
+  document.getElementById('edit-status').value=c.status;
+  document.getElementById('edit-cat').value=c.categoryId||'';
+  // Files
+  const fs=document.getElementById('file-section');
+  fs.classList.remove('hidden');
+  const fl=document.getElementById('file-list');
+  fl.innerHTML=(c.files||[]).map(f=>`<li>
+    <span>${esc(f.originalName)} (${f.fileType}, ${formatSize(f.fileSize)})</span>
+    <button class="btn btn-danger btn-sm" onclick="deleteFile(${f.id})">删除</button>
+  </li>`).join('')||'<li style="color:#999">暂无文件</li>';
+  document.getElementById('comp-modal').classList.add('open');
+}
+
+function closeModal(){document.getElementById('comp-modal').classList.remove('open');}
+
+async function saveComponent(){
+  const id=document.getElementById('edit-id').value;
+  const catVal=document.getElementById('edit-cat').value;
+  const body={
+    partNumber:document.getElementById('edit-pn').value.trim(),
+    description:document.getElementById('edit-desc').value.trim(),
+    manufacturer:document.getElementById('edit-mfr').value.trim(),
+    packageType:document.getElementById('edit-pkg').value.trim(),
+    value:document.getElementById('edit-val').value.trim(),
+    datasheetUrl:document.getElementById('edit-ds').value.trim(),
+    status:document.getElementById('edit-status').value,
+    categoryId:catVal?parseInt(catVal):null
+  };
+  if(!body.partNumber){alert('料号不能为空');return;}
+  if(id){
+    await api('/api/admin/components/'+id,{method:'PUT',body});
+  }else{
+    await api('/api/admin/components',{method:'POST',body});
+  }
+  closeModal();
+  loadAll();
+}
+
+async function deleteComp(id,pn){
+  if(!confirm('确定删除 '+pn+' ?'))return;
+  await api('/api/admin/components/'+id,{method:'DELETE'});
+  loadAll();
+}
+
+async function uploadFile(){
+  const id=document.getElementById('edit-id').value;
+  if(!id)return;
+  const file=document.getElementById('upload-file').files[0];
+  if(!file){alert('请选择文件');return;}
+  const fd=new FormData();
+  fd.append('file',file);
+  fd.append('file_type',document.getElementById('upload-type').value);
+  await api('/api/admin/components/'+id+'/files',{method:'POST',body:fd,headers:{}});
+  openEditModal(parseInt(id));
+}
+
+async function deleteFile(fileId){
+  if(!confirm('确定删除此文件?'))return;
+  await api('/api/admin/files/'+fileId,{method:'DELETE'});
+  const id=document.getElementById('edit-id').value;
+  if(id)openEditModal(parseInt(id));
+}
+
+async function importCSV(){
+  const file=document.getElementById('csv-file').files[0];
+  if(!file){alert('请选择CSV文件');return;}
+  const fd=new FormData();
+  fd.append('file',file);
+  const r=await api('/api/admin/import/csv',{method:'POST',body:fd,headers:{}});
+  const div=document.getElementById('import-result');
+  div.classList.remove('hidden');
+  div.innerHTML=`<div class="msg msg-success">导入完成: 共 ${r.total} 行, 新增 ${r.created}, 更新 ${r.updated}, 失败 ${r.failed}</div>`
+    +(r.errors?.length?`<div class="msg msg-error">${r.errors.join('<br>')}</div>`:'');
+  loadAll();
+}
+
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
+  ['components','categories','import'].forEach(n=>document.getElementById('tab-'+n).classList.toggle('hidden',n!==name));
+}
+
+function esc(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function formatSize(b){if(b<1024)return b+'B';if(b<1048576)return(b/1024).toFixed(1)+'KB';return(b/1048576).toFixed(1)+'MB';}
+
+document.getElementById('token-input').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
+</script>
+</body>
+</html>

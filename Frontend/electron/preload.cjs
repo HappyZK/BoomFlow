@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld("boomflowApi", {
   getCaptureBomData: (payload) => invokeChecked("capture:get-bom-data", payload || {}),
   exportCaptureBom: (payload) => invokeChecked("capture:export-bom", payload || {}),
   captureReannotate: (payload) => invokeChecked("capture:reannotate", payload || {}),
+  downloadComponentFile: (payload) => invokeChecked("component-library:download-file", payload || {}),
+  placeComponent: (payload) => invokeChecked("component-library:place-component", payload || {}),
   bridgeExec: (payload) => invokeChecked("allegro:bridge-exec", payload),
   runSkill: (command) => invokeChecked("allegro:run-skill", command),
   placeSilk: (payload) => invokeChecked("allegro:silk-place", payload),

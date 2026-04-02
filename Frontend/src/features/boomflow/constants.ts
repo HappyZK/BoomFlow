@@ -105,6 +105,13 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     description: "Re-annotate reference designators by schematic page.",
     tags: ["schematic", "automation"],
     category: "capture"
+  },
+  {
+    id: "component-library",
+    title: "Component Library",
+    description: "Search and place components from the shared library.",
+    tags: ["schematic", "management"],
+    category: "capture"
   }
 ];
 

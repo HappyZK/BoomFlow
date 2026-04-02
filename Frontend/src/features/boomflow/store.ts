@@ -202,7 +202,7 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
     // ── 初始状态 ──
     bridgeAvailable: isNativeBridgeAvailable(),
-    form: { allegroExe: "", captureExe: "" },
+    form: { allegroExe: "", captureExe: "", componentLibraryUrl: "" },
     busy: false,
     alwaysOnTop: false,
     silk: DEFAULT_SILK_STATE,
@@ -248,7 +248,8 @@ export const useAppStore = create<AppState>((set, get) => {
       const settings = await boomflowApi.getSettings();
       const form: AppFormState = {
         allegroExe: settings.allegroExe || "",
-        captureExe: settings.captureExe || ""
+        captureExe: settings.captureExe || "",
+        componentLibraryUrl: settings.componentLibraryUrl || ""
       };
       set({ form });
       return form;
@@ -257,7 +258,8 @@ export const useAppStore = create<AppState>((set, get) => {
       const { form } = get();
       await boomflowApi.saveSettings({
         allegroExe: form.allegroExe.trim(),
-        captureExe: form.captureExe.trim()
+        captureExe: form.captureExe.trim(),
+        componentLibraryUrl: form.componentLibraryUrl.trim()
       });
     },
     loadWindowState: async () => {

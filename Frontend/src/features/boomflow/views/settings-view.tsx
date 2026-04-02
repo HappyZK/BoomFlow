@@ -226,6 +226,21 @@ export function SettingsView() {
               </div>
             </Field>
 
+            <Field>
+              <FieldLabel htmlFor="componentLibraryUrl">Component Library Server</FieldLabel>
+              <FieldDescription>
+                URL of the component library server for searching and placing parts.
+              </FieldDescription>
+              <Input
+                id="componentLibraryUrl"
+                value={form.componentLibraryUrl}
+                onChange={(event) =>
+                  setForm((previous) => ({ ...previous, componentLibraryUrl: event.target.value }))
+                }
+                placeholder="http://your-server:9091"
+              />
+            </Field>
+
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={() => void saveSettings()} disabled={actionDisabled}>
                 Save

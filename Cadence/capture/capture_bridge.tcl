@@ -1783,6 +1783,75 @@ proc ::BoomFlowCapture::parseRequest {line} {
     return [dict create id $id command $command paramsJson $paramsJson]
 }
 
+# ── Place component from library ──
+# Receives olbPath and partNumber via JSON params.
+# Adds the .olb library and places the part in the active schematic page.
+proc ::BoomFlowCapture::placeFromLibrary {paramsJson} {
+    set olbPath ""
+    set partNumber ""
+
+    if {[regexp {"olbPath"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"} $paramsJson _ val]} {
+        set olbPath $val
+    }
+    if {[regexp {"partNumber"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"} $paramsJson _ val]} {
+        set partNumber $val
+    }
+
+    if {$olbPath eq ""} {
+        error "olbPath is required"
+    }
+    if {$partNumber eq ""} {
+        error "partNumber is required"
+    }
+
+    # Normalize path separators for Tcl
+    regsub -all {\\} $olbPath "/" olbPath
+
+    # Verify the .olb file exists
+    if {![file exists $olbPath]} {
+        error "OLB file not found: $olbPath"
+    }
+
+    ::BoomFlowCapture::debugLog "placeFromLibrary: olb=$olbPath part=$partNumber"
+
+    set placed 0
+    set resultMsg ""
+
+    set rc [catch {
+        # Use PlaceNew for interactive placement (part follows cursor).
+        # PlaceNew blocks until the user clicks to place or presses Escape.
+        if {[llength [info commands PlaceNew]] > 0} {
+            ::BoomFlowCapture::debugLog "placeFromLibrary: PlaceNew interactive – $olbPath $partNumber"
+            set placeResult [PlaceNew $olbPath $partNumber]
+            if {$placeResult} {
+                set placed 1
+                set resultMsg "Part placed interactively."
+            } else {
+                set resultMsg "Placement cancelled by user."
+            }
+        } elseif {[llength [info commands PlacePart]] > 0} {
+            # Fallback: non-interactive placement at page center
+            ::BoomFlowCapture::debugLog "placeFromLibrary: PlaceNew not available, falling back to PlacePart"
+            set placeX 4
+            set placeY 3
+            PlacePart $placeX $placeY $olbPath $partNumber "" 0
+            set placed 1
+            set resultMsg "Part placed at ($placeX, $placeY) (non-interactive fallback)."
+        } else {
+            error "Neither PlaceNew nor PlacePart commands are available."
+        }
+    } errMsg]
+
+    if {$rc != 0} {
+        error "placeFromLibrary failed: $errMsg"
+    }
+
+    set escapedMsg [::BoomFlowCapture::jsonEscape $resultMsg]
+    set escapedPart [::BoomFlowCapture::jsonEscape $partNumber]
+    set escapedPath [::BoomFlowCapture::jsonEscape $olbPath]
+    return "{\"placed\":true,\"partNumber\":\"$escapedPart\",\"olbPath\":\"$escapedPath\",\"message\":\"$escapedMsg\"}"
+}
+
 proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
     switch -exact -- $command {
         "ping" {
@@ -1802,6 +1871,10 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
         }
         "reannotate" {
             set resultJson [::BoomFlowCapture::reannotateRefdes $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "placeFromLibrary" {
+            set resultJson [::BoomFlowCapture::placeFromLibrary $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         default {

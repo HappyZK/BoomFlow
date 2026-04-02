@@ -15,6 +15,8 @@ import type {
   DiagnoseResult,
   InstallResult,
   PackageInfo,
+  PlaceComponentPayload,
+  PlaceComponentResult,
   PlaceSilkPayload,
   ReannotatePayload,
   ReannotateResult,
@@ -73,6 +75,8 @@ export interface BoomFlowApi {
   installPackage: (value: { packageId: string }) => Promise<void>;
   uninstallPackage: (value: { packageId: string }) => Promise<void>;
   updatePackage: (value: { packageId: string }) => Promise<void>;
+  downloadComponentFile: (value: PlaceComponentPayload & { serverUrl: string }) => Promise<{ localPath: string }>;
+  placeComponent: (value: PlaceComponentPayload & { serverUrl: string }) => Promise<PlaceComponentResult>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
 }
@@ -155,7 +159,7 @@ function bindSubscriptionMethod(methodName: string) {
 export const boomflowApi: BoomFlowApi = {
   getSettings: bindApiMethod<[], SettingsState>("getSettings", {
     useFallback: true,
-    fallbackValue: { allegroExe: "", captureExe: "" }
+    fallbackValue: { allegroExe: "", captureExe: "", componentLibraryUrl: "" }
   }),
   saveSettings: bindApiMethod<[Partial<SettingsState>], void>("saveSettings"),
   autoDetectAllegro: bindApiMethod<[AutoDetectAllegroOptions], AutoDetectAllegroResult>(
@@ -229,6 +233,8 @@ export const boomflowApi: BoomFlowApi = {
   installPackage: bindApiMethod<[{ packageId: string }], void>("installPackage"),
   uninstallPackage: bindApiMethod<[{ packageId: string }], void>("uninstallPackage"),
   updatePackage: bindApiMethod<[{ packageId: string }], void>("updatePackage"),
+  downloadComponentFile: bindApiMethod<[PlaceComponentPayload & { serverUrl: string }], { localPath: string }>("downloadComponentFile"),
+  placeComponent: bindApiMethod<[PlaceComponentPayload & { serverUrl: string }], PlaceComponentResult>("placeComponent"),
   onLog: bindSubscriptionMethod("onLog"),
   onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus")
 };

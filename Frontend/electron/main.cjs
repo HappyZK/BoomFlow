@@ -46,6 +46,8 @@ const {
   runViaCaptureBridge
 } = bridgeCapture;
 
+const componentCache = require("./component-cache.cjs");
+
 // ── 常量 ──
 const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = `${app.isPackaged ? "v" : "dev-"}${app.getVersion()}`;
@@ -1489,6 +1491,50 @@ ipcMain.handle(
   }, "CAPTURE_REANNOTATE_FAILED")
 );
 
+// ── Component Library ──
+
+ipcMain.handle(
+  "component-library:download-file",
+  invokeResult(async (_event, payload = {}) => {
+    const serverUrl = String(payload.serverUrl || "").trim();
+    const fileId = Number(payload.fileId);
+    const componentId = Number(payload.componentId);
+    const partNumber = String(payload.partNumber || "").trim();
+    if (!serverUrl) throw appError("COMPLIB_NO_SERVER", "Component library server URL is not configured.");
+    if (!fileId) throw appError("COMPLIB_NO_FILE_ID", "File ID is required.");
+    if (!componentId) throw appError("COMPLIB_NO_COMPONENT_ID", "Component ID is required.");
+    return await componentCache.ensureCached(serverUrl, fileId, componentId, partNumber + ".olb");
+  }, "COMPLIB_DOWNLOAD_FAILED")
+);
+
+ipcMain.handle(
+  "component-library:place-component",
+  invokeResult(async (_event, payload = {}) => {
+    const serverUrl = String(payload.serverUrl || "").trim();
+    const fileId = Number(payload.fileId);
+    const componentId = Number(payload.componentId);
+    const partNumber = String(payload.partNumber || "").trim();
+    if (!serverUrl) throw appError("COMPLIB_NO_SERVER", "Component library server URL is not configured.");
+    if (!fileId) throw appError("COMPLIB_NO_FILE_ID", "File ID is required.");
+    if (!componentId) throw appError("COMPLIB_NO_COMPONENT_ID", "Component ID is required.");
+    if (!partNumber) throw appError("COMPLIB_NO_PART_NUMBER", "Part number is required.");
+
+    // 1. Ensure the .olb file is cached locally
+    const { localPath } = await componentCache.ensureCached(serverUrl, fileId, componentId, partNumber + ".olb");
+
+    // 2. Send place command to Capture bridge
+    const bridgeResult = await runViaCaptureBridge({
+      command: "placeFromLibrary",
+      params: {
+        olbPath: localPath.replace(/\\/g, "/"),
+        partNumber
+      }
+    }, { timeoutMs: 300000 }); // 5 min – PlaceNew blocks until user clicks to place
+
+    return { ...bridgeResult, localPath };
+  }, "COMPLIB_PLACE_FAILED")
+);
+
 ipcMain.handle(
   "allegro:install",
   invokeResult(async () => {
@@ -1964,6 +2010,7 @@ ipcMain.handle(
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  componentCache.init(app.getPath("userData"));
 
   resourceController = initResourceUpdater({
     log: (line) => sendLog(line),
