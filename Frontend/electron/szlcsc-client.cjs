@@ -102,18 +102,21 @@ function extractProductList(html) {
   return null;
 }
 
-function mapProduct(p) {
-  const mpn = p.productModel || "";
+function mapProduct(record) {
+  // The product data is nested inside productVO on szlcsc.com
+  const vo = record.productVO || record;
+  const mpn = vo.productModel || "";
   if (!mpn) return null;
 
-  const manufacturer = p.productGradePlateName || p.lightBrandName || "";
-  const productCode = p.productCode || "";
-  const productId = p.productId || productCode;
+  const manufacturer = vo.productGradePlateName || record.lightBrandName || "";
+  const productCode = vo.productCode || "";
+  const productId = vo.productId || productCode;
 
   // Build description from available fields
   const parts = [];
-  if (p.productName) parts.push(p.productName);
-  if (p.encapsulationModel) parts.push(`Package: ${p.encapsulationModel}`);
+  if (vo.productName) parts.push(vo.productName);
+  if (vo.encapsulationModel) parts.push(`Package: ${vo.encapsulationModel}`);
+  if (record.lightCatalogName) parts.push(record.lightCatalogName);
   const description = parts.join(" | ");
 
   // Detail page URL
@@ -127,7 +130,7 @@ function mapProduct(p) {
     manufacturer,
     description,
     detailUrl,
-    datasheetUrl: p.pdfUrl || p.datasheetUrl || "",
+    datasheetUrl: vo.pdfUrl || vo.datasheetUrl || "",
     hasSymbol: false,
     hasFootprint: false,
     has3dModel: false,

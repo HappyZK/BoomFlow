@@ -35,12 +35,14 @@ async function searchComponentSearchEngine(query, limit = 10) {
 // ---------------------------------------------------------------------------
 
 function parseApiResults(data, limit) {
-  // The API returns { suggestions: [...] } or may be an array directly.
+  // The API returns { success, data: { suggestions: [...] } } or { suggestions: [...] }
   const suggestions = Array.isArray(data)
     ? data
-    : Array.isArray(data?.suggestions)
-      ? data.suggestions
-      : [];
+    : Array.isArray(data?.data?.suggestions)
+      ? data.data.suggestions
+      : Array.isArray(data?.suggestions)
+        ? data.suggestions
+        : [];
 
   const results = [];
   for (let i = 0; i < suggestions.length && results.length < limit; i++) {

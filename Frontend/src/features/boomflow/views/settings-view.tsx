@@ -293,6 +293,68 @@ export function SettingsView() {
           <FieldSeparator />
 
           <FieldSet>
+            <FieldLegend variant="label">AI Recognition</FieldLegend>
+            <FieldDescription>
+              Configure AI provider for datasheet/pin diagram recognition.
+            </FieldDescription>
+
+            <Field>
+              <FieldLabel>Provider</FieldLabel>
+              <RadioGroup
+                value={form.aiProvider}
+                onValueChange={(value) => setForm((prev) => ({ ...prev, aiProvider: value as "claude" | "openai" }))}
+              >
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="claude" id="ai-claude" />
+                  <label htmlFor="ai-claude">Claude (Anthropic)</label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="openai" id="ai-openai" />
+                  <label htmlFor="ai-openai">OpenAI (GPT-4V)</label>
+                </div>
+              </RadioGroup>
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="aiBaseUrl">API Base URL (optional)</FieldLabel>
+              <Input
+                id="aiBaseUrl"
+                value={form.aiBaseUrl}
+                onChange={(event) => setForm((prev) => ({ ...prev, aiBaseUrl: event.target.value }))}
+                placeholder={form.aiProvider === "claude" ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions"}
+                disabled={!bridgeAvailable}
+              />
+              <FieldDescription>Leave empty for official API. Set to use OpenRouter, Azure, or other compatible providers.</FieldDescription>
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="aiApiKey">API Key</FieldLabel>
+              <Input
+                id="aiApiKey"
+                type="password"
+                value={form.aiApiKey}
+                onChange={(event) => setForm((prev) => ({ ...prev, aiApiKey: event.target.value }))}
+                placeholder={form.aiProvider === "claude" ? "sk-ant-..." : "sk-..."}
+                disabled={!bridgeAvailable}
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel htmlFor="aiModel">Model (optional)</FieldLabel>
+              <Input
+                id="aiModel"
+                value={form.aiModel}
+                onChange={(event) => setForm((prev) => ({ ...prev, aiModel: event.target.value }))}
+                placeholder={form.aiProvider === "claude" ? "claude-sonnet-4-20250514" : "gpt-4o"}
+                disabled={!bridgeAvailable}
+              />
+              <FieldDescription>Leave empty to use the default model.</FieldDescription>
+            </Field>
+          </FieldSet>
+
+          <FieldSeparator />
+
+          <FieldSet>
             <FieldLegend variant="label">SKILL Runner</FieldLegend>
             <FieldDescription>
               Install bridge startup entries for Allegro and OrCAD Capture.

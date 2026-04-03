@@ -151,7 +151,11 @@ function defaultSettings() {
     captureExe: "",
     componentLibraryUrl: "",
     nexarClientId: "",
-    nexarClientSecret: ""
+    nexarClientSecret: "",
+    aiProvider: "claude",
+    aiBaseUrl: "",
+    aiApiKey: "",
+    aiModel: ""
   };
 }
 
@@ -162,7 +166,11 @@ function normalizeSettings(input) {
     captureExe: String(input && input.captureExe ? input.captureExe : "").trim(),
     componentLibraryUrl: String(input && input.componentLibraryUrl ? input.componentLibraryUrl : "").trim(),
     nexarClientId: String(input && input.nexarClientId ? input.nexarClientId : "").trim(),
-    nexarClientSecret: String(input && input.nexarClientSecret ? input.nexarClientSecret : "").trim()
+    nexarClientSecret: String(input && input.nexarClientSecret ? input.nexarClientSecret : "").trim(),
+    aiProvider: input && (input.aiProvider === "claude" || input.aiProvider === "openai") ? input.aiProvider : "claude",
+    aiBaseUrl: String(input && input.aiBaseUrl ? input.aiBaseUrl : "").trim(),
+    aiApiKey: String(input && input.aiApiKey ? input.aiApiKey : "").trim(),
+    aiModel: String(input && input.aiModel ? input.aiModel : "").trim()
   };
 }
 
@@ -2176,6 +2184,37 @@ ipcMain.handle(
       sources: responses.map(r => ({ source: r.source, hits: r.hits, error: r.error }))
     };
   }, "EXTERNAL_SEARCH_FAILED")
+);
+
+const { recognizeFromImage } = require("./ai-recognizer.cjs");
+
+ipcMain.handle(
+  "library-creator:ai-recognize",
+  invokeResult(async (_event, payload = {}) => {
+    const { imageBase64, mimeType } = payload;
+    if (!imageBase64) {
+      throw appError("INVALID_PARAM", "Image data is required.");
+    }
+
+    const settings = readSettings();
+    const provider = settings.aiProvider || "claude";
+    const apiKey = settings.aiApiKey;
+    const model = settings.aiModel || undefined;
+    const baseUrl = settings.aiBaseUrl || undefined;
+
+    if (!apiKey) {
+      throw appError("AI_NOT_CONFIGURED", "AI API key is not configured. Go to Settings to add your API key.");
+    }
+
+    return await recognizeFromImage({
+      provider,
+      apiKey,
+      baseUrl,
+      imageBase64,
+      mimeType: mimeType || "image/png",
+      model,
+    });
+  }, "AI_RECOGNITION_FAILED")
 );
 
 app.whenReady().then(async () => {

@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld("boomflowApi", {
   createSymbol: (payload) => invokeChecked("capture:create-symbol", payload),
   searchOnline: (payload) => invokeChecked("library-creator:search-online", payload),
   searchExternal: (payload) => invokeChecked("library-creator:search-external", payload),
+  aiRecognize: (payload) => invokeChecked("library-creator:ai-recognize", payload),
   onLog: (handler) => {
     const wrapped = (_event, line) => handler(line);
     ipcRenderer.on("allegro:log", wrapped);

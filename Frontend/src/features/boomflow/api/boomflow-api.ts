@@ -31,6 +31,7 @@ import type {
   NexarSearchResponse,
   ExternalComponentSearchPayload,
   MergedExternalSearchResponse,
+  AiRecognitionResult,
   SystemFontFamiliesResult,
   WindowState
 } from "@/features/boomflow/types";
@@ -89,6 +90,7 @@ export interface BoomFlowApi {
   createSymbol: (value: CreateSymbolPayload) => Promise<CreateSymbolResult>;
   searchOnline: (value: NexarSearchPayload) => Promise<NexarSearchResponse>;
   searchExternal: (value: ExternalComponentSearchPayload) => Promise<MergedExternalSearchResponse>;
+  aiRecognize: (value: { imageBase64: string; mimeType: string }) => Promise<AiRecognitionResult>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
 }
@@ -171,7 +173,7 @@ function bindSubscriptionMethod(methodName: string) {
 export const boomflowApi: BoomFlowApi = {
   getSettings: bindApiMethod<[], SettingsState>("getSettings", {
     useFallback: true,
-    fallbackValue: { allegroExe: "", captureExe: "", componentLibraryUrl: "", nexarClientId: "", nexarClientSecret: "" }
+    fallbackValue: { allegroExe: "", captureExe: "", componentLibraryUrl: "", nexarClientId: "", nexarClientSecret: "", aiProvider: "claude" as const, aiBaseUrl: "", aiApiKey: "", aiModel: "" }
   }),
   saveSettings: bindApiMethod<[Partial<SettingsState>], void>("saveSettings"),
   autoDetectAllegro: bindApiMethod<[AutoDetectAllegroOptions], AutoDetectAllegroResult>(
@@ -251,6 +253,7 @@ export const boomflowApi: BoomFlowApi = {
   createSymbol: bindApiMethod<[CreateSymbolPayload], CreateSymbolResult>("createSymbol"),
   searchOnline: bindApiMethod<[NexarSearchPayload], NexarSearchResponse>("searchOnline"),
   searchExternal: bindApiMethod<[ExternalComponentSearchPayload], MergedExternalSearchResponse>("searchExternal"),
+  aiRecognize: bindApiMethod<[{ imageBase64: string; mimeType: string }], AiRecognitionResult>("aiRecognize"),
   onLog: bindSubscriptionMethod("onLog"),
   onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus")
 };

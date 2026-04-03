@@ -1,5 +1,4 @@
 import { useCallback } from "react";
-import { toast } from "sonner";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +11,7 @@ import { StepDimensions } from "./step-dimensions";
 import { StepPinDefinition } from "./step-pin-definition";
 import { StepPreviewGenerate } from "./step-preview-generate";
 import { SearchFlow } from "./search-flow";
+import { AiRecognizeFlow } from "./ai-recognize-flow";
 
 const WIZARD_STEPS: { key: LibraryCreatorStep; label: string }[] = [
   { key: "package-select", label: "Package" },
@@ -37,9 +37,10 @@ export function LibraryCreatorView() {
     setStep("package-select");
   }, [setEntry, setStep]);
 
-  const handleEntryComingSoon = useCallback((label: string) => {
-    toast.info(`${label} will be available in a future phase.`);
-  }, []);
+  const handleEntryAi = useCallback(() => {
+    setEntry("ai");
+    setStep("package-select");
+  }, [setEntry, setStep]);
 
   const currentStepIndex = WIZARD_STEPS.findIndex((s) => s.key === currentStep);
 
@@ -79,8 +80,7 @@ export function LibraryCreatorView() {
             iconLucide="Brain"
             iconHuge="AiBeautifyIcon"
             iconRemix="RiRobot2Line"
-            comingSoon
-            onClick={() => handleEntryComingSoon("AI Recognition")}
+            onClick={handleEntryAi}
           />
           <EntryCard
             title="Manual Parameters"
@@ -98,6 +98,11 @@ export function LibraryCreatorView() {
   // Search flow (self-contained, not a multi-step wizard)
   if (currentEntry === "search") {
     return <SearchFlow onBack={() => { setStep("entry"); setEntry("manual"); }} />;
+  }
+
+  // AI recognition flow
+  if (currentEntry === "ai") {
+    return <AiRecognizeFlow onBack={() => { setStep("entry"); setEntry("manual"); }} />;
   }
 
   // Wizard view

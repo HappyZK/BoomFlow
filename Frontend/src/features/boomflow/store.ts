@@ -202,7 +202,7 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
     // ── 初始状态 ──
     bridgeAvailable: isNativeBridgeAvailable(),
-    form: { allegroExe: "", captureExe: "", componentLibraryUrl: "", nexarClientId: "", nexarClientSecret: "" },
+    form: { allegroExe: "", captureExe: "", componentLibraryUrl: "", nexarClientId: "", nexarClientSecret: "", aiProvider: "claude", aiBaseUrl: "", aiApiKey: "", aiModel: "" },
     busy: false,
     alwaysOnTop: false,
     silk: DEFAULT_SILK_STATE,
@@ -249,7 +249,13 @@ export const useAppStore = create<AppState>((set, get) => {
       const form: AppFormState = {
         allegroExe: settings.allegroExe || "",
         captureExe: settings.captureExe || "",
-        componentLibraryUrl: settings.componentLibraryUrl || ""
+        componentLibraryUrl: settings.componentLibraryUrl || "",
+        nexarClientId: settings.nexarClientId || "",
+        nexarClientSecret: settings.nexarClientSecret || "",
+        aiProvider: settings.aiProvider === "openai" ? "openai" : "claude",
+        aiBaseUrl: settings.aiBaseUrl || "",
+        aiApiKey: settings.aiApiKey || "",
+        aiModel: settings.aiModel || ""
       };
       set({ form });
       return form;
@@ -261,7 +267,11 @@ export const useAppStore = create<AppState>((set, get) => {
         captureExe: form.captureExe.trim(),
         componentLibraryUrl: form.componentLibraryUrl.trim(),
         nexarClientId: form.nexarClientId.trim(),
-        nexarClientSecret: form.nexarClientSecret.trim()
+        nexarClientSecret: form.nexarClientSecret.trim(),
+        aiProvider: form.aiProvider,
+        aiBaseUrl: form.aiBaseUrl.trim(),
+        aiApiKey: form.aiApiKey.trim(),
+        aiModel: form.aiModel.trim()
       });
     },
     loadWindowState: async () => {

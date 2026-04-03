@@ -1,0 +1,452 @@
+import { useState, useCallback, useRef } from "react";
+import { toast } from "sonner";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
+import type {
+  AiRecognitionResult,
+  PinDefinition,
+  PinFunction,
+  PinSide,
+} from "@/features/boomflow/types";
+
+const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
+const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
+
+const PIN_FUNCTIONS: PinFunction[] = [
+  "VCC", "GND", "IO", "INPUT", "OUTPUT", "PASSIVE", "NC",
+  "BIDIRECTIONAL", "OPEN_COLLECTOR", "OPEN_EMITTER", "POWER",
+];
+
+const PIN_SIDES: PinSide[] = ["left", "right", "top", "bottom"];
+
+interface AiRecognizeFlowProps {
+  onBack: () => void;
+}
+
+export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<AiRecognitionResult | null>(null);
+  const [editablePins, setEditablePins] = useState<PinDefinition[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const setEntry = useLibraryCreatorStore((s) => s.setEntry);
+  const setStep = useLibraryCreatorStore((s) => s.setStep);
+  const setPartName = useLibraryCreatorStore((s) => s.setPartName);
+  const setPinCount = useLibraryCreatorStore((s) => s.setPinCount);
+  const setPins = useLibraryCreatorStore((s) => s.setPins);
+  const setDimension = useLibraryCreatorStore((s) => s.setDimension);
+
+  const processFile = useCallback((f: File) => {
+    if (!ACCEPTED_TYPES.includes(f.type)) {
+      toast.warning("Unsupported file type. Please use PNG, JPEG, WebP, or PDF.");
+      return;
+    }
+    if (f.size > MAX_FILE_SIZE) {
+      toast.warning("File is too large (max 20 MB).");
+      return;
+    }
+    setFile(f);
+    setResult(null);
+    setEditablePins([]);
+    setError(null);
+    setErrorCode(null);
+
+    if (f.type.startsWith("image/")) {
+      const url = URL.createObjectURL(f);
+      setPreview(url);
+    } else {
+      setPreview(null);
+    }
+  }, []);
+
+  const handleFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const f = e.target.files?.[0];
+      if (f) processFile(f);
+    },
+    [processFile]
+  );
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOver(false);
+      const f = e.dataTransfer.files?.[0];
+      if (f) processFile(f);
+    },
+    [processFile]
+  );
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(true);
+  }, []);
+
+  const handleDragLeave = useCallback(() => {
+    setDragOver(false);
+  }, []);
+
+  const handleAnalyze = useCallback(async () => {
+    if (!file) return;
+
+    setLoading(true);
+    setError(null);
+    setErrorCode(null);
+    setResult(null);
+    setEditablePins([]);
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const imageBase64 = btoa(binary);
+
+      const res = await boomflowApi.aiRecognize({
+        imageBase64,
+        mimeType: file.type,
+      });
+
+      setResult(res);
+      setEditablePins(res.pins ?? []);
+      toast.success("AI recognition complete.");
+    } catch (err: unknown) {
+      const meta = (err as { meta?: { code?: string; message?: string } })?.meta;
+      setErrorCode(meta?.code ?? null);
+      setError(
+        meta?.message ?? (err instanceof Error ? err.message : "AI recognition failed.")
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [file]);
+
+  const handlePinChange = useCallback(
+    (index: number, field: keyof PinDefinition, value: string) => {
+      setEditablePins((prev) => {
+        const next = [...prev];
+        next[index] = { ...next[index], [field]: value };
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleApply = useCallback(() => {
+    if (!result) return;
+
+    if (result.partName) setPartName(result.partName);
+    setPinCount(result.pinCount || editablePins.length);
+    setPins(editablePins);
+
+    const dim = result.dimensions;
+    if (dim.bodyLengthMm != null) setDimension("bodyLengthMm", dim.bodyLengthMm);
+    if (dim.bodyWidthMm != null) setDimension("bodyWidthMm", dim.bodyWidthMm);
+    if (dim.padLengthMm != null) setDimension("padLengthMm", dim.padLengthMm);
+    if (dim.padWidthMm != null) setDimension("padWidthMm", dim.padWidthMm);
+    if (dim.pitchMm != null) setDimension("pitchMm", dim.pitchMm);
+
+    setEntry("manual");
+    setStep("pin-definition");
+    toast.success("AI results applied. Review and adjust the pin definitions.");
+  }, [result, editablePins, setPartName, setPinCount, setPins, setDimension, setEntry, setStep]);
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" size="sm" onClick={onBack}>
+          <IconPlaceholder
+            lucide="ChevronLeft"
+            hugeicons="ArrowLeft01Icon"
+            remixicon="RiArrowLeftSLine"
+          />
+          Back
+        </Button>
+        <p className="text-sm text-muted-foreground">
+          Upload a datasheet image or pin diagram for AI recognition
+        </p>
+      </div>
+
+      {/* File upload area */}
+      {!result && (
+        <div
+          className={cn(
+            "flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 transition-colors",
+            dragOver
+              ? "border-primary bg-primary/5"
+              : "border-muted-foreground/25 hover:border-muted-foreground/50",
+            file && "border-primary/50 bg-primary/5"
+          )}
+          onDrop={handleDrop}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+        >
+          {preview ? (
+            <img
+              src={preview}
+              alt="Preview"
+              className="max-h-48 rounded-md object-contain"
+            />
+          ) : (
+            <IconPlaceholder
+              lucide="Upload"
+              hugeicons="Upload01Icon"
+              remixicon="RiUploadLine"
+              className="size-10 text-muted-foreground"
+            />
+          )}
+
+          {file ? (
+            <p className="text-sm text-muted-foreground">
+              {file.name} ({(file.size / 1024).toFixed(1)} KB)
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Drag & drop an image or PDF here, or click to browse
+            </p>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={ACCEPTED_TYPES.join(",")}
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <IconPlaceholder
+                lucide="FolderOpen"
+                hugeicons="Folder01Icon"
+                remixicon="RiFolderOpenLine"
+              />
+              Browse Files
+            </Button>
+            {file && (
+              <Button
+                size="sm"
+                onClick={handleAnalyze}
+                disabled={loading}
+              >
+                {loading ? (
+                  <IconPlaceholder
+                    lucide="Loader2"
+                    hugeicons="Loading01Icon"
+                    remixicon="RiLoader4Line"
+                    className="animate-spin"
+                  />
+                ) : (
+                  <IconPlaceholder
+                    lucide="Brain"
+                    hugeicons="AiBeautifyIcon"
+                    remixicon="RiRobot2Line"
+                  />
+                )}
+                {loading ? "Analyzing..." : "Analyze"}
+              </Button>
+            )}
+          </div>
+
+          {loading && (
+            <p className="text-xs text-muted-foreground">
+              This may take 10-30 seconds depending on the image complexity...
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Error */}
+      {error && (
+        <Card className="border-destructive/50 bg-destructive/5">
+          <CardContent className="p-4">
+            <p className="text-sm text-destructive">{error}</p>
+            {errorCode === "AI_NOT_CONFIGURED" && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Go to{" "}
+                <button
+                  type="button"
+                  className="text-primary underline"
+                  onClick={() => {
+                    // Navigate to settings - use the app-level view setter
+                    toast.info("Open Settings from the sidebar to configure your AI API key.");
+                  }}
+                >
+                  Settings
+                </button>{" "}
+                to add your AI API key.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Results */}
+      {result && (
+        <div className="space-y-4">
+          {/* Detected info summary */}
+          <Card>
+            <CardContent className="p-4">
+              <p className="mb-2 text-sm font-medium">Detected Information</p>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs">
+                <span className="text-muted-foreground">Part Name</span>
+                <span>{result.partName ?? "N/A"}</span>
+                <span className="text-muted-foreground">Package Type</span>
+                <span>{result.packageType ?? "N/A"}</span>
+                <span className="text-muted-foreground">Pin Count</span>
+                <span>{result.pinCount}</span>
+                <span className="text-muted-foreground">Body (L x W)</span>
+                <span>
+                  {result.dimensions.bodyLengthMm ?? "?"} x{" "}
+                  {result.dimensions.bodyWidthMm ?? "?"} mm
+                </span>
+                <span className="text-muted-foreground">Pad (L x W)</span>
+                <span>
+                  {result.dimensions.padLengthMm ?? "?"} x{" "}
+                  {result.dimensions.padWidthMm ?? "?"} mm
+                </span>
+                <span className="text-muted-foreground">Pitch</span>
+                <span>{result.dimensions.pitchMm ?? "?"} mm</span>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Editable pin table */}
+          {editablePins.length > 0 && (
+            <Card>
+              <CardContent className="p-4">
+                <p className="mb-2 text-sm font-medium">
+                  Pin Definitions ({editablePins.length} pins)
+                </p>
+                <div className="max-h-64 overflow-auto">
+                  <div className="grid grid-cols-[60px_1fr_1fr_1fr] gap-1 text-xs">
+                    {/* Header */}
+                    <Label className="px-1 py-1 font-semibold">Pin #</Label>
+                    <Label className="px-1 py-1 font-semibold">Name</Label>
+                    <Label className="px-1 py-1 font-semibold">Function</Label>
+                    <Label className="px-1 py-1 font-semibold">Side</Label>
+
+                    {editablePins.map((pin, i) => (
+                      <PinRow
+                        key={`${pin.pinNumber}-${i}`}
+                        pin={pin}
+                        index={i}
+                        onChange={handlePinChange}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Actions */}
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => {
+              setResult(null);
+              setEditablePins([]);
+              setFile(null);
+              setPreview(null);
+            }}>
+              <IconPlaceholder
+                lucide="RotateCcw"
+                hugeicons="ArrowReloadHorizontalIcon"
+                remixicon="RiRefreshLine"
+              />
+              Start Over
+            </Button>
+            <Button onClick={handleApply}>
+              <IconPlaceholder
+                lucide="Check"
+                hugeicons="Tick01Icon"
+                remixicon="RiCheckLine"
+              />
+              Apply & Continue
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Editable pin row ── */
+
+function PinRow({
+  pin,
+  index,
+  onChange,
+}: {
+  pin: PinDefinition;
+  index: number;
+  onChange: (index: number, field: keyof PinDefinition, value: string) => void;
+}) {
+  return (
+    <>
+      <Input
+        value={pin.pinNumber}
+        onChange={(e) => onChange(index, "pinNumber", e.target.value)}
+        className="h-7 px-1 text-xs"
+      />
+      <Input
+        value={pin.pinName}
+        onChange={(e) => onChange(index, "pinName", e.target.value)}
+        className="h-7 px-1 text-xs"
+      />
+      <Select
+        value={pin.pinFunction}
+        onValueChange={(v) => onChange(index, "pinFunction", v)}
+      >
+        <SelectTrigger className="h-7 px-1 text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {PIN_FUNCTIONS.map((fn) => (
+            <SelectItem key={fn} value={fn} className="text-xs">
+              {fn}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Select
+        value={pin.side}
+        onValueChange={(v) => onChange(index, "side", v)}
+      >
+        <SelectTrigger className="h-7 px-1 text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {PIN_SIDES.map((s) => (
+            <SelectItem key={s} value={s} className="text-xs">
+              {s}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </>
+  );
+}

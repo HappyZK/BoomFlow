@@ -15,6 +15,10 @@ export interface AppFormState {
   componentLibraryUrl: string;
   nexarClientId: string;
   nexarClientSecret: string;
+  aiProvider: "claude" | "openai";
+  aiBaseUrl: string;
+  aiApiKey: string;
+  aiModel: string;
 }
 
 export interface SilkState {
@@ -521,6 +525,32 @@ export interface MergedExternalSearchResponse {
   hits: number;
   results: ExternalComponentSearchResult[];
   sources: ExternalSearchSourceSummary[];
+}
+
+// ── AI Recognition types ──
+
+export type AiProvider = "claude" | "openai";
+
+export interface AiRecognitionPayload {
+  provider: AiProvider;
+  imageBase64: string;
+  mimeType: string;
+}
+
+export interface AiRecognitionDimensions {
+  bodyLengthMm: number | null;
+  bodyWidthMm: number | null;
+  padLengthMm: number | null;
+  padWidthMm: number | null;
+  pitchMm: number | null;
+}
+
+export interface AiRecognitionResult {
+  partName: string | null;
+  packageType: string | null;
+  pinCount: number;
+  dimensions: AiRecognitionDimensions;
+  pins: PinDefinition[];
 }
 
 // ── Utility aliases ──

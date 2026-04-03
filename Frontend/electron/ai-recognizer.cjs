@@ -1,0 +1,262 @@
+// ai-recognizer.cjs
+const https = require("https");
+
+const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
+const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
+
+const SYSTEM_PROMPT = `You are an expert electronics engineer analyzing a datasheet or pin diagram image.
+Extract the following information and return ONLY valid JSON (no markdown, no explanation):
+
+{
+  "partName": "string or null - the part number if visible",
+  "packageType": "string or null - e.g. SOP-8, LQFP-48, QFN-32, 0402, BGA-256",
+  "pinCount": number,
+  "dimensions": {
+    "bodyLengthMm": number or null,
+    "bodyWidthMm": number or null,
+    "padLengthMm": number or null,
+    "padWidthMm": number or null,
+    "pitchMm": number or null
+  },
+  "pins": [
+    {
+      "pinNumber": "string - e.g. '1', 'A1'",
+      "pinName": "string - e.g. 'VCC', 'PA0', 'GND'",
+      "pinFunction": "one of: VCC, GND, IO, INPUT, OUTPUT, PASSIVE, NC, BIDIRECTIONAL, POWER",
+      "side": "one of: left, right, top, bottom"
+    }
+  ]
+}
+
+Rules:
+- For pinFunction: use VCC for positive power pins, GND for ground pins, POWER for other power pins, IO for general I/O, INPUT for input-only, OUTPUT for output-only, NC for no-connect, PASSIVE for passive component pins
+- For side: determine based on the pin diagram layout. For dual-row ICs, left pins are 1 to N/2, right pins are N to N/2+1
+- If dimensions are not visible in the image, set them to null
+- Extract ALL pins visible in the image
+- Return ONLY the JSON object, no other text`;
+
+/**
+ * Recognize pin table and package info from an image using AI vision.
+ * @param {Object} options
+ * @param {string} options.provider - "claude" or "openai"
+ * @param {string} options.apiKey - API key for the selected provider
+ * @param {string} options.imageBase64 - Base64-encoded image data
+ * @param {string} options.mimeType - Image MIME type (e.g. "image/png", "image/jpeg", "application/pdf")
+ * @param {string} [options.model] - Optional model override
+ * @returns {Promise<Object>} Parsed recognition result
+ */
+async function recognizeFromImage({ provider, apiKey, imageBase64, mimeType, model, baseUrl }) {
+  if (!apiKey) throw new Error("API key is required.");
+  if (!imageBase64) throw new Error("Image data is required.");
+
+  if (provider === "claude") {
+    const url = baseUrl || CLAUDE_API_URL;
+    return recognizeWithClaude(apiKey, imageBase64, mimeType, model, url);
+  } else if (provider === "openai") {
+    const url = baseUrl || OPENAI_API_URL;
+    return recognizeWithOpenAI(apiKey, imageBase64, mimeType, model, url);
+  } else {
+    throw new Error(`Unsupported AI provider: ${provider}`);
+  }
+}
+
+async function recognizeWithClaude(apiKey, imageBase64, mimeType, model, apiUrl) {
+  const mediaType = mimeType || "image/png";
+  const isPdf = mediaType === "application/pdf";
+
+  // Claude uses "document" type for PDFs, "image" type for images
+  const fileBlock = isPdf
+    ? {
+        type: "document",
+        source: {
+          type: "base64",
+          media_type: "application/pdf",
+          data: imageBase64,
+        },
+      }
+    : {
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: mediaType,
+          data: imageBase64,
+        },
+      };
+
+  const body = {
+    model: model || "claude-sonnet-4-20250514",
+    max_tokens: 8192,
+    messages: [
+      {
+        role: "user",
+        content: [
+          fileBlock,
+          {
+            type: "text",
+            text: SYSTEM_PROMPT + "\n\nAnalyze this " + (isPdf ? "PDF document" : "image") + " and extract the pin information and package details.",
+          },
+        ],
+      },
+    ],
+  };
+
+  const response = await postJson(apiUrl, body, {
+    "x-api-key": apiKey,
+    "anthropic-version": "2023-06-01",
+    "Content-Type": "application/json",
+  });
+
+  // Extract text content from Claude response
+  const textBlock = (response.content || []).find((b) => b.type === "text");
+  if (!textBlock || !textBlock.text) {
+    throw new Error("No text response from Claude.");
+  }
+
+  return parseAiResponse(textBlock.text);
+}
+
+async function recognizeWithOpenAI(apiKey, imageBase64, mimeType, model, apiUrl) {
+  const dataUrl = `data:${mimeType || "image/png"};base64,${imageBase64}`;
+  const body = {
+    model: model || "gpt-4o",
+    max_tokens: 8192,
+    messages: [
+      {
+        role: "system",
+        content: SYSTEM_PROMPT,
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "image_url",
+            image_url: { url: dataUrl },
+          },
+          {
+            type: "text",
+            text: "Analyze this image and extract the pin information and package details.",
+          },
+        ],
+      },
+    ],
+  };
+
+  const response = await postJson(apiUrl, body, {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json",
+  });
+
+  const content = response.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error("No response from OpenAI.");
+  }
+
+  return parseAiResponse(content);
+}
+
+/**
+ * Parse the AI's text response into structured JSON.
+ * Handles cases where the AI wraps JSON in markdown code blocks.
+ */
+function parseAiResponse(text) {
+  let cleaned = text.trim();
+  // Remove markdown code fences if present
+  const jsonMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (jsonMatch) {
+    cleaned = jsonMatch[1].trim();
+  }
+  // Try to find JSON object boundaries
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  }
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    return validateAndNormalize(parsed);
+  } catch (err) {
+    throw new Error(`Failed to parse AI response as JSON: ${err.message}\nRaw: ${text.slice(0, 500)}`);
+  }
+}
+
+/**
+ * Validate and normalize the parsed result to match expected types.
+ */
+function validateAndNormalize(data) {
+  const VALID_FUNCTIONS = ["VCC", "GND", "IO", "INPUT", "OUTPUT", "PASSIVE", "NC", "BIDIRECTIONAL", "POWER", "OPEN_COLLECTOR", "OPEN_EMITTER"];
+  const VALID_SIDES = ["left", "right", "top", "bottom"];
+
+  return {
+    partName: typeof data.partName === "string" ? data.partName : null,
+    packageType: typeof data.packageType === "string" ? data.packageType : null,
+    pinCount: typeof data.pinCount === "number" ? data.pinCount : (Array.isArray(data.pins) ? data.pins.length : 0),
+    dimensions: {
+      bodyLengthMm: toNumberOrNull(data.dimensions?.bodyLengthMm),
+      bodyWidthMm: toNumberOrNull(data.dimensions?.bodyWidthMm),
+      padLengthMm: toNumberOrNull(data.dimensions?.padLengthMm),
+      padWidthMm: toNumberOrNull(data.dimensions?.padWidthMm),
+      pitchMm: toNumberOrNull(data.dimensions?.pitchMm),
+    },
+    pins: Array.isArray(data.pins)
+      ? data.pins.map((pin) => ({
+          pinNumber: String(pin.pinNumber || ""),
+          pinName: String(pin.pinName || ""),
+          pinFunction: VALID_FUNCTIONS.includes(pin.pinFunction) ? pin.pinFunction : "IO",
+          side: VALID_SIDES.includes(pin.side) ? pin.side : "left",
+        })).filter((p) => p.pinNumber)
+      : [],
+  };
+}
+
+function toNumberOrNull(value) {
+  if (value === null || value === undefined) return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+// -- HTTP helper --
+
+function postJson(url, body, headers) {
+  return new Promise((resolve, reject) => {
+    const parsed = new (require("url").URL)(url);
+    const payload = JSON.stringify(body);
+    const reqOptions = {
+      hostname: parsed.hostname,
+      port: parsed.port || 443,
+      path: parsed.pathname + parsed.search,
+      method: "POST",
+      headers: {
+        ...headers,
+        "Content-Length": Buffer.byteLength(payload),
+      },
+    };
+
+    const req = https.request(reqOptions, (res) => {
+      let data = "";
+      res.on("data", (chunk) => { data += chunk; });
+      res.on("end", () => {
+        try {
+          const parsed = JSON.parse(data);
+          if (res.statusCode >= 400) {
+            const errMsg = parsed.error?.message || parsed.error?.type || data.slice(0, 200);
+            reject(new Error(`API error (${res.statusCode}): ${errMsg}`));
+          } else {
+            resolve(parsed);
+          }
+        } catch {
+          reject(new Error(`Invalid JSON from ${url}: ${data.slice(0, 200)}`));
+        }
+      });
+    });
+
+    req.on("error", reject);
+    req.setTimeout(120_000, () => {
+      req.destroy(new Error("AI recognition request timed out (120s)"));
+    });
+    req.write(payload);
+    req.end();
+  });
+}
+
+module.exports = { recognizeFromImage };
