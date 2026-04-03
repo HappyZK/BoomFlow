@@ -34,101 +34,138 @@ export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
       bottomPins = pins.filter((p) => p.side === "bottom");
     }
 
-    const pinSpacing = 20;
-    const stubLength = 30;
-    const padding = 10;
+    // Layout constants
+    const pinSpacing = 24;
+    const stubLen = 20;
+    const charW = 7;      // approx char width for sizing
+    const pad = 12;        // inner padding from body edge to first pin
 
-    const verticalPinCount = Math.max(leftPins.length, rightPins.length, 1);
-    const horizontalPinCount = Math.max(topPins.length, bottomPins.length, 0);
+    // Compute body dimensions based on pin name lengths
+    const maxLeftName = leftPins.reduce((m, p) => Math.max(m, p.pinName.length), 0);
+    const maxRightName = rightPins.reduce((m, p) => Math.max(m, p.pinName.length), 0);
+    const maxTopName = topPins.reduce((m, p) => Math.max(m, p.pinName.length), 0);
+    const maxBottomName = bottomPins.reduce((m, p) => Math.max(m, p.pinName.length), 0);
 
-    const bodyHeight = verticalPinCount * pinSpacing + padding * 2;
-    const minBodyWidth = horizontalPinCount > 0
-      ? horizontalPinCount * pinSpacing + padding * 2
-      : 80;
-    const bodyWidth = Math.max(minBodyWidth, 80);
+    const vertCount = Math.max(leftPins.length, rightPins.length, 1);
+    const horizCount = Math.max(topPins.length, bottomPins.length, 0);
 
-    const bodyX = stubLength;
-    const bodyY = topPins.length > 0 ? stubLength : 0;
+    // Width: fit left+right pin names + gap
+    let nameW = 40;
+    if (leftPins.length > 0 && rightPins.length > 0) {
+      nameW = (maxLeftName + maxRightName + 4) * charW;
+    } else if (leftPins.length > 0 || rightPins.length > 0) {
+      nameW = (Math.max(maxLeftName, maxRightName) + 2) * charW;
+    }
+    const horizW = (horizCount + 1) * pinSpacing;
+    let bodyW = Math.max(nameW, horizW, 60);
 
-    const totalW = bodyWidth + stubLength * 2;
-    const totalH = bodyHeight + (topPins.length > 0 ? stubLength : 0) + (bottomPins.length > 0 ? stubLength : 0);
+    // Height: fit vertical pins + clearance for top/bottom rotated names
+    const vertH = (vertCount + 1) * pinSpacing;
+    const rotatedNameH = Math.max(maxTopName, maxBottomName, 0) * charW;
+    let bodyH = Math.max(vertH, 40);
+    if (hasFourSides) {
+      bodyH = Math.max(bodyH, vertH + rotatedNameH);
+      const maxDim = Math.max(bodyW, bodyH);
+      bodyW = maxDim;
+      bodyH = maxDim;
+    }
 
-    type PinLayout = {
+    // Round up to pin spacing grid
+    bodyW = Math.ceil(bodyW / pinSpacing) * pinSpacing;
+    bodyH = Math.ceil(bodyH / pinSpacing) * pinSpacing;
+
+    // Body origin
+    const hasTop = topPins.length > 0;
+    const hasBottom = bottomPins.length > 0;
+    const bodyX = stubLen + 16; // room for pin number text
+    const bodyY = hasTop ? stubLen + 16 : 8;
+
+    // Total canvas
+    const totalW = bodyX + bodyW + stubLen + 20;
+    const totalH = bodyY + bodyH + (hasBottom ? stubLen + 16 : 8);
+
+    // Pin positions
+    type PL = {
       pin: PinDefinition;
-      x1: number; y1: number;
-      x2: number; y2: number;
-      labelX: number; labelY: number;
-      numX: number; numY: number;
-      anchor: string;
-      numAnchor: string;
+      stubX1: number; stubY1: number; stubX2: number; stubY2: number;
+      dotX: number; dotY: number;
+      nameX: number; nameY: number; nameAnchor: string; nameRotate?: number;
+      numX: number; numY: number; numAnchor: string; numRotate?: number;
     };
+    const pls: PL[] = [];
 
-    const pinLayouts: PinLayout[] = [];
-
-    // Left pins
+    // Left: top-to-bottom, centered vertically
+    const lSpan = (leftPins.length - 1) * pinSpacing;
+    const lStartY = bodyY + (bodyH - lSpan) / 2;
     leftPins.forEach((pin, i) => {
-      const y = bodyY + padding + (i + 0.5) * pinSpacing;
-      pinLayouts.push({
+      const y = lStartY + i * pinSpacing;
+      pls.push({
         pin,
-        x1: 0, y1: y,
-        x2: bodyX, y2: y,
-        labelX: bodyX + 6, labelY: y,
-        numX: -4, numY: y,
-        anchor: "start",
-        numAnchor: "end",
+        stubX1: bodyX - stubLen, stubY1: y, stubX2: bodyX, stubY2: y,
+        dotX: bodyX - stubLen, dotY: y,
+        nameX: bodyX + 4, nameY: y, nameAnchor: "start",
+        numX: bodyX - stubLen - 3, numY: y, numAnchor: "end",
       });
     });
 
-    // Right pins — bottom to top for counter-clockwise ordering
+    // Right: bottom-to-top (counter-clockwise)
+    const rSpan = (rightPins.length - 1) * pinSpacing;
+    const rStartY = bodyY + (bodyH - rSpan) / 2;
     rightPins.forEach((pin, i) => {
-      const y = bodyY + padding + (rightPins.length - 1 - i + 0.5) * pinSpacing;
-      pinLayouts.push({
+      const y = rStartY + (rightPins.length - 1 - i) * pinSpacing;
+      pls.push({
         pin,
-        x1: bodyX + bodyWidth, y1: y,
-        x2: bodyX + bodyWidth + stubLength, y2: y,
-        labelX: bodyX + bodyWidth - 6, labelY: y,
-        numX: bodyX + bodyWidth + stubLength + 4, numY: y,
-        anchor: "end",
-        numAnchor: "start",
+        stubX1: bodyX + bodyW, stubY1: y, stubX2: bodyX + bodyW + stubLen, stubY2: y,
+        dotX: bodyX + bodyW + stubLen, dotY: y,
+        nameX: bodyX + bodyW - 4, nameY: y, nameAnchor: "end",
+        numX: bodyX + bodyW + stubLen + 3, numY: y, numAnchor: "start",
       });
     });
 
-    // Top pins — right to left for counter-clockwise ordering
+    // Top: right-to-left (counter-clockwise), names rotated 90 reading from body outward
+    const tSpan = (topPins.length - 1) * pinSpacing;
+    const tStartX = bodyX + (bodyW - tSpan) / 2;
     topPins.forEach((pin, i) => {
-      const x = bodyX + padding + (topPins.length - 1 - i + 0.5) * pinSpacing;
-      pinLayouts.push({
+      const x = tStartX + (topPins.length - 1 - i) * pinSpacing;
+      pls.push({
         pin,
-        x1: x, y1: 0,
-        x2: x, y2: bodyY,
-        labelX: x, labelY: bodyY + 12,
-        numX: x, numY: -4,
-        anchor: "middle",
-        numAnchor: "middle",
+        stubX1: x, stubY1: bodyY - stubLen, stubX2: x, stubY2: bodyY,
+        dotX: x, dotY: bodyY - stubLen,
+        nameX: x + 2, nameY: bodyY + 6, nameAnchor: "end", nameRotate: -90,
+        numX: x, numY: bodyY - stubLen - 4, numAnchor: "middle",
       });
     });
 
-    // Bottom pins
+    // Bottom: left-to-right, names rotated 90 reading from body outward
+    const bSpan = (bottomPins.length - 1) * pinSpacing;
+    const bStartX = bodyX + (bodyW - bSpan) / 2;
     bottomPins.forEach((pin, i) => {
-      const x = bodyX + padding + (i + 0.5) * pinSpacing;
-      const bY = bodyY + bodyHeight;
-      pinLayouts.push({
+      const x = bStartX + i * pinSpacing;
+      const bEdge = bodyY + bodyH;
+      pls.push({
         pin,
-        x1: x, y1: bY,
-        x2: x, y2: bY + stubLength,
-        labelX: x, labelY: bY - 6,
-        numX: x, numY: bY + stubLength + 12,
-        anchor: "middle",
-        numAnchor: "middle",
+        stubX1: x, stubY1: bEdge, stubX2: x, stubY2: bEdge + stubLen,
+        dotX: x, dotY: bEdge + stubLen,
+        nameX: x - 2, nameY: bEdge - 6, nameAnchor: "end", nameRotate: 90,
+        numX: x, numY: bEdge + stubLen + 10, numAnchor: "middle",
       });
     });
 
-    const margin = 20;
+    const margin = 8;
     const viewBox = `${-margin} ${-margin} ${totalW + margin * 2} ${totalH + margin * 2}`;
 
-    return { bodyX, bodyY, bodyWidth, bodyHeight, pinLayouts, viewBox, totalW, totalH };
+    return { bodyX, bodyY, bodyW, bodyH, pls, viewBox };
   }, [pins]);
 
-  const fontSize = Math.max(7, Math.min(10, 120 / (pins.length + 1)));
+  if (pins.length === 0) {
+    return (
+      <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+        No pins defined
+      </div>
+    );
+  }
+
+  const fs = Math.max(8, Math.min(12, 160 / (pins.length + 1)));
 
   return (
     <svg
@@ -136,27 +173,27 @@ export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
       className="h-full w-full"
       xmlns="http://www.w3.org/2000/svg"
     >
-      {/* Body rectangle */}
+      {/* Body rectangle — Capture style: blue border, white fill */}
       <rect
         x={layout.bodyX}
         y={layout.bodyY}
-        width={layout.bodyWidth}
-        height={layout.bodyHeight}
-        fill="currentColor"
-        className="text-muted/20"
-        stroke="currentColor"
+        width={layout.bodyW}
+        height={layout.bodyH}
+        fill="white"
+        stroke="#2563eb"
         strokeWidth={1.5}
+        strokeDasharray="4 2"
       />
 
-      {/* Part name */}
+      {/* Part name centered in body */}
       {partName && (
         <text
-          x={layout.bodyX + layout.bodyWidth / 2}
-          y={layout.bodyY + layout.bodyHeight / 2}
+          x={layout.bodyX + layout.bodyW / 2}
+          y={layout.bodyY + layout.bodyH / 2}
           textAnchor="middle"
           dominantBaseline="central"
-          fill="currentColor"
-          fontSize={fontSize + 2}
+          fill="#1e40af"
+          fontSize={fs + 3}
           fontWeight="bold"
         >
           {partName}
@@ -164,37 +201,46 @@ export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
       )}
 
       {/* Pins */}
-      {layout.pinLayouts.map((pl) => (
-        <g key={`${pl.pin.pinNumber}-${pl.pin.side}`}>
-          {/* Pin stub line */}
+      {layout.pls.map((pl) => (
+        <g key={`${pl.pin.pinNumber}-${pl.pin.pinName}`}>
+          {/* Pin stub line — red like Capture */}
           <line
-            x1={pl.x1}
-            y1={pl.y1}
-            x2={pl.x2}
-            y2={pl.y2}
-            stroke="currentColor"
+            x1={pl.stubX1} y1={pl.stubY1}
+            x2={pl.stubX2} y2={pl.stubY2}
+            stroke="#dc2626"
             strokeWidth={1}
           />
-          {/* Pin name (inside body) */}
+
+          {/* Connection dot — at the outer end of stub */}
+          <circle
+            cx={pl.dotX} cy={pl.dotY}
+            r={1.5}
+            fill="#dc2626"
+          />
+
+          {/* Pin name (inside body) — blue */}
           <text
-            x={pl.labelX}
-            y={pl.labelY}
-            textAnchor={pl.anchor}
+            x={pl.nameX}
+            y={pl.nameY}
+            textAnchor={pl.nameAnchor}
             dominantBaseline="central"
-            fill="currentColor"
-            fontSize={fontSize}
+            fill="#1e40af"
+            fontSize={fs}
+            fontWeight="600"
+            transform={pl.nameRotate ? `rotate(${pl.nameRotate} ${pl.nameX} ${pl.nameY})` : undefined}
           >
             {pl.pin.pinName}
           </text>
-          {/* Pin number (outside) */}
+
+          {/* Pin number (outside) — dark gray */}
           <text
             x={pl.numX}
             y={pl.numY}
             textAnchor={pl.numAnchor}
             dominantBaseline="central"
-            fill="currentColor"
-            className="text-muted-foreground"
-            fontSize={fontSize - 1}
+            fill="#374151"
+            fontSize={fs - 1}
+            transform={pl.numRotate ? `rotate(${pl.numRotate} ${pl.numX} ${pl.numY})` : undefined}
           >
             {pl.pin.pinNumber}
           </text>

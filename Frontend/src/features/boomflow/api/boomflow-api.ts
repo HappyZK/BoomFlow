@@ -29,6 +29,7 @@ import type {
   CreateSymbolResult,
   ExternalComponentSearchPayload,
   MergedExternalSearchResponse,
+  AiRecognitionImage,
   AiRecognitionResult,
   SystemFontFamiliesResult,
   WindowState
@@ -87,7 +88,7 @@ export interface BoomFlowApi {
   createFootprint: (value: CreateFootprintPayload) => Promise<CreateFootprintResult>;
   createSymbol: (value: CreateSymbolPayload) => Promise<CreateSymbolResult>;
   searchExternal: (value: ExternalComponentSearchPayload) => Promise<MergedExternalSearchResponse>;
-  aiRecognize: (value: { imageBase64: string; mimeType: string }) => Promise<AiRecognitionResult>;
+  aiRecognize: (value: { images?: AiRecognitionImage[]; imageBase64?: string; mimeType?: string }) => Promise<AiRecognitionResult>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
 }
@@ -249,7 +250,7 @@ export const boomflowApi: BoomFlowApi = {
   createFootprint: bindApiMethod<[CreateFootprintPayload], CreateFootprintResult>("createFootprint"),
   createSymbol: bindApiMethod<[CreateSymbolPayload], CreateSymbolResult>("createSymbol"),
   searchExternal: bindApiMethod<[ExternalComponentSearchPayload], MergedExternalSearchResponse>("searchExternal"),
-  aiRecognize: bindApiMethod<[{ imageBase64: string; mimeType: string }], AiRecognitionResult>("aiRecognize"),
+  aiRecognize: bindApiMethod<[{ images?: AiRecognitionImage[]; imageBase64?: string; mimeType?: string }], AiRecognitionResult>("aiRecognize"),
   onLog: bindSubscriptionMethod("onLog"),
   onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus")
 };

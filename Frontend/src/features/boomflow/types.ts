@@ -506,10 +506,18 @@ export interface MergedExternalSearchResponse {
 
 export type AiProvider = "claude" | "openai";
 
+export interface AiRecognitionImage {
+  base64: string;
+  mimeType: string;
+}
+
 export interface AiRecognitionPayload {
   provider: AiProvider;
-  imageBase64: string;
-  mimeType: string;
+  /** New multi-image format */
+  images?: AiRecognitionImage[];
+  /** Legacy single image */
+  imageBase64?: string;
+  mimeType?: string;
 }
 
 export interface AiRecognitionDimensions {

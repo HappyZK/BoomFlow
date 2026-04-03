@@ -53,14 +53,21 @@ Rules:
  * @param {Object} options
  * @param {string} options.provider - "claude" or "openai"
  * @param {string} options.apiKey - API key for the selected provider
- * @param {string} options.imageBase64 - Base64-encoded image data
- * @param {string} options.mimeType - Image MIME type (e.g. "image/png", "image/jpeg", "application/pdf")
+ * @param {Array<{base64: string, mimeType: string}>} [options.images] - Array of images (new multi-image format)
+ * @param {string} [options.imageBase64] - Base64-encoded image data (legacy single-image format)
+ * @param {string} [options.mimeType] - Image MIME type (legacy single-image format)
  * @param {string} [options.model] - Optional model override
  * @returns {Promise<Object>} Parsed recognition result
  */
-async function recognizeFromImage({ provider, apiKey, imageBase64, mimeType, model, baseUrl }) {
+async function recognizeFromImage({ provider, apiKey, images, imageBase64, mimeType, model, baseUrl }) {
   if (!apiKey) throw new Error("API key is required.");
-  if (!imageBase64) throw new Error("Image data is required.");
+
+  // Normalize: support both new (images array) and legacy (single imageBase64) format
+  let imageList = images;
+  if (!imageList || imageList.length === 0) {
+    if (!imageBase64) throw new Error("Image data is required.");
+    imageList = [{ base64: imageBase64, mimeType: mimeType || "image/png" }];
+  }
 
   const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
   const url = baseUrl || preset.baseUrl;
@@ -73,34 +80,41 @@ async function recognizeFromImage({ provider, apiKey, imageBase64, mimeType, mod
   }
 
   if (preset.apiFormat === "claude") {
-    return recognizeWithClaude(apiKey, imageBase64, mimeType, modelName, url);
+    return recognizeWithClaude(apiKey, imageList, modelName, url);
   } else {
-    return recognizeWithOpenAI(apiKey, imageBase64, mimeType, modelName, url);
+    return recognizeWithOpenAI(apiKey, imageList, modelName, url);
   }
 }
 
-async function recognizeWithClaude(apiKey, imageBase64, mimeType, model, apiUrl) {
-  const mediaType = mimeType || "image/png";
-  const isPdf = mediaType === "application/pdf";
+async function recognizeWithClaude(apiKey, imageList, model, apiUrl) {
+  // Build content blocks for each image
+  const fileBlocks = imageList.map((img) => {
+    const mediaType = img.mimeType || "image/png";
+    const isPdf = mediaType === "application/pdf";
+    return isPdf
+      ? {
+          type: "document",
+          source: {
+            type: "base64",
+            media_type: "application/pdf",
+            data: img.base64,
+          },
+        }
+      : {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: mediaType,
+            data: img.base64,
+          },
+        };
+  });
 
-  // Claude uses "document" type for PDFs, "image" type for images
-  const fileBlock = isPdf
-    ? {
-        type: "document",
-        source: {
-          type: "base64",
-          media_type: "application/pdf",
-          data: imageBase64,
-        },
-      }
-    : {
-        type: "image",
-        source: {
-          type: "base64",
-          media_type: mediaType,
-          data: imageBase64,
-        },
-      };
+  const hasPdf = imageList.some((img) => (img.mimeType || "").includes("pdf"));
+  const imageCount = imageList.length;
+  const textSuffix = imageCount === 1
+    ? `Analyze this ${hasPdf ? "PDF document" : "image"} and extract the pin information and package details.`
+    : `Analyze these ${imageCount} ${hasPdf ? "documents/images" : "images"} together and extract the pin information and package details. The images may show different pages of the same datasheet (e.g., pin table on one page, dimensions on another).`;
 
   const body = {
     model: model || "claude-sonnet-4-20250514",
@@ -109,10 +123,10 @@ async function recognizeWithClaude(apiKey, imageBase64, mimeType, model, apiUrl)
       {
         role: "user",
         content: [
-          fileBlock,
+          ...fileBlocks,
           {
             type: "text",
-            text: SYSTEM_PROMPT + "\n\nAnalyze this " + (isPdf ? "PDF document" : "image") + " and extract the pin information and package details.",
+            text: SYSTEM_PROMPT + "\n\n" + textSuffix,
           },
         ],
       },
@@ -134,8 +148,18 @@ async function recognizeWithClaude(apiKey, imageBase64, mimeType, model, apiUrl)
   return parseAiResponse(textBlock.text);
 }
 
-async function recognizeWithOpenAI(apiKey, imageBase64, mimeType, model, apiUrl) {
-  const dataUrl = `data:${mimeType || "image/png"};base64,${imageBase64}`;
+async function recognizeWithOpenAI(apiKey, imageList, model, apiUrl) {
+  // Build image_url blocks for each image
+  const imageBlocks = imageList.map((img) => ({
+    type: "image_url",
+    image_url: { url: `data:${img.mimeType || "image/png"};base64,${img.base64}` },
+  }));
+
+  const imageCount = imageList.length;
+  const textContent = imageCount === 1
+    ? "Analyze this image and extract the pin information and package details."
+    : `Analyze these ${imageCount} images together and extract the pin information and package details. The images may show different pages of the same datasheet (e.g., pin table on one page, dimensions on another).`;
+
   const body = {
     model: model || "gpt-4o",
     max_tokens: 8192,
@@ -147,13 +171,10 @@ async function recognizeWithOpenAI(apiKey, imageBase64, mimeType, model, apiUrl)
       {
         role: "user",
         content: [
-          {
-            type: "image_url",
-            image_url: { url: dataUrl },
-          },
+          ...imageBlocks,
           {
             type: "text",
-            text: "Analyze this image and extract the pin information and package details.",
+            text: textContent,
           },
         ],
       },

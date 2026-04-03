@@ -24,6 +24,7 @@ import type {
 
 const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
 const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
+const MAX_FILES = 5;
 
 const PIN_FUNCTIONS: PinFunction[] = [
   "VCC", "GND", "IO", "INPUT", "OUTPUT", "PASSIVE", "NC",
@@ -37,8 +38,8 @@ interface AiRecognizeFlowProps {
 }
 
 export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [previews, setPreviews] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AiRecognitionResult | null>(null);
   const [editablePins, setEditablePins] = useState<PinDefinition[]>([]);
@@ -54,46 +55,76 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
   const setPins = useLibraryCreatorStore((s) => s.setPins);
   const setDimension = useLibraryCreatorStore((s) => s.setDimension);
 
-  const processFile = useCallback((f: File) => {
-    if (!ACCEPTED_TYPES.includes(f.type)) {
-      toast.warning("Unsupported file type. Please use PNG, JPEG, WebP, or PDF.");
-      return;
+  const processFiles = useCallback((incoming: File[]) => {
+    const valid: File[] = [];
+    for (const f of incoming) {
+      if (!ACCEPTED_TYPES.includes(f.type)) {
+        toast.warning(`Skipped "${f.name}": unsupported file type.`);
+        continue;
+      }
+      if (f.size > MAX_FILE_SIZE) {
+        toast.warning(`Skipped "${f.name}": file too large (max 20 MB).`);
+        continue;
+      }
+      valid.push(f);
     }
-    if (f.size > MAX_FILE_SIZE) {
-      toast.warning("File is too large (max 20 MB).");
-      return;
-    }
-    setFile(f);
+    if (valid.length === 0) return;
+
+    setFiles((prev) => {
+      const combined = [...prev, ...valid].slice(0, MAX_FILES);
+      if (prev.length + valid.length > MAX_FILES) {
+        toast.warning(`Maximum ${MAX_FILES} images allowed. Some files were not added.`);
+      }
+      // Build previews for the new combined list
+      setPreviews((oldPreviews) => {
+        // Revoke old URLs that will be replaced
+        oldPreviews.forEach((url) => URL.revokeObjectURL(url));
+        return combined.map((file) =>
+          file.type.startsWith("image/") ? URL.createObjectURL(file) : ""
+        );
+      });
+      return combined;
+    });
     setResult(null);
     setEditablePins([]);
     setError(null);
     setErrorCode(null);
-
-    if (f.type.startsWith("image/")) {
-      const url = URL.createObjectURL(f);
-      setPreview(url);
-    } else {
-      setPreview(null);
-    }
   }, []);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      const f = e.target.files?.[0];
-      if (f) processFile(f);
+      const selected = e.target.files;
+      if (selected && selected.length > 0) {
+        processFiles(Array.from(selected));
+      }
+      // Reset input so same file(s) can be re-selected
+      e.target.value = "";
     },
-    [processFile]
+    [processFiles]
   );
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       setDragOver(false);
-      const f = e.dataTransfer.files?.[0];
-      if (f) processFile(f);
+      const dropped = e.dataTransfer.files;
+      if (dropped && dropped.length > 0) {
+        processFiles(Array.from(dropped));
+      }
     },
-    [processFile]
+    [processFiles]
   );
+
+  const handleRemoveFile = useCallback((index: number) => {
+    setFiles((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      setPreviews((oldPreviews) => {
+        if (oldPreviews[index]) URL.revokeObjectURL(oldPreviews[index]);
+        return oldPreviews.filter((_, i) => i !== index);
+      });
+      return next;
+    });
+  }, []);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -105,7 +136,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
   }, []);
 
   const handleAnalyze = useCallback(async () => {
-    if (!file) return;
+    if (files.length === 0) return;
 
     setLoading(true);
     setError(null);
@@ -114,18 +145,20 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
     setEditablePins([]);
 
     try {
-      const buffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      let binary = "";
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      const imageBase64 = btoa(binary);
+      // Encode all files to base64
+      const images = await Promise.all(
+        files.map(async (f) => {
+          const buffer = await f.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          let binary = "";
+          for (let i = 0; i < bytes.length; i++) {
+            binary += String.fromCharCode(bytes[i]);
+          }
+          return { base64: btoa(binary), mimeType: f.type };
+        })
+      );
 
-      const res = await boomflowApi.aiRecognize({
-        imageBase64,
-        mimeType: file.type,
-      });
+      const res = await boomflowApi.aiRecognize({ images });
 
       setResult(res);
       setEditablePins(res.pins ?? []);
@@ -139,7 +172,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
     } finally {
       setLoading(false);
     }
-  }, [file]);
+  }, [files]);
 
   const handlePinChange = useCallback(
     (index: number, field: keyof PinDefinition, value: string) => {
@@ -192,45 +225,80 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
       {!result && (
         <div
           className={cn(
-            "flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 transition-colors",
+            "flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-6 transition-colors",
             dragOver
               ? "border-primary bg-primary/5"
               : "border-muted-foreground/25 hover:border-muted-foreground/50",
-            file && "border-primary/50 bg-primary/5"
+            files.length > 0 && "border-primary/50 bg-primary/5"
           )}
           onDrop={handleDrop}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
         >
-          {preview ? (
-            <img
-              src={preview}
-              alt="Preview"
-              className="max-h-48 rounded-md object-contain"
-            />
+          {files.length > 0 ? (
+            <>
+              {/* Thumbnail grid */}
+              <div className="flex flex-wrap gap-3 justify-center">
+                {files.map((f, i) => (
+                  <div key={`${f.name}-${i}`} className="relative group">
+                    <div className="w-28 h-28 rounded-md border bg-background flex items-center justify-center overflow-hidden">
+                      {previews[i] ? (
+                        <img
+                          src={previews[i]}
+                          alt={f.name}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      ) : (
+                        <IconPlaceholder
+                          lucide="FileText"
+                          hugeicons="File01Icon"
+                          remixicon="RiFileTextLine"
+                          className="size-8 text-muted-foreground"
+                        />
+                      )}
+                    </div>
+                    {/* Delete button */}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveFile(i)}
+                      className="absolute -top-1.5 -right-1.5 hidden group-hover:flex items-center justify-center size-5 rounded-full bg-destructive text-destructive-foreground text-xs"
+                      title="Remove"
+                    >
+                      &times;
+                    </button>
+                    <p className="mt-1 w-28 truncate text-center text-[10px] text-muted-foreground" title={f.name}>
+                      {f.name}
+                    </p>
+                    <p className="w-28 text-center text-[10px] text-muted-foreground">
+                      {(f.size / 1024).toFixed(1)} KB
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {files.length} {files.length === 1 ? "image" : "images"} selected
+                {files.length < MAX_FILES && ` (max ${MAX_FILES})`}
+              </p>
+            </>
           ) : (
-            <IconPlaceholder
-              lucide="Upload"
-              hugeicons="Upload01Icon"
-              remixicon="RiUploadLine"
-              className="size-10 text-muted-foreground"
-            />
-          )}
-
-          {file ? (
-            <p className="text-sm text-muted-foreground">
-              {file.name} ({(file.size / 1024).toFixed(1)} KB)
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Drag & drop an image or PDF here, or click to browse
-            </p>
+            <>
+              <IconPlaceholder
+                lucide="Upload"
+                hugeicons="Upload01Icon"
+                remixicon="RiUploadLine"
+                className="size-10 text-muted-foreground"
+              />
+              <p className="text-sm text-muted-foreground">
+                Drag & drop images or PDFs here, or click to browse (up to {MAX_FILES})
+              </p>
+            </>
           )}
 
           <input
             ref={fileInputRef}
             type="file"
             accept={ACCEPTED_TYPES.join(",")}
+            multiple
             onChange={handleFileChange}
             className="hidden"
           />
@@ -239,6 +307,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
               variant="outline"
               size="sm"
               onClick={() => fileInputRef.current?.click()}
+              disabled={files.length >= MAX_FILES}
             >
               <IconPlaceholder
                 lucide="FolderOpen"
@@ -247,7 +316,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
               />
               Browse Files
             </Button>
-            {file && (
+            {files.length > 0 && (
               <Button
                 size="sm"
                 onClick={handleAnalyze}
@@ -267,7 +336,11 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                     remixicon="RiRobot2Line"
                   />
                 )}
-                {loading ? "Analyzing..." : "Analyze"}
+                {loading
+                  ? "Analyzing..."
+                  : files.length === 1
+                    ? "Analyze"
+                    : `Analyze ${files.length} images`}
               </Button>
             )}
           </div>
@@ -369,8 +442,9 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
             <Button variant="outline" onClick={() => {
               setResult(null);
               setEditablePins([]);
-              setFile(null);
-              setPreview(null);
+              previews.forEach((url) => { if (url) URL.revokeObjectURL(url); });
+              setFiles([]);
+              setPreviews([]);
             }}>
               <IconPlaceholder
                 lucide="RotateCcw"

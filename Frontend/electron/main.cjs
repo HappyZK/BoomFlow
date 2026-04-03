@@ -2198,8 +2198,9 @@ const { recognizeFromImage } = require("./ai-recognizer.cjs");
 ipcMain.handle(
   "library-creator:ai-recognize",
   invokeResult(async (_event, payload = {}) => {
-    const { imageBase64, mimeType } = payload;
-    if (!imageBase64) {
+    const { images, imageBase64, mimeType } = payload;
+    // Support both new (images array) and old (single imageBase64) format
+    if (!images && !imageBase64) {
       throw appError("INVALID_PARAM", "Image data is required.");
     }
 
@@ -2217,6 +2218,7 @@ ipcMain.handle(
       provider,
       apiKey,
       baseUrl,
+      images,
       imageBase64,
       mimeType: mimeType || "image/png",
       model,
