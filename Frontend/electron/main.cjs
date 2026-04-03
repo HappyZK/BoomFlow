@@ -1850,6 +1850,79 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  "allegro:create-footprint",
+  invokeResult(async (_event, payload = {}) => {
+    const {
+      packageType,
+      pinArrangement,
+      partName,
+      outputDir,
+      bodyLengthMm,
+      bodyWidthMm,
+      padLengthMm,
+      padWidthMm,
+      pitchMm,
+      padSpacingMm,
+      pinCount,
+      soldermaskExpansionMm,
+      hasExposedPad,
+      exposedPadLengthMm,
+      exposedPadWidthMm,
+      pins
+    } = payload;
+
+    if (!partName) throw appError("INVALID_PARAM", "Part name is required.");
+    if (!outputDir) throw appError("INVALID_PARAM", "Output directory is required.");
+    if (!packageType) throw appError("INVALID_PARAM", "Package type is required.");
+
+    const outputDirSkill = outputDir.replace(/\\/g, "/");
+    const pinsJson = JSON.stringify(pins || []);
+
+    sendLog(
+      `[create-footprint] Creating footprint "${partName}" (${packageType}/${pinArrangement || "dual"}) in ${outputDir}.`
+    );
+
+    const execResult = await executeSkillRequest({
+      target: "command",
+      command: "boomflow_CreateFootprint",
+      params: [
+        packageType,
+        pinArrangement || "dual",
+        partName,
+        outputDirSkill,
+        bodyLengthMm || 0,
+        bodyWidthMm || 0,
+        padLengthMm || 0,
+        padWidthMm || 0,
+        pitchMm || 0,
+        padSpacingMm || 0,
+        pinCount || 2,
+        soldermaskExpansionMm || 0.05,
+        hasExposedPad ? 1 : 0,
+        exposedPadLengthMm || 0,
+        exposedPadWidthMm || 0,
+        pinsJson
+      ],
+      executionMode: "bridge",
+      toolFile: "create_library",
+      bridgeTimeoutMs: 120000
+    });
+
+    const resultText = normalizeSkillResultText(execResult?.result);
+    const filePath = normalizeSkillResultPath(resultText);
+
+    return { ...execResult, filePath };
+  }, "CREATE_FOOTPRINT_FAILED")
+);
+
+ipcMain.handle(
+  "capture:create-symbol",
+  invokeResult(async (_event, payload = {}) => {
+    throw appError("NOT_IMPLEMENTED", "Capture symbol creation is coming soon.");
+  }, "CREATE_SYMBOL_FAILED")
+);
+
+ipcMain.handle(
   "allegro:get-symbol-list",
   invokeResult(async () => {
     const commandExpr = `boomflow_GetSymbolList()`;
