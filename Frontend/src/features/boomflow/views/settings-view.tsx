@@ -24,7 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { ResourceUpdateStatus } from "@/features/boomflow/types";
+import type { AppFormState, ResourceUpdateStatus } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
 
 const STYLE_OPTIONS: Array<{
@@ -263,29 +263,55 @@ export function SettingsView() {
               <FieldLabel>Provider</FieldLabel>
               <RadioGroup
                 value={form.aiProvider}
-                onValueChange={(value) => setForm((prev) => ({ ...prev, aiProvider: value as "claude" | "openai" }))}
+                onValueChange={(value) => setForm((prev) => ({ ...prev, aiProvider: value as AppFormState["aiProvider"] }))}
+                className="grid grid-cols-2 gap-2"
               >
                 <div className="flex items-center gap-2">
                   <RadioGroupItem value="claude" id="ai-claude" />
-                  <label htmlFor="ai-claude">Claude (Anthropic)</label>
+                  <label htmlFor="ai-claude">Claude</label>
                 </div>
                 <div className="flex items-center gap-2">
                   <RadioGroupItem value="openai" id="ai-openai" />
-                  <label htmlFor="ai-openai">OpenAI (GPT-4V)</label>
+                  <label htmlFor="ai-openai">OpenAI</label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="doubao" id="ai-doubao" />
+                  <label htmlFor="ai-doubao">豆包 (Doubao)</label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="qwen" id="ai-qwen" />
+                  <label htmlFor="ai-qwen">通义千问</label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="zhipu" id="ai-zhipu" />
+                  <label htmlFor="ai-zhipu">智谱 GLM</label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="custom" id="ai-custom" />
+                  <label htmlFor="ai-custom">Custom</label>
                 </div>
               </RadioGroup>
             </Field>
 
             <Field>
-              <FieldLabel htmlFor="aiBaseUrl">API Base URL (optional)</FieldLabel>
+              <FieldLabel htmlFor="aiBaseUrl">API Base URL {form.aiProvider === "custom" ? "" : "(optional override)"}</FieldLabel>
               <Input
                 id="aiBaseUrl"
                 value={form.aiBaseUrl}
                 onChange={(event) => setForm((prev) => ({ ...prev, aiBaseUrl: event.target.value }))}
-                placeholder={form.aiProvider === "claude" ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions"}
+                placeholder={
+                  {
+                    claude: "https://api.anthropic.com/v1/messages",
+                    openai: "https://api.openai.com/v1/chat/completions",
+                    doubao: "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+                    qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+                    zhipu: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+                    custom: "https://your-api.com/v1/chat/completions",
+                  }[form.aiProvider] || ""
+                }
                 disabled={!bridgeAvailable}
               />
-              <FieldDescription>Leave empty for official API. Set to use OpenRouter, Azure, or other compatible providers.</FieldDescription>
+              <FieldDescription>{form.aiProvider === "custom" ? "Required for custom provider." : "Leave empty to use the default endpoint."}</FieldDescription>
             </Field>
 
             <Field>
@@ -295,7 +321,9 @@ export function SettingsView() {
                 type="password"
                 value={form.aiApiKey}
                 onChange={(event) => setForm((prev) => ({ ...prev, aiApiKey: event.target.value }))}
-                placeholder={form.aiProvider === "claude" ? "sk-ant-..." : "sk-..."}
+                placeholder={
+                  { claude: "sk-ant-...", openai: "sk-...", doubao: "...", qwen: "sk-...", zhipu: "...", custom: "..." }[form.aiProvider] || "..."
+                }
                 disabled={!bridgeAvailable}
               />
             </Field>
@@ -306,7 +334,16 @@ export function SettingsView() {
                 id="aiModel"
                 value={form.aiModel}
                 onChange={(event) => setForm((prev) => ({ ...prev, aiModel: event.target.value }))}
-                placeholder={form.aiProvider === "claude" ? "claude-sonnet-4-20250514" : "gpt-4o"}
+                placeholder={
+                  {
+                    claude: "claude-sonnet-4-20250514",
+                    openai: "gpt-4o",
+                    doubao: "doubao-1.5-thinking-pro-vision",
+                    qwen: "qwen-vl-max",
+                    zhipu: "glm-4v-flash",
+                    custom: "",
+                  }[form.aiProvider] || ""
+                }
                 disabled={!bridgeAvailable}
               />
               <FieldDescription>Leave empty to use the default model.</FieldDescription>

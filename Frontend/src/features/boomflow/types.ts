@@ -13,7 +13,7 @@ export interface AppFormState {
   allegroExe: string;
   captureExe: string;
   componentLibraryUrl: string;
-  aiProvider: "claude" | "openai";
+  aiProvider: "claude" | "openai" | "doubao" | "qwen" | "zhipu" | "custom";
   aiBaseUrl: string;
   aiApiKey: string;
   aiModel: string;

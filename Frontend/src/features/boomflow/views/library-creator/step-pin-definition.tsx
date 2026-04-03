@@ -110,7 +110,7 @@ export function StepPinDefinition() {
 
       {/* Pin table */}
       {pins.length > 0 && (
-        <ScrollArea className="max-h-[360px]">
+        <ScrollArea className="h-[min(400px,50vh)] overflow-hidden rounded-md border">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left">

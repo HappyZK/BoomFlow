@@ -10,6 +10,7 @@ const { toBoolean, toFiniteNumber: sharedToFiniteNumber, appError } = require(".
 const systemDiscovery = require("./system-discovery.cjs");
 const bridgeAllegro = require("./bridge-allegro.cjs");
 const bridgeCapture = require("./bridge-capture.cjs");
+const { generateEdif } = require("./edif-generator.cjs");
 
 // ── 从模块中解构常用函数 ──
 const {
@@ -162,7 +163,7 @@ function normalizeSettings(input) {
     allegroExe: String(input && input.allegroExe ? input.allegroExe : "").trim(),
     captureExe: String(input && input.captureExe ? input.captureExe : "").trim(),
     componentLibraryUrl: String(input && input.componentLibraryUrl ? input.componentLibraryUrl : "").trim(),
-    aiProvider: input && (input.aiProvider === "claude" || input.aiProvider === "openai") ? input.aiProvider : "claude",
+    aiProvider: input && ["claude","openai","doubao","qwen","zhipu","custom"].includes(input.aiProvider) ? input.aiProvider : "claude",
     aiBaseUrl: String(input && input.aiBaseUrl ? input.aiBaseUrl : "").trim(),
     aiApiKey: String(input && input.aiApiKey ? input.aiApiKey : "").trim(),
     aiModel: String(input && input.aiModel ? input.aiModel : "").trim()
@@ -1888,8 +1889,21 @@ ipcMain.handle(
     const outputDirSkill = outputDir.replace(/\\/g, "/");
     const pinsJson = JSON.stringify(pins || []);
 
+    // Resolve Cadence tools/bin directory from allegroExe setting
+    const settings = readSettings();
+    let toolsBinDir = "";
+    if (settings.allegroExe) {
+      const exePath = settings.allegroExe.replace(/\\/g, "/");
+      // allegroExe is like "C:/Cadence/SPB_17.4/tools/bin/allegro.exe"
+      // We need "C:/Cadence/SPB_17.4/tools/bin"
+      const lastSlash = exePath.lastIndexOf("/");
+      if (lastSlash > 0) {
+        toolsBinDir = exePath.substring(0, lastSlash);
+      }
+    }
+
     sendLog(
-      `[create-footprint] Creating footprint "${partName}" (${packageType}/${pinArrangement || "dual"}) in ${outputDir}.`
+      `[create-footprint] Creating footprint "${partName}" (${packageType}/${pinArrangement || "dual"}) in ${outputDir}. toolsBin=${toolsBinDir}`
     );
 
     const execResult = await executeSkillRequest({
@@ -1911,7 +1925,8 @@ ipcMain.handle(
         hasExposedPad ? 1 : 0,
         exposedPadLengthMm || 0,
         exposedPadWidthMm || 0,
-        pinsJson
+        pinsJson,
+        toolsBinDir
       ],
       executionMode: "bridge",
       toolFile: "create_library",
@@ -1930,34 +1945,25 @@ ipcMain.handle(
 ipcMain.handle(
   "capture:create-symbol",
   invokeResult(async (_event, payload = {}) => {
-    const { partName, outputPath, packageType, pinCount, pins } = payload;
+    const { partName, outputPath, packageType, pins } = payload;
 
     if (!partName) throw appError("INVALID_PARAM", "Part name is required.");
     if (!outputPath) throw appError("INVALID_PARAM", "Output path is required.");
     if (!Array.isArray(pins) || pins.length === 0)
       throw appError("INVALID_PARAM", "Pin definitions are required.");
 
-    const outputPathNorm = outputPath.replace(/\\/g, "/");
+    const result = generateEdif({
+      partName,
+      outputDir: outputPath.replace(/\\/g, "/"),
+      packageType: packageType || "",
+      pins,
+    });
 
-    const bridgeResult = await runViaCaptureBridge(
-      {
-        command: "createSymbol",
-        params: {
-          partName,
-          outputPath: outputPathNorm,
-          packageType: packageType || "",
-          pinCount: pinCount || pins.length,
-          pins,
-        },
-      },
-      { timeoutMs: 120000 }
-    );
-
-    const result =
-      bridgeResult && typeof bridgeResult.result === "object"
-        ? bridgeResult.result
-        : bridgeResult;
-    return { ok: true, ...result };
+    return {
+      ok: true,
+      filePath: result.edfPath,
+      message: "EDIF file generated. Import in Capture: File \u2192 Import \u2192 EDIF",
+    };
   }, "CREATE_SYMBOL_FAILED")
 );
 

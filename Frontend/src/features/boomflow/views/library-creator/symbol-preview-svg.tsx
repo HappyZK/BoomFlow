@@ -8,10 +8,31 @@ interface SymbolPreviewProps {
 
 export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
   const layout = useMemo(() => {
-    const leftPins = pins.filter((p) => p.side === "left");
-    const rightPins = pins.filter((p) => p.side === "right");
-    const topPins = pins.filter((p) => p.side === "top");
-    const bottomPins = pins.filter((p) => p.side === "bottom");
+    let leftPins: PinDefinition[] = [];
+    let rightPins: PinDefinition[] = [];
+    let topPins: PinDefinition[] = [];
+    let bottomPins: PinDefinition[] = [];
+
+    // Check if quad package (all 4 sides present) — rearrange by pin number
+    const hasFourSides = pins.some(p => p.side === "top") && pins.some(p => p.side === "bottom")
+                      && pins.some(p => p.side === "left") && pins.some(p => p.side === "right");
+
+    if (hasFourSides) {
+      const sorted = [...pins].sort((a, b) => (parseInt(a.pinNumber, 10) || 0) - (parseInt(b.pinNumber, 10) || 0));
+      const total = sorted.length;
+      const perSide = Math.floor(total / 4);
+      const rem = total - 4 * perSide;
+      let idx = 0;
+      for (let i = 0; i < perSide + (rem > 0 ? 1 : 0); i++) leftPins.push(sorted[idx++]);
+      for (let i = 0; i < perSide + (rem > 1 ? 1 : 0); i++) bottomPins.push(sorted[idx++]);
+      for (let i = 0; i < perSide + (rem > 2 ? 1 : 0); i++) rightPins.push(sorted[idx++]);
+      for (let i = 0; i < perSide; i++) topPins.push(sorted[idx++]);
+    } else {
+      leftPins = pins.filter((p) => p.side === "left");
+      rightPins = pins.filter((p) => p.side === "right");
+      topPins = pins.filter((p) => p.side === "top");
+      bottomPins = pins.filter((p) => p.side === "bottom");
+    }
 
     const pinSpacing = 20;
     const stubLength = 30;
@@ -58,9 +79,9 @@ export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
       });
     });
 
-    // Right pins
+    // Right pins — bottom to top for counter-clockwise ordering
     rightPins.forEach((pin, i) => {
-      const y = bodyY + padding + (i + 0.5) * pinSpacing;
+      const y = bodyY + padding + (rightPins.length - 1 - i + 0.5) * pinSpacing;
       pinLayouts.push({
         pin,
         x1: bodyX + bodyWidth, y1: y,
@@ -72,9 +93,9 @@ export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
       });
     });
 
-    // Top pins
+    // Top pins — right to left for counter-clockwise ordering
     topPins.forEach((pin, i) => {
-      const x = bodyX + padding + (i + 0.5) * pinSpacing;
+      const x = bodyX + padding + (topPins.length - 1 - i + 0.5) * pinSpacing;
       pinLayouts.push({
         pin,
         x1: x, y1: 0,

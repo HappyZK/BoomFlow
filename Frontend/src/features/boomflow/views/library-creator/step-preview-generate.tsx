@@ -144,7 +144,7 @@ export function StepPreviewGenerate() {
         <Button
           variant="outline"
           onClick={generateSymbol}
-          disabled={isInteractionLocked || !partName.trim() || !outputDir.trim() || pins.length === 0}
+          disabled={busy || !partName.trim() || !outputDir.trim() || pins.length === 0}
           className="flex-1"
         >
           <IconPlaceholder lucide="Component" hugeicons="SchemaIcon" remixicon="RiShapeLine" />
@@ -167,8 +167,9 @@ export function StepPreviewGenerate() {
       )}
       {generatedSymbolPath && (
         <Alert>
-          <AlertDescription>
-            Symbol saved: <span className="font-mono text-xs">{generatedSymbolPath}</span>
+          <AlertDescription className="space-y-1">
+            <div>Symbol EDIF: <span className="font-mono text-xs">{generatedSymbolPath}</span></div>
+            <p className="text-muted-foreground text-xs">Import in Capture: File &rarr; Import &rarr; EDIF, select this .edf file</p>
           </AlertDescription>
         </Alert>
       )}

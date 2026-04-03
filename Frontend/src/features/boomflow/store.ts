@@ -250,7 +250,7 @@ export const useAppStore = create<AppState>((set, get) => {
         allegroExe: settings.allegroExe || "",
         captureExe: settings.captureExe || "",
         componentLibraryUrl: settings.componentLibraryUrl || "",
-        aiProvider: settings.aiProvider === "openai" ? "openai" : "claude",
+        aiProvider: ["claude","openai","doubao","qwen","zhipu","custom"].includes(settings.aiProvider) ? settings.aiProvider : "claude",
         aiBaseUrl: settings.aiBaseUrl || "",
         aiApiKey: settings.aiApiKey || "",
         aiModel: settings.aiModel || ""

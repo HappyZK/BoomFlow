@@ -57,12 +57,19 @@ function inferDualPins(pinCount: number): PinDefinition[] {
 }
 
 function inferQuadPins(pinCount: number): PinDefinition[] {
+  // Standard IC pin numbering: Pin 1 at top-left, counter-clockwise
+  // Left side (top to bottom) → Bottom (left to right) → Right (bottom to top) → Top (right to left)
   const perSide = Math.floor(pinCount / 4);
+  const remainder = pinCount - 4 * perSide;
   const pins: PinDefinition[] = [];
-  const sides: PinSide[] = ["bottom", "right", "top", "left"];
+  const sides: { side: PinSide; count: number }[] = [
+    { side: "left",   count: perSide + (remainder > 0 ? 1 : 0) },
+    { side: "bottom", count: perSide + (remainder > 1 ? 1 : 0) },
+    { side: "right",  count: perSide + (remainder > 2 ? 1 : 0) },
+    { side: "top",    count: perSide },
+  ];
   let pinNum = 1;
-  for (const side of sides) {
-    const count = side === "left" ? pinCount - 3 * perSide : perSide;
+  for (const { side, count } of sides) {
     for (let i = 0; i < count; i++) {
       pins.push({
         pinNumber: String(pinNum),

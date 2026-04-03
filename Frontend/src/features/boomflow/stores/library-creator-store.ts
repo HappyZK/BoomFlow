@@ -179,7 +179,8 @@ export const useLibraryCreatorStore = create<LibraryCreatorState>((set, get) => 
       const result = await boomflowApi.createSymbol(payload);
       if (result.ok) {
         set({ generatedSymbolPath: result.filePath ?? null });
-        toast.success(`Symbol created: ${result.filePath}`);
+        const msg = (result as { message?: string }).message;
+        toast.success(msg || `Symbol EDIF created: ${result.filePath}`);
       } else {
         toast.error("Symbol generation failed.");
       }

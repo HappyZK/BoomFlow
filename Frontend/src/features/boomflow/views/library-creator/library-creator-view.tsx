@@ -107,55 +107,57 @@ export function LibraryCreatorView() {
 
   // Wizard view
   return (
-    <div className="space-y-4">
-      {/* Step indicator */}
-      <div className="flex items-center gap-1">
-        {WIZARD_STEPS.map((step, i) => (
-          <div key={step.key} className="flex items-center">
-            {i > 0 && (
-              <div
-                className={cn(
-                  "mx-1 h-px w-6",
-                  i <= currentStepIndex ? "bg-primary" : "bg-border"
-                )}
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => !busy && i <= currentStepIndex && setStep(step.key)}
-              disabled={busy || i > currentStepIndex}
-              className={cn(
-                "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors",
-                i === currentStepIndex
-                  ? "bg-primary text-primary-foreground"
-                  : i < currentStepIndex
-                    ? "bg-primary/10 text-primary hover:bg-primary/20"
-                    : "bg-muted text-muted-foreground"
+    <Card>
+      <CardContent className="space-y-4">
+        {/* Step indicator */}
+        <div className="flex items-center gap-1">
+          {WIZARD_STEPS.map((step, i) => (
+            <div key={step.key} className="flex items-center">
+              {i > 0 && (
+                <div
+                  className={cn(
+                    "mx-1 h-px w-6",
+                    i <= currentStepIndex ? "bg-primary" : "bg-border"
+                  )}
+                />
               )}
-            >
-              <span className="flex size-4 items-center justify-center rounded-full text-[10px]">
-                {i < currentStepIndex ? "\u2713" : i + 1}
-              </span>
-              {step.label}
-            </button>
-          </div>
-        ))}
+              <button
+                type="button"
+                onClick={() => !busy && i <= currentStepIndex && setStep(step.key)}
+                disabled={busy || i > currentStepIndex}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                  i === currentStepIndex
+                    ? "bg-primary text-primary-foreground"
+                    : i < currentStepIndex
+                      ? "bg-primary/10 text-primary hover:bg-primary/20"
+                      : "bg-muted text-muted-foreground"
+                )}
+              >
+                <span className="flex size-4 items-center justify-center rounded-full text-[10px]">
+                  {i < currentStepIndex ? "\u2713" : i + 1}
+                </span>
+                {step.label}
+              </button>
+            </div>
+          ))}
 
-        <div className="flex-1" />
-        <Button variant="ghost" size="sm" onClick={reset} disabled={busy}>
-          <IconPlaceholder lucide="RotateCcw" hugeicons="ArrowReloadHorizontalIcon" remixicon="RiRefreshLine" />
-          Reset
-        </Button>
-      </div>
+          <div className="flex-1" />
+          <Button variant="ghost" size="sm" onClick={reset} disabled={busy}>
+            <IconPlaceholder lucide="RotateCcw" hugeicons="ArrowReloadHorizontalIcon" remixicon="RiRefreshLine" />
+            Reset
+          </Button>
+        </div>
 
-      {/* Step content */}
-      {currentStep === "package-select" && <StepPackageSelect />}
-      {currentStep === "dimensions" && <StepDimensions />}
-      {currentStep === "pin-definition" && <StepPinDefinition />}
-      {currentStep === "preview-generate" && <StepPreviewGenerate />}
+        {/* Step content */}
+        {currentStep === "package-select" && <StepPackageSelect />}
+        {currentStep === "dimensions" && <StepDimensions />}
+        {currentStep === "pin-definition" && <StepPinDefinition />}
+        {currentStep === "preview-generate" && <StepPreviewGenerate />}
+      </CardContent>
 
-      {/* Navigation buttons */}
-      <div className="flex justify-between pt-2">
+      {/* Navigation footer — always visible, outside scrollable content */}
+      <div className="border-t px-6 py-3 flex justify-between">
         <Button
           variant="outline"
           onClick={handleBack}
@@ -175,7 +177,7 @@ export function LibraryCreatorView() {
           </Button>
         )}
       </div>
-    </div>
+    </Card>
   );
 }
 

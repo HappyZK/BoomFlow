@@ -1,8 +1,16 @@
 // ai-recognizer.cjs
 const https = require("https");
 
-const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
-const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
+// Provider presets: { baseUrl, defaultModel, apiFormat, supportsVision }
+// apiFormat: "claude" uses Anthropic message format, "openai" uses OpenAI chat/completions format
+const PROVIDER_PRESETS = {
+  claude:   { baseUrl: "https://api.anthropic.com/v1/messages",                              defaultModel: "claude-sonnet-4-20250514", apiFormat: "claude",  supportsVision: true },
+  openai:   { baseUrl: "https://api.openai.com/v1/chat/completions",                         defaultModel: "gpt-4o",                   apiFormat: "openai",  supportsVision: true },
+  doubao:   { baseUrl: "https://ark.cn-beijing.volces.com/api/v3/chat/completions",            defaultModel: "doubao-1.5-thinking-pro-vision",  apiFormat: "openai",  supportsVision: true },
+  qwen:     { baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",  defaultModel: "qwen-vl-max",              apiFormat: "openai",  supportsVision: true },
+  zhipu:    { baseUrl: "https://open.bigmodel.cn/api/paas/v4/chat/completions",               defaultModel: "glm-4v-flash",             apiFormat: "openai",  supportsVision: true },
+  custom:   { baseUrl: "",                                                                    defaultModel: "",                         apiFormat: "openai",  supportsVision: true },
+};
 
 const SYSTEM_PROMPT = `You are an expert electronics engineer analyzing a datasheet or pin diagram image.
 Extract the following information and return ONLY valid JSON (no markdown, no explanation):
@@ -30,9 +38,14 @@ Extract the following information and return ONLY valid JSON (no markdown, no ex
 
 Rules:
 - For pinFunction: use VCC for positive power pins, GND for ground pins, POWER for other power pins, IO for general I/O, INPUT for input-only, OUTPUT for output-only, NC for no-connect, PASSIVE for passive component pins
-- For side: determine based on the pin diagram layout. For dual-row ICs, left pins are 1 to N/2, right pins are N to N/2+1
+- Pin numbering: each pin MUST have a UNIQUE pinNumber (1, 2, 3, ...). Never repeat pin numbers.
+- For side assignment, follow standard IC conventions:
+  - Dual-row ICs (SOP, SSOP, DIP): pin 1 at top-left. Left side = pin 1 to N/2 (top to bottom), Right side = pin N/2+1 to N (bottom to top)
+  - Quad ICs (QFP, QFN, LQFP): pin 1 at top-left. Counter-clockwise: Left = pin 1..N/4 (top to bottom), Bottom = next N/4 (left to right), Right = next N/4 (bottom to top), Top = last N/4 (right to left)
+  - BGA: use "left" for all pins (grid layout)
+  - Passive (2-pin): pin 1 = left, pin 2 = right
 - If dimensions are not visible in the image, set them to null
-- Extract ALL pins visible in the image
+- Extract ALL pins visible in the image. Every pin must have a unique pinNumber.
 - Return ONLY the JSON object, no other text`;
 
 /**
@@ -49,14 +62,20 @@ async function recognizeFromImage({ provider, apiKey, imageBase64, mimeType, mod
   if (!apiKey) throw new Error("API key is required.");
   if (!imageBase64) throw new Error("Image data is required.");
 
-  if (provider === "claude") {
-    const url = baseUrl || CLAUDE_API_URL;
-    return recognizeWithClaude(apiKey, imageBase64, mimeType, model, url);
-  } else if (provider === "openai") {
-    const url = baseUrl || OPENAI_API_URL;
-    return recognizeWithOpenAI(apiKey, imageBase64, mimeType, model, url);
+  const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.custom;
+  const url = baseUrl || preset.baseUrl;
+  const modelName = model || preset.defaultModel;
+
+  if (!url) throw new Error(`No API URL configured for provider: ${provider}`);
+
+  if (!preset.supportsVision) {
+    throw new Error(`${provider} does not support vision/image input. Please use Claude, OpenAI, Qwen (通义千问), or Zhipu (智谱 GLM) for image recognition.`);
+  }
+
+  if (preset.apiFormat === "claude") {
+    return recognizeWithClaude(apiKey, imageBase64, mimeType, modelName, url);
   } else {
-    throw new Error(`Unsupported AI provider: ${provider}`);
+    return recognizeWithOpenAI(apiKey, imageBase64, mimeType, modelName, url);
   }
 }
 

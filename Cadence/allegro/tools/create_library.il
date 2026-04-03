@@ -76,7 +76,7 @@ procedure( boomflow_CreateFootprint(
     bodyLengthMm bodyWidthMm padLengthMm padWidthMm
     pitchMm padSpacingMm pinCount soldermaskExpansionMm
     hasExposedPad exposedPadLengthMm exposedPadWidthMm
-    pinsJson)
+    pinsJson @optional toolsBinDir)
 let((nPins positions nPerSide nCols nRows startX startY
      i x y col row
      padName epPadName padGeom epGeom
@@ -86,7 +86,7 @@ let((nPins positions nPerSide nCols nRows startX startY
      ax1 ay1 ax2 ay2 chamfer
      courtyardMargin cx1 cy1 cx2 cy2
      pinNum pinX pinY pinRot
-     textBlock)
+     textBlock padDesignerCmd allegroCmd)
 
     ; --- Parameter coercion (strings from bridge → numbers) -----------------
     when(stringp(bodyLengthMm)  bodyLengthMm  = atof(bodyLengthMm))
@@ -415,19 +415,18 @@ let((nPins positions nPerSide nCols nRows startX startY
     fprintf(batPort "cd /d \"%s\"\n" outputDir)
     fprintf(batPort "\n")
 
-    ; Resolve Cadence tools bin directory from environment
-    let((cdsRoot toolsBin)
-        cdsRoot = getShellEnvVar("CDS_ROOT")
-        unless(cdsRoot cdsRoot = getShellEnvVar("CDSROOT"))
-        unless(cdsRoot cdsRoot = getShellEnvVar("ALLEGRO_INSTALL_DIR"))
-
-        if(cdsRoot then
-            ; Use full path to executables
-            toolsBin = strcat(cdsRoot "/tools/bin")
-            fprintf(batPort "set \"TOOLS_BIN=%s\"\n" toolsBin)
+    ; Build executable commands from toolsBinDir passed by IPC handler
+    ; toolsBinDir comes from the allegroExe setting (e.g. "C:/Cadence/SPB_17.4/tools/bin")
+    ; Note: In 17.2 the padstack editor is "padstack_editor", in 17.4+ it's "pad_designer"
+    padDesignerCmd = "pad_designer"
+    allegroCmd = "allegro"
+    when(toolsBinDir && stringp(toolsBinDir) && toolsBinDir != ""
+        allegroCmd = sprintf(nil "%s/allegro" toolsBinDir)
+        ; Check which padstack executable exists
+        if(isFile(sprintf(nil "%s/pad_designer.exe" toolsBinDir)) then
+            padDesignerCmd = sprintf(nil "%s/pad_designer" toolsBinDir)
         else
-            ; Fallback: hope they're on PATH
-            fprintf(batPort "set \"TOOLS_BIN=\"\n")
+            padDesignerCmd = sprintf(nil "%s/padstack_editor" toolsBinDir)
         )
     )
 
@@ -436,7 +435,7 @@ let((nPins positions nPerSide nCols nRows startX startY
 
     ; Padstack creation
     fprintf(batPort "echo [BoomFlow] Creating signal padstack %s ...\n" padName)
-    fprintf(batPort "\"%%TOOLS_BIN%%\\pad_designer\" -s \"%s_pad.scr\"\n" padName)
+    fprintf(batPort "\"%s\" -s \"%s_pad.scr\"\n" padDesignerCmd padName)
     fprintf(batPort "if errorlevel 1 (\n")
     fprintf(batPort "  echo [BoomFlow] ERROR: pad_designer failed for %s\n" padName)
     fprintf(batPort "  pause\n")
@@ -447,7 +446,7 @@ let((nPins positions nPerSide nCols nRows startX startY
     ; Exposed pad padstack (if different from signal pad)
     when(epPadName && epPadName != padName
         fprintf(batPort "echo [BoomFlow] Creating exposed padstack %s ...\n" epPadName)
-        fprintf(batPort "\"%%TOOLS_BIN%%\\pad_designer\" -s \"%s_pad.scr\"\n" epPadName)
+        fprintf(batPort "\"%s\" -s \"%s_pad.scr\"\n" padDesignerCmd epPadName)
         fprintf(batPort "if errorlevel 1 (\n")
         fprintf(batPort "  echo [BoomFlow] ERROR: pad_designer failed for %s\n" epPadName)
         fprintf(batPort "  pause\n")
@@ -458,7 +457,7 @@ let((nPins positions nPerSide nCols nRows startX startY
 
     ; Footprint creation
     fprintf(batPort "echo [BoomFlow] Creating footprint %s ...\n" partName)
-    fprintf(batPort "\"%%TOOLS_BIN%%\\allegro\" -s \"%s_footprint.scr\"\n" partName)
+    fprintf(batPort "\"%s\" -s \"%s_footprint.scr\"\n" allegroCmd partName)
     fprintf(batPort "if errorlevel 1 (\n")
     fprintf(batPort "  echo [BoomFlow] ERROR: allegro failed for %s\n" partName)
     fprintf(batPort "  pause\n")
