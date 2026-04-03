@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
@@ -20,6 +19,7 @@ export function StepPreviewGenerate() {
   const busy = useLibraryCreatorStore((s) => s.busy);
   const lastError = useLibraryCreatorStore((s) => s.lastError);
   const generatedFootprintPath = useLibraryCreatorStore((s) => s.generatedFootprintPath);
+  const generatedScriptPath = useLibraryCreatorStore((s) => s.generatedScriptPath);
   const generatedSymbolPath = useLibraryCreatorStore((s) => s.generatedSymbolPath);
   const selectedTemplate = useLibraryCreatorStore((s) => s.selectedTemplate);
   const bodyLengthMm = useLibraryCreatorStore((s) => s.bodyLengthMm);
@@ -36,6 +36,7 @@ export function StepPreviewGenerate() {
   const setPartName = useLibraryCreatorStore((s) => s.setPartName);
   const setOutputDir = useLibraryCreatorStore((s) => s.setOutputDir);
   const generateFootprint = useLibraryCreatorStore((s) => s.generateFootprint);
+  const generateSymbol = useLibraryCreatorStore((s) => s.generateSymbol);
 
   const pinArrangement = selectedTemplate?.pinArrangement ?? "dual";
   const isInteractionLocked = busy || !bridgeAvailable;
@@ -142,20 +143,25 @@ export function StepPreviewGenerate() {
 
         <Button
           variant="outline"
-          disabled
+          onClick={generateSymbol}
+          disabled={isInteractionLocked || !partName.trim() || !outputDir.trim() || pins.length === 0}
           className="flex-1"
         >
           <IconPlaceholder lucide="Component" hugeicons="SchemaIcon" remixicon="RiShapeLine" />
           Generate Symbol
-          <Badge variant="secondary" className="ml-1.5 text-[10px]">Coming Soon</Badge>
         </Button>
       </div>
 
       {/* Generated file paths */}
       {generatedFootprintPath && (
         <Alert>
-          <AlertDescription>
-            Footprint saved: <span className="font-mono text-xs">{generatedFootprintPath}</span>
+          <AlertDescription className="space-y-1">
+            <div>Padstack saved: <span className="font-mono text-xs">{generatedFootprintPath}</span></div>
+            {generatedScriptPath && (
+              <div>Footprint script: <span className="font-mono text-xs">{generatedScriptPath}</span>
+                <p className="text-muted-foreground text-xs mt-1">Open Package Designer → File → New → Package Symbol → load this script in SKILL console to create .dra/.psm</p>
+              </div>
+            )}
           </AlertDescription>
         </Alert>
       )}

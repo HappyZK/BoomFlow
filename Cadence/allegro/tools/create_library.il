@@ -1,30 +1,94 @@
 ; ============================================================================
-; BoomFlow - Footprint (Package Symbol) Generation
+; BoomFlow - Footprint (Package Symbol) Generation via .scr Scripts
 ; ============================================================================
 ;
+; Uses Allegro's native script recording (.scr) format — the same approach
+; used by SamacSys / Ultra Librarian for professional footprint generation.
+;
 ; Main entry point: boomflow_CreateFootprint
-;   Creates an SMD padstack and computes pad positions for a PCB footprint.
-;   Returns the output file path on success, nil on failure.
+;   1. Generates padstack .scr file(s) → run via  pad_designer -s
+;   2. Generates footprint .scr file    → run via  allegro -s
+;   3. Generates BuildFootprint.bat     → orchestrates pad_designer + allegro
+;   4. Executes the .bat via shell()
 ;
 ; Pin arrangement types:
-;   "dual"  - Two columns (left/right), e.g. SOIC, SSOP, QFN dual-row
+;   "dual"  - Two columns (left/right), e.g. SOIC, SSOP
 ;   "quad"  - Four sides, counter-clockwise, e.g. QFP, LQFP
 ;   "grid"  - NxN BGA-style grid, e.g. BGA, LGA
 ; ============================================================================
 
 
+; ---------------------------------------------------------------------------
+; Helper: build a SamacSys-style padstack name from dimensions in mm
+;   e.g. 0.85 x 0.25  →  "r85_25"  (height_width in 0.01 mm units)
+; ---------------------------------------------------------------------------
+procedure( _bfPadName(heightMm widthMm)
+let((h w)
+    h = round(heightMm * 100)
+    w = round(widthMm  * 100)
+    sprintf(nil "r%d_%d" h w)
+))
+
+
+; ---------------------------------------------------------------------------
+; Helper: write one padstack .scr file
+;   geometry: "Rectangle" | "Square" | "Circle"
+;   plating:  "Non-Plated" | "Plated"
+; ---------------------------------------------------------------------------
+procedure( _bfWritePadstackScr(filePath padName widthMm heightMm geometry plating)
+let((port)
+    port = outfile(filePath)
+    unless(port
+        printf(">>CreateFootprint ERROR: cannot write padstack scr %s\n" filePath)
+        return(nil)
+    )
+
+    fprintf(port "setwindow Form.padedit\n")
+    fprintf(port "pse_new\n")
+    fprintf(port "fillin \"%s.pad\"\n" padName)
+    fprintf(port "FORM padedit units Millimeter\n")
+    fprintf(port "FORM padedit layers\n")
+    fprintf(port "FORM padedit grid row 1\n")
+    fprintf(port "FORM padedit geometry %s\n" geometry)
+    fprintf(port "FORM padedit width %.4f\n" widthMm)
+    fprintf(port "FORM padedit height %.4f\n" heightMm)
+    fprintf(port "FORM padedit x_offset 0\n")
+    fprintf(port "FORM padedit y_offset 0\n")
+    fprintf(port "FORM padedit geometry_th Null\n")
+    fprintf(port "FORM padedit geometry_ant Null\n")
+    fprintf(port "FORM padedit single YES\n")
+    fprintf(port "FORM padedit plating %s\n" plating)
+    fprintf(port "pse_save_as\n")
+    fprintf(port "fillin \"%s.pad\"\n" padName)
+    fprintf(port "exit\n")
+
+    close(port)
+    printf(">>CreateFootprint: padstack scr written: %s\n" filePath)
+    t
+))
+
+
+; ---------------------------------------------------------------------------
+; Main procedure
+; ---------------------------------------------------------------------------
 procedure( boomflow_CreateFootprint(
     packageType pinArrangement partName outputDir
     bodyLengthMm bodyWidthMm padLengthMm padWidthMm
     pitchMm padSpacingMm pinCount soldermaskExpansionMm
     hasExposedPad exposedPadLengthMm exposedPadWidthMm
     pinsJson)
-let((mmToMil bodyLength bodyWidth padLength padWidth pitch padSpacing
-     soldermaskExp epLength epWidth padName padList figure
-     positions nPins i x y col row nPerSide nCols nRows
-     halfPitch startY startX logPort logFile outputPath)
+let((nPins positions nPerSide nCols nRows startX startY
+     i x y col row
+     padName epPadName padGeom epGeom
+     padScrPath epScrPath fpScrPath batPath draPath
+     port batPort
+     canvasW canvasH
+     ax1 ay1 ax2 ay2 chamfer
+     courtyardMargin cx1 cy1 cx2 cy2
+     pinNum pinX pinY pinRot
+     textBlock)
 
-    ; --- Parameter coercion (strings from bridge to numbers) ---------------
+    ; --- Parameter coercion (strings from bridge → numbers) -----------------
     when(stringp(bodyLengthMm)  bodyLengthMm  = atof(bodyLengthMm))
     when(stringp(bodyWidthMm)   bodyWidthMm   = atof(bodyWidthMm))
     when(stringp(padLengthMm)   padLengthMm   = atof(padLengthMm))
@@ -51,120 +115,98 @@ let((mmToMil bodyLength bodyWidth padLength padWidth pitch padSpacing
         return(nil)
     )
 
-    ; --- Unit conversion: mm -> mils (Allegro internal unit) ---------------
-    mmToMil = 39.3701
-
-    bodyLength   = bodyLengthMm   * mmToMil
-    bodyWidth    = bodyWidthMm    * mmToMil
-    padLength    = padLengthMm    * mmToMil
-    padWidth     = padWidthMm     * mmToMil
-    pitch        = pitchMm        * mmToMil
-    padSpacing   = padSpacingMm   * mmToMil
-    soldermaskExp = soldermaskExpansionMm * mmToMil
-    epLength     = exposedPadLengthMm * mmToMil
-    epWidth      = exposedPadWidthMm  * mmToMil
-
     nPins = pinCount
-
-    ; --- Default pin arrangement -------------------------------------------
     unless(pinArrangement && pinArrangement != ""
         pinArrangement = "dual"
     )
 
-    ; --- Create SMD padstack -----------------------------------------------
-    padName = sprintf(nil "smd_%s" lowerCase(partName))
+    ; ======================================================================
+    ; 1. Generate padstack .scr files
+    ; ======================================================================
 
-    ; Build pad list following the pattern from create_pad.il
-    figure = 'RECTANGLE
-    when(padWidth == padLength
-        figure = 'SQUARE
+    ; Signal pad
+    padName = _bfPadName(padLengthMm padWidthMm)
+    padGeom = if(padLengthMm == padWidthMm "Square" "Rectangle")
+    padScrPath = sprintf(nil "%s/%s_pad.scr" outputDir padName)
+    _bfWritePadstackScr(padScrPath padName padWidthMm padLengthMm padGeom "Non-Plated")
+
+    ; Exposed / thermal pad (optional)
+    epPadName = nil
+    epScrPath = nil
+    when(hasExposedPad && hasExposedPad != 0 && exposedPadLengthMm > 0 && exposedPadWidthMm > 0
+        epPadName = _bfPadName(exposedPadLengthMm exposedPadWidthMm)
+        epGeom = if(exposedPadLengthMm == exposedPadWidthMm "Square" "Rectangle")
+        epScrPath = sprintf(nil "%s/%s_pad.scr" outputDir epPadName)
+        ; Only write if different from signal pad
+        unless(epPadName == padName
+            _bfWritePadstackScr(epScrPath epPadName exposedPadWidthMm exposedPadLengthMm epGeom "Non-Plated")
+        )
     )
 
-    padList = cons(make_axlPadStackPad(
-        ?layer "TOP" ?type 'REGULAR
-        ?figure figure ?figureSize (padLength:padWidth)) nil)
-    padList = cons(make_axlPadStackPad(
-        ?layer "SOLDERMASK_TOP" ?type 'REGULAR
-        ?figure figure ?figureSize ((padLength + soldermaskExp):(padWidth + soldermaskExp))) padList)
-    padList = cons(make_axlPadStackPad(
-        ?layer "PASTEMASK_TOP" ?type 'REGULAR
-        ?figure figure ?figureSize (padLength:padWidth)) padList)
-
-    axlDBCreatePadStack(padName nil padList t)
-
-    printf(">>CreateFootprint: padstack '%s' created (%s).\n" padName packageType)
-
-    ; --- Calculate pad positions -------------------------------------------
+    ; ======================================================================
+    ; 2. Calculate pad positions (all in mm)
+    ; ======================================================================
     positions = nil
 
     cond(
-        ; ---- DUAL: left/right columns ------------------------------------
         (pinArrangement == "dual"
             nPerSide = nPins / 2
-            startY = (nPerSide - 1) * pitch / 2.0
+            startY = (nPerSide - 1) * pitchMm / 2.0
             for(i 1 nPerSide
-                y = startY - (i - 1) * pitch
-                x = 0 - padSpacing / 2.0
-                positions = cons(list(i x y) positions)
+                y = startY - (i - 1) * pitchMm
+                x = 0 - padSpacingMm / 2.0
+                positions = cons(list(i x y 90) positions)          ; left side
             )
             for(i 1 nPerSide
-                y = 0 - startY + (i - 1) * pitch
-                x = padSpacing / 2.0
-                positions = cons(list(nPerSide + i x y) positions)
+                y = 0 - startY + (i - 1) * pitchMm
+                x = padSpacingMm / 2.0
+                positions = cons(list(nPerSide + i x y 90) positions)  ; right side
             )
         )
-
-        ; ---- QUAD: four sides, counter-clockwise --------------------------
         (pinArrangement == "quad"
             nPerSide = nPins / 4
-            startY = (nPerSide - 1) * pitch / 2.0
-            startX = (nPerSide - 1) * pitch / 2.0
-            ; Left side (top to bottom)
+            startY = (nPerSide - 1) * pitchMm / 2.0
+            startX = (nPerSide - 1) * pitchMm / 2.0
+            ; Left side (pins 1..nPerSide)
             for(i 1 nPerSide
-                y = startY - (i - 1) * pitch
-                x = 0 - padSpacing / 2.0
-                positions = cons(list(i x y) positions)
+                y = startY - (i - 1) * pitchMm
+                x = 0 - padSpacingMm / 2.0
+                positions = cons(list(i x y 90) positions)
             )
-            ; Bottom side (left to right)
+            ; Bottom side (pins nPerSide+1..2*nPerSide)
             for(i 1 nPerSide
-                x = 0 - startX + (i - 1) * pitch
-                y = 0 - padSpacing / 2.0
-                positions = cons(list(nPerSide + i x y) positions)
+                x = 0 - startX + (i - 1) * pitchMm
+                y = 0 - padSpacingMm / 2.0
+                positions = cons(list(nPerSide + i x y 180) positions)
             )
-            ; Right side (bottom to top)
+            ; Right side (pins 2*nPerSide+1..3*nPerSide)
             for(i 1 nPerSide
-                y = 0 - startY + (i - 1) * pitch
-                x = padSpacing / 2.0
-                positions = cons(list(2 * nPerSide + i x y) positions)
+                y = 0 - startY + (i - 1) * pitchMm
+                x = padSpacingMm / 2.0
+                positions = cons(list(2 * nPerSide + i x y 90) positions)
             )
-            ; Top side (right to left)
+            ; Top side (pins 3*nPerSide+1..4*nPerSide)
             for(i 1 nPerSide
-                x = startX - (i - 1) * pitch
-                y = padSpacing / 2.0
-                positions = cons(list(3 * nPerSide + i x y) positions)
+                x = startX - (i - 1) * pitchMm
+                y = padSpacingMm / 2.0
+                positions = cons(list(3 * nPerSide + i x y 180) positions)
             )
         )
-
-        ; ---- GRID: NxN centered on origin --------------------------------
         (pinArrangement == "grid"
             nCols = round(sqrt(float(nPins)))
             nRows = nCols
-            when(nCols * nRows < nPins
-                nCols = nCols + 1
-            )
-            when(nCols * nRows < nPins
-                nRows = nRows + 1
-            )
-            startX = (nCols - 1) * pitch / 2.0
-            startY = (nRows - 1) * pitch / 2.0
+            when(nCols * nRows < nPins nCols = nCols + 1)
+            when(nCols * nRows < nPins nRows = nRows + 1)
+            startX = (nCols - 1) * pitchMm / 2.0
+            startY = (nRows - 1) * pitchMm / 2.0
             i = 0
             for(row 0 nRows - 1
                 for(col 0 nCols - 1
                     i = i + 1
                     when(i <= nPins
-                        x = 0 - startX + col * pitch
-                        y = startY - row * pitch
-                        positions = cons(list(i x y) positions)
+                        x = 0 - startX + col * pitchMm
+                        y = startY - row * pitchMm
+                        positions = cons(list(i x y 0) positions)
                     )
                 )
             )
@@ -173,48 +215,275 @@ let((mmToMil bodyLength bodyWidth padLength padWidth pitch padSpacing
 
     positions = reverse(positions)
 
-    ; --- Exposed pad (thermal pad) -----------------------------------------
-    when(hasExposedPad && hasExposedPad != 0 && epLength > 0 && epWidth > 0
-        printf(">>CreateFootprint: exposed pad %.1f x %.1f mils at origin.\n" epLength epWidth)
+    ; ======================================================================
+    ; 3. Generate footprint .scr file
+    ; ======================================================================
+
+    fpScrPath = sprintf(nil "%s/%s_footprint.scr" outputDir partName)
+    port = outfile(fpScrPath)
+    unless(port
+        printf(">>CreateFootprint ERROR: cannot write footprint scr %s\n" fpScrPath)
+        return(nil)
     )
 
-    ; --- Write generation log to output directory --------------------------
-    logFile = sprintf(nil "%s/%s_footprint.log" outputDir partName)
-    logPort = outfile(logFile)
-    when(logPort
-        fprintf(logPort "BoomFlow Footprint Generation Log\n")
-        fprintf(logPort "=================================\n")
-        fprintf(logPort "Part Name     : %s\n" partName)
-        fprintf(logPort "Package Type  : %s\n" packageType)
-        fprintf(logPort "Arrangement   : %s\n" pinArrangement)
-        fprintf(logPort "Pin Count     : %d\n" nPins)
-        fprintf(logPort "Body (mils)   : %.2f x %.2f\n" bodyLength bodyWidth)
-        fprintf(logPort "Pad (mils)    : %.2f x %.2f\n" padLength padWidth)
-        fprintf(logPort "Pitch (mils)  : %.2f\n" pitch)
-        fprintf(logPort "Pad Spacing   : %.2f\n" padSpacing)
-        fprintf(logPort "Solder Exp    : %.2f\n" soldermaskExp)
-        fprintf(logPort "Padstack Name : %s\n" padName)
-        when(hasExposedPad && hasExposedPad != 0
-            fprintf(logPort "Exposed Pad   : %.2f x %.2f\n" epLength epWidth)
-        )
-        fprintf(logPort "\nPad Positions (pin# x y) in mils:\n")
-        foreach(pos positions
-            fprintf(logPort "  Pin %3d : (%8.2f, %8.2f)\n" car(pos) cadr(pos) caddr(pos))
-        )
-        fprintf(logPort "\nPins JSON: %s\n" pinsJson)
-        close(logPort)
+    ; Canvas size (generous, in mils for prmed — Allegro needs this in mils
+    ; even when units are set to mm for actual geometry)
+    canvasW = round((bodyLengthMm + padSpacingMm + 10) * 40)
+    canvasH = round((bodyWidthMm  + padSpacingMm + 10) * 40)
+    when(canvasW < 1000 canvasW = 1000)
+    when(canvasH < 1000 canvasH = 1000)
+
+    ; --- Header: create new package symbol ---
+    fprintf(port "setwindow pcb\n")
+    fprintf(port "new\n")
+    fprintf(port "newdrawfillin \"%s.dra\" \"Package Symbol\"\n" partName)
+    fprintf(port "prmed\n")
+    fprintf(port "setwindow Form.prmedit\n")
+    fprintf(port "FORM prmedit design\n")
+    fprintf(port "FORM prmedit type Package\n")
+    fprintf(port "FORM prmedit units Millimeter\n")
+    fprintf(port "FORM prmedit accuracy 4\n")
+    fprintf(port "FORM prmedit width %d\n" canvasW)
+    fprintf(port "FORM prmedit height %d\n" canvasH)
+    fprintf(port "FORM prmedit apply\n")
+    fprintf(port "FORM prmedit done\n")
+    fprintf(port "setwindow pcb\n")
+    fprintf(port "\n")
+
+    ; --- Place pins ---
+    foreach(pos positions
+        pinNum = car(pos)
+        pinX   = cadr(pos)
+        pinY   = caddr(pos)
+        pinRot = cadddr(pos)
+
+        fprintf(port "Add Pin\n")
+        fprintf(port "setwindow Form.mini\n")
+        fprintf(port "FORM mini offsetx 0.00\n")
+        fprintf(port "FORM mini offsety 0.00\n")
+        fprintf(port "FORM mini rotate_pin %d\n" pinRot)
+        fprintf(port "Add Pin\n")
+        fprintf(port "setwindow Form.mini\n")
+        fprintf(port "FORM mini pad_name %s\n" padName)
+        fprintf(port "FORM mini next_pin_number %d\n" pinNum)
+        fprintf(port "setwindow pcb\n")
+        fprintf(port "pick %.4f %.4f\n" pinX pinY)
+        fprintf(port "done\n")
+        fprintf(port "\n")
     )
 
-    ; --- Build output path -------------------------------------------------
-    outputPath = sprintf(nil "%s/%s.pad" outputDir padName)
-    when(axlPadstackToDisk(padName)
-        ; Move the generated .pad file to the output directory
-        when(isFile(strcat(padName ".pad"))
-            axlOSFileMove(strcat(padName ".pad") outputPath)
+    ; --- Exposed pad ---
+    when(epPadName
+        fprintf(port "Add Pin\n")
+        fprintf(port "setwindow Form.mini\n")
+        fprintf(port "FORM mini offsetx 0.00\n")
+        fprintf(port "FORM mini offsety 0.00\n")
+        fprintf(port "FORM mini rotate_pin 0\n")
+        fprintf(port "Add Pin\n")
+        fprintf(port "setwindow Form.mini\n")
+        fprintf(port "FORM mini pad_name %s\n" epPadName)
+        fprintf(port "FORM mini next_pin_number %d\n" nPins + 1)
+        fprintf(port "setwindow pcb\n")
+        fprintf(port "pick 0.0000 0.0000\n")
+        fprintf(port "done\n")
+        fprintf(port "\n")
+    )
+
+    ; --- REF DES label ---
+    textBlock = 3
+    when(bodyWidthMm < 3.0 textBlock = 2)
+    when(bodyWidthMm < 1.5 textBlock = 1)
+
+    fprintf(port "Label refdes\n")
+    fprintf(port "setwindow Form.mini\n")
+    fprintf(port "FORM mini class REF DES\n")
+    fprintf(port "FORM mini subclass SILKSCREEN_TOP\n")
+    fprintf(port "FORM mini text_block %d\n" textBlock)
+    fprintf(port "FORM mini text_justification Center\n")
+    fprintf(port "setwindow pcb\n")
+    fprintf(port "pick 0 %.4f\n" bodyWidthMm / 2.0 + 1.0)
+    fprintf(port "Text %s*\n" partName)
+    fprintf(port "done\n")
+    fprintf(port "\n")
+
+    ; --- ASSEMBLY_TOP outline (body rectangle) ---
+    ax1 = 0 - bodyLengthMm / 2.0
+    ay1 = 0 - bodyWidthMm  / 2.0
+    ax2 = bodyLengthMm / 2.0
+    ay2 = bodyWidthMm  / 2.0
+
+    ; Pin-1 chamfer on top-left corner
+    chamfer = min(bodyLengthMm bodyWidthMm) * 0.1
+    when(chamfer < 0.15 chamfer = 0.15)
+    when(chamfer > 0.5  chamfer = 0.5)
+
+    fprintf(port "Add Line\n")
+    fprintf(port "setwindow Form.mini\n")
+    fprintf(port "FORM mini class PACKAGE GEOMETRY\n")
+    fprintf(port "FORM mini subclass ASSEMBLY_TOP\n")
+    fprintf(port "FORM mini line_width 0.1\n")
+    fprintf(port "setwindow pcb\n")
+    ; Start from chamfered corner (top-left), go clockwise
+    fprintf(port "pick %.4f %.4f\n" ax1 + chamfer  ay2)          ; top-left after chamfer
+    fprintf(port "pick %.4f %.4f\n" ax2 ay2)                     ; top-right
+    fprintf(port "pick %.4f %.4f\n" ax2 ay1)                     ; bottom-right
+    fprintf(port "pick %.4f %.4f\n" ax1 ay1)                     ; bottom-left
+    fprintf(port "pick %.4f %.4f\n" ax1 ay2 - chamfer)           ; left side up to chamfer
+    fprintf(port "pick %.4f %.4f\n" ax1 + chamfer  ay2)          ; close chamfer
+    fprintf(port "done\n")
+    fprintf(port "\n")
+
+    ; --- SILKSCREEN_TOP outline ---
+    ; Draw silkscreen lines that don't overlap pads (simplified: full rectangle
+    ; offset slightly from body)
+    fprintf(port "Add Line\n")
+    fprintf(port "setwindow Form.mini\n")
+    fprintf(port "FORM mini class PACKAGE GEOMETRY\n")
+    fprintf(port "FORM mini subclass SILKSCREEN_TOP\n")
+    fprintf(port "FORM mini line_width 0.15\n")
+    fprintf(port "setwindow pcb\n")
+    fprintf(port "pick %.4f %.4f\n" ax1 - 0.1  ay2 + 0.1)
+    fprintf(port "pick %.4f %.4f\n" ax2 + 0.1  ay2 + 0.1)
+    fprintf(port "pick %.4f %.4f\n" ax2 + 0.1  ay1 - 0.1)
+    fprintf(port "pick %.4f %.4f\n" ax1 - 0.1  ay1 - 0.1)
+    fprintf(port "pick %.4f %.4f\n" ax1 - 0.1  ay2 + 0.1)
+    fprintf(port "done\n")
+    fprintf(port "\n")
+
+    ; --- Pin-1 marker on silkscreen (small line/tick at pin 1) ---
+    fprintf(port "Add Line\n")
+    fprintf(port "setwindow Form.mini\n")
+    fprintf(port "FORM mini class PACKAGE GEOMETRY\n")
+    fprintf(port "FORM mini subclass SILKSCREEN_TOP\n")
+    fprintf(port "FORM mini line_width 0.2\n")
+    fprintf(port "setwindow pcb\n")
+    fprintf(port "pick %.4f %.4f\n" ax1 - 0.3  ay2 + 0.1)
+    fprintf(port "pick %.4f %.4f\n" ax1 - 0.3  ay2 - chamfer - 0.2)
+    fprintf(port "done\n")
+    fprintf(port "\n")
+
+    ; --- PLACE_BOUND_TOP outline (courtyard) ---
+    courtyardMargin = 0.25
+    cx1 = ax1 - padLengthMm / 2.0 - courtyardMargin
+    cy1 = ay1 - courtyardMargin
+    cx2 = ax2 + padLengthMm / 2.0 + courtyardMargin
+    cy2 = ay2 + courtyardMargin
+    ; Ensure place bound covers pads on all sides for dual/quad
+    when(pinArrangement == "dual" || pinArrangement == "quad"
+        cx1 = min(cx1  0 - padSpacingMm / 2.0 - padLengthMm / 2.0 - courtyardMargin)
+        cx2 = max(cx2  padSpacingMm / 2.0 + padLengthMm / 2.0 + courtyardMargin)
+        cy1 = min(cy1  0 - bodyWidthMm / 2.0 - courtyardMargin)
+        cy2 = max(cy2  bodyWidthMm / 2.0 + courtyardMargin)
+    )
+
+    fprintf(port "Add Line\n")
+    fprintf(port "setwindow Form.mini\n")
+    fprintf(port "FORM mini class PACKAGE GEOMETRY\n")
+    fprintf(port "FORM mini subclass PLACE_BOUND_TOP\n")
+    fprintf(port "FORM mini line_width 0.05\n")
+    fprintf(port "setwindow pcb\n")
+    fprintf(port "pick %.4f %.4f\n" cx1 cy1)
+    fprintf(port "pick %.4f %.4f\n" cx2 cy1)
+    fprintf(port "pick %.4f %.4f\n" cx2 cy2)
+    fprintf(port "pick %.4f %.4f\n" cx1 cy2)
+    fprintf(port "pick %.4f %.4f\n" cx1 cy1)
+    fprintf(port "done\n")
+    fprintf(port "\n")
+
+    ; --- Save symbol ---
+    fprintf(port "Create Symbol\n")
+    fprintf(port "fillin \"%s\"\n" partName)
+    fprintf(port "save_as\n")
+    fprintf(port "fillin \"%s\"\n" partName)
+    fprintf(port "exit\n")
+
+    close(port)
+    printf(">>CreateFootprint: footprint scr written: %s\n" fpScrPath)
+
+    ; ======================================================================
+    ; 4. Generate BuildFootprint.bat
+    ; ======================================================================
+
+    batPath = sprintf(nil "%s/BuildFootprint.bat" outputDir)
+    batPort = outfile(batPath)
+    unless(batPort
+        printf(">>CreateFootprint ERROR: cannot write bat %s\n" batPath)
+        return(nil)
+    )
+
+    fprintf(batPort "@echo off\n")
+    fprintf(batPort "cd /d \"%s\"\n" outputDir)
+    fprintf(batPort "\n")
+
+    ; Resolve Cadence tools bin directory from environment
+    let((cdsRoot toolsBin)
+        cdsRoot = getShellEnvVar("CDS_ROOT")
+        unless(cdsRoot cdsRoot = getShellEnvVar("CDSROOT"))
+        unless(cdsRoot cdsRoot = getShellEnvVar("ALLEGRO_INSTALL_DIR"))
+
+        if(cdsRoot then
+            ; Use full path to executables
+            toolsBin = strcat(cdsRoot "/tools/bin")
+            fprintf(batPort "set \"TOOLS_BIN=%s\"\n" toolsBin)
+        else
+            ; Fallback: hope they're on PATH
+            fprintf(batPort "set \"TOOLS_BIN=\"\n")
         )
     )
 
-    printf(">>CreateFootprint: completed for '%s'. Output: %s\n" partName outputPath)
-    outputPath
+    fprintf(batPort "echo [BoomFlow] Building footprint %s ...\n" partName)
+    fprintf(batPort "\n")
+
+    ; Padstack creation
+    fprintf(batPort "echo [BoomFlow] Creating signal padstack %s ...\n" padName)
+    fprintf(batPort "\"%%TOOLS_BIN%%\\pad_designer\" -s \"%s_pad.scr\"\n" padName)
+    fprintf(batPort "if errorlevel 1 (\n")
+    fprintf(batPort "  echo [BoomFlow] ERROR: pad_designer failed for %s\n" padName)
+    fprintf(batPort "  pause\n")
+    fprintf(batPort "  exit /b 1\n")
+    fprintf(batPort ")\n")
+    fprintf(batPort "\n")
+
+    ; Exposed pad padstack (if different from signal pad)
+    when(epPadName && epPadName != padName
+        fprintf(batPort "echo [BoomFlow] Creating exposed padstack %s ...\n" epPadName)
+        fprintf(batPort "\"%%TOOLS_BIN%%\\pad_designer\" -s \"%s_pad.scr\"\n" epPadName)
+        fprintf(batPort "if errorlevel 1 (\n")
+        fprintf(batPort "  echo [BoomFlow] ERROR: pad_designer failed for %s\n" epPadName)
+        fprintf(batPort "  pause\n")
+        fprintf(batPort "  exit /b 1\n")
+        fprintf(batPort ")\n")
+        fprintf(batPort "\n")
+    )
+
+    ; Footprint creation
+    fprintf(batPort "echo [BoomFlow] Creating footprint %s ...\n" partName)
+    fprintf(batPort "\"%%TOOLS_BIN%%\\allegro\" -s \"%s_footprint.scr\"\n" partName)
+    fprintf(batPort "if errorlevel 1 (\n")
+    fprintf(batPort "  echo [BoomFlow] ERROR: allegro failed for %s\n" partName)
+    fprintf(batPort "  pause\n")
+    fprintf(batPort "  exit /b 1\n")
+    fprintf(batPort ")\n")
+    fprintf(batPort "\n")
+    fprintf(batPort "echo [BoomFlow] Footprint %s built successfully.\n" partName)
+
+    close(batPort)
+    printf(">>CreateFootprint: bat written: %s\n" batPath)
+
+    ; ======================================================================
+    ; 5. Execute the .bat
+    ; ======================================================================
+
+    printf(">>CreateFootprint: executing BuildFootprint.bat ...\n")
+    shell(sprintf(nil "start cmd /c \"%s\"" batPath))
+
+    ; ======================================================================
+    ; 6. Return the expected .dra path
+    ; ======================================================================
+
+    draPath = sprintf(nil "%s/%s.dra" outputDir partName)
+    printf(">>CreateFootprint: completed for '%s'.\n" partName)
+    printf(">>CreateFootprint: expected .dra: %s\n" draPath)
+    draPath
 )
 )

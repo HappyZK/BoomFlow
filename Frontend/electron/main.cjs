@@ -47,7 +47,6 @@ const {
 } = bridgeCapture;
 
 const componentCache = require("./component-cache.cjs");
-const { searchComponents, clearTokenCache } = require("./nexar-client.cjs");
 
 // ── 常量 ──
 const SETTINGS_FILE = "settings.json";
@@ -150,8 +149,6 @@ function defaultSettings() {
     allegroExe: "",
     captureExe: "",
     componentLibraryUrl: "",
-    nexarClientId: "",
-    nexarClientSecret: "",
     aiProvider: "claude",
     aiBaseUrl: "",
     aiApiKey: "",
@@ -165,8 +162,6 @@ function normalizeSettings(input) {
     allegroExe: String(input && input.allegroExe ? input.allegroExe : "").trim(),
     captureExe: String(input && input.captureExe ? input.captureExe : "").trim(),
     componentLibraryUrl: String(input && input.componentLibraryUrl ? input.componentLibraryUrl : "").trim(),
-    nexarClientId: String(input && input.nexarClientId ? input.nexarClientId : "").trim(),
-    nexarClientSecret: String(input && input.nexarClientSecret ? input.nexarClientSecret : "").trim(),
     aiProvider: input && (input.aiProvider === "claude" || input.aiProvider === "openai") ? input.aiProvider : "claude",
     aiBaseUrl: String(input && input.aiBaseUrl ? input.aiBaseUrl : "").trim(),
     aiApiKey: String(input && input.aiApiKey ? input.aiApiKey : "").trim(),
@@ -1924,6 +1919,8 @@ ipcMain.handle(
     });
 
     const resultText = normalizeSkillResultText(execResult?.result);
+
+    // Result is the expected .dra path (footprint built via .scr scripts)
     const filePath = normalizeSkillResultPath(resultText);
 
     return { ...execResult, filePath };
@@ -1933,7 +1930,34 @@ ipcMain.handle(
 ipcMain.handle(
   "capture:create-symbol",
   invokeResult(async (_event, payload = {}) => {
-    throw appError("NOT_IMPLEMENTED", "Capture symbol creation is coming soon.");
+    const { partName, outputPath, packageType, pinCount, pins } = payload;
+
+    if (!partName) throw appError("INVALID_PARAM", "Part name is required.");
+    if (!outputPath) throw appError("INVALID_PARAM", "Output path is required.");
+    if (!Array.isArray(pins) || pins.length === 0)
+      throw appError("INVALID_PARAM", "Pin definitions are required.");
+
+    const outputPathNorm = outputPath.replace(/\\/g, "/");
+
+    const bridgeResult = await runViaCaptureBridge(
+      {
+        command: "createSymbol",
+        params: {
+          partName,
+          outputPath: outputPathNorm,
+          packageType: packageType || "",
+          pinCount: pinCount || pins.length,
+          pins,
+        },
+      },
+      { timeoutMs: 120000 }
+    );
+
+    const result =
+      bridgeResult && typeof bridgeResult.result === "object"
+        ? bridgeResult.result
+        : bridgeResult;
+    return { ok: true, ...result };
   }, "CREATE_SYMBOL_FAILED")
 );
 
@@ -2096,30 +2120,7 @@ ipcMain.handle(
   }, "UPDATE_PACKAGE_FAILED")
 );
 
-ipcMain.handle(
-  "library-creator:search-online",
-  invokeResult(async (_event, payload = {}) => {
-    const { mpn, limit } = payload;
-    if (!mpn || typeof mpn !== "string" || mpn.trim().length === 0) {
-      throw appError("INVALID_PARAM", "Part number search query is required.");
-    }
-
-    const settings = readSettings();
-    const clientId = settings.nexarClientId;
-    const clientSecret = settings.nexarClientSecret;
-
-    if (!clientId || !clientSecret) {
-      throw appError(
-        "NEXAR_NOT_CONFIGURED",
-        "Nexar API credentials are not configured. Go to Settings to add your Nexar Client ID and Secret."
-      );
-    }
-
-    return await searchComponents(clientId, clientSecret, mpn.trim(), limit || 10);
-  }, "NEXAR_SEARCH_FAILED")
-);
-
-// ── Multi-source external search (Ultra Librarian + SnapEDA) ──
+// ── Multi-source external search (Ultra Librarian + SnapEDA + LCSC + SamacSys) ──
 
 const { searchUltraLibrarian } = require("./ultralibrarian-client.cjs");
 const { searchSnapEDA } = require("./snapeda-client.cjs");

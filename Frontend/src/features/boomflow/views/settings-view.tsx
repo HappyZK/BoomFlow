@@ -254,45 +254,6 @@ export function SettingsView() {
           <FieldSeparator />
 
           <FieldSet>
-            <FieldLegend variant="label">Nexar API</FieldLegend>
-            <FieldDescription>
-              Configure Nexar API credentials for online component search.{" "}
-              <a href="https://portal.nexar.com" target="_blank" rel="noopener noreferrer" className="underline">
-                Get free credentials
-              </a>
-            </FieldDescription>
-
-            <Field>
-              <FieldLabel htmlFor="nexarClientId">Client ID</FieldLabel>
-              <Input
-                id="nexarClientId"
-                value={form.nexarClientId}
-                onChange={(event) =>
-                  setForm((previous) => ({ ...previous, nexarClientId: event.target.value }))
-                }
-                placeholder="Enter Nexar Client ID"
-                disabled={!bridgeAvailable}
-              />
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="nexarClientSecret">Client Secret</FieldLabel>
-              <Input
-                id="nexarClientSecret"
-                type="password"
-                value={form.nexarClientSecret}
-                onChange={(event) =>
-                  setForm((previous) => ({ ...previous, nexarClientSecret: event.target.value }))
-                }
-                placeholder="Enter Nexar Client Secret"
-                disabled={!bridgeAvailable}
-              />
-            </Field>
-          </FieldSet>
-
-          <FieldSeparator />
-
-          <FieldSet>
             <FieldLegend variant="label">AI Recognition</FieldLegend>
             <FieldDescription>
               Configure AI provider for datasheet/pin diagram recognition.

@@ -37,6 +37,7 @@ interface LibraryCreatorState {
   busy: boolean;
   lastError: ResolvedError | null;
   generatedFootprintPath: string | null;
+  generatedScriptPath: string | null;
   generatedSymbolPath: string | null;
 
   setEntry: (entry: LibraryCreatorEntry) => void;
@@ -77,6 +78,7 @@ const INITIAL_STATE = {
   busy: false,
   lastError: null as ResolvedError | null,
   generatedFootprintPath: null as string | null,
+  generatedScriptPath: null as string | null,
   generatedSymbolPath: null as string | null,
 };
 
@@ -146,8 +148,11 @@ export const useLibraryCreatorStore = create<LibraryCreatorState>((set, get) => 
       };
       const result = await boomflowApi.createFootprint(payload);
       if (result.ok) {
-        set({ generatedFootprintPath: result.filePath ?? null });
-        toast.success(`Footprint created: ${result.filePath}`);
+        set({
+          generatedFootprintPath: result.filePath ?? null,
+          generatedScriptPath: null,
+        });
+        toast.success(`Footprint build launched: ${result.filePath}`);
       } else {
         toast.error("Footprint generation failed.");
       }

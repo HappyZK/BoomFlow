@@ -52,7 +52,6 @@ contextBridge.exposeInMainWorld("boomflowApi", {
   updatePackage: (payload) => invokeChecked("allegro:update-package", payload),
   createFootprint: (payload) => invokeChecked("allegro:create-footprint", payload),
   createSymbol: (payload) => invokeChecked("capture:create-symbol", payload),
-  searchOnline: (payload) => invokeChecked("library-creator:search-online", payload),
   searchExternal: (payload) => invokeChecked("library-creator:search-external", payload),
   aiRecognize: (payload) => invokeChecked("library-creator:ai-recognize", payload),
   onLog: (handler) => {

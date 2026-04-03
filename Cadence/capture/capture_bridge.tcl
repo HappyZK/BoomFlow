@@ -1852,6 +1852,274 @@ proc ::BoomFlowCapture::placeFromLibrary {paramsJson} {
     return "{\"placed\":true,\"partNumber\":\"$escapedPart\",\"olbPath\":\"$escapedPath\",\"message\":\"$escapedMsg\"}"
 }
 
+# ── Create symbol (.olb) from pin definitions ──
+# Receives partName, outputPath, packageType, pinCount, and pins array via JSON params.
+# Tries DBO API first, falls back to spreadsheet XML import.
+proc ::BoomFlowCapture::createSymbolInLib {paramsJson} {
+    # Parse parameters
+    set partName ""
+    set outputPath ""
+    set packageType ""
+    set pinCount 0
+    set pinsJson "\[\]"
+
+    if {[regexp {"partName"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"} $paramsJson _ val]} {
+        set partName $val
+    }
+    if {[regexp {"outputPath"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"} $paramsJson _ val]} {
+        set outputPath $val
+    }
+    if {[regexp {"packageType"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"} $paramsJson _ val]} {
+        set packageType $val
+    }
+    if {[regexp {"pinCount"[ \t\r\n]*:[ \t\r\n]*([0-9]+)} $paramsJson _ val]} {
+        set pinCount $val
+    }
+    # Extract pins array
+    if {[regexp {"pins"[ \t\r\n]*:[ \t\r\n]*\[([^\]]*)\]} $paramsJson _ val]} {
+        set pinsJson "\[$val\]"
+    }
+
+    # Validate
+    if {$partName eq ""} { error "partName is required" }
+    if {$outputPath eq ""} { error "outputPath is required" }
+
+    # Normalize path
+    regsub -all {\\} $outputPath "/" outputPath
+
+    # Ensure output directory exists
+    file mkdir $outputPath
+
+    set olbPath [file join $outputPath "${partName}.olb"]
+
+    # Parse individual pins from JSON
+    set pins [list]
+    set pinPattern {"pinNumber"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"[^}]*"pinName"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"[^}]*"pinFunction"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"[^}]*"side"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"}
+    set searchStart 0
+    while {[regexp -start $searchStart -indices $pinPattern $pinsJson matchRange n1 n2 n3 n4]} {
+        set pinNumber [string range $pinsJson [lindex $n1 0] [lindex $n1 1]]
+        set pinName [string range $pinsJson [lindex $n2 0] [lindex $n2 1]]
+        set pinFunction [string range $pinsJson [lindex $n3 0] [lindex $n3 1]]
+        set pinSide [string range $pinsJson [lindex $n4 0] [lindex $n4 1]]
+        lappend pins [list $pinNumber $pinName $pinFunction $pinSide]
+        set searchStart [expr {[lindex $matchRange 1] + 1}]
+    }
+
+    # Also try alternate JSON pin field order (pinName before pinNumber)
+    if {[llength $pins] == 0} {
+        set pinPattern2 {"pinName"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"[^}]*"pinNumber"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"[^}]*"pinFunction"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"[^}]*"side"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"}
+        set searchStart 0
+        while {[regexp -start $searchStart -indices $pinPattern2 $pinsJson matchRange n1 n2 n3 n4]} {
+            set pinName [string range $pinsJson [lindex $n1 0] [lindex $n1 1]]
+            set pinNumber [string range $pinsJson [lindex $n2 0] [lindex $n2 1]]
+            set pinFunction [string range $pinsJson [lindex $n3 0] [lindex $n3 1]]
+            set pinSide [string range $pinsJson [lindex $n4 0] [lindex $n4 1]]
+            lappend pins [list $pinNumber $pinName $pinFunction $pinSide]
+            set searchStart [expr {[lindex $matchRange 1] + 1}]
+        }
+    }
+
+    if {[llength $pins] == 0 && $pinCount > 0} {
+        error "Could not parse pins from JSON"
+    }
+
+    ::BoomFlowCapture::log "createSymbol: part=$partName pins=[llength $pins] output=$olbPath"
+
+    # Try DBO API approach first
+    set rc [catch {
+        ::BoomFlowCapture::createSymbolViaDbo $partName $olbPath $pins $packageType
+    } errMsg]
+
+    if {$rc != 0} {
+        ::BoomFlowCapture::log "DBO approach failed: $errMsg, trying spreadsheet XML approach..."
+        # Fallback: generate spreadsheet XML and import
+        set rc2 [catch {
+            ::BoomFlowCapture::createSymbolViaSpreadsheet $partName $olbPath $pins $packageType
+        } errMsg2]
+
+        if {$rc2 != 0} {
+            error "Symbol creation failed. DBO error: $errMsg. Spreadsheet error: $errMsg2"
+        }
+    }
+
+    set escapedPath [::BoomFlowCapture::jsonEscape $olbPath]
+    set escapedPart [::BoomFlowCapture::jsonEscape $partName]
+    return "{\"ok\":true,\"filePath\":\"$escapedPath\",\"partName\":\"$escapedPart\",\"pinCount\":[llength $pins]}"
+}
+
+# Map pin function string to Capture DBO pin type enum.
+# 0=INPUT, 1=OUTPUT, 2=BIDIRECTIONAL, 3=POWER, 4=PASSIVE,
+# 5=OPEN_COLLECTOR, 6=OPEN_EMITTER, 7=NO_CONNECT
+proc ::BoomFlowCapture::mapPinType {pinFunction} {
+    switch -exact -- $pinFunction {
+        "INPUT"          { return 0 }
+        "OUTPUT"         { return 1 }
+        "BIDIRECTIONAL"  { return 2 }
+        "IO"             { return 2 }
+        "VCC"            { return 3 }
+        "GND"            { return 3 }
+        "POWER"          { return 3 }
+        "PASSIVE"        { return 4 }
+        "OPEN_COLLECTOR" { return 5 }
+        "OPEN_EMITTER"   { return 6 }
+        "NC"             { return 7 }
+        default          { return 2 }
+    }
+}
+
+# Map pin function string to human-readable Capture pin type for spreadsheet import.
+proc ::BoomFlowCapture::mapPinTypeString {pinFunction} {
+    switch -exact -- $pinFunction {
+        "INPUT"          { return "Input" }
+        "OUTPUT"         { return "Output" }
+        "BIDIRECTIONAL"  { return "Bidirectional" }
+        "IO"             { return "Bidirectional" }
+        "VCC"            { return "Power" }
+        "GND"            { return "Power" }
+        "POWER"          { return "Power" }
+        "PASSIVE"        { return "Passive" }
+        "OPEN_COLLECTOR" { return "Open Collector" }
+        "OPEN_EMITTER"   { return "Open Emitter" }
+        "NC"             { return "No Connect" }
+        default          { return "Bidirectional" }
+    }
+}
+
+# Create symbol via DBO API (primary approach).
+proc ::BoomFlowCapture::createSymbolViaDbo {partName olbPath pins packageType} {
+    set lSession $::DboSession_s_pDboSession
+    DboSession -this $lSession
+    set lStatus [DboState]
+
+    # Delete existing file if present
+    if {[file exists $olbPath]} {
+        file delete $olbPath
+    }
+
+    # Create new library
+    set lLibPath [DboTclHelper_sMakeCString $olbPath]
+    set lLib [$lSession NewLib $lLibPath $lStatus]
+    if {[$lStatus Value] != 0} {
+        error "Failed to create library: status=[$lStatus Value]"
+    }
+
+    # Create cell
+    set lCellName [DboTclHelper_sMakeCString $partName]
+    set lCell [$lLib NewCell $lCellName $lStatus]
+
+    # Create Normal view
+    set lViewName [DboTclHelper_sMakeCString "Normal"]
+    set lView [$lCell NewCellView $lViewName 0 $lStatus]
+
+    # Classify pins by side
+    set leftPins [list]
+    set rightPins [list]
+    set topPins [list]
+    set bottomPins [list]
+
+    foreach pin $pins {
+        lassign $pin pinNumber pinName pinFunction pinSide
+        switch $pinSide {
+            "left"   { lappend leftPins $pin }
+            "right"  { lappend rightPins $pin }
+            "top"    { lappend topPins $pin }
+            "bottom" { lappend bottomPins $pin }
+            default  { lappend leftPins $pin }
+        }
+    }
+
+    set maxVertical [expr {max([llength $leftPins], [llength $rightPins])}]
+    set maxHorizontal [expr {max([llength $topPins], [llength $bottomPins])}]
+    set pinSpacing 100
+
+    # Body dimensions
+    set bodyHeight [expr {($maxVertical + 1) * $pinSpacing}]
+    set bodyWidth [expr {max(($maxHorizontal + 1) * $pinSpacing, 400)}]
+    if {$bodyHeight < 200} { set bodyHeight 200 }
+
+    # Body rectangle coordinates (centered)
+    set x1 [expr {-$bodyWidth / 2}]
+    set y1 [expr {-$bodyHeight / 2}]
+    set x2 [expr {$bodyWidth / 2}]
+    set y2 [expr {$bodyHeight / 2}]
+
+    # Place left pins
+    set yPos [expr {$y2 - $pinSpacing}]
+    foreach pin $leftPins {
+        lassign $pin pinNumber pinName pinFunction pinSide
+        set pinType [::BoomFlowCapture::mapPinType $pinFunction]
+        set lPinName [DboTclHelper_sMakeCString $pinName]
+        set lPinNum [DboTclHelper_sMakeCString $pinNumber]
+        $lView NewPin $lPinName $lPinNum $pinType 0 [expr {$x1 - $pinSpacing}] $yPos 0 $lStatus
+        set yPos [expr {$yPos - $pinSpacing}]
+    }
+
+    # Place right pins
+    set yPos [expr {$y2 - $pinSpacing}]
+    foreach pin $rightPins {
+        lassign $pin pinNumber pinName pinFunction pinSide
+        set pinType [::BoomFlowCapture::mapPinType $pinFunction]
+        set lPinName [DboTclHelper_sMakeCString $pinName]
+        set lPinNum [DboTclHelper_sMakeCString $pinNumber]
+        $lView NewPin $lPinName $lPinNum $pinType 0 [expr {$x2 + $pinSpacing}] $yPos 1 $lStatus
+        set yPos [expr {$yPos - $pinSpacing}]
+    }
+
+    # Place top pins
+    set xPos [expr {$x1 + $pinSpacing}]
+    foreach pin $topPins {
+        lassign $pin pinNumber pinName pinFunction pinSide
+        set pinType [::BoomFlowCapture::mapPinType $pinFunction]
+        set lPinName [DboTclHelper_sMakeCString $pinName]
+        set lPinNum [DboTclHelper_sMakeCString $pinNumber]
+        $lView NewPin $lPinName $lPinNum $pinType 0 $xPos [expr {$y2 + $pinSpacing}] 2 $lStatus
+        set xPos [expr {$xPos + $pinSpacing}]
+    }
+
+    # Place bottom pins
+    set xPos [expr {$x1 + $pinSpacing}]
+    foreach pin $bottomPins {
+        lassign $pin pinNumber pinName pinFunction pinSide
+        set pinType [::BoomFlowCapture::mapPinType $pinFunction]
+        set lPinName [DboTclHelper_sMakeCString $pinName]
+        set lPinNum [DboTclHelper_sMakeCString $pinNumber]
+        $lView NewPin $lPinName $lPinNum $pinType 0 $xPos [expr {$y1 - $pinSpacing}] 3 $lStatus
+        set xPos [expr {$xPos + $pinSpacing}]
+    }
+
+    # Draw body rectangle
+    $lView NewRect $x1 $y1 $x2 $y2 $lStatus
+
+    # Save and close
+    $lLib Save $lStatus
+    $lLib Close $lStatus
+
+    ::BoomFlowCapture::log "Symbol created via DBO: $olbPath"
+}
+
+# Fallback: generate spreadsheet TSV and attempt import via capCreateSymbolFromSpreadsheetXML.
+proc ::BoomFlowCapture::createSymbolViaSpreadsheet {partName olbPath pins packageType} {
+    set tsvPath [file join [file dirname $olbPath] "${partName}_pins.tsv"]
+    set fd [open $tsvPath w]
+    puts $fd "Number\tName\tType\tShape\tPosition\tSection"
+    foreach pin $pins {
+        lassign $pin pinNumber pinName pinFunction pinSide
+        set capType [::BoomFlowCapture::mapPinTypeString $pinFunction]
+        set shape "LINE"
+        set position $pinSide
+        puts $fd "$pinNumber\t$pinName\t$capType\t$shape\t$position\t1"
+    }
+    close $fd
+
+    # Try capCreateSymbolFromSpreadsheetXML if available
+    if {[llength [info commands capCreateSymbolFromSpreadsheetXML]] > 0} {
+        capCreateSymbolFromSpreadsheetXML $tsvPath $olbPath $partName
+        ::BoomFlowCapture::log "Symbol created via spreadsheet XML: $olbPath"
+    } else {
+        error "DBO NewLib not available and capCreateSymbolFromSpreadsheetXML not found. Pin data saved to $tsvPath for manual import."
+    }
+}
+
 proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
     switch -exact -- $command {
         "ping" {
@@ -1875,6 +2143,10 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
         }
         "placeFromLibrary" {
             set resultJson [::BoomFlowCapture::placeFromLibrary $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "createSymbol" {
+            set resultJson [::BoomFlowCapture::createSymbolInLib $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         default {

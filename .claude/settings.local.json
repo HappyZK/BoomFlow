@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Bash(*)",
+      "WebSearch",
+      "WebFetch",
+      "Skill(*)",
+      "Agent(*)",
+      "TodoWrite",
+      "NotebookEdit",
+      "LSP(*)",
+      "mcp__shadcn__*",
+      "mcp__plugin_playwright_playwright__*",
+      "mcp__plugin_figma_figma__*"
+    ],
+    "deny": [
+      "Bash(rm :*)",
+      "Bash(rm -rf:*)",
+      "Bash(rm -r:*)",
+      "Bash(rm -f:*)",
+      "Bash(del :*)",
+      "Bash(rmdir:*)",
+      "Bash(Remove-Item:*)",
+      "Bash(unlink:*)"
+    ]
+  }
+}

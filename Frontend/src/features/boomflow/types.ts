@@ -13,8 +13,6 @@ export interface AppFormState {
   allegroExe: string;
   captureExe: string;
   componentLibraryUrl: string;
-  nexarClientId: string;
-  nexarClientSecret: string;
   aiProvider: "claude" | "openai";
   aiBaseUrl: string;
   aiApiKey: string;
@@ -464,32 +462,9 @@ export interface CreateSymbolResult extends BridgeCommandResult {
   filePath?: string;
 }
 
-// ── Nexar Search types ──
+// ── Multi-source Component Search types (Ultra Librarian, SnapEDA, LCSC, SamacSys) ──
 
-export interface NexarSearchResult {
-  mpn: string;
-  manufacturer: string;
-  description: string;
-  datasheetUrl: string;
-  octopartUrl: string;
-  price: number | null;
-  currency: string;
-  specs: Record<string, string>;
-}
-
-export interface NexarSearchResponse {
-  hits: number;
-  results: NexarSearchResult[];
-}
-
-export interface NexarSearchPayload {
-  mpn: string;
-  limit?: number;
-}
-
-// ── Multi-source Component Search types (Ultra Librarian, SnapEDA, Nexar) ──
-
-export type SearchSource = "nexar" | "ultralibrarian" | "snapeda" | "szlcsc" | "componentsearchengine";
+export type SearchSource = "ultralibrarian" | "snapeda" | "szlcsc" | "componentsearchengine";
 
 export interface ExternalComponentSearchResult {
   source: SearchSource;
