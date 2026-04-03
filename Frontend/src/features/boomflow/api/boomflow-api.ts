@@ -23,6 +23,10 @@ import type {
   ResourceUpdateStatus,
   SaveTempSilkBmpResult,
   SettingsState,
+  CreateFootprintPayload,
+  CreateFootprintResult,
+  CreateSymbolPayload,
+  CreateSymbolResult,
   SystemFontFamiliesResult,
   WindowState
 } from "@/features/boomflow/types";
@@ -77,6 +81,8 @@ export interface BoomFlowApi {
   updatePackage: (value: { packageId: string }) => Promise<void>;
   downloadComponentFile: (value: PlaceComponentPayload & { serverUrl: string }) => Promise<{ localPath: string }>;
   placeComponent: (value: PlaceComponentPayload & { serverUrl: string }) => Promise<PlaceComponentResult>;
+  createFootprint: (value: CreateFootprintPayload) => Promise<CreateFootprintResult>;
+  createSymbol: (value: CreateSymbolPayload) => Promise<CreateSymbolResult>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
 }
@@ -235,6 +241,8 @@ export const boomflowApi: BoomFlowApi = {
   updatePackage: bindApiMethod<[{ packageId: string }], void>("updatePackage"),
   downloadComponentFile: bindApiMethod<[PlaceComponentPayload & { serverUrl: string }], { localPath: string }>("downloadComponentFile"),
   placeComponent: bindApiMethod<[PlaceComponentPayload & { serverUrl: string }], PlaceComponentResult>("placeComponent"),
+  createFootprint: bindApiMethod<[CreateFootprintPayload], CreateFootprintResult>("createFootprint"),
+  createSymbol: bindApiMethod<[CreateSymbolPayload], CreateSymbolResult>("createSymbol"),
   onLog: bindSubscriptionMethod("onLog"),
   onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus")
 };

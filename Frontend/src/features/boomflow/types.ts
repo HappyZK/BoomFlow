@@ -366,6 +366,98 @@ export interface PlaceComponentResult extends BridgeCommandResult {
   localPath?: string;
 }
 
+// ── Library Creator types ──
+
+export type PinFunction =
+  | "VCC"
+  | "GND"
+  | "IO"
+  | "INPUT"
+  | "OUTPUT"
+  | "PASSIVE"
+  | "NC"
+  | "BIDIRECTIONAL"
+  | "OPEN_COLLECTOR"
+  | "OPEN_EMITTER"
+  | "POWER";
+
+export type PinSide = "left" | "right" | "top" | "bottom";
+
+export type PackageFamily = "passive" | "ic";
+
+export type PinArrangement = "dual" | "quad" | "grid" | "single";
+
+export interface PinDefinition {
+  pinNumber: string;
+  pinName: string;
+  pinFunction: PinFunction;
+  side: PinSide;
+}
+
+export interface PackageTemplate {
+  id: string;
+  name: string;
+  family: PackageFamily;
+  pinArrangement: PinArrangement;
+  defaultPinCount: number;
+  bodyLengthMm: number;
+  bodyWidthMm: number;
+  padLengthMm: number;
+  padWidthMm: number;
+  pitchMm: number;
+  padSpacingMm: number;
+  silkMarginMm: number;
+  courtyardMarginMm: number;
+  hasExposedPad?: boolean;
+  exposedPadLengthMm?: number;
+  exposedPadWidthMm?: number;
+}
+
+export type LibraryCreatorEntry = "search" | "ai" | "manual";
+
+export type LibraryCreatorStep =
+  | "entry"
+  | "package-select"
+  | "dimensions"
+  | "pin-definition"
+  | "preview-generate";
+
+export interface CreateFootprintPayload {
+  packageType: string;
+  pinArrangement: PinArrangement;
+  partName: string;
+  outputDir: string;
+  bodyLengthMm: number;
+  bodyWidthMm: number;
+  padLengthMm: number;
+  padWidthMm: number;
+  pitchMm: number;
+  padSpacingMm: number;
+  pinCount: number;
+  soldermaskExpansionMm: number;
+  hasExposedPad: boolean;
+  exposedPadLengthMm?: number;
+  exposedPadWidthMm?: number;
+  pins: Array<{ pinNumber: string; pinName: string }>;
+}
+
+export interface CreateFootprintResult extends BridgeCommandResult {
+  filePath?: string;
+  padFilePath?: string;
+}
+
+export interface CreateSymbolPayload {
+  partName: string;
+  outputPath: string;
+  packageType: string;
+  pinCount: number;
+  pins: PinDefinition[];
+}
+
+export interface CreateSymbolResult extends BridgeCommandResult {
+  filePath?: string;
+}
+
 // ── Utility aliases ──
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;

@@ -112,6 +112,13 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     description: "Search and place components from the shared library.",
     tags: ["schematic", "management"],
     category: "capture"
+  },
+  {
+    id: "library-creator",
+    title: "Library Creator",
+    description: "Create schematic symbols and PCB footprints from parameters, online search, or AI recognition.",
+    tags: ["management", "schematic"],
+    category: "allegro"
   }
 ];
 
