@@ -202,7 +202,7 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
     // ── 初始状态 ──
     bridgeAvailable: isNativeBridgeAvailable(),
-    form: { allegroExe: "", captureExe: "", componentLibraryUrl: "" },
+    form: { allegroExe: "", captureExe: "", componentLibraryUrl: "", nexarClientId: "", nexarClientSecret: "" },
     busy: false,
     alwaysOnTop: false,
     silk: DEFAULT_SILK_STATE,
@@ -259,7 +259,9 @@ export const useAppStore = create<AppState>((set, get) => {
       await boomflowApi.saveSettings({
         allegroExe: form.allegroExe.trim(),
         captureExe: form.captureExe.trim(),
-        componentLibraryUrl: form.componentLibraryUrl.trim()
+        componentLibraryUrl: form.componentLibraryUrl.trim(),
+        nexarClientId: form.nexarClientId.trim(),
+        nexarClientSecret: form.nexarClientSecret.trim()
       });
     },
     loadWindowState: async () => {

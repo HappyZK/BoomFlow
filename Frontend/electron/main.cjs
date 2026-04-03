@@ -47,6 +47,7 @@ const {
 } = bridgeCapture;
 
 const componentCache = require("./component-cache.cjs");
+const { searchComponents, clearTokenCache } = require("./nexar-client.cjs");
 
 // ── 常量 ──
 const SETTINGS_FILE = "settings.json";
@@ -147,7 +148,10 @@ function resolvePackagedResourceFilePath(relativePath) {
 function defaultSettings() {
   return {
     allegroExe: "",
-    captureExe: ""
+    captureExe: "",
+    componentLibraryUrl: "",
+    nexarClientId: "",
+    nexarClientSecret: ""
   };
 }
 
@@ -155,7 +159,10 @@ function normalizeSettings(input) {
   return {
     ...defaultSettings(),
     allegroExe: String(input && input.allegroExe ? input.allegroExe : "").trim(),
-    captureExe: String(input && input.captureExe ? input.captureExe : "").trim()
+    captureExe: String(input && input.captureExe ? input.captureExe : "").trim(),
+    componentLibraryUrl: String(input && input.componentLibraryUrl ? input.componentLibraryUrl : "").trim(),
+    nexarClientId: String(input && input.nexarClientId ? input.nexarClientId : "").trim(),
+    nexarClientSecret: String(input && input.nexarClientSecret ? input.nexarClientSecret : "").trim()
   };
 }
 
@@ -2079,6 +2086,96 @@ ipcMain.handle(
 
     return execResult;
   }, "UPDATE_PACKAGE_FAILED")
+);
+
+ipcMain.handle(
+  "library-creator:search-online",
+  invokeResult(async (_event, payload = {}) => {
+    const { mpn, limit } = payload;
+    if (!mpn || typeof mpn !== "string" || mpn.trim().length === 0) {
+      throw appError("INVALID_PARAM", "Part number search query is required.");
+    }
+
+    const settings = readSettings();
+    const clientId = settings.nexarClientId;
+    const clientSecret = settings.nexarClientSecret;
+
+    if (!clientId || !clientSecret) {
+      throw appError(
+        "NEXAR_NOT_CONFIGURED",
+        "Nexar API credentials are not configured. Go to Settings to add your Nexar Client ID and Secret."
+      );
+    }
+
+    return await searchComponents(clientId, clientSecret, mpn.trim(), limit || 10);
+  }, "NEXAR_SEARCH_FAILED")
+);
+
+// ── Multi-source external search (Ultra Librarian + SnapEDA) ──
+
+const { searchUltraLibrarian } = require("./ultralibrarian-client.cjs");
+const { searchSnapEDA } = require("./snapeda-client.cjs");
+const { searchSzlcsc } = require("./szlcsc-client.cjs");
+const { searchComponentSearchEngine } = require("./componentsearchengine-client.cjs");
+
+ipcMain.handle(
+  "library-creator:search-external",
+  invokeResult(async (_event, payload = {}) => {
+    const { query, sources, limit } = payload;
+    if (!query || typeof query !== "string" || query.trim().length === 0) {
+      throw appError("INVALID_PARAM", "Search query is required.");
+    }
+
+    const q = query.trim();
+    const maxResults = limit || 10;
+    const selectedSources = Array.isArray(sources) ? sources : ["ultralibrarian", "snapeda", "szlcsc", "componentsearchengine"];
+
+    const promises = [];
+    if (selectedSources.includes("ultralibrarian")) {
+      promises.push(
+        searchUltraLibrarian(q, maxResults)
+          .then(r => ({ source: "ultralibrarian", ...r }))
+          .catch(err => ({ source: "ultralibrarian", hits: 0, results: [], error: err.message }))
+      );
+    }
+    if (selectedSources.includes("snapeda")) {
+      promises.push(
+        searchSnapEDA(q, maxResults)
+          .then(r => ({ source: "snapeda", ...r }))
+          .catch(err => ({ source: "snapeda", hits: 0, results: [], error: err.message }))
+      );
+    }
+    if (selectedSources.includes("szlcsc")) {
+      promises.push(
+        searchSzlcsc(q, maxResults)
+          .then(r => ({ source: "szlcsc", ...r }))
+          .catch(err => ({ source: "szlcsc", hits: 0, results: [], error: err.message }))
+      );
+    }
+    if (selectedSources.includes("componentsearchengine")) {
+      promises.push(
+        searchComponentSearchEngine(q, maxResults)
+          .then(r => ({ source: "componentsearchengine", ...r }))
+          .catch(err => ({ source: "componentsearchengine", hits: 0, results: [], error: err.message }))
+      );
+    }
+
+    const responses = await Promise.all(promises);
+
+    // Merge results from all sources
+    const allResults = [];
+    for (const resp of responses) {
+      for (const item of (resp.results || [])) {
+        allResults.push({ ...item, source: resp.source });
+      }
+    }
+
+    return {
+      hits: allResults.length,
+      results: allResults.slice(0, maxResults * 2),
+      sources: responses.map(r => ({ source: r.source, hits: r.hits, error: r.error }))
+    };
+  }, "EXTERNAL_SEARCH_FAILED")
 );
 
 app.whenReady().then(async () => {

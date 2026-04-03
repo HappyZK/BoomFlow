@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld("boomflowApi", {
   updatePackage: (payload) => invokeChecked("allegro:update-package", payload),
   createFootprint: (payload) => invokeChecked("allegro:create-footprint", payload),
   createSymbol: (payload) => invokeChecked("capture:create-symbol", payload),
+  searchOnline: (payload) => invokeChecked("library-creator:search-online", payload),
+  searchExternal: (payload) => invokeChecked("library-creator:search-external", payload),
   onLog: (handler) => {
     const wrapped = (_event, line) => handler(line);
     ipcRenderer.on("allegro:log", wrapped);

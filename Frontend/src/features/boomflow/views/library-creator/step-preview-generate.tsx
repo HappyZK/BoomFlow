@@ -1,0 +1,177 @@
+import { useCallback } from "react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
+import { useAppStore } from "@/features/boomflow/store";
+import { FootprintPreviewSvg } from "./footprint-preview-svg";
+import { SymbolPreviewSvg } from "./symbol-preview-svg";
+
+export function StepPreviewGenerate() {
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const { pickDirectory } = useAppStore.getState();
+
+  const partName = useLibraryCreatorStore((s) => s.partName);
+  const outputDir = useLibraryCreatorStore((s) => s.outputDir);
+  const busy = useLibraryCreatorStore((s) => s.busy);
+  const lastError = useLibraryCreatorStore((s) => s.lastError);
+  const generatedFootprintPath = useLibraryCreatorStore((s) => s.generatedFootprintPath);
+  const generatedSymbolPath = useLibraryCreatorStore((s) => s.generatedSymbolPath);
+  const selectedTemplate = useLibraryCreatorStore((s) => s.selectedTemplate);
+  const bodyLengthMm = useLibraryCreatorStore((s) => s.bodyLengthMm);
+  const bodyWidthMm = useLibraryCreatorStore((s) => s.bodyWidthMm);
+  const padLengthMm = useLibraryCreatorStore((s) => s.padLengthMm);
+  const padWidthMm = useLibraryCreatorStore((s) => s.padWidthMm);
+  const pitchMm = useLibraryCreatorStore((s) => s.pitchMm);
+  const padSpacingMm = useLibraryCreatorStore((s) => s.padSpacingMm);
+  const pinCount = useLibraryCreatorStore((s) => s.pinCount);
+  const hasExposedPad = useLibraryCreatorStore((s) => s.hasExposedPad);
+  const exposedPadLengthMm = useLibraryCreatorStore((s) => s.exposedPadLengthMm);
+  const exposedPadWidthMm = useLibraryCreatorStore((s) => s.exposedPadWidthMm);
+  const pins = useLibraryCreatorStore((s) => s.pins);
+  const setPartName = useLibraryCreatorStore((s) => s.setPartName);
+  const setOutputDir = useLibraryCreatorStore((s) => s.setOutputDir);
+  const generateFootprint = useLibraryCreatorStore((s) => s.generateFootprint);
+
+  const pinArrangement = selectedTemplate?.pinArrangement ?? "dual";
+  const isInteractionLocked = busy || !bridgeAvailable;
+
+  const handlePickDir = useCallback(async () => {
+    const dir = await pickDirectory();
+    if (dir) {
+      setOutputDir(dir);
+    }
+  }, [pickDirectory, setOutputDir]);
+
+  return (
+    <div className="space-y-4">
+      {/* Preview panels */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Card>
+          <CardContent className="p-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Footprint Preview</p>
+            <div className="flex aspect-square items-center justify-center rounded-md border bg-muted/10">
+              <FootprintPreviewSvg
+                bodyLengthMm={bodyLengthMm}
+                bodyWidthMm={bodyWidthMm}
+                padLengthMm={padLengthMm}
+                padWidthMm={padWidthMm}
+                pitchMm={pitchMm}
+                padSpacingMm={padSpacingMm}
+                pinCount={pinCount}
+                pinArrangement={pinArrangement}
+                hasExposedPad={hasExposedPad}
+                exposedPadLengthMm={exposedPadLengthMm}
+                exposedPadWidthMm={exposedPadWidthMm}
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Symbol Preview</p>
+            <div className="flex aspect-square items-center justify-center rounded-md border bg-muted/10">
+              {pins.length > 0 ? (
+                <SymbolPreviewSvg pins={pins} partName={partName || undefined} />
+              ) : (
+                <p className="text-xs text-muted-foreground">No pins defined</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Part name and output */}
+      <div className="space-y-2">
+        <Label htmlFor="gen-partname">Part Name</Label>
+        <Input
+          id="gen-partname"
+          placeholder="e.g. CAP_0402_100nF"
+          value={partName}
+          onChange={(e) => setPartName(e.target.value)}
+          disabled={busy}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label>Output Directory</Label>
+        <div className="flex gap-2">
+          <Input
+            readOnly
+            value={outputDir}
+            placeholder="Select output directory..."
+            className="flex-1"
+          />
+          <Button variant="outline" onClick={handlePickDir} disabled={busy}>
+            <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
+            Browse
+          </Button>
+        </div>
+      </div>
+
+      {/* Status indicators */}
+      <div className="flex items-center gap-3 text-sm">
+        <span className="flex items-center gap-1.5">
+          <span className={`inline-block size-2 rounded-full ${bridgeAvailable ? "bg-emerald-500" : "bg-red-500"}`} />
+          Bridge {bridgeAvailable ? "Connected" : "Offline"}
+        </span>
+      </div>
+
+      {/* Error display */}
+      {lastError && (
+        <Alert variant="destructive">
+          <AlertDescription>{lastError.message}</AlertDescription>
+        </Alert>
+      )}
+
+      {/* Generate buttons */}
+      <div className="flex gap-2">
+        <Button
+          onClick={generateFootprint}
+          disabled={isInteractionLocked || !partName.trim() || !outputDir.trim()}
+          className="flex-1"
+        >
+          <IconPlaceholder lucide="Cpu" hugeicons="Cpu" remixicon="RiCpuLine" />
+          Generate Footprint
+        </Button>
+
+        <Button
+          variant="outline"
+          disabled
+          className="flex-1"
+        >
+          <IconPlaceholder lucide="Component" hugeicons="SchemaIcon" remixicon="RiShapeLine" />
+          Generate Symbol
+          <Badge variant="secondary" className="ml-1.5 text-[10px]">Coming Soon</Badge>
+        </Button>
+      </div>
+
+      {/* Generated file paths */}
+      {generatedFootprintPath && (
+        <Alert>
+          <AlertDescription>
+            Footprint saved: <span className="font-mono text-xs">{generatedFootprintPath}</span>
+          </AlertDescription>
+        </Alert>
+      )}
+      {generatedSymbolPath && (
+        <Alert>
+          <AlertDescription>
+            Symbol saved: <span className="font-mono text-xs">{generatedSymbolPath}</span>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {!bridgeAvailable && (
+        <p className="text-center text-sm text-muted-foreground">
+          Bridge not available. Please ensure Allegro is running.
+        </p>
+      )}
+    </div>
+  );
+}

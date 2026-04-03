@@ -13,6 +13,8 @@ export interface AppFormState {
   allegroExe: string;
   captureExe: string;
   componentLibraryUrl: string;
+  nexarClientId: string;
+  nexarClientSecret: string;
 }
 
 export interface SilkState {
@@ -456,6 +458,69 @@ export interface CreateSymbolPayload {
 
 export interface CreateSymbolResult extends BridgeCommandResult {
   filePath?: string;
+}
+
+// ── Nexar Search types ──
+
+export interface NexarSearchResult {
+  mpn: string;
+  manufacturer: string;
+  description: string;
+  datasheetUrl: string;
+  octopartUrl: string;
+  price: number | null;
+  currency: string;
+  specs: Record<string, string>;
+}
+
+export interface NexarSearchResponse {
+  hits: number;
+  results: NexarSearchResult[];
+}
+
+export interface NexarSearchPayload {
+  mpn: string;
+  limit?: number;
+}
+
+// ── Multi-source Component Search types (Ultra Librarian, SnapEDA, Nexar) ──
+
+export type SearchSource = "nexar" | "ultralibrarian" | "snapeda" | "szlcsc" | "componentsearchengine";
+
+export interface ExternalComponentSearchResult {
+  source: SearchSource;
+  mpn: string;
+  manufacturer: string;
+  description: string;
+  detailUrl: string;
+  datasheetUrl: string;
+  hasSymbol: boolean;
+  hasFootprint: boolean;
+  has3dModel: boolean;
+}
+
+export interface ExternalComponentSearchResponse {
+  source: SearchSource;
+  hits: number;
+  results: ExternalComponentSearchResult[];
+}
+
+export interface ExternalComponentSearchPayload {
+  query: string;
+  sources: SearchSource[];
+  limit?: number;
+}
+
+export interface ExternalSearchSourceSummary {
+  source: SearchSource;
+  hits: number;
+  error?: string;
+}
+
+export interface MergedExternalSearchResponse {
+  hits: number;
+  results: ExternalComponentSearchResult[];
+  sources: ExternalSearchSourceSummary[];
 }
 
 // ── Utility aliases ──

@@ -27,6 +27,10 @@ import type {
   CreateFootprintResult,
   CreateSymbolPayload,
   CreateSymbolResult,
+  NexarSearchPayload,
+  NexarSearchResponse,
+  ExternalComponentSearchPayload,
+  MergedExternalSearchResponse,
   SystemFontFamiliesResult,
   WindowState
 } from "@/features/boomflow/types";
@@ -83,6 +87,8 @@ export interface BoomFlowApi {
   placeComponent: (value: PlaceComponentPayload & { serverUrl: string }) => Promise<PlaceComponentResult>;
   createFootprint: (value: CreateFootprintPayload) => Promise<CreateFootprintResult>;
   createSymbol: (value: CreateSymbolPayload) => Promise<CreateSymbolResult>;
+  searchOnline: (value: NexarSearchPayload) => Promise<NexarSearchResponse>;
+  searchExternal: (value: ExternalComponentSearchPayload) => Promise<MergedExternalSearchResponse>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
 }
@@ -165,7 +171,7 @@ function bindSubscriptionMethod(methodName: string) {
 export const boomflowApi: BoomFlowApi = {
   getSettings: bindApiMethod<[], SettingsState>("getSettings", {
     useFallback: true,
-    fallbackValue: { allegroExe: "", captureExe: "", componentLibraryUrl: "" }
+    fallbackValue: { allegroExe: "", captureExe: "", componentLibraryUrl: "", nexarClientId: "", nexarClientSecret: "" }
   }),
   saveSettings: bindApiMethod<[Partial<SettingsState>], void>("saveSettings"),
   autoDetectAllegro: bindApiMethod<[AutoDetectAllegroOptions], AutoDetectAllegroResult>(
@@ -243,6 +249,8 @@ export const boomflowApi: BoomFlowApi = {
   placeComponent: bindApiMethod<[PlaceComponentPayload & { serverUrl: string }], PlaceComponentResult>("placeComponent"),
   createFootprint: bindApiMethod<[CreateFootprintPayload], CreateFootprintResult>("createFootprint"),
   createSymbol: bindApiMethod<[CreateSymbolPayload], CreateSymbolResult>("createSymbol"),
+  searchOnline: bindApiMethod<[NexarSearchPayload], NexarSearchResponse>("searchOnline"),
+  searchExternal: bindApiMethod<[ExternalComponentSearchPayload], MergedExternalSearchResponse>("searchExternal"),
   onLog: bindSubscriptionMethod("onLog"),
   onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus")
 };
