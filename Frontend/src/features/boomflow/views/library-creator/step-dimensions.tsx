@@ -110,9 +110,7 @@ export function StepDimensions() {
           id="dim-exposedpad"
           checked={hasExposedPad}
           onCheckedChange={(checked) => {
-            // hasExposedPad is boolean in the store; setDimension accepts number
-            // but the underlying zustand set() handles any value for the given key
-            setDimension("hasExposedPad", checked ? 1 : 0);
+            setDimension("hasExposedPad", Boolean(checked));
           }}
         />
         <Label htmlFor="dim-exposedpad" className="cursor-pointer font-normal">

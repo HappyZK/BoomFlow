@@ -41,32 +41,34 @@ export function FootprintPreviewSvg({
     const pads: PadRect[] = [];
 
     if (pinArrangement === "dual") {
-      const halfX = padSpacingMm / 2;
-      const pinsPerSide = Math.ceil(pinCount / 2);
-      const totalHeight = pinsPerSide > 1 ? (pinsPerSide - 1) * (pitchMm || padWidthMm * 1.5) : 0;
-      const startY = -totalHeight / 2;
       const effectivePitch = pitchMm || padWidthMm * 1.5;
+      const halfX = padSpacingMm / 2;
+      const leftCount = Math.ceil(pinCount / 2);
+      const rightCount = pinCount - leftCount;
+      const leftTotalHeight = leftCount > 1 ? (leftCount - 1) * effectivePitch : 0;
+      const rightTotalHeight = rightCount > 1 ? (rightCount - 1) * effectivePitch : 0;
+      const leftStartY = -leftTotalHeight / 2;
+      const rightStartY = -rightTotalHeight / 2;
 
-      // Left side: pins 1..pinsPerSide
-      for (let i = 0; i < pinsPerSide; i++) {
+      // Left side: pins 1..leftCount
+      for (let i = 0; i < leftCount; i++) {
         pads.push({
           x: -halfX - padLengthMm / 2,
-          y: startY + i * effectivePitch - padWidthMm / 2,
+          y: leftStartY + i * effectivePitch - padWidthMm / 2,
           w: padLengthMm,
           h: padWidthMm,
           pin: String(i + 1),
           isPin1: i === 0,
         });
       }
-      // Right side: pins pinCount..pinsPerSide+1
-      const rightPins = pinCount - pinsPerSide;
-      for (let i = 0; i < rightPins; i++) {
+      // Right side: pins leftCount+1..pinCount, bottom-to-top for CCW numbering
+      for (let i = 0; i < rightCount; i++) {
         pads.push({
           x: halfX - padLengthMm / 2,
-          y: startY + (rightPins - 1 - i) * effectivePitch - padWidthMm / 2,
+          y: rightStartY + (rightCount - 1 - i) * effectivePitch - padWidthMm / 2,
           w: padLengthMm,
           h: padWidthMm,
-          pin: String(pinsPerSide + i + 1),
+          pin: String(leftCount + i + 1),
           isPin1: false,
         });
       }

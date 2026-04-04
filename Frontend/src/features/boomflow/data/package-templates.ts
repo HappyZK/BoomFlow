@@ -188,6 +188,77 @@ export const IC_TEMPLATES: PackageTemplate[] = [
 
 export const ALL_TEMPLATES: PackageTemplate[] = [...PASSIVE_TEMPLATES, ...IC_TEMPLATES];
 
+const TEMPLATE_ALIASES: Record<string, string[]> = {
+  "0201": ["0201", "0603metric"],
+  "0402": ["0402", "1005metric"],
+  "0603": ["0603", "1608metric"],
+  "0805": ["0805", "2012metric"],
+  "1206": ["1206", "3216metric"],
+  "1210": ["1210", "3225metric"],
+  "2010": ["2010", "5025metric"],
+  "2512": ["2512", "6332metric"],
+  "SOT-23": ["sot23", "sot-23"],
+  "SOT-223": ["sot223", "sot-223"],
+  "SOD-123": ["sod123", "sod-123"],
+  "SOP-8": ["sop8", "sop-8", "soic8", "soic-8", "so8", "so-8"],
+  "SOP-16": ["sop16", "sop-16", "soic16", "soic-16", "so16", "so-16"],
+  "SSOP-8": ["ssop8", "ssop-8"],
+  "TSSOP-8": ["tssop8", "tssop-8", "msop8", "msop-8"],
+  "TSSOP-20": ["tssop20", "tssop-20"],
+  "LQFP-48": ["lqfp48", "lqfp-48", "qfp48", "qfp-48", "tqfp48", "tqfp-48"],
+  "LQFP-64": ["lqfp64", "lqfp-64", "qfp64", "qfp-64", "tqfp64", "tqfp-64"],
+  "QFN-16": ["qfn16", "qfn-16", "vqfn16", "vqfn-16", "mlf16", "mlf-16"],
+  "QFN-32": ["qfn32", "qfn-32", "vqfn32", "vqfn-32", "mlf32", "mlf-32"],
+  "DFN-8": ["dfn8", "dfn-8", "son8", "son-8"],
+  "BGA-256": ["bga256", "bga-256"]
+};
+
+function normalizePackageTemplateKey(value: string): string {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
 export function findTemplate(id: string): PackageTemplate | undefined {
   return ALL_TEMPLATES.find((t) => t.id === id);
+}
+
+export function findTemplateByPackageHint(
+  packageHint: string,
+  pinCount?: number
+): PackageTemplate | undefined {
+  const normalizedHint = normalizePackageTemplateKey(packageHint);
+  if (!normalizedHint) {
+    return undefined;
+  }
+
+  const candidates = ALL_TEMPLATES.filter((template) =>
+    pinCount === undefined ? true : template.defaultPinCount === pinCount
+  );
+
+  const directMatch = candidates.find((template) =>
+    [template.id, template.name].some(
+      (value) => normalizePackageTemplateKey(value) === normalizedHint
+    )
+  );
+  if (directMatch) {
+    return directMatch;
+  }
+
+  const aliasMatch = candidates.find((template) =>
+    (TEMPLATE_ALIASES[template.id] || []).some(
+      (alias) => normalizePackageTemplateKey(alias) === normalizedHint
+    )
+  );
+  if (aliasMatch) {
+    return aliasMatch;
+  }
+
+  return candidates.find((template) => {
+    const aliases = TEMPLATE_ALIASES[template.id] || [];
+    return [template.id, template.name, ...aliases].some((value) =>
+      normalizedHint.includes(normalizePackageTemplateKey(value))
+    );
+  });
 }

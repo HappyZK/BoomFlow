@@ -130,11 +130,19 @@ export function StepPreviewGenerate() {
         </Alert>
       )}
 
+      {!selectedTemplate && (
+        <Alert>
+          <AlertDescription>
+            Select a package template before generating a footprint so pad layout and pin arrangement are known.
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* Generate buttons */}
       <div className="flex gap-2">
         <Button
           onClick={generateFootprint}
-          disabled={isInteractionLocked || !partName.trim() || !outputDir.trim()}
+          disabled={isInteractionLocked || !selectedTemplate || !partName.trim() || !outputDir.trim()}
           className="flex-1"
         >
           <IconPlaceholder lucide="Cpu" hugeicons="Cpu" remixicon="RiCpuLine" />
@@ -156,7 +164,7 @@ export function StepPreviewGenerate() {
       {generatedFootprintPath && (
         <Alert>
           <AlertDescription className="space-y-1">
-            <div>Padstack saved: <span className="font-mono text-xs">{generatedFootprintPath}</span></div>
+            <div>Footprint saved: <span className="font-mono text-xs">{generatedFootprintPath}</span></div>
             {generatedScriptPath && (
               <div>Footprint script: <span className="font-mono text-xs">{generatedScriptPath}</span>
                 <p className="text-muted-foreground text-xs mt-1">Open Package Designer → File → New → Package Symbol → load this script in SKILL console to create .dra/.psm</p>

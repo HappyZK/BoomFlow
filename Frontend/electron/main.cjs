@@ -1935,8 +1935,14 @@ ipcMain.handle(
 
     const resultText = normalizeSkillResultText(execResult?.result);
 
-    // Result is the expected .dra path (footprint built via .scr scripts)
     const filePath = normalizeSkillResultPath(resultText);
+    if (!filePath || !isExistingFile(filePath)) {
+      throw appError(
+        "CREATE_FOOTPRINT_FILE_MISSING",
+        "Footprint file was not created.",
+        `resolved=${filePath || "(empty)"}; normalized=${resultText}; raw=${String(execResult?.result || "")}`
+      );
+    }
 
     return { ...execResult, filePath };
   }, "CREATE_FOOTPRINT_FAILED")

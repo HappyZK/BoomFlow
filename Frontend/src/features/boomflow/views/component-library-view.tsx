@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
@@ -57,7 +57,7 @@ export function ComponentLibraryView() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const isInteractionLocked = busy;
 
   // Resolve server URL from form settings

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { findTemplateByPackageHint } from "@/features/boomflow/data/package-templates";
 import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
 import type {
   AiRecognitionResult,
@@ -50,6 +51,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
 
   const setEntry = useLibraryCreatorStore((s) => s.setEntry);
   const setStep = useLibraryCreatorStore((s) => s.setStep);
+  const selectTemplate = useLibraryCreatorStore((s) => s.selectTemplate);
   const setPartName = useLibraryCreatorStore((s) => s.setPartName);
   const setPinCount = useLibraryCreatorStore((s) => s.setPinCount);
   const setPins = useLibraryCreatorStore((s) => s.setPins);
@@ -188,8 +190,18 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
   const handleApply = useCallback(() => {
     if (!result) return;
 
+    const resolvedPinCount = result.pinCount || editablePins.length;
+    const matchedTemplate = findTemplateByPackageHint(
+      result.packageType ?? "",
+      resolvedPinCount
+    );
+
+    if (matchedTemplate) {
+      selectTemplate(matchedTemplate.id, { preserveCurrentValues: true });
+    }
+
     if (result.partName) setPartName(result.partName);
-    setPinCount(result.pinCount || editablePins.length);
+    setPinCount(resolvedPinCount);
     setPins(editablePins);
 
     const dim = result.dimensions;
@@ -201,8 +213,14 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
 
     setEntry("manual");
     setStep("pin-definition");
-    toast.success("AI results applied. Review and adjust the pin definitions.");
-  }, [result, editablePins, setPartName, setPinCount, setPins, setDimension, setEntry, setStep]);
+    if (matchedTemplate) {
+      toast.success(`AI results applied with template ${matchedTemplate.name}.`);
+      return;
+    }
+    toast.warning(
+      "AI results applied, but no matching package template was found. Select the closest template before generating a footprint."
+    );
+  }, [result, editablePins, selectTemplate, setPartName, setPinCount, setPins, setDimension, setEntry, setStep]);
 
   return (
     <div className="space-y-4">

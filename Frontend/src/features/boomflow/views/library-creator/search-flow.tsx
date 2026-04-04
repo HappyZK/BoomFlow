@@ -54,7 +54,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
     [handleSearch, loading]
   );
 
-  const handleUsePart = useCallback((_result: ExternalComponentSearchResult) => {
+  const handleUsePart = useCallback(() => {
     toast.info(
       "CAD model download coming soon - use the detail link to get specifications, then try Manual mode."
     );

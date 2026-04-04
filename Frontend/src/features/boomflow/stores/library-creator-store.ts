@@ -42,10 +42,13 @@ interface LibraryCreatorState {
 
   setEntry: (entry: LibraryCreatorEntry) => void;
   setStep: (step: LibraryCreatorStep) => void;
-  selectTemplate: (templateId: string) => void;
+  selectTemplate: (
+    templateId: string,
+    options?: { preserveCurrentValues?: boolean }
+  ) => void;
   setFamily: (family: PackageFamily) => void;
   setPinCount: (count: number) => void;
-  setDimension: (key: string, value: number) => void;
+  setDimension: (key: string, value: number | boolean) => void;
   setPins: (pins: PinDefinition[]) => void;
   updatePin: (index: number, pin: Partial<PinDefinition>) => void;
   setPartName: (name: string) => void;
@@ -88,23 +91,24 @@ export const useLibraryCreatorStore = create<LibraryCreatorState>((set, get) => 
   setEntry: (entry) => set({ currentEntry: entry }),
   setStep: (step) => set({ currentStep: step }),
 
-  selectTemplate: (templateId) => {
+  selectTemplate: (templateId, options) => {
     const template = findTemplate(templateId);
     if (!template) return;
+    const preserveCurrentValues = Boolean(options?.preserveCurrentValues);
     set({
       selectedTemplateId: templateId,
       selectedTemplate: template,
       selectedFamily: template.family,
-      pinCount: template.defaultPinCount,
-      bodyLengthMm: template.bodyLengthMm,
-      bodyWidthMm: template.bodyWidthMm,
-      padLengthMm: template.padLengthMm,
-      padWidthMm: template.padWidthMm,
-      pitchMm: template.pitchMm,
-      padSpacingMm: template.padSpacingMm,
-      hasExposedPad: template.hasExposedPad ?? false,
-      exposedPadLengthMm: template.exposedPadLengthMm ?? 0,
-      exposedPadWidthMm: template.exposedPadWidthMm ?? 0,
+      pinCount: preserveCurrentValues ? get().pinCount : template.defaultPinCount,
+      bodyLengthMm: preserveCurrentValues ? get().bodyLengthMm : template.bodyLengthMm,
+      bodyWidthMm: preserveCurrentValues ? get().bodyWidthMm : template.bodyWidthMm,
+      padLengthMm: preserveCurrentValues ? get().padLengthMm : template.padLengthMm,
+      padWidthMm: preserveCurrentValues ? get().padWidthMm : template.padWidthMm,
+      pitchMm: preserveCurrentValues ? get().pitchMm : template.pitchMm,
+      padSpacingMm: preserveCurrentValues ? get().padSpacingMm : template.padSpacingMm,
+      hasExposedPad: preserveCurrentValues ? get().hasExposedPad : (template.hasExposedPad ?? false),
+      exposedPadLengthMm: preserveCurrentValues ? get().exposedPadLengthMm : (template.exposedPadLengthMm ?? 0),
+      exposedPadWidthMm: preserveCurrentValues ? get().exposedPadWidthMm : (template.exposedPadWidthMm ?? 0),
     });
   },
 
@@ -128,9 +132,13 @@ export const useLibraryCreatorStore = create<LibraryCreatorState>((set, get) => 
     const state = get();
     set({ busy: true, lastError: null });
     try {
+      if (!state.selectedTemplateId || !state.selectedTemplate) {
+        throw new Error("Select a package template before generating a footprint.");
+      }
+
       const payload: CreateFootprintPayload = {
         packageType: state.selectedTemplateId,
-        pinArrangement: state.selectedTemplate?.pinArrangement ?? "dual",
+        pinArrangement: state.selectedTemplate.pinArrangement,
         partName: state.partName,
         outputDir: state.outputDir,
         bodyLengthMm: state.bodyLengthMm,
@@ -152,7 +160,7 @@ export const useLibraryCreatorStore = create<LibraryCreatorState>((set, get) => 
           generatedFootprintPath: result.filePath ?? null,
           generatedScriptPath: null,
         });
-        toast.success(`Footprint build launched: ${result.filePath}`);
+        toast.success(`Footprint created: ${result.filePath}`);
       } else {
         toast.error("Footprint generation failed.");
       }

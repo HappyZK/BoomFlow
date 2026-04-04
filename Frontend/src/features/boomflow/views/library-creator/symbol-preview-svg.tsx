@@ -6,6 +6,8 @@ interface SymbolPreviewProps {
   partName?: string;
 }
 
+type SvgTextAnchor = "start" | "middle" | "end" | "inherit";
+
 export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
   const layout = useMemo(() => {
     let leftPins: PinDefinition[] = [];
@@ -38,8 +40,6 @@ export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
     const pinSpacing = 24;
     const stubLen = 20;
     const charW = 7;      // approx char width for sizing
-    const pad = 12;        // inner padding from body edge to first pin
-
     // Compute body dimensions based on pin name lengths
     const maxLeftName = leftPins.reduce((m, p) => Math.max(m, p.pinName.length), 0);
     const maxRightName = rightPins.reduce((m, p) => Math.max(m, p.pinName.length), 0);
@@ -89,8 +89,8 @@ export function SymbolPreviewSvg({ pins, partName }: SymbolPreviewProps) {
       pin: PinDefinition;
       stubX1: number; stubY1: number; stubX2: number; stubY2: number;
       dotX: number; dotY: number;
-      nameX: number; nameY: number; nameAnchor: string; nameRotate?: number;
-      numX: number; numY: number; numAnchor: string; numRotate?: number;
+      nameX: number; nameY: number; nameAnchor: SvgTextAnchor; nameRotate?: number;
+      numX: number; numY: number; numAnchor: SvgTextAnchor; numRotate?: number;
     };
     const pls: PL[] = [];
 

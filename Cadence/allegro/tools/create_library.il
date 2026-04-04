@@ -77,7 +77,7 @@ procedure( boomflow_CreateFootprint(
     pitchMm padSpacingMm pinCount soldermaskExpansionMm
     hasExposedPad exposedPadLengthMm exposedPadWidthMm
     pinsJson @optional toolsBinDir)
-let((nPins positions nPerSide nCols nRows startX startY
+let((nPins positions nPerSide leftCount rightCount nCols nRows startX startY leftStartY rightStartY
      i x y col row
      padName epPadName padGeom epGeom
      padScrPath epScrPath fpScrPath batPath draPath
@@ -150,17 +150,19 @@ let((nPins positions nPerSide nCols nRows startX startY
 
     cond(
         (pinArrangement == "dual"
-            nPerSide = nPins / 2
-            startY = (nPerSide - 1) * pitchMm / 2.0
-            for(i 1 nPerSide
-                y = startY - (i - 1) * pitchMm
+            leftCount = round((nPins + 1) / 2.0)
+            rightCount = nPins - leftCount
+            leftStartY = (leftCount - 1) * pitchMm / 2.0
+            rightStartY = (rightCount - 1) * pitchMm / 2.0
+            for(i 1 leftCount
+                y = leftStartY - (i - 1) * pitchMm
                 x = 0 - padSpacingMm / 2.0
                 positions = cons(list(i x y 90) positions)          ; left side
             )
-            for(i 1 nPerSide
-                y = 0 - startY + (i - 1) * pitchMm
+            for(i 1 rightCount
+                y = 0 - rightStartY + (i - 1) * pitchMm
                 x = padSpacingMm / 2.0
-                positions = cons(list(nPerSide + i x y 90) positions)  ; right side
+                positions = cons(list(leftCount + i x y 90) positions)  ; right side
             )
         )
         (pinArrangement == "quad"
@@ -438,7 +440,6 @@ let((nPins positions nPerSide nCols nRows startX startY
     fprintf(batPort "\"%s\" -s \"%s_pad.scr\"\n" padDesignerCmd padName)
     fprintf(batPort "if errorlevel 1 (\n")
     fprintf(batPort "  echo [BoomFlow] ERROR: pad_designer failed for %s\n" padName)
-    fprintf(batPort "  pause\n")
     fprintf(batPort "  exit /b 1\n")
     fprintf(batPort ")\n")
     fprintf(batPort "\n")
@@ -449,7 +450,6 @@ let((nPins positions nPerSide nCols nRows startX startY
         fprintf(batPort "\"%s\" -s \"%s_pad.scr\"\n" padDesignerCmd epPadName)
         fprintf(batPort "if errorlevel 1 (\n")
         fprintf(batPort "  echo [BoomFlow] ERROR: pad_designer failed for %s\n" epPadName)
-        fprintf(batPort "  pause\n")
         fprintf(batPort "  exit /b 1\n")
         fprintf(batPort ")\n")
         fprintf(batPort "\n")
@@ -460,7 +460,6 @@ let((nPins positions nPerSide nCols nRows startX startY
     fprintf(batPort "\"%s\" -s \"%s_footprint.scr\"\n" allegroCmd partName)
     fprintf(batPort "if errorlevel 1 (\n")
     fprintf(batPort "  echo [BoomFlow] ERROR: allegro failed for %s\n" partName)
-    fprintf(batPort "  pause\n")
     fprintf(batPort "  exit /b 1\n")
     fprintf(batPort ")\n")
     fprintf(batPort "\n")
@@ -474,13 +473,17 @@ let((nPins positions nPerSide nCols nRows startX startY
     ; ======================================================================
 
     printf(">>CreateFootprint: executing BuildFootprint.bat ...\n")
-    shell(sprintf(nil "start cmd /c \"%s\"" batPath))
+    shell(sprintf(nil "cmd /c call \"%s\"" batPath))
 
     ; ======================================================================
     ; 6. Return the expected .dra path
     ; ======================================================================
 
     draPath = sprintf(nil "%s/%s.dra" outputDir partName)
+    unless(isFile(draPath)
+        printf(">>CreateFootprint failed: .dra not found after build: %s\n" draPath)
+        return(nil)
+    )
     printf(">>CreateFootprint: completed for '%s'.\n" partName)
     printf(">>CreateFootprint: expected .dra: %s\n" draPath)
     draPath
