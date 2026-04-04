@@ -18,7 +18,7 @@ import { AppContent } from "@/features/boomflow/views/app-content";
 /**
  * Bridge status 轮询间隔 (ms)
  */
-const BRIDGE_STATUS_REFRESH_MS = 10_000;
+const BRIDGE_STATUS_REFRESH_MS = 30_000;
 
 export default function App() {
   const location = useLocation();

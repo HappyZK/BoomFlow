@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect, useCallback, type MouseEvent } from "react";
+import { memo, useMemo, useRef, useState, useEffect, useCallback, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import boomGif from "@/assets/boom.gif";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
@@ -33,7 +33,7 @@ import {
   TabsTrigger
 } from "@/components/ui/tabs";
 
-export function HomeView() {
+export const HomeView = memo(function HomeView() {
   const busy = useAppStore((s) => s.busy);
 
   const [homeSearchKeyword, setHomeSearchKeyword] = useState("");
@@ -232,4 +232,6 @@ export function HomeView() {
       </Tabs>
     </div>
   );
-}
+});
+
+HomeView.displayName = "HomeView";

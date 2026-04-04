@@ -1,0 +1,649 @@
+use std::{
+  io::{BufRead, BufReader, Write},
+  net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
+  path::PathBuf,
+  time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use hmac::{Hmac, Mac};
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use sha2::Sha256;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::{
+  error::{CommandError, CommandResult},
+  models::{BridgeCommandResult, BridgeStatus, CaptureBridgeStatus, SettingsState},
+  settings,
+  system,
+};
+
+type HmacSha256 = Hmac<Sha256>;
+
+const BRIDGE_HMAC_KEY: &str = "boomflow-bridge-hmac-v1-9f3a7c2e8d1b";
+const ALLEGRO_BRIDGE_SIGNATURE: &str = "boomflow-allegro-bridge";
+const CAPTURE_BRIDGE_SIGNATURE: &str = "boomflow-capture-bridge";
+const ALLEGRO_BRIDGE_PORT: u16 = 8330;
+const CAPTURE_BRIDGE_PORT: u16 = 8331;
+const BRIDGE_PROBE_TIMEOUT_MS: u64 = 1200;
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub struct BridgeProbe {
+  pub ready: bool,
+  pub reason: String,
+  pub mode: String,
+  pub detail: String,
+}
+
+pub fn get_boomflow_root(app: &AppHandle) -> CommandResult<std::path::PathBuf> {
+  if cfg!(debug_assertions) {
+    return Ok(
+      std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join(".."),
+    );
+  }
+
+  let resource_dir = app.path().resource_dir().map_err(|error| {
+    CommandError::new(
+      "RESOURCE_DIR_UNAVAILABLE",
+      "Application resource directory is unavailable.",
+      error.to_string(),
+    )
+  })?;
+  Ok(resource_dir)
+}
+
+pub fn get_boomflow_main_path(app: &AppHandle) -> CommandResult<String> {
+  Ok(
+    get_boomflow_root(app)?
+      .join("Cadence")
+      .join("allegro")
+      .join("boomflow_bridge.il")
+      .to_string_lossy()
+      .to_string(),
+  )
+}
+
+fn create_bridge_request_id() -> String {
+  let now = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .unwrap_or_default()
+    .as_millis();
+  format!("{}-{}", now, std::process::id())
+}
+
+fn compute_bridge_hmac(challenge: &str) -> CommandResult<String> {
+  let mut mac = HmacSha256::new_from_slice(BRIDGE_HMAC_KEY.as_bytes()).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_HMAC_INIT_FAILED",
+      "Failed to initialize bridge HMAC.",
+      error.to_string(),
+    )
+  })?;
+  mac.update(challenge.as_bytes());
+  Ok(hex::encode(mac.finalize().into_bytes()))
+}
+
+fn localhost_socket(port: u16) -> SocketAddr {
+  SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
+}
+
+fn send_json_line_request(port: u16, request_payload: Value, timeout_ms: u64) -> CommandResult<Value> {
+  let timeout = Duration::from_millis(timeout_ms.max(200));
+  let socket = localhost_socket(port);
+  let mut stream = TcpStream::connect_timeout(&socket, timeout).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_CONNECTION_ERROR",
+      "Failed to connect to bridge.",
+      format!("127.0.0.1:{}: {}", port, error),
+    )
+  })?;
+  stream.set_read_timeout(Some(timeout)).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_TIMEOUT",
+      "Failed to configure bridge socket timeout.",
+      error.to_string(),
+    )
+  })?;
+  stream.set_write_timeout(Some(timeout)).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_TIMEOUT",
+      "Failed to configure bridge socket timeout.",
+      error.to_string(),
+    )
+  })?;
+
+  let mut reader = BufReader::new(stream.try_clone().map_err(|error| {
+    CommandError::new(
+      "BRIDGE_CONNECTION_ERROR",
+      "Failed to open bridge stream.",
+      error.to_string(),
+    )
+  })?);
+
+  let mut challenge_line = String::new();
+  let read = reader.read_line(&mut challenge_line).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_TIMEOUT",
+      "Bridge challenge read timed out.",
+      error.to_string(),
+    )
+  })?;
+  if read == 0 {
+    return Err(CommandError::new(
+      "BRIDGE_DISCONNECTED",
+      "Bridge disconnected unexpectedly.",
+      format!("127.0.0.1:{}", port),
+    ));
+  }
+
+  let challenge_payload: Value = serde_json::from_str(challenge_line.trim()).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_PARSE_ERROR",
+      "Failed to parse bridge challenge.",
+      error.to_string(),
+    )
+  })?;
+  let challenge = challenge_payload
+    .get("challenge")
+    .and_then(Value::as_str)
+    .ok_or_else(|| {
+      CommandError::new(
+        "BRIDGE_PROTOCOL_MISMATCH",
+        "Bridge did not return a challenge.",
+        challenge_line.trim().to_string(),
+      )
+    })?;
+
+  let mut payload_object = match request_payload {
+    Value::Object(map) => map,
+    _ => Map::new(),
+  };
+  payload_object.insert("hmac".to_string(), Value::String(compute_bridge_hmac(challenge)?));
+  let payload = serde_json::to_string(&Value::Object(payload_object)).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_SERIALIZE_ERROR",
+      "Failed to serialize bridge request.",
+      error.to_string(),
+    )
+  })?;
+  stream
+    .write_all(format!("{payload}\n").as_bytes())
+    .map_err(|error| CommandError::new("BRIDGE_CONNECTION_ERROR", "Failed to write bridge request.", error.to_string()))?;
+  stream
+    .flush()
+    .map_err(|error| CommandError::new("BRIDGE_CONNECTION_ERROR", "Failed to flush bridge request.", error.to_string()))?;
+
+  let mut response_line = String::new();
+  let read = reader.read_line(&mut response_line).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_TIMEOUT",
+      "Bridge response timed out.",
+      error.to_string(),
+    )
+  })?;
+  if read == 0 {
+    return Err(CommandError::new(
+      "BRIDGE_DISCONNECTED",
+      "Bridge disconnected unexpectedly.",
+      format!("127.0.0.1:{}", port),
+    ));
+  }
+
+  serde_json::from_str(response_line.trim()).map_err(|error| {
+    CommandError::new(
+      "BRIDGE_PARSE_ERROR",
+      "Failed to parse bridge response.",
+      error.to_string(),
+    )
+  })
+}
+
+fn extract_bridge_signature(result: &Value) -> String {
+  match result {
+    Value::Object(map) => map
+      .get("bridge")
+      .and_then(Value::as_str)
+      .or_else(|| map.get("signature").and_then(Value::as_str))
+      .unwrap_or_default()
+      .trim()
+      .to_lowercase(),
+    Value::String(value) => value.trim().to_lowercase(),
+    _ => String::new(),
+  }
+}
+
+fn probe_bridge(port: u16, signature: &str) -> BridgeProbe {
+  let request_id = create_bridge_request_id();
+  let response = send_json_line_request(
+    port,
+    json!({
+      "id": request_id,
+      "command": "ping",
+      "timeout": BRIDGE_PROBE_TIMEOUT_MS
+    }),
+    BRIDGE_PROBE_TIMEOUT_MS,
+  );
+
+  let Ok(response) = response else {
+    let error = response.err().expect("bridge error");
+    let code = error.code.to_uppercase();
+    let reason = if code.ends_with("_ERROR") || code.ends_with("_TIMEOUT") || code.ends_with("_DISCONNECTED") {
+      "offline"
+    } else {
+      "unexpected"
+    };
+    return BridgeProbe {
+      ready: false,
+      reason: reason.to_string(),
+      mode: "unknown".to_string(),
+      detail: error.detail,
+    };
+  };
+
+  if response.get("id").and_then(Value::as_str) != Some(request_id.as_str()) {
+    return BridgeProbe {
+      ready: false,
+      reason: "unexpected".to_string(),
+      mode: "unknown".to_string(),
+      detail: format!("127.0.0.1:{} responded with unexpected probe id.", port),
+    };
+  }
+
+  if response.get("error").is_some() {
+    return BridgeProbe {
+      ready: false,
+      reason: "unexpected".to_string(),
+      mode: "unknown".to_string(),
+      detail: response
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("Unknown bridge probe error.")
+        .to_string(),
+    };
+  }
+
+  let returned_signature = response
+    .get("result")
+    .map(extract_bridge_signature)
+    .unwrap_or_default();
+  if returned_signature != signature {
+    return BridgeProbe {
+      ready: false,
+      reason: "unexpected".to_string(),
+      mode: "unknown".to_string(),
+      detail: format!(
+        "127.0.0.1:{} is reachable but signature is {}.",
+        port,
+        if returned_signature.is_empty() {
+          "empty".to_string()
+        } else {
+          returned_signature
+        }
+      ),
+    };
+  }
+
+  BridgeProbe {
+    ready: true,
+    reason: "ok".to_string(),
+    mode: "tcp".to_string(),
+    detail: String::new(),
+  }
+}
+
+pub fn probe_allegro_bridge() -> BridgeProbe {
+  probe_bridge(ALLEGRO_BRIDGE_PORT, ALLEGRO_BRIDGE_SIGNATURE)
+}
+
+pub fn probe_capture_bridge() -> BridgeProbe {
+  probe_bridge(CAPTURE_BRIDGE_PORT, CAPTURE_BRIDGE_SIGNATURE)
+}
+
+pub fn emit_log(app: &AppHandle, line: impl Into<String>) {
+  let _ = app.emit("allegro:log", line.into());
+}
+
+pub fn get_bridge_status(settings: &SettingsState) -> BridgeStatus {
+  let probe = probe_allegro_bridge();
+  BridgeStatus {
+    bridge_ready: probe.ready,
+    allegro_running: if probe.ready {
+      true
+    } else {
+      system::is_allegro_process_running(if settings.allegro_exe.trim().is_empty() {
+        "allegro.exe"
+      } else {
+        &settings.allegro_exe
+      })
+    },
+    mode: if probe.ready { "tcp" } else { "unknown" }.to_string(),
+  }
+}
+
+pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatus {
+  let probe = probe_capture_bridge();
+  CaptureBridgeStatus {
+    bridge_ready: probe.ready,
+    capture_running: if probe.ready {
+      true
+    } else {
+      system::is_capture_process_running(if settings.capture_exe.trim().is_empty() {
+        "capture.exe"
+      } else {
+        &settings.capture_exe
+      })
+    },
+    mode: if probe.ready { "tcp" } else { "unknown" }.to_string(),
+  }
+}
+
+pub fn capture_command(app: &AppHandle, command: &str, params: Value, timeout_ms: u64) -> CommandResult<BridgeCommandResult> {
+  let probe = probe_capture_bridge();
+  if !probe.ready {
+    return Err(CommandError::new(
+      "CAPTURE_BRIDGE_OFFLINE",
+      "OrCAD Capture bridge is offline.",
+      if probe.detail.is_empty() {
+        format!(
+          "Please load capture_bridge.tcl in OrCAD Capture Command Window (127.0.0.1:{}).",
+          CAPTURE_BRIDGE_PORT
+        )
+      } else {
+        probe.detail
+      },
+    ));
+  }
+
+  let request_id = create_bridge_request_id();
+  emit_log(app, format!("[capture-bridge] Sending request: {request_id}"));
+  let response = send_json_line_request(
+    CAPTURE_BRIDGE_PORT,
+    json!({
+      "id": request_id,
+      "command": command,
+      "params": params
+    }),
+    timeout_ms,
+  )?;
+
+  if response.get("id").and_then(Value::as_str) != Some(request_id.as_str()) {
+    return Err(CommandError::new(
+      "CAPTURE_BRIDGE_PROTOCOL_MISMATCH",
+      "Unexpected Capture bridge response id.",
+      format!("Expected {}, got {:?}", request_id, response.get("id")),
+    ));
+  }
+
+  if let Some(error_code) = response.get("error").and_then(Value::as_str) {
+    return Err(CommandError::new(
+      error_code.to_string(),
+      "Capture bridge error",
+      response
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("Unknown error")
+        .to_string(),
+    ));
+  }
+
+  emit_log(app, format!("[capture-bridge] Request done: {request_id}"));
+  Ok(BridgeCommandResult {
+    ok: true,
+    via: "capture-bridge".to_string(),
+    status: response
+      .get("status")
+      .and_then(Value::as_str)
+      .unwrap_or("OK")
+      .to_string(),
+    result: response.get("result").cloned(),
+  })
+}
+
+pub fn to_skill_path(input_path: &str) -> String {
+  input_path.replace('\\', "/")
+}
+
+pub fn to_skill_literal(value: &str) -> String {
+  format!("\"{}\"", value.replace(['\r', '\n'], " ").replace('"', "\\\""))
+}
+
+pub fn to_skill_path_literal(input_path: &str) -> String {
+  to_skill_literal(&to_skill_path(input_path))
+}
+
+pub fn is_skill_nil_like(value: &Value) -> bool {
+  if value.is_null() {
+    return true;
+  }
+  value
+    .as_str()
+    .map(|text| {
+      let normalized = text.trim().to_lowercase();
+      normalized.is_empty()
+        || normalized == "nil"
+        || normalized == "unbound"
+        || normalized == "\"\""
+    })
+    .unwrap_or(false)
+}
+
+pub fn normalize_skill_result_text(value: &Value) -> String {
+  let raw = if let Some(text) = value.as_str() {
+    text.to_string()
+  } else {
+    value.to_string()
+  };
+  let mut normalized = raw.trim().to_string();
+  if normalized.starts_with('"') && normalized.ends_with('"') && normalized.len() >= 2 {
+    normalized = normalized[1..normalized.len() - 1].to_string();
+  }
+  normalized.replace("\\\\", "\\").replace("\\\"", "\"").trim().to_string()
+}
+
+pub fn normalize_skill_result_path(value: &Value) -> String {
+  normalize_skill_result_text(value).replace('/', "\\")
+}
+
+fn to_skill_value_literal(value: &Value) -> String {
+  match value {
+    Value::Null => "nil".to_string(),
+    Value::Bool(flag) => {
+      if *flag { "t".to_string() } else { "nil".to_string() }
+    }
+    Value::Number(number) => number.to_string(),
+    Value::String(text) => to_skill_literal(text),
+    Value::Array(items) => {
+      if items.is_empty() {
+        "nil".to_string()
+      } else {
+        format!(
+          "list({})",
+          items
+            .iter()
+            .map(to_skill_value_literal)
+            .collect::<Vec<_>>()
+            .join(" ")
+        )
+      }
+    }
+    Value::Object(entries) => {
+      if entries.is_empty() {
+        "nil".to_string()
+      } else {
+        entries
+          .iter()
+          .map(|(key, value)| format!("?{} {}", key, to_skill_value_literal(value)))
+          .collect::<Vec<_>>()
+          .join(" ")
+      }
+    }
+  }
+}
+
+pub fn normalize_keyword(value: &str) -> String {
+  value
+    .trim()
+    .chars()
+    .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-')
+    .collect()
+}
+
+fn build_skill_call_expression(func_name: &str, params: &[Value]) -> Option<String> {
+  let normalized = func_name.trim();
+  let valid_name = Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("valid regex");
+  if normalized.is_empty() || !valid_name.is_match(normalized) {
+    return None;
+  }
+  if params.is_empty() {
+    return Some(format!("{}()", normalized));
+  }
+  Some(format!(
+    "{}({})",
+    normalized,
+    params
+      .iter()
+      .map(to_skill_value_literal)
+      .collect::<Vec<_>>()
+      .join(" ")
+  ))
+}
+
+pub fn allegro_expression(app: &AppHandle, expression: &str, timeout_ms: u64) -> CommandResult<BridgeCommandResult> {
+  let settings = settings::read_settings(app);
+  let status = get_bridge_status(&settings);
+  if !status.allegro_running {
+    return Err(CommandError::new(
+      "NO_ACTIVE_ALLEGRO",
+      "Allegro is not running.",
+      format!("Please start Allegro manually, then run: skill load(\"{}\")", get_boomflow_main_path(app)?),
+    ));
+  }
+  if !status.bridge_ready {
+    return Err(CommandError::new(
+      "SESSION_BRIDGE_OFFLINE",
+      "Allegro is running, but the current session bridge is offline.",
+      format!("In the open Allegro session, run: skill load(\"{}\")", get_boomflow_main_path(app)?),
+    ));
+  }
+
+  let request_id = create_bridge_request_id();
+  emit_log(app, format!("[tcp-bridge] Sending request: {request_id}"));
+  let response = send_json_line_request(
+    ALLEGRO_BRIDGE_PORT,
+    json!({
+      "id": request_id,
+      "command": expression,
+      "timeout": timeout_ms
+    }),
+    timeout_ms,
+  )?;
+
+  if response.get("id").and_then(Value::as_str) != Some(request_id.as_str()) {
+    return Err(CommandError::new(
+      "BRIDGE_PROTOCOL_MISMATCH",
+      "Unexpected TCP bridge response id.",
+      format!("Expected {}, got {:?}", request_id, response.get("id")),
+    ));
+  }
+  if let Some(error_code) = response.get("error").and_then(Value::as_str) {
+    return Err(CommandError::new(
+      error_code.to_string(),
+      "TCP bridge error",
+      response
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("Unknown error")
+        .to_string(),
+    ));
+  }
+
+  let status_text = response
+    .get("status")
+    .and_then(Value::as_str)
+    .unwrap_or("OK")
+    .to_string();
+  emit_log(app, format!("[tcp-bridge] Request done: {request_id} ({status_text})"));
+  Ok(BridgeCommandResult {
+    ok: true,
+    via: "tcp-bridge".to_string(),
+    status: status_text,
+    result: response.get("result").cloned(),
+  })
+}
+
+pub fn execute_allegro_command(
+  app: &AppHandle,
+  command: &str,
+  params: Vec<Value>,
+  tool_file: Option<&str>,
+  load_main: bool,
+  timeout_ms: u64,
+) -> CommandResult<BridgeCommandResult> {
+  let built_expr = build_skill_call_expression(command, &params).ok_or_else(|| {
+    CommandError::new(
+      "COMMAND_PARAMS_INVALID",
+      "Command with parameters must be a function name like foo_bar.",
+      format!("Received command: {}", command),
+    )
+  })?;
+  let load_guard_function = command.trim();
+  let final_expression = if load_main || tool_file.is_some() {
+    let load_path = if let Some(tool) = tool_file {
+      to_skill_path_literal(
+        &PathBuf::from(get_boomflow_root(app)?)
+          .join("Cadence")
+          .join("allegro")
+          .join("tools")
+          .join(format!("{tool}.il"))
+          .to_string_lossy(),
+      )
+    } else {
+      to_skill_path_literal(&get_boomflow_main_path(app)?)
+    };
+    format!(
+      "progn(unless(getd('{}) load({})) {})",
+      load_guard_function, load_path, built_expr
+    )
+  } else {
+    built_expr
+  };
+
+  allegro_expression(app, &final_expression, timeout_ms)
+}
+
+pub fn execute_allegro_expression(
+  app: &AppHandle,
+  expression: &str,
+  tool_file: Option<&str>,
+  load_guard_function: Option<&str>,
+  load_main: bool,
+  timeout_ms: u64,
+) -> CommandResult<BridgeCommandResult> {
+  let final_expression = if load_main || tool_file.is_some() {
+    let guard = load_guard_function.unwrap_or("boomflow_bridge_init");
+    let load_path = if let Some(tool) = tool_file {
+      to_skill_path_literal(
+        &PathBuf::from(get_boomflow_root(app)?)
+          .join("Cadence")
+          .join("allegro")
+          .join("tools")
+          .join(format!("{tool}.il"))
+          .to_string_lossy(),
+      )
+    } else {
+      to_skill_path_literal(&get_boomflow_main_path(app)?)
+    };
+    format!("progn(unless(getd('{}) load({})) {})", guard, load_path, expression)
+  } else {
+    expression.to_string()
+  };
+
+  allegro_expression(app, &final_expression, timeout_ms)
+}
+
+pub fn save_temp_bmp_path(app: &AppHandle) -> CommandResult<std::path::PathBuf> {
+  Ok(settings::bridge_dir(app)?.join("renderer_bmp"))
+}

@@ -1,3 +1,8 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open } from "@tauri-apps/plugin-dialog";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddDynShapePayload,
   AutoViaPayload,
@@ -38,9 +43,12 @@ import type {
 type ApiMethod = (...args: unknown[]) => unknown;
 type NativeApi = Record<string, ApiMethod>;
 
+type TauriFallback<T> = (...args: unknown[]) => Promise<T>;
+
 type CallApiOptions<T> = {
   fallbackValue?: T;
   useFallback?: boolean;
+  tauriFallback?: TauriFallback<T>;
 };
 
 export interface BoomFlowApi {
@@ -93,9 +101,154 @@ export interface BoomFlowApi {
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
 }
 
+const TAURI_COMMANDS: Record<string, string> = {
+  getSettings: "get_settings",
+  saveSettings: "save_settings",
+  autoDetectAllegro: "auto_detect_allegro",
+  autoDetectCapture: "auto_detect_capture",
+  getSystemFontFamilies: "get_system_font_families",
+  getResourceUpdateStatus: "get_resource_update_status",
+  checkForResourceUpdates: "check_for_resource_updates",
+  downloadResourceUpdate: "download_resource_update",
+  applyResourceUpdate: "apply_resource_update",
+  saveTempSilkBmp: "save_temp_silk_bmp",
+  diagnose: "diagnose",
+  getWindowState: "get_window_state",
+  setAlwaysOnTop: "set_always_on_top",
+  minimizeWindow: "minimize_window",
+  closeWindow: "close_window",
+  getBridgeStatus: "get_bridge_status",
+  getCaptureBridgeStatus: "get_capture_bridge_status",
+  runInstall: "run_install",
+  capturePing: "capture_ping",
+  getCaptureBomData: "get_capture_bom_data",
+  exportCaptureBom: "export_capture_bom",
+  captureReannotate: "capture_reannotate",
+  placeSilk: "place_silk",
+  autoVia: "auto_via",
+  addDynShape: "add_dyn_shape",
+  createPad: "create_pad",
+  getSymbolList: "get_symbol_list",
+  exportSymbols: "export_symbols",
+  getInstalledPackages: "get_installed_packages",
+  installPackage: "install_package",
+  uninstallPackage: "uninstall_package",
+  updatePackage: "update_package",
+  createFootprint: "create_footprint",
+  createSymbol: "create_symbol",
+  downloadComponentFile: "download_component_file",
+  placeComponent: "place_component",
+  searchExternal: "search_external",
+  aiRecognize: "ai_recognize"
+};
+
+const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
+  saveSettings: "patch",
+  autoDetectAllegro: "payload",
+  autoDetectCapture: "payload",
+  setAlwaysOnTop: "value",
+  saveTempSilkBmp: "payload",
+  getCaptureBomData: "payload",
+  exportCaptureBom: "payload",
+  captureReannotate: "payload",
+  placeSilk: "payload",
+  autoVia: "payload",
+  addDynShape: "payload",
+  createPad: "payload",
+  exportSymbols: "payload",
+  installPackage: "payload",
+  uninstallPackage: "payload",
+  updatePackage: "payload",
+  downloadComponentFile: "payload",
+  placeComponent: "payload",
+  createFootprint: "payload",
+  createSymbol: "payload",
+  searchExternal: "payload",
+  aiRecognize: "payload"
+};
+
+function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && (isTauri() || "__TAURI__" in window || "__TAURI_IPC__" in window);
+}
+
+function getTauriCommand(methodName: string): string | undefined {
+  if (!isTauriRuntime()) {
+    return undefined;
+  }
+  return TAURI_COMMANDS[methodName];
+}
+
+function callTauriCommand<T>(methodName: keyof BoomFlowApi, command: string, args: unknown[]): Promise<T> {
+  if (args.length === 0) {
+    return invoke<T>(command);
+  }
+  const argumentKey = TAURI_ARGUMENT_KEYS[methodName];
+  if (!argumentKey) {
+    return invoke<T>(command);
+  }
+  return invoke<T>(command, { [argumentKey]: args[0] });
+}
+
+function normalizeApiError(error: unknown, fallbackCode: string): ApiError {
+  if ((error as ApiError | null | undefined)?.meta?.code) {
+    return error as ApiError;
+  }
+
+  let meta: ApiMeta | null = null;
+  if (error && typeof error === "object") {
+    const row = error as Partial<ApiMeta> & { message?: string };
+    if (typeof row.code === "string" || typeof row.message === "string") {
+      meta = {
+        code: row.code ?? fallbackCode,
+        message: row.message ?? "Unexpected error",
+        detail: row.detail ?? ""
+      };
+    }
+  } else if (typeof error === "string") {
+    try {
+      const parsed = JSON.parse(error) as Partial<ApiMeta>;
+      if (parsed && (typeof parsed.code === "string" || typeof parsed.message === "string")) {
+        meta = {
+          code: parsed.code ?? fallbackCode,
+          message: parsed.message ?? "Unexpected error",
+          detail: parsed.detail ?? ""
+        };
+      }
+    } catch {
+      meta = {
+        code: fallbackCode,
+        message: error,
+        detail: ""
+      };
+    }
+  }
+
+  if (!meta) {
+    meta = {
+      code: fallbackCode,
+      message: (error as Error | null | undefined)?.message ?? "Unexpected error",
+      detail: ""
+    };
+  }
+
+  const nextError = new Error(meta.message) as ApiError;
+  nextError.meta = meta;
+  return nextError;
+}
+
+function createUnsupportedTauriError(methodName: string): ApiError {
+  const nextError = new Error("This capability is not available in the current Tauri version.") as ApiError;
+  nextError.meta = {
+    code: "TAURI_NOT_IMPLEMENTED",
+    message: "This capability is not available in the current Tauri version.",
+    detail: `Method: ${methodName}`
+  };
+  return nextError;
+}
+
 function createApiUnavailableError(methodName: string): ApiError {
   const message =
-    "BoomFlow Electron API is unavailable. Run this UI inside the BoomFlow Electron app.";
+    "BoomFlow native desktop API is unavailable. Run this UI inside the BoomFlow desktop app.";
   const error = new Error(message) as ApiError;
   const meta: ApiMeta = {
     code: "ELECTRON_API_UNAVAILABLE",
@@ -115,33 +268,50 @@ function getNativeApi(): NativeApi | null {
 }
 
 export function isNativeBridgeAvailable(): boolean {
-  return getNativeApi() !== null;
+  return getNativeApi() !== null || isTauriRuntime();
 }
 
 export function isApiUnavailableError(error: unknown): error is ApiError {
   const meta = (error as ApiError | null | undefined)?.meta;
-  return meta?.code === "ELECTRON_API_UNAVAILABLE";
+  return meta?.code === "ELECTRON_API_UNAVAILABLE" || meta?.code === "TAURI_NOT_IMPLEMENTED";
 }
 
 function callApi<T>(
   methodName: string,
   args: unknown[] = [],
-  { fallbackValue, useFallback = false }: CallApiOptions<T> = {}
+  { fallbackValue, useFallback = false, tauriFallback }: CallApiOptions<T> = {}
 ): Promise<T> {
   const api = getNativeApi();
   const target = api && typeof api[methodName] === "function" ? api[methodName] : null;
-  if (!target) {
-    if (useFallback) {
-      return Promise.resolve(fallbackValue as T);
+  if (target) {
+    try {
+      return Promise.resolve(target(...args) as T).catch((error) =>
+        Promise.reject(normalizeApiError(error, "NATIVE_API_CALL_FAILED"))
+      );
+    } catch (error) {
+      return Promise.reject(normalizeApiError(error, "NATIVE_API_CALL_FAILED"));
     }
-    return Promise.reject(createApiUnavailableError(methodName));
   }
 
-  try {
-    return Promise.resolve(target(...args) as T);
-  } catch (error) {
-    return Promise.reject(error);
+  if (isTauriRuntime()) {
+    const command = getTauriCommand(methodName);
+    if (command) {
+      return callTauriCommand<T>(methodName as keyof BoomFlowApi, command, args).catch((error) =>
+        Promise.reject(normalizeApiError(error, "TAURI_COMMAND_FAILED"))
+      );
+    }
+    if (typeof tauriFallback === "function") {
+      return tauriFallback(...args).catch((error) =>
+        Promise.reject(normalizeApiError(error, "TAURI_API_CALL_FAILED"))
+      );
+    }
+    return Promise.reject(createUnsupportedTauriError(methodName));
   }
+
+  if (useFallback) {
+    return Promise.resolve(fallbackValue as T);
+  }
+  return Promise.reject(createApiUnavailableError(methodName));
 }
 
 function bindApiMethod<Args extends unknown[], Return>(
@@ -151,20 +321,87 @@ function bindApiMethod<Args extends unknown[], Return>(
   return (...args: Args): Promise<Return> => callApi<Return>(methodName, args, options);
 }
 
-function bindSubscriptionMethod(methodName: string) {
+async function getTauriWindowState(): Promise<WindowState> {
+  const alwaysOnTop = await getCurrentWindow().isAlwaysOnTop();
+  return { alwaysOnTop };
+}
+
+async function setTauriAlwaysOnTop(value: boolean): Promise<WindowState> {
+  const currentWindow = getCurrentWindow();
+  await currentWindow.setAlwaysOnTop(value);
+  return { alwaysOnTop: await currentWindow.isAlwaysOnTop() };
+}
+
+async function minimizeTauriWindow(): Promise<void> {
+  await getCurrentWindow().minimize();
+}
+
+async function closeTauriWindow(): Promise<void> {
+  await getCurrentWindow().close();
+}
+
+async function pickExecutableTauri(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      { name: "Executable", extensions: ["exe"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+async function pickBmpTauri(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      { name: "BMP Image", extensions: ["bmp"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+async function pickDirectoryTauri(): Promise<string | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+function bindSubscriptionMethod(methodName: string, tauriEventName?: string) {
   return (handler: (entry: unknown) => void): (() => void) => {
     const api = getNativeApi();
     const target = api && typeof api[methodName] === "function" ? api[methodName] : null;
-    if (!target) {
-      return () => {};
+    if (target) {
+      try {
+        const dispose = target(handler);
+        return typeof dispose === "function" ? (dispose as () => void) : () => {};
+      } catch {
+        return () => {};
+      }
     }
 
-    try {
-      const dispose = target(handler);
-      return typeof dispose === "function" ? (dispose as () => void) : () => {};
-    } catch {
-      return () => {};
+    if (tauriEventName && isTauriRuntime()) {
+      let unlisten: UnlistenFn | undefined;
+      let disposed = false;
+      listen<unknown>(tauriEventName, (event) => handler(event.payload))
+        .then((fn) => {
+          if (disposed) {
+            fn();
+          } else {
+            unlisten = fn;
+          }
+        })
+        .catch(() => {});
+      return () => {
+        disposed = true;
+        unlisten?.();
+      };
     }
+
+    return () => {};
   };
 }
 
@@ -189,35 +426,81 @@ export const boomflowApi: BoomFlowApi = {
   ),
   pickExecutable: bindApiMethod<[], string | null>("pickExecutable", {
     useFallback: true,
-    fallbackValue: null
+    fallbackValue: null,
+    tauriFallback: pickExecutableTauri
   }),
   pickBmp: bindApiMethod<[], string | null>("pickBmp", {
     useFallback: true,
-    fallbackValue: null
+    fallbackValue: null,
+    tauriFallback: pickBmpTauri
   }),
   pickDirectory: bindApiMethod<[], string | null>("pickDirectory", {
     useFallback: true,
-    fallbackValue: null
+    fallbackValue: null,
+    tauriFallback: pickDirectoryTauri
   }),
   getWindowState: bindApiMethod<[], WindowState>("getWindowState", {
     useFallback: true,
-    fallbackValue: { alwaysOnTop: false }
+    fallbackValue: { alwaysOnTop: false },
+    tauriFallback: getTauriWindowState
   }),
-  setAlwaysOnTop: bindApiMethod<[boolean], WindowState>("setAlwaysOnTop"),
-  minimizeWindow: bindApiMethod<[], void>("minimizeWindow"),
-  closeWindow: bindApiMethod<[], void>("closeWindow"),
+  setAlwaysOnTop: bindApiMethod<[boolean], WindowState>("setAlwaysOnTop", {
+    tauriFallback: (...args) => setTauriAlwaysOnTop(Boolean(args[0]))
+  }),
+  minimizeWindow: bindApiMethod<[], void>("minimizeWindow", {
+    tauriFallback: () => minimizeTauriWindow()
+  }),
+  closeWindow: bindApiMethod<[], void>("closeWindow", {
+    tauriFallback: () => closeTauriWindow()
+  }),
   getResourceUpdateStatus: bindApiMethod<[], ResourceUpdateStatus>("getResourceUpdateStatus", {
     useFallback: true,
     fallbackValue: {
       enabled: false,
       phase: "disabled",
       message: "Resource updater is unavailable in browser preview mode.",
-      reason: "browser-preview"
+      reason: "browser-preview",
+      canCheck: false,
+      canDownload: false,
+      canApply: false
     }
   }),
-  checkForResourceUpdates: bindApiMethod<[], ResourceUpdateStatus>("checkForResourceUpdates"),
-  downloadResourceUpdate: bindApiMethod<[], ResourceUpdateStatus>("downloadResourceUpdate"),
-  applyResourceUpdate: bindApiMethod<[], ResourceUpdateStatus>("applyResourceUpdate"),
+  checkForResourceUpdates: bindApiMethod<[], ResourceUpdateStatus>("checkForResourceUpdates", {
+    useFallback: true,
+    fallbackValue: {
+      enabled: false,
+      phase: "disabled",
+      message: "Resource updater is unavailable in browser preview mode.",
+      reason: "browser-preview",
+      canCheck: false,
+      canDownload: false,
+      canApply: false
+    }
+  }),
+  downloadResourceUpdate: bindApiMethod<[], ResourceUpdateStatus>("downloadResourceUpdate", {
+    useFallback: true,
+    fallbackValue: {
+      enabled: false,
+      phase: "disabled",
+      message: "Resource updater is unavailable in browser preview mode.",
+      reason: "browser-preview",
+      canCheck: false,
+      canDownload: false,
+      canApply: false
+    }
+  }),
+  applyResourceUpdate: bindApiMethod<[], ResourceUpdateStatus>("applyResourceUpdate", {
+    useFallback: true,
+    fallbackValue: {
+      enabled: false,
+      phase: "disabled",
+      message: "Resource updater is unavailable in browser preview mode.",
+      reason: "browser-preview",
+      canCheck: false,
+      canDownload: false,
+      canApply: false
+    }
+  }),
   saveTempSilkBmp: bindApiMethod<[{ bytes: number[] }], SaveTempSilkBmpResult>(
     "saveTempSilkBmp"
   ),
@@ -251,6 +534,6 @@ export const boomflowApi: BoomFlowApi = {
   createSymbol: bindApiMethod<[CreateSymbolPayload], CreateSymbolResult>("createSymbol"),
   searchExternal: bindApiMethod<[ExternalComponentSearchPayload], MergedExternalSearchResponse>("searchExternal"),
   aiRecognize: bindApiMethod<[{ images?: AiRecognitionImage[]; imageBase64?: string; mimeType?: string }], AiRecognitionResult>("aiRecognize"),
-  onLog: bindSubscriptionMethod("onLog"),
-  onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus")
+  onLog: bindSubscriptionMethod("onLog", "allegro:log"),
+  onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus", "resource-update:status")
 };

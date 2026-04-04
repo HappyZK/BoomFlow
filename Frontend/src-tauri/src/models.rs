@@ -1,0 +1,172 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+fn default_ai_provider() -> String {
+  "claude".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsState {
+  pub allegro_exe: String,
+  pub capture_exe: String,
+  pub component_library_url: String,
+  #[serde(default = "default_ai_provider")]
+  pub ai_provider: String,
+  pub ai_base_url: String,
+  pub ai_api_key: String,
+  pub ai_model: String,
+}
+
+impl Default for SettingsState {
+  fn default() -> Self {
+    Self {
+      allegro_exe: String::new(),
+      capture_exe: String::new(),
+      component_library_url: String::new(),
+      ai_provider: default_ai_provider(),
+      ai_base_url: String::new(),
+      ai_api_key: String::new(),
+      ai_model: String::new(),
+    }
+  }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPatch {
+  pub allegro_exe: Option<String>,
+  pub capture_exe: Option<String>,
+  pub component_library_url: Option<String>,
+  pub ai_provider: Option<String>,
+  pub ai_base_url: Option<String>,
+  pub ai_api_key: Option<String>,
+  pub ai_model: Option<String>,
+}
+
+impl SettingsState {
+  pub fn apply_patch(&mut self, patch: SettingsPatch) {
+    if let Some(value) = patch.allegro_exe {
+      self.allegro_exe = value.trim().to_string();
+    }
+    if let Some(value) = patch.capture_exe {
+      self.capture_exe = value.trim().to_string();
+    }
+    if let Some(value) = patch.component_library_url {
+      self.component_library_url = value.trim().to_string();
+    }
+    if let Some(value) = patch.ai_provider {
+      let normalized = value.trim().to_lowercase();
+      self.ai_provider = match normalized.as_str() {
+        "claude" | "openai" | "doubao" | "qwen" | "zhipu" | "custom" => normalized,
+        _ => default_ai_provider(),
+      };
+    }
+    if let Some(value) = patch.ai_base_url {
+      self.ai_base_url = value.trim().to_string();
+    }
+    if let Some(value) = patch.ai_api_key {
+      self.ai_api_key = value.trim().to_string();
+    }
+    if let Some(value) = patch.ai_model {
+      self.ai_model = value.trim().to_string();
+    }
+  }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoDetectPayload {
+  pub preferred_path: Option<String>,
+  pub timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoDetectResult {
+  pub found: bool,
+  pub path: String,
+  pub candidates: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemFontFamiliesResult {
+  pub fonts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowState {
+  pub always_on_top: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceUpdateStatus {
+  pub enabled: bool,
+  pub phase: String,
+  pub message: String,
+  pub reason: String,
+  pub can_check: bool,
+  pub can_download: bool,
+  pub can_apply: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveTempSilkBmpResult {
+  pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeStatus {
+  pub bridge_ready: bool,
+  pub allegro_running: bool,
+  pub mode: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureBridgeStatus {
+  pub bridge_ready: bool,
+  pub capture_running: bool,
+  pub mode: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnoseCheck {
+  pub key: String,
+  pub ok: bool,
+  pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnoseResult {
+  pub ok: bool,
+  pub checks: Vec<DiagnoseCheck>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeCommandResult {
+  pub ok: bool,
+  pub via: String,
+  pub status: String,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub result: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallResult {
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub status: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub ilinit_path: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub capture_autoload_path: Option<String>,
+}

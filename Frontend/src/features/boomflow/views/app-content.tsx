@@ -26,8 +26,6 @@ import { AddDynShapeView } from "@/features/boomflow/views/add-dyn-shape-view";
 import { CreatePadView } from "@/features/boomflow/views/create-pad-view";
 import { CaptureBomView } from "@/features/boomflow/views/capture-bom-view";
 import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannotate-view";
-import { ComponentLibraryView } from "@/features/boomflow/views/component-library-view";
-import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/library-creator-view";
 
 interface AppContentProps {
   currentView: AppView;
@@ -97,14 +95,6 @@ if (currentView === "tool" && selectedToolId === "capture-bom") {
 
     if (currentView === "tool" && selectedToolId === "capture-reannotate") {
       return <CaptureReannotateView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "component-library") {
-      return <ComponentLibraryView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "library-creator") {
-      return <LibraryCreatorView />;
     }
 
     if (currentView === "tool") {
