@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-  boomflow_desktop_lib::run();
+    boomflow_desktop_lib::run();
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
@@ -12,8 +12,8 @@ import { Input } from "@/components/ui/input";
 export function CaptureBomView() {
   const busy = useAppStore((s) => s.busy);
   const pickDirectory = useAppStore((s) => s.pickDirectory);
+  const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
 
-  const [bridgeReady, setBridgeReady] = useState(false);
   const [loadingBom, setLoadingBom] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [outputDir, setOutputDir] = useState("");
@@ -23,6 +23,7 @@ export function CaptureBomView() {
   const [success, setSuccess] = useState("");
 
   const isInteractionLocked = busy;
+  const bridgeReady = Boolean(captureBridgeStatus?.bridgeReady);
 
   const normalizedItems = useMemo(() => {
     if (!bomData || !Array.isArray(bomData.items)) {
@@ -30,29 +31,6 @@ export function CaptureBomView() {
     }
     return bomData.items;
   }, [bomData]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadBridgeStatus = async () => {
-      try {
-        const status = await boomflowApi.getCaptureBridgeStatus();
-        if (!cancelled) {
-          setBridgeReady(Boolean(status?.bridgeReady));
-        }
-      } catch {
-        if (!cancelled) {
-          setBridgeReady(false);
-        }
-      }
-    };
-
-    void loadBridgeStatus();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const handleLoadBom = useCallback(async () => {
     setLoadingBom(true);

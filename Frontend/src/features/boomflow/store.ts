@@ -84,6 +84,7 @@ interface AppState {
 
   // 字体与层选项
   fontFamilyOptions: string[];
+  fontFamilyOptionsLoaded: boolean;
   layerClassOptions: string[];
   layerSubclassOptions: string[];
 
@@ -162,8 +163,8 @@ interface AppState {
 function createBridgeUnavailableError(actionLabel: string): ResolvedError {
   return {
     code: "ELECTRON_API_UNAVAILABLE",
-    message: `${actionLabel} requires BoomFlow Electron bridge.`,
-    detail: "Run this UI inside the BoomFlow Electron app."
+    message: `${actionLabel} requires the BoomFlow desktop bridge.`,
+    detail: "Run this UI inside the BoomFlow desktop app."
   };
 }
 
@@ -210,6 +211,7 @@ export const useAppStore = create<AppState>((set, get) => {
     bmpPreviewHint: "",
     bmpPreviewError: "",
     fontFamilyOptions: DEFAULT_FONT_FAMILY_OPTIONS,
+    fontFamilyOptionsLoaded: false,
     layerClassOptions: LAYER_CLASS_OPTIONS,
     layerSubclassOptions: LAYER_SUBCLASS_OPTIONS,
     logs: [],
@@ -275,13 +277,22 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ alwaysOnTop: Boolean(state.alwaysOnTop) });
     },
     loadSystemFontFamilies: async () => {
+      if (get().fontFamilyOptionsLoaded) {
+        return;
+      }
       const { appendLog } = get();
       try {
         const result = await boomflowApi.getSystemFontFamilies();
-        set({ fontFamilyOptions: mergeFontFamilyOptions(result.fonts) });
+        set({
+          fontFamilyOptions: mergeFontFamilyOptions(result.fonts),
+          fontFamilyOptionsLoaded: true
+        });
       } catch {
         appendLog("[warn] Cannot read system fonts. Fallback to default font list.");
-        set({ fontFamilyOptions: mergeFontFamilyOptions() });
+        set({
+          fontFamilyOptions: mergeFontFamilyOptions(),
+          fontFamilyOptionsLoaded: true
+        });
       }
     },
 
@@ -378,11 +389,24 @@ export const useAppStore = create<AppState>((set, get) => {
     refreshBridgeStatus: async ({ silent = false } = {}) => {
       if (!get().bridgeAvailable) return;
       try {
-        const [allegro, capture] = await Promise.all([
+        const [allegroResult, captureResult] = await Promise.allSettled([
           boomflowApi.getBridgeStatus(),
           boomflowApi.getCaptureBridgeStatus()
         ]);
-        set({ bridgeStatus: allegro, captureBridgeStatus: capture });
+        const nextState: Partial<AppState> = {};
+        if (allegroResult.status === "fulfilled") {
+          nextState.bridgeStatus = allegroResult.value;
+        } else if (!silent) {
+          logError(resolveError(allegroResult.reason, "BRIDGE_STATUS_ERROR"));
+        }
+        if (captureResult.status === "fulfilled") {
+          nextState.captureBridgeStatus = captureResult.value;
+        } else if (!silent) {
+          logError(resolveError(captureResult.reason, "CAPTURE_BRIDGE_STATUS_ERROR"));
+        }
+        if (Object.keys(nextState).length > 0) {
+          set(nextState);
+        }
       } catch (error) {
         if (!silent) logError(resolveError(error, "BRIDGE_STATUS_ERROR"));
       }

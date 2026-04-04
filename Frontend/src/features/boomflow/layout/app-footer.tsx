@@ -1,5 +1,8 @@
+import { useEffect } from "react";
+
 import { Badge } from "@/components/ui/badge";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { BRIDGE_STATUS_REFRESH_MS } from "@/features/boomflow/constants";
 import type { StatusDotState } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
 
@@ -61,8 +64,30 @@ function StatusIcon({ status }: StatusIconProps) {
 }
 
 export function AppFooter() {
+  const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const bridgeStatus = useAppStore((s) => s.bridgeStatus);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
+
+  useEffect(() => {
+    if (!bridgeAvailable) {
+      return;
+    }
+
+    let intervalId: number | null = null;
+    const rafId = window.requestAnimationFrame(() => {
+      void useAppStore.getState().refreshBridgeStatus({ silent: true });
+      intervalId = window.setInterval(() => {
+        void useAppStore.getState().refreshBridgeStatus({ silent: true });
+      }, BRIDGE_STATUS_REFRESH_MS);
+    });
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
+    };
+  }, [bridgeAvailable]);
 
   const allegroConnectionState = resolveStatus(bridgeStatus, bridgeStatus?.bridgeReady);
   const allegroRunningState = resolveStatus(bridgeStatus, bridgeStatus?.allegroRunning);

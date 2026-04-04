@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
@@ -138,8 +138,8 @@ function buildReannotatePreview(
 
 export function CaptureReannotateView() {
   const busy = useAppStore((s) => s.busy);
+  const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
 
-  const [bridgeReady, setBridgeReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
   const [bomData, setBomData] = useState<BomDataResult | null>(null);
@@ -148,21 +148,8 @@ export function CaptureReannotateView() {
   const [success, setSuccess] = useState("");
 
   const isInteractionLocked = busy;
-
-  // Check bridge status on mount
-  useEffect(() => {
-    let cancelled = false;
-    const check = async () => {
-      try {
-        const status = await boomflowApi.getCaptureBridgeStatus();
-        if (!cancelled) setBridgeReady(Boolean(status?.bridgeReady));
-      } catch {
-        if (!cancelled) setBridgeReady(false);
-      }
-    };
-    void check();
-    return () => { cancelled = true; };
-  }, []);
+  const bridgeReady = Boolean(captureBridgeStatus?.bridgeReady);
+  const bridgeChecked = captureBridgeStatus !== null;
 
   const pageList = useMemo(() => {
     if (!bomData || !Array.isArray(bomData.items) || !bomData.items.length) return [];
@@ -288,7 +275,7 @@ export function CaptureReannotateView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {!bridgeReady ? (
+          {bridgeChecked && !bridgeReady ? (
             <Alert variant="destructive">
               <AlertDescription>
                 Capture bridge is not connected. Load the bridge script in OrCAD Capture first.

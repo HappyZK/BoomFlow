@@ -42,9 +42,9 @@ function formatFileSize(bytes: number): string {
 export function ComponentLibraryView() {
   const busy = useAppStore((s) => s.busy);
   const form = useAppStore((s) => s.form);
+  const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
 
   const [serverUrl, setServerUrl] = useState("");
-  const [bridgeReady, setBridgeReady] = useState(false);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<ComponentSearchResult | null>(null);
@@ -59,27 +59,14 @@ export function ComponentLibraryView() {
 
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const isInteractionLocked = busy;
+  const bridgeReady = Boolean(captureBridgeStatus?.bridgeReady);
+  const bridgeChecked = captureBridgeStatus !== null;
 
   // Resolve server URL from form settings
   useEffect(() => {
     const url = form?.componentLibraryUrl || "";
     setServerUrl(url);
   }, [form?.componentLibraryUrl]);
-
-  // Check capture bridge status
-  useEffect(() => {
-    let cancelled = false;
-    const check = async () => {
-      try {
-        const status = await boomflowApi.getCaptureBridgeStatus();
-        if (!cancelled) setBridgeReady(Boolean(status?.bridgeReady));
-      } catch {
-        if (!cancelled) setBridgeReady(false);
-      }
-    };
-    void check();
-    return () => { cancelled = true; };
-  }, []);
 
   // Load categories when server URL is set
   useEffect(() => {
@@ -229,7 +216,7 @@ export function ComponentLibraryView() {
             ) : null}
           </div>
 
-          {!bridgeReady ? (
+          {bridgeChecked && !bridgeReady ? (
             <Alert>
               <AlertDescription>
                 Capture bridge is not connected. Search works but "Place" requires an active bridge.

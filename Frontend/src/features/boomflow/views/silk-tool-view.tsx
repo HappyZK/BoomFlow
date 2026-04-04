@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
@@ -51,11 +51,12 @@ export function SilkToolView() {
   const bmpPreviewError = useAppStore((s) => s.bmpPreviewError);
   const setBmpPreviewError = useAppStore((s) => s.setBmpPreviewError);
   const fontFamilyOptions = useAppStore((s) => s.fontFamilyOptions);
+  const fontFamilyOptionsLoaded = useAppStore((s) => s.fontFamilyOptionsLoaded);
   const layerClassOptions = useAppStore((s) => s.layerClassOptions);
   const layerSubclassOptions = useAppStore((s) => s.layerSubclassOptions);
   const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
 
-  const { pickBmp, runPlaceSilk } = useAppStore.getState();
+  const { pickBmp, runPlaceSilk, loadSystemFontFamilies } = useAppStore.getState();
 
   const resolveFontFamilyStyle = (fontName: string): string => {
     const safe = String(fontName || "")
@@ -70,6 +71,13 @@ export function SilkToolView() {
       : fontFamilyOptions;
   const styleToggleValues = normalizeFontStyleToggles(silk.style);
   const isActionLocked = busy || !bridgeAvailable;
+
+  useEffect(() => {
+    if (!bridgeAvailable || fontFamilyOptionsLoaded) {
+      return;
+    }
+    void loadSystemFontFamilies();
+  }, [bridgeAvailable, fontFamilyOptionsLoaded, loadSystemFontFamilies]);
 
   const updateSilkField = useCallback(
     function updateSilkField<Key extends keyof SilkState>(
@@ -359,7 +367,7 @@ export function SilkToolView() {
           <FieldGroup className="gap-6 p-6">
             {!bridgeAvailable ? (
               <FieldDescription className="text-muted-foreground">
-                Silk placement requires BoomFlow Electron bridge.
+                Silk placement requires the BoomFlow desktop bridge.
               </FieldDescription>
             ) : null}
             {renderPreviewField()}
@@ -401,6 +409,7 @@ export function SilkToolView() {
                     <SelectContent
                       position="popper"
                       align="start"
+                      className="max-w-[var(--radix-select-trigger-width)] min-w-[var(--radix-select-trigger-width)]"
                     >
                       <SelectGroup>
                         {availableFontFamilyOptions.map((option) => (
@@ -450,7 +459,7 @@ export function SilkToolView() {
           <FieldGroup className="gap-6 p-6">
             {!bridgeAvailable ? (
               <FieldDescription className="text-muted-foreground">
-                Silk placement requires BoomFlow Electron bridge.
+                Silk placement requires the BoomFlow desktop bridge.
               </FieldDescription>
             ) : null}
             {renderPreviewField()}

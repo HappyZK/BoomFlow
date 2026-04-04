@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import {
@@ -124,6 +125,7 @@ export function SettingsView() {
     handleSettingsSave: saveSettings,
     handleSettingsDiagnose: runDiagnose,
     handleSettingsInstall: runInstall,
+    loadResourceUpdateStatus,
     refreshResourceUpdateStatus,
     checkForResourceUpdates,
     downloadResourceUpdate,
@@ -147,6 +149,13 @@ export function SettingsView() {
       ? "Custom (manually adjusted)"
       : PRESETS.find((presetOption) => presetOption.name === preset)?.description || "Custom";
 
+  useEffect(() => {
+    if (!bridgeAvailable || resourceUpdateStatus !== null) {
+      return;
+    }
+    void loadResourceUpdateStatus();
+  }, [bridgeAvailable, resourceUpdateStatus, loadResourceUpdateStatus]);
+
   return (
     <Card>
       <CardContent>
@@ -156,7 +165,7 @@ export function SettingsView() {
             <FieldDescription>Configure Allegro and OrCAD Capture executables.</FieldDescription>
             {!bridgeAvailable ? (
               <FieldDescription className="text-muted-foreground">
-                Electron bridge is unavailable in browser preview mode.
+                Desktop bridge is unavailable in browser preview mode.
               </FieldDescription>
             ) : null}
 

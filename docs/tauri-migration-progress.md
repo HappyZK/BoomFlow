@@ -11,6 +11,8 @@
   - bridge 状态查询改为异步阻塞转移
   - Rust 构建速度优化
   - 增加快速桌面编译脚本
+  - 启动时取消自动 `autoDetectAllegro`
+  - 启动时取消自动 `diagnose`
 
 ## 已完成
 
@@ -43,6 +45,7 @@
 - Allegro / Capture 可执行文件自动发现
 - Allegro / Capture bridge 状态探测
 - `install` 安装流程（`allegro.ilinit` / `capAutoLoad`）
+- 阻塞型系统探测已开始迁移到后台阻塞线程执行（`spawn_blocking`）
 
 ### 4. 已接通的 CAD 核心命令
 
@@ -69,6 +72,13 @@
 - 首页已暂时移除首版未支持入口：
   - `Component Library`
   - `Library Creator`
+
+### 6. 已做的构建体验优化
+
+- 新增快速前端构建脚本：`build:frontend`
+- 新增桌面快速检查脚本：`check:desktop`
+- 新增不打安装包的快速桌面编译脚本：`build:desktop:quick`
+- Rust profile 已调整为更偏向开发速度的配置
 
 ## 仍未完成
 
@@ -105,6 +115,7 @@
 
 - 进程检测改为隐藏窗口执行，避免频繁弹黑窗
 - 进程状态加缓存
+- 阻塞型自动检测 / 字体查询 / 状态探测开始迁移到 `spawn_blocking`
 - bridge 状态轮询间隔放宽到 30s
 - 首页 `HomeView` 已做 `memo`
 - 启动时移除了自动检测与自动诊断
@@ -139,6 +150,7 @@
 基于当前工作区最近执行过的验证：
 
 - `npm run build`：通过
+- `npm run build:desktop:quick`：通过
 
 基于 `dev-tauri` 主干已验证过：
 
@@ -147,7 +159,7 @@
 
 说明：
 
-- 当前最新未提交改动之后，尚未重新做一次完整 `build:desktop:debug` 验证
+- 当前最新未提交改动之后，完整 `build:desktop:debug` 已重新验证过
 - 如果要进入下一阶段开发，建议先补一次完整桌面打包验证，再继续新增功能
 
 ## 建议的下一步

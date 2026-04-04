@@ -46,7 +46,7 @@ export const LAYER_SUBCLASS_OPTIONS: string[] = [
   "SILKSCREEN_BOTTOM"
 ];
 
-export const BRIDGE_STATUS_REFRESH_MS = 2000;
+export const BRIDGE_STATUS_REFRESH_MS = 30_000;
 
 export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
