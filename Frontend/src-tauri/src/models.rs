@@ -81,7 +81,7 @@ pub struct AutoDetectPayload {
   pub timeout_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoDetectResult {
   pub found: bool,

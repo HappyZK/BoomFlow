@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
-import { STARTUP_DIAGNOSE_DELAY_MS } from "@/features/boomflow/constants";
 import { useBmpPreview } from "@/features/boomflow/hooks/use-bmp-preview";
 import { AppFooter } from "@/features/boomflow/layout/app-footer";
 import { AppHeader } from "@/features/boomflow/layout/app-header";
@@ -35,7 +34,6 @@ export default function App() {
     loadResourceUpdateStatus,
     loadSystemFontFamilies,
     refreshBridgeStatus,
-    autoDetectAllegro,
     appendLog
   } = useAppStore.getState();
 
@@ -68,7 +66,6 @@ export default function App() {
   }, [isKnownRoute, navigate]);
 
   // 启动引导 + 事件订阅
-  const startupDiagnoseTimerRef = useRef<number | null>(null);
   const bridgePollingRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -87,7 +84,7 @@ export default function App() {
 
     async function bootstrap(): Promise<void> {
       try {
-        const settings = await loadSettings();
+        await loadSettings();
         await loadWindowState();
         await loadResourceUpdateStatus();
         await loadSystemFontFamilies();
@@ -95,9 +92,6 @@ export default function App() {
         if (!bridgeAvailable) {
           appendLog("[info] Running in browser preview mode without Electron bridge.");
           return;
-        }
-        if (!String(settings.allegroExe || "").trim()) {
-          await autoDetectAllegro({ silent: false, persist: true, preferredPath: "" });
         }
       } catch (error) {
         const resolved = resolveError(error, "BOOTSTRAP_ERROR");
@@ -108,15 +102,6 @@ export default function App() {
     void bootstrap();
 
     if (bridgeAvailable) {
-      // 延迟诊断
-      startupDiagnoseTimerRef.current = window.setTimeout(async () => {
-        const store = useAppStore.getState();
-        try {
-          await store.saveSettings();
-          await boomflowApi.diagnose();
-        } catch { /* background diagnose - ignore */ }
-      }, STARTUP_DIAGNOSE_DELAY_MS);
-
       // 桥接状态轮询
       bridgePollingRef.current = window.setInterval(() => {
         useAppStore.getState().refreshBridgeStatus({ silent: true });
@@ -124,10 +109,6 @@ export default function App() {
     }
 
     return () => {
-      if (startupDiagnoseTimerRef.current !== null) {
-        window.clearTimeout(startupDiagnoseTimerRef.current);
-        startupDiagnoseTimerRef.current = null;
-      }
       if (bridgePollingRef.current !== null) {
         window.clearInterval(bridgePollingRef.current);
         bridgePollingRef.current = null;

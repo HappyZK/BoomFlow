@@ -46,7 +46,6 @@ export const LAYER_SUBCLASS_OPTIONS: string[] = [
   "SILKSCREEN_BOTTOM"
 ];
 
-export const STARTUP_DIAGNOSE_DELAY_MS = 1200;
 export const BRIDGE_STATUS_REFRESH_MS = 2000;
 
 export const SKILL_TOOL_ITEMS: SkillToolItem[] = [

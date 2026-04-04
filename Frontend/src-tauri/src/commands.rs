@@ -101,20 +101,28 @@ pub fn save_settings(app: AppHandle, patch: SettingsPatch) -> CommandResult<Sett
 }
 
 #[tauri::command]
-pub fn auto_detect_allegro(payload: Option<AutoDetectPayload>) -> crate::models::AutoDetectResult {
-  system::discover_allegro_executables(&payload.unwrap_or_default())
+pub async fn auto_detect_allegro(payload: Option<AutoDetectPayload>) -> crate::models::AutoDetectResult {
+  let payload = payload.unwrap_or_default();
+  tauri::async_runtime::spawn_blocking(move || system::discover_allegro_executables(&payload))
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
-pub fn auto_detect_capture(payload: Option<AutoDetectPayload>) -> crate::models::AutoDetectResult {
-  system::discover_capture_executables(&payload.unwrap_or_default())
+pub async fn auto_detect_capture(payload: Option<AutoDetectPayload>) -> crate::models::AutoDetectResult {
+  let payload = payload.unwrap_or_default();
+  tauri::async_runtime::spawn_blocking(move || system::discover_capture_executables(&payload))
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
-pub fn get_system_font_families() -> SystemFontFamiliesResult {
-  SystemFontFamiliesResult {
+pub async fn get_system_font_families() -> SystemFontFamiliesResult {
+  tauri::async_runtime::spawn_blocking(|| SystemFontFamiliesResult {
     fonts: system::query_system_font_families(),
-  }
+  })
+  .await
+  .unwrap_or_else(|_| SystemFontFamiliesResult { fonts: Vec::new() })
 }
 
 #[tauri::command]
@@ -221,84 +229,107 @@ pub fn save_temp_silk_bmp(app: AppHandle, payload: Value) -> CommandResult<SaveT
 }
 
 #[tauri::command]
-pub fn diagnose(app: AppHandle) -> DiagnoseResult {
-  let settings = settings::read_settings(&app);
-  bridge::emit_log(&app, format!("[build] tauri-{}", app.package_info().version));
+pub async fn diagnose(app: AppHandle) -> DiagnoseResult {
+  tauri::async_runtime::spawn_blocking(move || {
+    let settings = settings::read_settings(&app);
+    bridge::emit_log(&app, format!("[build] tauri-{}", app.package_info().version));
 
-  let allegro_probe = bridge::get_bridge_status(&settings);
-  let boomflow_main = bridge::get_boomflow_main_path(&app).unwrap_or_default();
+    let allegro_probe = bridge::get_bridge_status(&settings);
+    let boomflow_main = bridge::get_boomflow_main_path(&app).unwrap_or_default();
 
-  let allegro_ok = settings.allegro_exe.to_lowercase().ends_with(".exe")
-    && system::is_existing_file(&settings.allegro_exe);
-  let suggested_allegro = system::discover_allegro_executables(&AutoDetectPayload {
-    preferred_path: Some(settings.allegro_exe.clone()),
-    timeout_ms: None,
-  });
+    let allegro_ok = settings.allegro_exe.to_lowercase().ends_with(".exe")
+      && system::is_existing_file(&settings.allegro_exe);
+    let suggested_allegro = system::discover_allegro_executables(&AutoDetectPayload {
+      preferred_path: Some(settings.allegro_exe.clone()),
+      timeout_ms: None,
+    });
 
-  let checks = vec![
-    DiagnoseCheck {
-      key: "allegroExe".to_string(),
-      ok: allegro_ok,
-      message: if allegro_ok {
-        format!("Allegro executable found: {}", settings.allegro_exe)
-      } else if suggested_allegro.found {
-        format!(
-          "Allegro executable path is invalid or empty. Suggested: {}",
-          suggested_allegro.path
-        )
-      } else {
-        "Allegro executable path is empty.".to_string()
-      },
-    },
-    DiagnoseCheck {
-      key: "boomflowMainIl".to_string(),
-      ok: Path::new(&boomflow_main).is_file(),
-      message: if Path::new(&boomflow_main).is_file() {
-        format!("Found SKILL entry: {}", boomflow_main)
-      } else {
-        format!("Missing SKILL entry: {}", boomflow_main)
-      },
-    },
-    DiagnoseCheck {
-      key: "allegroRunning".to_string(),
-      ok: true,
-      message: if allegro_probe.allegro_running {
-        "Detected running Allegro process.".to_string()
-      } else {
-        "No running Allegro process detected.".to_string()
-      },
-    },
-    DiagnoseCheck {
-      key: "sessionBridge".to_string(),
-      ok: !allegro_probe.allegro_running || allegro_probe.bridge_ready,
-      message: if allegro_probe.allegro_running {
-        if allegro_probe.bridge_ready {
-          "Bridge is online.".to_string()
+    let checks = vec![
+      DiagnoseCheck {
+        key: "allegroExe".to_string(),
+        ok: allegro_ok,
+        message: if allegro_ok {
+          format!("Allegro executable found: {}", settings.allegro_exe)
+        } else if suggested_allegro.found {
+          format!(
+            "Allegro executable path is invalid or empty. Suggested: {}",
+            suggested_allegro.path
+          )
         } else {
-          "Bridge is offline. In the open Allegro session, load Cadence/allegro/boomflow_bridge.il first.".to_string()
-        }
-      } else {
-        "Bridge check skipped (Allegro not running).".to_string()
+          "Allegro executable path is empty.".to_string()
+        },
       },
-    },
-  ];
+      DiagnoseCheck {
+        key: "boomflowMainIl".to_string(),
+        ok: Path::new(&boomflow_main).is_file(),
+        message: if Path::new(&boomflow_main).is_file() {
+          format!("Found SKILL entry: {}", boomflow_main)
+        } else {
+          format!("Missing SKILL entry: {}", boomflow_main)
+        },
+      },
+      DiagnoseCheck {
+        key: "allegroRunning".to_string(),
+        ok: true,
+        message: if allegro_probe.allegro_running {
+          "Detected running Allegro process.".to_string()
+        } else {
+          "No running Allegro process detected.".to_string()
+        },
+      },
+      DiagnoseCheck {
+        key: "sessionBridge".to_string(),
+        ok: !allegro_probe.allegro_running || allegro_probe.bridge_ready,
+        message: if allegro_probe.allegro_running {
+          if allegro_probe.bridge_ready {
+            "Bridge is online.".to_string()
+          } else {
+            "Bridge is offline. In the open Allegro session, load Cadence/allegro/boomflow_bridge.il first.".to_string()
+          }
+        } else {
+          "Bridge check skipped (Allegro not running).".to_string()
+        },
+      },
+    ];
 
-  DiagnoseResult {
-    ok: checks.iter().all(|item| item.ok),
-    checks,
-  }
+    DiagnoseResult {
+      ok: checks.iter().all(|item| item.ok),
+      checks,
+    }
+  })
+  .await
+  .unwrap_or_else(|_| DiagnoseResult {
+    ok: false,
+    checks: Vec::new(),
+  })
 }
 
 #[tauri::command]
-pub fn get_bridge_status(app: AppHandle) -> crate::models::BridgeStatus {
-  let settings = settings::read_settings(&app);
-  bridge::get_bridge_status(&settings)
+pub async fn get_bridge_status(app: AppHandle) -> crate::models::BridgeStatus {
+  tauri::async_runtime::spawn_blocking(move || {
+    let settings = settings::read_settings(&app);
+    bridge::get_bridge_status(&settings)
+  })
+  .await
+  .unwrap_or_else(|_| crate::models::BridgeStatus {
+    bridge_ready: false,
+    allegro_running: false,
+    mode: "unknown".to_string(),
+  })
 }
 
 #[tauri::command]
-pub fn get_capture_bridge_status(app: AppHandle) -> CaptureBridgeStatus {
-  let settings = settings::read_settings(&app);
-  bridge::get_capture_bridge_status(&settings)
+pub async fn get_capture_bridge_status(app: AppHandle) -> CaptureBridgeStatus {
+  tauri::async_runtime::spawn_blocking(move || {
+    let settings = settings::read_settings(&app);
+    bridge::get_capture_bridge_status(&settings)
+  })
+  .await
+  .unwrap_or_else(|_| CaptureBridgeStatus {
+    bridge_ready: false,
+    capture_running: false,
+    mode: "unknown".to_string(),
+  })
 }
 
 #[tauri::command]
