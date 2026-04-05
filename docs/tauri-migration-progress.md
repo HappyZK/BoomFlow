@@ -65,13 +65,15 @@
 - `updatePackage`
 - `createFootprint`
 - `createSymbol`
+- `downloadComponentFile`
+- `placeComponent`
 
 ### 5. 已做的产品侧收口
 
 - 启动时不再自动执行 `autoDetectAllegro`
 - 启动时不再自动执行 `diagnose`
 - 首页已暂时移除首版未支持入口：
-  - `Component Library`
+- 首页已恢复 `Component Library` 入口
 - 首页已恢复 `Library Creator` 手动建库入口（`Search Online` / `AI Recognition` 仍标记为 `Coming soon`）
 
 ### 6. 已做的构建体验优化
@@ -87,8 +89,6 @@
 
 以下命令在 Tauri 侧仍然是 stub / unavailable：
 
-- `downloadComponentFile`
-- `placeComponent`
 - `searchExternal`
 - `aiRecognize`
 
@@ -173,7 +173,6 @@
 
 如果按“首版可用”优先级排序，后续待选项大致是：
 
-- `Component Library`
 - `外部搜索`
 - `AI 识图`
 - `OTA`

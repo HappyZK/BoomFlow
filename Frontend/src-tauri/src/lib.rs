@@ -1,5 +1,6 @@
 mod bridge;
 mod commands;
+mod component_cache;
 mod edif;
 mod error;
 mod install;

@@ -106,6 +106,13 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     category: "capture"
   },
   {
+    id: "component-library",
+    title: "Component Library",
+    description: "Search and place components from the shared library.",
+    tags: ["schematic", "management", "import"],
+    category: "capture"
+  },
+  {
     id: "capture-reannotate",
     title: "Capture Reannotate",
     description: "Re-annotate reference designators by schematic page.",
