@@ -64,6 +64,79 @@ func TestPublicLatestRelease(t *testing.T) {
 	}
 }
 
+func TestPublicTauriUpdaterRouteReturnsJSON(t *testing.T) {
+	otaService := setupPublishedAppService(t, "0.2.0")
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	request := httptest.NewRequest(http.MethodGet, "/ota/stable/windows/x86_64/0.1.0", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recorder.Code)
+	}
+	response := ota.TauriUpdateResponse{}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("failed to decode updater response: %v", err)
+	}
+	if response.Version != "0.2.0" {
+		t.Fatalf("expected version 0.2.0, got %s", response.Version)
+	}
+	if response.URL == "" || response.Signature == "" {
+		t.Fatalf("expected URL and signature in updater response")
+	}
+}
+
+func TestPublicTauriUpdaterRouteReturnsNoContentWhenUpToDate(t *testing.T) {
+	otaService := setupPublishedAppService(t, "0.2.0")
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	request := httptest.NewRequest(http.MethodGet, "/ota/stable/windows/x86_64/0.2.0", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d", recorder.Code)
+	}
+}
+
+func TestPublicTauriUpdaterArtifactStillServesFile(t *testing.T) {
+	otaService := setupPublishedAppService(t, "0.2.0")
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	request := httptest.NewRequest(http.MethodGet, "/ota/stable/windows/x86_64/boomflow_0.2.0_x64.nsis.zip", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recorder.Code)
+	}
+	if recorder.Body.String() != "bundle-0.2.0" {
+		t.Fatalf("unexpected artifact body: %q", recorder.Body.String())
+	}
+}
+
 func setupPublishedService(t *testing.T, version, appContent string) *ota.Service {
 	t.Helper()
 	service, err := ota.NewService(ota.ServiceConfig{
@@ -94,12 +167,53 @@ func setupPublishedService(t *testing.T, version, appContent string) *ota.Servic
 	return service
 }
 
+func setupPublishedAppService(t *testing.T, version string) *ota.Service {
+	t.Helper()
+	service, err := ota.NewService(ota.ServiceConfig{
+		DataDir:       filepath.Join(t.TempDir(), "ota"),
+		PublicBaseURL: "https://updates.example.com",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	})
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+
+	artifactName := "boomflow_" + version + "_x64.nsis.zip"
+	signature := []byte("untrusted comment: boomflow\nRWQexample-signature\ntrusted comment: timestamp:1710000000\n")
+	uploadIDs := []string{
+		uploadWithTarget(t, service, "stable", "windows", "x86_64", version, artifactName, []byte("bundle-"+version)),
+		uploadWithTarget(t, service, "stable", "windows", "x86_64", version, artifactName+".sig", signature),
+	}
+	if _, err := service.PublishRelease(ota.PublishReleaseRequest{
+		Channel:   "stable",
+		Platform:  "windows",
+		Arch:      "x86_64",
+		Version:   version,
+		Notes:     "Desktop app release",
+		UploadIDs: uploadIDs,
+	}); err != nil {
+		t.Fatalf("PublishRelease(app) failed: %v", err)
+	}
+	return service
+}
+
 func upload(t *testing.T, service *ota.Service, version, filename string, content []byte) string {
 	t.Helper()
+	return uploadWithTarget(t, service, "stable", "win32", "x64", version, filename, content)
+}
+
+func uploadWithTarget(
+	t *testing.T,
+	service *ota.Service,
+	channel, platform, arch, version, filename string,
+	content []byte,
+) string {
+	t.Helper()
 	request := ota.InitUploadRequest{
-		Channel:  "stable",
-		Platform: "win32",
-		Arch:     "x64",
+		Channel:  channel,
+		Platform: platform,
+		Arch:     arch,
 		Version:  version,
 		Filename: filename,
 		Size:     int64(len(content)),

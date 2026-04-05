@@ -458,7 +458,7 @@ export const boomflowApi: BoomFlowApi = {
     fallbackValue: {
       enabled: false,
       phase: "disabled",
-      message: "Resource updater is unavailable in browser preview mode.",
+      message: "App updater is unavailable in browser preview mode.",
       reason: "browser-preview",
       canCheck: false,
       canDownload: false,
@@ -470,7 +470,7 @@ export const boomflowApi: BoomFlowApi = {
     fallbackValue: {
       enabled: false,
       phase: "disabled",
-      message: "Resource updater is unavailable in browser preview mode.",
+      message: "App updater is unavailable in browser preview mode.",
       reason: "browser-preview",
       canCheck: false,
       canDownload: false,
@@ -482,7 +482,7 @@ export const boomflowApi: BoomFlowApi = {
     fallbackValue: {
       enabled: false,
       phase: "disabled",
-      message: "Resource updater is unavailable in browser preview mode.",
+      message: "App updater is unavailable in browser preview mode.",
       reason: "browser-preview",
       canCheck: false,
       canDownload: false,
@@ -494,7 +494,7 @@ export const boomflowApi: BoomFlowApi = {
     fallbackValue: {
       enabled: false,
       phase: "disabled",
-      message: "Resource updater is unavailable in browser preview mode.",
+      message: "App updater is unavailable in browser preview mode.",
       reason: "browser-preview",
       canCheck: false,
       canDownload: false,

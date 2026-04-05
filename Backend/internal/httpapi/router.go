@@ -152,19 +152,30 @@ func (s *Server) handlePublishRelease(writer http.ResponseWriter, request *http.
 		return
 	}
 	response := map[string]any{
+		"kind":        release.Kind,
 		"channel":     release.Channel,
 		"platform":    release.Platform,
 		"arch":        release.Arch,
 		"version":     release.Version,
 		"publishedAt": release.PublishedAt,
 		"files":       release.Files,
-		"latestYmlUrl": fmt.Sprintf(
+	}
+	if release.Kind == ota.ReleaseKindApp {
+		response["feedUrlTemplate"] = fmt.Sprintf(
+			"%s/ota/%s/%s/%s/{currentVersion}",
+			strings.TrimRight(s.config.PublicBaseURL, "/"),
+			release.Channel,
+			release.Platform,
+			release.Arch,
+		)
+	} else {
+		response["latestYmlUrl"] = fmt.Sprintf(
 			"%s/ota/%s/%s/%s/latest.yml",
 			strings.TrimRight(s.config.PublicBaseURL, "/"),
 			release.Channel,
 			release.Platform,
 			release.Arch,
-		),
+		)
 	}
 	writeJSON(writer, http.StatusOK, response)
 }
@@ -257,6 +268,32 @@ func isAbsoluteURL(s string) bool {
 
 func (s *Server) handlePublicArtifact(writer http.ResponseWriter, request *http.Request) {
 	artifact := strings.TrimSpace(chi.URLParam(request, "artifact"))
+	channel := chi.URLParam(request, "channel")
+	platform := chi.URLParam(request, "platform")
+	arch := chi.URLParam(request, "arch")
+
+	if _, err := s.ota.ResolveArtifactPath(channel, platform, arch, artifact); err == nil {
+		s.servePublicArtifact(writer, request, artifact)
+		return
+	} else if apiError, ok := err.(*ota.Error); ok && apiError.Code != ota.ErrCodeNotFound {
+		writeServiceError(writer, err)
+		return
+	}
+
+	updateResponse, handled, err := s.ota.TauriUpdaterRelease(channel, platform, arch, artifact)
+	if err != nil {
+		writeServiceError(writer, err)
+		return
+	}
+	if handled {
+		if updateResponse == nil {
+			writer.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(writer, http.StatusOK, updateResponse)
+		return
+	}
+
 	s.servePublicArtifact(writer, request, artifact)
 }
 

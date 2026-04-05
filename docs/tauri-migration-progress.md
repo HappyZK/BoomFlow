@@ -88,11 +88,13 @@
 
 当前首版核心命令级迁移已补齐，剩余工作主要集中在 OTA 与真实环境联调。
 
-### 2. OTA 还没开始
+### 2. OTA 已接入首版
 
-- 当前 `resource update` 相关接口只是返回 `disabled`
-- 还没有接入 Tauri 整包更新
-- 发布/签名/升级链路还未重建
+- Tauri 桌面端已接入官方 updater，并复用现有 `resource update` 命令名与事件流
+- 当前策略固定为 `Windows / stable-only / 整包 OTA`
+- 启动后自动检查并后台下载，下载完成后在设置页提示 `Apply & Restart`
+- 已补齐后端动态 updater JSON、签名公钥、发布脚本与 CI workflow
+- 仍待补的主要是测试环境与真实发布环境联调
 
 ### 3. 真实环境联调还不完整
 
@@ -130,22 +132,29 @@
 
 ### 3. 最近一轮迁移涉及文件
 
-本轮 `aiRecognize` 迁移相关的前端/桌面改动文件：
+本轮 `OTA v1` 迁移相关的前端/桌面/后端改动文件：
 
-- `Frontend/src-tauri/src/ai_recognizer.rs`
+- `Frontend/src-tauri/src/resource_update.rs`
 - `Frontend/src-tauri/src/commands.rs`
 - `Frontend/src-tauri/src/lib.rs`
-- `Frontend/src/features/boomflow/views/library-creator/library-creator-view.tsx`
+- `Frontend/src/features/boomflow/views/settings-view.tsx`
+- `Frontend/scripts/publish-tauri-ota.cjs`
+- `.github/workflows/publish-ota.yml`
+- `Backend/internal/ota/service.go`
+- `Backend/internal/httpapi/router.go`
 - `docs/tauri-migration-progress.md`
 
-这些改动主要覆盖 `aiRecognize` 迁移、`AI Recognition` 入口恢复以及进度文档同步。
+这些改动主要覆盖 Tauri 整包 OTA 客户端、后端动态更新响应、发布链路切换以及进度文档同步。
 
 ## 最近验证
 
 基于当前工作区最近执行过的验证：
 
 - `npm.cmd run check:desktop`：通过
+- `cargo check --manifest-path Frontend/src-tauri/Cargo.toml`：通过
+- `go test ./...`：通过
 - `npm.cmd run build`：通过
+- `npm.cmd run build:desktop`：通过
 
 基于 `dev-tauri` 主干已验证过：
 
@@ -154,22 +163,20 @@
 
 说明：
 
-- 当前最新未提交改动之后，完整 `build:desktop:debug` 已重新验证过
-- 如果要进入下一阶段开发，建议先补一次完整桌面打包验证，再继续新增功能
+- 当前最新未提交改动之后，完整 `build:desktop` 已重新验证过
+- 当前 NSIS OTA 产物为 `BoomFlow Desktop_0.1.0_x64-setup.exe` 与对应 `.sig`
 
 ## 建议的下一步
 
 按优先级建议继续这样推进：
 
-1. 先提交当前未提交的启动减负和构建优化改动
-2. 继续排查启动卡顿和 `Capture -> Back` 顿挫
+1. 完成 OTA 发布链路的本地整体验证
+2. 在测试服务器上做一轮真实 OTA 联调
 3. 做一轮真实 Cadence 环境联调
-4. 再决定下一个功能缺口优先补哪块
+4. 继续排查启动卡顿和 `Capture -> Back` 顿挫
 
-如果按“首版可用”优先级排序，后续待选项大致是：
+如果按“首版可用”优先级排序，后续待收口项大致是：
 
-- `外部搜索`
-- `AI 识图`
-- `OTA`
-
-当前不建议直接跳到 OTA，应该先把运行时稳定性和核心工具联调做扎实。
+- `OTA 联调`
+- `真实 Cadence 联调`
+- `运行时性能体验`

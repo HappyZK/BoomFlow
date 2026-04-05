@@ -20,10 +20,11 @@ func main() {
 	}
 
 	otaService, err := ota.NewService(ota.ServiceConfig{
-		DataDir:       cfg.DataDir,
-		PublicBaseURL: cfg.PublicBaseURL,
-		ChunkSize:     cfg.ChunkSize,
-		MaxUploadSize: cfg.MaxUploadSize,
+		DataDir:         cfg.DataDir,
+		PublicBaseURL:   cfg.PublicBaseURL,
+		DownloadBaseURL: cfg.DownloadBaseURL,
+		ChunkSize:       cfg.ChunkSize,
+		MaxUploadSize:   cfg.MaxUploadSize,
 	})
 	if err != nil {
 		log.Fatalf("failed to initialize ota service: %v", err)

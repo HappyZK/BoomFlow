@@ -4,3 +4,4 @@
 **/build/
 **/build-*/
 .playwright-mcp/
+Frontend/.tauri-updater/

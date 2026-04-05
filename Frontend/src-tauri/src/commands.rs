@@ -14,8 +14,7 @@ use crate::{
     external_search, install,
     models::{
         AutoDetectPayload, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult, InstallResult,
-        ResourceUpdateStatus, SaveTempSilkBmpResult, SettingsPatch, SettingsState,
-        SystemFontFamiliesResult, WindowState,
+        SaveTempSilkBmpResult, SettingsPatch, SettingsState, SystemFontFamiliesResult, WindowState,
     },
     settings, system,
 };
@@ -49,18 +48,6 @@ fn string_field(payload: &Value, key: &str, default: &str) -> String {
 
 fn number_field(payload: &Value, key: &str, default: f64) -> f64 {
     payload.get(key).and_then(Value::as_f64).unwrap_or(default)
-}
-
-fn disabled_resource_update_status() -> ResourceUpdateStatus {
-    ResourceUpdateStatus {
-        enabled: false,
-        phase: "disabled".to_string(),
-        message: "Tauri updater is not enabled yet.".to_string(),
-        reason: "not-implemented".to_string(),
-        can_check: false,
-        can_download: false,
-        can_apply: false,
-    }
 }
 
 fn validate_bmp_bytes(bytes: &[u8]) -> CommandResult<()> {
@@ -193,26 +180,6 @@ pub fn close_window(window: Window) -> CommandResult<()> {
             error.to_string(),
         )
     })
-}
-
-#[tauri::command]
-pub fn get_resource_update_status() -> ResourceUpdateStatus {
-    disabled_resource_update_status()
-}
-
-#[tauri::command]
-pub fn check_for_resource_updates() -> ResourceUpdateStatus {
-    disabled_resource_update_status()
-}
-
-#[tauri::command]
-pub fn download_resource_update() -> ResourceUpdateStatus {
-    disabled_resource_update_status()
-}
-
-#[tauri::command]
-pub fn apply_resource_update() -> ResourceUpdateStatus {
-    disabled_resource_update_status()
 }
 
 #[tauri::command]

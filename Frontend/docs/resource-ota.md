@@ -1,65 +1,52 @@
-# Resource Hot Update
+# Desktop OTA
 
-This project keeps Electron for the desktop shell, and uses resource hot update as the only OTA channel for:
+BoomFlow no longer uses Electron-style resource hot update as the primary OTA path.
 
-- `dist/` renderer assets
-- `Cadence/` bridge / SKILL resources
+The desktop app now updates through signed Tauri bundles:
 
-The goal is to avoid shipping the full Electron runtime for every update.
+- Feed template: `/ota/stable/{target}/{arch}/{currentVersion}`
+- Dynamic response: `version`, `url`, `signature`, optional `notes`, optional `pub_date`
+- Download behavior: auto-check on startup, auto-download in background
+- Apply behavior: user confirms with `Apply & Restart`
 
-## How it works
-
-1. Build a resource snapshot from `dist/` and `../Cadence/`
-2. Generate `resource-manifest.json`
-3. Flatten files into OTA-safe artifact names
-4. Publish them through the `/ota/{channel}/{platform}/{arch}` backend
-5. Electron downloads only changed files and stores them under the user data directory
-6. Downloaded resources are applied on next launch by default
-
-## Build artifacts
+## Local build
 
 Run from `Frontend/`:
 
 ```bash
-npm run build:resource-ota
+npm run build:desktop
 ```
 
-Artifacts are written to:
+To produce updater artifacts locally, set one of:
 
-```text
-Frontend/dist-resource-ota/
-```
+- `TAURI_SIGNING_PRIVATE_KEY`
+- `TAURI_SIGNING_PRIVATE_KEY_PATH`
 
-Important files:
+Optional:
 
-- `latest.yml`
-- `resource-manifest.json`
-- flattened resource artifacts like `res-<hash>-<name>`
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
 
-## Publish
+## Local publish
 
 ```bash
-npm run publish:resource-ota
+npm run publish:desktop-ota -- --channel stable --platform windows --arch x86_64
 ```
 
-The resource hot-update channel defaults to:
+Environment variables accepted by the publish script:
 
-- `channel`: `stable`
-- `platform`: `resources-win32`
-- `arch`: current `process.arch`
+- `BOOMFLOW_OTA_SERVER_URL`
+- `BOOMFLOW_OTA_ADMIN_TOKEN`
+- `BOOMFLOW_TAURI_OTA_ARTIFACT_DIR`
+- `BOOMFLOW_TAURI_OTA_CHANNEL`
+- `BOOMFLOW_TAURI_OTA_PLATFORM`
+- `BOOMFLOW_TAURI_OTA_ARCH`
+- `BOOMFLOW_TAURI_OTA_VERSION`
+- `BOOMFLOW_TAURI_OTA_NOTES`
 
-## Runtime env vars
+Legacy `BOOMFLOW_RESOURCE_OTA_SERVER_URL` and `BOOMFLOW_RESOURCE_OTA_ADMIN_TOKEN` are still accepted as fallbacks for the publish script.
 
-- `BOOMFLOW_RESOURCE_OTA_BASE_URL`
-- `BOOMFLOW_RESOURCE_OTA_FEED_URL`
-- `BOOMFLOW_RESOURCE_OTA_CHANNEL`
-- `BOOMFLOW_RESOURCE_OTA_PLATFORM`
-- `BOOMFLOW_RESOURCE_OTA_ARCH`
-- `BOOMFLOW_RESOURCE_OTA_AUTO_CHECK_ON_START`
-- `BOOMFLOW_RESOURCE_OTA_AUTO_DOWNLOAD`
-- `BOOMFLOW_RESOURCE_OTA_AUTO_APPLY_ON_NEXT_START`
+## Artifact notes
 
-## Notes
-
-- Installer OTA support has been removed from the desktop app.
-- Cached resource overrides are cleared automatically when the packaged app version changes.
+- The publish script auto-detects the signed updater pair in the bundle directory.
+- It prefers `.nsis.zip` / `.msi.zip` when present.
+- In the current Windows NSIS setup of this repo, `tauri build` emits `*-setup.exe` and `*-setup.exe.sig`, and that pair is also supported.

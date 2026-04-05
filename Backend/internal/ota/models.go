@@ -2,11 +2,17 @@ package ota
 
 import "time"
 
+const (
+	ReleaseKindResource = "resource"
+	ReleaseKindApp      = "app"
+)
+
 type ServiceConfig struct {
-	DataDir       string
-	PublicBaseURL string
-	ChunkSize     int64
-	MaxUploadSize int64
+	DataDir         string
+	PublicBaseURL   string
+	DownloadBaseURL string
+	ChunkSize       int64
+	MaxUploadSize   int64
 }
 
 type InitUploadRequest struct {
@@ -49,16 +55,21 @@ type PublishReleaseRequest struct {
 	Platform  string   `json:"platform"`
 	Arch      string   `json:"arch"`
 	Version   string   `json:"version"`
+	Notes     string   `json:"notes,omitempty"`
 	UploadIDs []string `json:"uploadIds"`
 }
 
 type ReleaseRecord struct {
-	Channel     string    `json:"channel"`
-	Platform    string    `json:"platform"`
-	Arch        string    `json:"arch"`
-	Version     string    `json:"version"`
-	Files       []string  `json:"files"`
-	PublishedAt time.Time `json:"publishedAt"`
+	Kind             string    `json:"kind"`
+	Channel          string    `json:"channel"`
+	Platform         string    `json:"platform"`
+	Arch             string    `json:"arch"`
+	Version          string    `json:"version"`
+	Files            []string  `json:"files"`
+	Notes            string    `json:"notes,omitempty"`
+	UpdaterArtifact  string    `json:"updaterArtifact,omitempty"`
+	UpdaterSignature string    `json:"updaterSignature,omitempty"`
+	PublishedAt      time.Time `json:"publishedAt"`
 }
 
 type UploadRecord struct {
@@ -78,11 +89,21 @@ type UploadRecord struct {
 }
 
 type LatestReleaseResponse struct {
-	Channel      string    `json:"channel"`
-	Platform     string    `json:"platform"`
-	Arch         string    `json:"arch"`
-	Version      string    `json:"version"`
-	PublishedAt  time.Time `json:"publishedAt"`
-	LatestYmlURL string    `json:"latestYmlUrl"`
-	Files        []string  `json:"files"`
+	Kind            string    `json:"kind"`
+	Channel         string    `json:"channel"`
+	Platform        string    `json:"platform"`
+	Arch            string    `json:"arch"`
+	Version         string    `json:"version"`
+	PublishedAt     time.Time `json:"publishedAt"`
+	LatestYmlURL    string    `json:"latestYmlUrl,omitempty"`
+	FeedURLTemplate string    `json:"feedUrlTemplate,omitempty"`
+	Files           []string  `json:"files"`
+}
+
+type TauriUpdateResponse struct {
+	Version   string `json:"version"`
+	URL       string `json:"url"`
+	Signature string `json:"signature"`
+	Notes     string `json:"notes,omitempty"`
+	PubDate   string `json:"pub_date,omitempty"`
 }

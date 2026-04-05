@@ -108,6 +108,42 @@ pub struct ResourceUpdateStatus {
     pub phase: String,
     pub message: String,
     pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feed_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub available_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manifest_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transferred_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_checked_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_applied_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_check_on_start: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_download: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_apply_on_next_start: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dev_mode: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub using_packaged_resources: Option<bool>,
     pub can_check: bool,
     pub can_download: bool,
     pub can_apply: bool,

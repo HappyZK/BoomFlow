@@ -4,6 +4,7 @@
 
 - `OTA_HTTP_ADDR` (default `:8080`)
 - `OTA_PUBLIC_BASE_URL` (default `http://localhost:8080`)
+- `OTA_DOWNLOAD_BASE_URL` (optional, used for artifact URLs in `latest.yml` and Tauri updater JSON)
 - `OTA_DATA_DIR` (default `./data/ota`)
 - `OTA_ADMIN_TOKEN` (required)
 - `OTA_CHUNK_SIZE` (default `4194304`)
@@ -54,3 +55,4 @@ Public APIs:
 - `GET /api/public/releases/latest?channel=stable&platform=win32&arch=x64`
 - `GET /ota/stable/win32/x64/latest.yml`
 - `GET /ota/stable/win32/x64/{artifact}`
+- `GET /ota/stable/windows/x86_64/{currentVersion}` for Tauri dynamic updater JSON or `204 No Content`

@@ -192,6 +192,57 @@ func TestPublishReleaseReplacesLiveDirectory(t *testing.T) {
 	}
 }
 
+func TestPublishReleaseAcceptsSignedUpdaterArtifacts(t *testing.T) {
+	service := newTestService(t)
+
+	artifactName := "boomflow_0.2.0_x64.nsis.zip"
+	signature := []byte("untrusted comment: boomflow\nRWQexample-signature\ntrusted comment: timestamp:1710000000\n")
+	artifactID := uploadAndCompleteWithTarget(
+		t,
+		service,
+		"stable",
+		"windows",
+		"x86_64",
+		"0.2.0",
+		artifactName,
+		[]byte("updater-bundle"),
+	)
+	signatureID := uploadAndCompleteWithTarget(
+		t,
+		service,
+		"stable",
+		"windows",
+		"x86_64",
+		"0.2.0",
+		artifactName+".sig",
+		signature,
+	)
+
+	release, err := service.PublishRelease(PublishReleaseRequest{
+		Channel:   "stable",
+		Platform:  "windows",
+		Arch:      "x86_64",
+		Version:   "0.2.0",
+		Notes:     "Bug fixes and OTA support",
+		UploadIDs: []string{artifactID, signatureID},
+	})
+	if err != nil {
+		t.Fatalf("PublishRelease failed: %v", err)
+	}
+	if release.Kind != ReleaseKindApp {
+		t.Fatalf("expected app release kind, got %s", release.Kind)
+	}
+	if release.UpdaterArtifact != artifactName {
+		t.Fatalf("expected updater artifact %s, got %s", artifactName, release.UpdaterArtifact)
+	}
+	if strings.TrimSpace(release.UpdaterSignature) == "" {
+		t.Fatalf("expected updater signature to be recorded")
+	}
+	if len(release.Files) != 2 {
+		t.Fatalf("expected 2 staged files, got %d", len(release.Files))
+	}
+}
+
 func publishReleaseFixture(t *testing.T, service *Service, version, appContent string) *ReleaseRecord {
 	t.Helper()
 	latestYML := []byte("version: " + version + "\npath: app.exe\nfiles:\n  - url: app.exe\n  - url: app.exe.blockmap\n")
@@ -218,10 +269,20 @@ func uploadAndComplete(t *testing.T, service *Service, filename string, content 
 
 func uploadAndCompleteWithVersion(t *testing.T, service *Service, version, filename string, content []byte) string {
 	t.Helper()
+	return uploadAndCompleteWithTarget(t, service, "stable", "win32", "x64", version, filename, content)
+}
+
+func uploadAndCompleteWithTarget(
+	t *testing.T,
+	service *Service,
+	channel, platform, arch, version, filename string,
+	content []byte,
+) string {
+	t.Helper()
 	initResponse, err := service.InitUpload(InitUploadRequest{
-		Channel:  "stable",
-		Platform: "win32",
-		Arch:     "x64",
+		Channel:  channel,
+		Platform: platform,
+		Arch:     arch,
 		Version:  version,
 		Filename: filename,
 		Size:     int64(len(content)),
@@ -278,6 +339,42 @@ func TestLatestReleaseAfterPublish(t *testing.T) {
 	}
 	if resp.LatestYmlURL == "" {
 		t.Fatalf("expected latestYmlUrl to be set")
+	}
+}
+
+func TestTauriUpdaterReleaseReturnsUpdateAndNoContent(t *testing.T) {
+	service := newTestService(t)
+	publishAppReleaseFixture(t, service, "0.2.0")
+
+	response, handled, err := service.TauriUpdaterRelease("stable", "windows", "x86_64", "0.1.0")
+	if err != nil {
+		t.Fatalf("TauriUpdaterRelease failed: %v", err)
+	}
+	if !handled {
+		t.Fatalf("expected tauri updater route to be handled")
+	}
+	if response == nil {
+		t.Fatalf("expected update response")
+	}
+	if response.Version != "0.2.0" {
+		t.Fatalf("expected version 0.2.0, got %s", response.Version)
+	}
+	if !strings.Contains(response.URL, "/ota/stable/windows/x86_64/") {
+		t.Fatalf("unexpected download URL: %s", response.URL)
+	}
+	if strings.TrimSpace(response.Signature) == "" {
+		t.Fatalf("expected non-empty signature")
+	}
+
+	response, handled, err = service.TauriUpdaterRelease("stable", "windows", "x86_64", "0.2.0")
+	if err != nil {
+		t.Fatalf("TauriUpdaterRelease latest-version failed: %v", err)
+	}
+	if !handled {
+		t.Fatalf("expected tauri updater route to stay handled")
+	}
+	if response != nil {
+		t.Fatalf("expected no update when current version is already latest")
 	}
 }
 
@@ -373,6 +470,44 @@ func TestCompleteUploadIdempotent(t *testing.T) {
 	if !resp.Complete {
 		t.Fatalf("expected complete=true on second call")
 	}
+}
+
+func publishAppReleaseFixture(t *testing.T, service *Service, version string) *ReleaseRecord {
+	t.Helper()
+	artifactName := "boomflow_" + version + "_x64.nsis.zip"
+	signature := []byte("untrusted comment: boomflow\nRWQexample-signature\ntrusted comment: timestamp:1710000000\n")
+	artifactID := uploadAndCompleteWithTarget(
+		t,
+		service,
+		"stable",
+		"windows",
+		"x86_64",
+		version,
+		artifactName,
+		[]byte("bundle-"+version),
+	)
+	signatureID := uploadAndCompleteWithTarget(
+		t,
+		service,
+		"stable",
+		"windows",
+		"x86_64",
+		version,
+		artifactName+".sig",
+		signature,
+	)
+	release, err := service.PublishRelease(PublishReleaseRequest{
+		Channel:   "stable",
+		Platform:  "windows",
+		Arch:      "x86_64",
+		Version:   version,
+		Notes:     "Desktop app release",
+		UploadIDs: []string{artifactID, signatureID},
+	})
+	if err != nil {
+		t.Fatalf("PublishRelease(app) failed: %v", err)
+	}
+	return release
 }
 
 func newTestService(t *testing.T) *Service {

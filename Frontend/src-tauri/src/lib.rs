@@ -7,14 +7,21 @@ mod error;
 mod external_search;
 mod install;
 mod models;
+mod resource_update;
 mod settings;
 mod system;
+
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(resource_update::ResourceUpdateManager::new(env!(
+            "CARGO_PKG_VERSION"
+        )))
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -23,6 +30,8 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            let resource_update_manager = app.state::<resource_update::ResourceUpdateManager>();
+            resource_update_manager.initialize(&app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -35,10 +44,10 @@ pub fn run() {
             commands::set_always_on_top,
             commands::minimize_window,
             commands::close_window,
-            commands::get_resource_update_status,
-            commands::check_for_resource_updates,
-            commands::download_resource_update,
-            commands::apply_resource_update,
+            resource_update::get_resource_update_status,
+            resource_update::check_for_resource_updates,
+            resource_update::download_resource_update,
+            resource_update::apply_resource_update,
             commands::save_temp_silk_bmp,
             commands::diagnose,
             commands::get_bridge_status,

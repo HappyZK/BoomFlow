@@ -377,20 +377,19 @@ export function SettingsView() {
           <FieldSeparator />
 
           <FieldSet>
-            <FieldLegend variant="label">Resource Hot Update</FieldLegend>
+            <FieldLegend variant="label">App Update</FieldLegend>
             <FieldDescription>
-              Downloads changed renderer and `Code/` resources, then applies them on restart.
+              Checks for new desktop builds, downloads them in the background, and applies them after restart.
             </FieldDescription>
 
             <Field>
               <FieldLabel>Status</FieldLabel>
               <FieldDescription>
                 {resolveResourceUpdatePhaseLabel(resourceUpdateStatus)}
-                {resourceUpdateStatus?.devMode ? " · Dev Test Mode" : ""}
-                {resourceUpdateStatus?.usingPackagedResources ? " · Packaged Resources" : ""}
+                {resourceUpdateStatus?.devMode ? " · Dev Build" : ""}
               </FieldDescription>
               <FieldDescription className="text-xs">
-                {resourceUpdateStatus?.message || "Resource updater status is not available yet."}
+                {resourceUpdateStatus?.message || "App updater status is not available yet."}
               </FieldDescription>
               {resourceUpdateStatus?.lastError ? (
                 <FieldDescription className="text-xs text-destructive">
@@ -401,7 +400,7 @@ export function SettingsView() {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Field>
-                <FieldLabel>Current Resources</FieldLabel>
+                <FieldLabel>Current App</FieldLabel>
                 <FieldDescription className="text-xs">
                   {resourceUpdateStatus?.currentVersion || "-"}
                 </FieldDescription>
@@ -464,7 +463,7 @@ export function SettingsView() {
                 onClick={() => void checkForResourceUpdates()}
                 disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canCheck}
               >
-                Check Resources
+                Check for Updates
               </Button>
               <Button
                 type="button"
@@ -474,7 +473,7 @@ export function SettingsView() {
                   resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload
                 }
               >
-                Download Resources
+                Download Update
               </Button>
               <Button
                 type="button"

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 )
 
@@ -43,6 +44,19 @@ type latestYML struct {
 		Path string `yaml:"path"`
 		File string `yaml:"file"`
 	} `yaml:"packages"`
+}
+
+type releasePlan struct {
+	kind             string
+	stageFiles       []string
+	updaterArtifact  string
+	updaterSignature string
+}
+
+type updaterArtifactPair struct {
+	artifactName  string
+	signatureName string
+	signature     string
 }
 
 type Service struct {
@@ -331,18 +345,9 @@ func (s *Service) PublishRelease(request PublishReleaseRequest) (*ReleaseRecord,
 		filesByName[lowerName] = record
 	}
 
-	latestRecord := findLatestYML(uploadRecords)
-	if latestRecord == nil {
-		return nil, NewError(ErrCodeValidation, "latest.yml is required in uploadIds", "")
-	}
-	requiredFiles, err := requiredFilesFromLatestYML(latestRecord.TempPath, latestRecord.Filename)
+	plan, err := buildReleasePlan(uploadRecords, filesByName)
 	if err != nil {
-		return nil, NewError(ErrCodeValidation, "Failed to parse latest.yml", err.Error())
-	}
-	for _, filename := range requiredFiles {
-		if _, ok := filesByName[strings.ToLower(filename)]; !ok {
-			return nil, NewError(ErrCodeValidation, "Missing required artifact from latest.yml", filename)
-		}
+		return nil, err
 	}
 
 	stageDir := filepath.Join(s.liveRoot(), fmt.Sprintf(".staging-%d", time.Now().UnixNano()))
@@ -356,7 +361,7 @@ func (s *Service) PublishRelease(request PublishReleaseRequest) (*ReleaseRecord,
 		}
 	}()
 
-	for _, filename := range requiredFiles {
+	for _, filename := range plan.stageFiles {
 		record := filesByName[strings.ToLower(filename)]
 		if err := copyFile(record.TempPath, filepath.Join(stageDir, filename)); err != nil {
 			return nil, NewError(ErrCodeInternal, "Failed to stage release artifact", err.Error())
@@ -383,17 +388,21 @@ func (s *Service) PublishRelease(request PublishReleaseRequest) (*ReleaseRecord,
 	}
 	cleanupStageDir = false
 
-	sortedFiles := append([]string(nil), requiredFiles...)
+	sortedFiles := append([]string(nil), plan.stageFiles...)
 	sort.Strings(sortedFiles)
 	releaseKey := s.releaseKey(request.Channel, request.Platform, request.Arch)
 	previousRelease := s.releasesByKey[releaseKey]
 	release := &ReleaseRecord{
-		Channel:     request.Channel,
-		Platform:    request.Platform,
-		Arch:        request.Arch,
-		Version:     request.Version,
-		Files:       sortedFiles,
-		PublishedAt: time.Now().UTC(),
+		Kind:             plan.kind,
+		Channel:          request.Channel,
+		Platform:         request.Platform,
+		Arch:             request.Arch,
+		Version:          request.Version,
+		Files:            sortedFiles,
+		Notes:            strings.TrimSpace(request.Notes),
+		UpdaterArtifact:  plan.updaterArtifact,
+		UpdaterSignature: plan.updaterSignature,
+		PublishedAt:      time.Now().UTC(),
 	}
 	s.releasesByKey[releaseKey] = release
 	if err := s.persistReleasesLocked(); err != nil {
@@ -445,15 +454,69 @@ func (s *Service) LatestRelease(channel, platform, arch string) (*LatestReleaseR
 	}
 	baseURL := strings.TrimRight(s.config.PublicBaseURL, "/")
 	response := &LatestReleaseResponse{
-		Channel:      release.Channel,
-		Platform:     release.Platform,
-		Arch:         release.Arch,
-		Version:      release.Version,
-		PublishedAt:  release.PublishedAt,
-		LatestYmlURL: fmt.Sprintf("%s/ota/%s/%s/%s/latest.yml", baseURL, release.Channel, release.Platform, release.Arch),
-		Files:        append([]string(nil), release.Files...),
+		Kind:        release.Kind,
+		Channel:     release.Channel,
+		Platform:    release.Platform,
+		Arch:        release.Arch,
+		Version:     release.Version,
+		PublishedAt: release.PublishedAt,
+		Files:       append([]string(nil), release.Files...),
+	}
+	if release.Kind == ReleaseKindApp {
+		response.FeedURLTemplate = fmt.Sprintf(
+			"%s/ota/%s/%s/%s/{currentVersion}",
+			baseURL,
+			release.Channel,
+			release.Platform,
+			release.Arch,
+		)
+	} else {
+		response.LatestYmlURL = fmt.Sprintf(
+			"%s/ota/%s/%s/%s/latest.yml",
+			baseURL,
+			release.Channel,
+			release.Platform,
+			release.Arch,
+		)
 	}
 	return response, true
+}
+
+func (s *Service) TauriUpdaterRelease(channel, platform, arch, currentVersion string) (*TauriUpdateResponse, bool, error) {
+	channel = normalizeIdentifier(channel)
+	platform = normalizeIdentifier(platform)
+	arch = normalizeIdentifier(arch)
+	currentVersion = strings.TrimSpace(currentVersion)
+	if channel == "" || platform == "" || arch == "" {
+		return nil, false, nil
+	}
+	if currentVersion == "" || !versionPattern.MatchString(currentVersion) {
+		return nil, false, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	release, ok := s.releasesByKey[s.releaseKey(channel, platform, arch)]
+	if !ok || release.Kind != ReleaseKindApp {
+		return nil, false, nil
+	}
+	if compareVersions(currentVersion, release.Version) >= 0 {
+		return nil, true, nil
+	}
+	if release.UpdaterArtifact == "" || strings.TrimSpace(release.UpdaterSignature) == "" {
+		return nil, false, NewError(ErrCodeInternal, "Updater release is missing artifact metadata", release.Version)
+	}
+
+	baseURL := strings.TrimRight(s.downloadBaseURL(), "/")
+	response := &TauriUpdateResponse{
+		Version:   release.Version,
+		URL:       fmt.Sprintf("%s/ota/%s/%s/%s/%s", baseURL, release.Channel, release.Platform, release.Arch, release.UpdaterArtifact),
+		Signature: strings.TrimSpace(release.UpdaterSignature),
+		Notes:     release.Notes,
+		PubDate:   release.PublishedAt.UTC().Format(time.RFC3339),
+	}
+	return response, true, nil
 }
 
 func (s *Service) ListReleases() []*ReleaseRecord {
@@ -497,6 +560,9 @@ func (s *Service) UpdateReleaseVersion(channel, platform, arch, newVersion strin
 	release, ok := s.releasesByKey[key]
 	if !ok {
 		return nil, NewError(ErrCodeNotFound, "Release not found", key)
+	}
+	if release.Kind == ReleaseKindApp {
+		return nil, NewError(ErrCodeValidation, "Version patching is not supported for app updater releases", key)
 	}
 
 	ymlPath := filepath.Join(s.liveRoot(), channel, platform, arch, "latest.yml")
@@ -615,6 +681,9 @@ func (s *Service) loadState() error {
 	}
 	for _, release := range releases.Releases {
 		record := *release
+		if strings.TrimSpace(record.Kind) == "" {
+			record.Kind = ReleaseKindResource
+		}
 		s.releasesByKey[s.releaseKey(record.Channel, record.Platform, record.Arch)] = &record
 	}
 	return nil
@@ -686,6 +755,13 @@ func (s *Service) releasesPath() string {
 
 func (s *Service) releaseKey(channel, platform, arch string) string {
 	return fmt.Sprintf("%s/%s/%s", channel, platform, arch)
+}
+
+func (s *Service) downloadBaseURL() string {
+	if strings.TrimSpace(s.config.DownloadBaseURL) != "" {
+		return strings.TrimRight(s.config.DownloadBaseURL, "/")
+	}
+	return strings.TrimRight(s.config.PublicBaseURL, "/")
 }
 
 func normalizeIdentifier(value string) string {
@@ -812,11 +888,148 @@ func requiredFilesFromLatestYML(latestPath, latestFilename string) ([]string, er
 	return output, nil
 }
 
+func buildReleasePlan(uploadRecords []*UploadRecord, filesByName map[string]*UploadRecord) (*releasePlan, error) {
+	if latestRecord := findLatestYML(uploadRecords); latestRecord != nil {
+		requiredFiles, err := requiredFilesFromLatestYML(latestRecord.TempPath, latestRecord.Filename)
+		if err != nil {
+			return nil, NewError(ErrCodeValidation, "Failed to parse latest.yml", err.Error())
+		}
+		for _, filename := range requiredFiles {
+			if _, ok := filesByName[strings.ToLower(filename)]; !ok {
+				return nil, NewError(ErrCodeValidation, "Missing required artifact from latest.yml", filename)
+			}
+		}
+		return &releasePlan{
+			kind:       ReleaseKindResource,
+			stageFiles: requiredFiles,
+		}, nil
+	}
+
+	pair, found, err := findUpdaterArtifactPair(uploadRecords, filesByName)
+	if err != nil {
+		return nil, NewError(ErrCodeValidation, "Failed to resolve updater artifact pair", err.Error())
+	}
+	if !found {
+		return nil, NewError(
+			ErrCodeValidation,
+			"Unable to determine release kind",
+			"Provide latest.yml for resource OTA or a signed updater artifact pair for app OTA",
+		)
+	}
+
+	stageFiles := make([]string, 0, len(uploadRecords))
+	for _, record := range uploadRecords {
+		stageFiles = append(stageFiles, record.Filename)
+	}
+	sort.Strings(stageFiles)
+
+	return &releasePlan{
+		kind:             ReleaseKindApp,
+		stageFiles:       stageFiles,
+		updaterArtifact:  pair.artifactName,
+		updaterSignature: pair.signature,
+	}, nil
+}
+
+func findUpdaterArtifactPair(uploadRecords []*UploadRecord, filesByName map[string]*UploadRecord) (*updaterArtifactPair, bool, error) {
+	candidates := make([]updaterArtifactPair, 0)
+	seenArtifacts := make(map[string]struct{})
+
+	for _, record := range uploadRecords {
+		lowerName := strings.ToLower(record.Filename)
+		if !strings.HasSuffix(lowerName, ".sig") {
+			continue
+		}
+
+		artifactName := sanitizeFilename(record.Filename[:len(record.Filename)-len(".sig")])
+		if artifactName == "" {
+			continue
+		}
+		artifactKey := strings.ToLower(artifactName)
+		if _, ok := filesByName[artifactKey]; !ok {
+			continue
+		}
+		if _, exists := seenArtifacts[artifactKey]; exists {
+			continue
+		}
+
+		signatureBytes, err := os.ReadFile(record.TempPath)
+		if err != nil {
+			return nil, true, err
+		}
+		signature := strings.TrimSpace(string(signatureBytes))
+		if signature == "" {
+			return nil, true, fmt.Errorf("%s is empty", record.Filename)
+		}
+
+		candidates = append(candidates, updaterArtifactPair{
+			artifactName:  artifactName,
+			signatureName: record.Filename,
+			signature:     signature,
+		})
+		seenArtifacts[artifactKey] = struct{}{}
+	}
+
+	if len(candidates) == 0 {
+		return nil, false, nil
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		leftPriority := updaterArtifactPriority(candidates[i].artifactName)
+		rightPriority := updaterArtifactPriority(candidates[j].artifactName)
+		if leftPriority != rightPriority {
+			return leftPriority < rightPriority
+		}
+		return strings.ToLower(candidates[i].artifactName) < strings.ToLower(candidates[j].artifactName)
+	})
+
+	selected := candidates[0]
+	return &selected, true, nil
+}
+
+func updaterArtifactPriority(name string) int {
+	lowerName := strings.ToLower(name)
+	switch {
+	case strings.HasSuffix(lowerName, ".nsis.zip"):
+		return 0
+	case strings.HasSuffix(lowerName, ".msi.zip"):
+		return 1
+	default:
+		return 10
+	}
+}
+
+func compareVersions(currentVersion, latestVersion string) int {
+	current := normalizeSemver(currentVersion)
+	latest := normalizeSemver(latestVersion)
+	if current == "" || latest == "" {
+		return strings.Compare(strings.ToLower(currentVersion), strings.ToLower(latestVersion))
+	}
+	return semver.Compare(current, latest)
+}
+
+func normalizeSemver(version string) string {
+	normalized := strings.TrimSpace(version)
+	if normalized == "" {
+		return ""
+	}
+	if !strings.HasPrefix(normalized, "v") {
+		normalized = "v" + normalized
+	}
+	if !semver.IsValid(normalized) {
+		return ""
+	}
+	return normalized
+}
+
 func cloneReleaseRecord(record *ReleaseRecord) *ReleaseRecord {
 	if record == nil {
 		return nil
 	}
 	copy := *record
+	if strings.TrimSpace(copy.Kind) == "" {
+		copy.Kind = ReleaseKindResource
+	}
 	copy.Files = append([]string(nil), record.Files...)
 	return &copy
 }

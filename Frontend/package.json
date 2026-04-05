@@ -18,6 +18,7 @@
     "build:desktop": "tauri build",
     "build:desktop:debug": "tauri build --debug",
     "build:tauri": "tauri build",
+    "publish:desktop-ota": "node scripts/publish-tauri-ota.cjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },

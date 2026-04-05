@@ -423,7 +423,7 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
     refreshResourceUpdateStatus: async () => {
-      if (!ensureBridgeOrNotify("Resource update status")) return;
+      if (!ensureBridgeOrNotify("App update status")) return;
       await get().loadResourceUpdateStatus();
     },
     checkForResourceUpdates: async () => {

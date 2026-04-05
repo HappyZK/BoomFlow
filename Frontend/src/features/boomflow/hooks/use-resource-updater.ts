@@ -22,7 +22,7 @@ export function useResourceUpdater({
       : {
           enabled: false,
           phase: "disabled",
-          message: "Resource updater is unavailable in browser preview mode.",
+          message: "App updater is unavailable in browser preview mode.",
           reason: "browser-preview"
         }
   );
@@ -75,30 +75,30 @@ export function useResourceUpdater({
   }
 
   async function refreshResourceUpdateStatus(): Promise<void> {
-    await runResourceUpdateAction("Refresh resource update status", () => loadResourceUpdateStatus());
+    await runResourceUpdateAction("Refresh app update status", () => loadResourceUpdateStatus());
   }
 
   async function checkForResourceUpdates(): Promise<void> {
     await runResourceUpdateAction(
-      "Check resource updates",
+      "Check for updates",
       () => boomflowApi.checkForResourceUpdates(),
-      "Resource update check started."
+      "App update check started."
     );
   }
 
   async function downloadResourceUpdate(): Promise<void> {
     await runResourceUpdateAction(
-      "Download resource update",
+      "Download update",
       () => boomflowApi.downloadResourceUpdate(),
-      "Resource update download started."
+      "App update download started."
     );
   }
 
   async function applyResourceUpdate(): Promise<void> {
     await runResourceUpdateAction(
-      "Apply resource update",
+      "Apply update",
       () => boomflowApi.applyResourceUpdate(),
-      "Applying resource update."
+      "Applying app update."
     );
   }
 
