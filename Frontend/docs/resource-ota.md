@@ -17,6 +17,12 @@ Run from `Frontend/`:
 npm run build:desktop
 ```
 
+If you keep the local updater private key at `Frontend/.tauri-updater/boomflow-updater.key`, you can also use:
+
+```bash
+npm run build:desktop:signed
+```
+
 To produce updater artifacts locally, set one of:
 
 - `TAURI_SIGNING_PRIVATE_KEY`

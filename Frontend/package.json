@@ -16,6 +16,7 @@
     "check:desktop": "cargo check --manifest-path src-tauri/Cargo.toml",
     "build:desktop:quick": "tauri build --debug --no-bundle",
     "build:desktop": "tauri build",
+    "build:desktop:signed": "node scripts/build-desktop-signed.cjs",
     "build:desktop:debug": "tauri build --debug",
     "build:tauri": "tauri build",
     "publish:desktop-ota": "node scripts/publish-tauri-ota.cjs",
