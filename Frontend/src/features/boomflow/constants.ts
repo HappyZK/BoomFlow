@@ -92,6 +92,13 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     category: "allegro"
   },
   {
+    id: "library-creator",
+    title: "Library Creator",
+    description: "Create schematic symbols and PCB footprints from parameters.",
+    tags: ["management", "schematic"],
+    category: "allegro"
+  },
+  {
     id: "capture-bom",
     title: "Capture BOM",
     description: "Read and export BOM from OrCAD Capture bridge.",

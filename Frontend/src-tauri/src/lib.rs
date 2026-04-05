@@ -1,5 +1,6 @@
 mod bridge;
 mod commands;
+mod edif;
 mod error;
 mod install;
 mod models;

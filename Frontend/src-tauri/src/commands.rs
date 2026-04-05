@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Window};
 
 use crate::{
-    bridge,
+    bridge, edif,
     error::{CommandError, CommandResult},
     install,
     models::{
@@ -1137,12 +1137,61 @@ pub async fn create_footprint(app: AppHandle, payload: Value) -> CommandResult<V
 }
 
 #[tauri::command]
-pub fn create_symbol(payload: Value) -> CommandResult<Value> {
-    let _ = payload;
-    unsupported(
-        "CREATE_SYMBOL_NOT_IMPLEMENTED",
-        "Symbol creation is not implemented yet in Tauri.",
-    )
+pub async fn create_symbol(payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let payload: edif::CreateSymbolPayload =
+            serde_json::from_value(payload).map_err(|error| {
+                CommandError::new(
+                    "INVALID_PARAM",
+                    "Invalid symbol generation payload.",
+                    error.to_string(),
+                )
+            })?;
+
+        let part_name = payload.part_name.trim().to_string();
+        let output_path = payload.output_path.trim().to_string();
+        if part_name.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "Part name is required.",
+                String::new(),
+            ));
+        }
+        if output_path.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "Output path is required.",
+                String::new(),
+            ));
+        }
+        if payload.pins.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "Pin definitions are required.",
+                String::new(),
+            ));
+        }
+        if !Regex::new(r#"^[^\\/:*?"<>|]+$"#)
+            .expect("valid regex")
+            .is_match(&part_name)
+        {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "Part name contains invalid path characters.",
+                part_name,
+            ));
+        }
+
+        let generated = edif::generate_edif(payload)?;
+        Ok(json!({
+          "ok": true,
+          "via": "local",
+          "status": "OK",
+          "filePath": generated.edf_path,
+          "message": "EDIF file generated. Import in Capture: File -> Import -> EDIF"
+        }))
+    })
+    .await
 }
 
 #[tauri::command]

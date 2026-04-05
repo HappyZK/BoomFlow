@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,7 @@ const WIZARD_STEPS: { key: LibraryCreatorStep; label: string }[] = [
 ];
 
 export function LibraryCreatorView() {
+  const isTauriCutover = isTauri();
   const currentStep = useLibraryCreatorStore((s) => s.currentStep);
   const currentEntry = useLibraryCreatorStore((s) => s.currentEntry);
   const setStep = useLibraryCreatorStore((s) => s.setStep);
@@ -68,18 +70,28 @@ export function LibraryCreatorView() {
         <div className="grid gap-3 sm:grid-cols-3">
           <EntryCard
             title="Search Online"
-            description="Find footprints from online databases"
+            description={
+              isTauriCutover
+                ? "Still being migrated to Tauri"
+                : "Find footprints from online databases"
+            }
             iconLucide="Search"
             iconHuge="Search01Icon"
             iconRemix="RiSearchLine"
+            comingSoon={isTauriCutover}
             onClick={handleEntrySearch}
           />
           <EntryCard
             title="AI Recognition"
-            description="Extract parameters from datasheet images"
+            description={
+              isTauriCutover
+                ? "Still being migrated to Tauri"
+                : "Extract parameters from datasheet images"
+            }
             iconLucide="Brain"
             iconHuge="AiBeautifyIcon"
             iconRemix="RiRobot2Line"
+            comingSoon={isTauriCutover}
             onClick={handleEntryAi}
           />
           <EntryCard
@@ -201,10 +213,11 @@ function EntryCard({
   return (
     <Card
       className={cn(
-        "cursor-pointer transition-colors hover:border-primary/50",
+        "transition-colors",
+        !comingSoon && "cursor-pointer hover:border-primary/50",
         comingSoon && "opacity-75"
       )}
-      onClick={onClick}
+      onClick={comingSoon ? undefined : onClick}
     >
       <CardContent className="flex flex-col items-center gap-2 p-4 text-center">
         <IconPlaceholder
