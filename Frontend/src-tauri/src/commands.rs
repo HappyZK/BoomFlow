@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Window};
 
 use crate::{
-    bridge, component_cache, edif,
+    ai_recognizer, bridge, component_cache, edif,
     error::{CommandError, CommandResult},
     external_search, install,
     models::{
@@ -21,14 +21,6 @@ use crate::{
 };
 
 const MAX_TEMP_BMP_BYTES: usize = 20 * 1024 * 1024;
-
-fn unsupported<T>(code: &str, message: &str) -> CommandResult<T> {
-    Err(CommandError::new(
-        code,
-        message,
-        "This command is not implemented in the first Tauri cutover yet.",
-    ))
-}
 
 async fn run_blocking_command<T, F>(task: F) -> CommandResult<T>
 where
@@ -1348,10 +1340,13 @@ pub async fn search_external(payload: Value) -> CommandResult<Value> {
 }
 
 #[tauri::command]
-pub fn ai_recognize(payload: Value) -> CommandResult<Value> {
-    let _ = payload;
-    unsupported(
-        "AI_RECOGNITION_UNAVAILABLE",
-        "AI recognition is not available in the first Tauri cutover.",
-    )
+pub async fn ai_recognize(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<ai_recognizer::AiRecognitionResult> {
+    run_blocking_command(move || {
+        let settings_state = settings::read_settings(&app);
+        ai_recognizer::recognize_from_image(&settings_state, payload)
+    })
+    .await
 }

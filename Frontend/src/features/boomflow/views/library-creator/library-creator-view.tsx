@@ -1,5 +1,4 @@
 import { useCallback } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,9 +21,8 @@ const WIZARD_STEPS: { key: LibraryCreatorStep; label: string }[] = [
 ];
 
 export function LibraryCreatorView() {
-  const isTauriCutover = isTauri();
   const searchComingSoon = false;
-  const aiComingSoon = isTauriCutover;
+  const aiComingSoon = false;
   const currentStep = useLibraryCreatorStore((s) => s.currentStep);
   const currentEntry = useLibraryCreatorStore((s) => s.currentEntry);
   const setStep = useLibraryCreatorStore((s) => s.setStep);

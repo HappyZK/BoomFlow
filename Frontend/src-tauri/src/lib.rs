@@ -1,3 +1,4 @@
+mod ai_recognizer;
 mod bridge;
 mod commands;
 mod component_cache;

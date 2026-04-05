@@ -7,7 +7,7 @@
 - 当前开发分支：`dev-tauri`
 - 已提交基线：`644b962` (`feat(tauri): add tauri desktop baseline`)
 - 基线之后已连续完成多轮 Tauri 迁移收口
-- 当前剩余的主要功能缺口已收敛为 `aiRecognize` 和 OTA
+- 当前剩余的主要功能缺口已收敛为 OTA
 
 ## 已完成
 
@@ -63,6 +63,7 @@
 - `downloadComponentFile`
 - `placeComponent`
 - `searchExternal`
+- `aiRecognize`
 
 ### 5. 已做的产品侧收口
 
@@ -71,7 +72,8 @@
 - 首页已暂时移除首版未支持入口：
 - 首页已恢复 `Component Library` 入口
 - 首页已恢复 `Library Creator` 手动建库入口
-- 首页已恢复 `Library Creator / Search Online` 入口，仅 `AI Recognition` 仍标记为 `Coming soon`
+- 首页已恢复 `Library Creator / Search Online` 入口
+- 首页已恢复 `Library Creator / AI Recognition` 入口
 
 ### 6. 已做的构建体验优化
 
@@ -84,9 +86,7 @@
 
 ### 1. 明确未迁移功能
 
-以下命令在 Tauri 侧仍然是 stub / unavailable：
-
-- `aiRecognize`
+当前首版核心命令级迁移已补齐，剩余工作主要集中在 OTA 与真实环境联调。
 
 ### 2. OTA 还没开始
 
@@ -130,17 +130,15 @@
 
 ### 3. 最近一轮迁移涉及文件
 
-本轮 `searchExternal` 迁移相关的前端/桌面改动文件：
+本轮 `aiRecognize` 迁移相关的前端/桌面改动文件：
 
-- `Frontend/src-tauri/Cargo.lock`
-- `Frontend/src-tauri/Cargo.toml`
+- `Frontend/src-tauri/src/ai_recognizer.rs`
 - `Frontend/src-tauri/src/commands.rs`
-- `Frontend/src-tauri/src/external_search.rs`
 - `Frontend/src-tauri/src/lib.rs`
 - `Frontend/src/features/boomflow/views/library-creator/library-creator-view.tsx`
 - `docs/tauri-migration-progress.md`
 
-这些改动主要覆盖 `searchExternal` 迁移、`Search Online` 入口恢复以及进度文档同步。
+这些改动主要覆盖 `aiRecognize` 迁移、`AI Recognition` 入口恢复以及进度文档同步。
 
 ## 最近验证
 
