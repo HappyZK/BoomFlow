@@ -11,7 +11,7 @@ use tauri::{AppHandle, Window};
 use crate::{
     bridge, component_cache, edif,
     error::{CommandError, CommandResult},
-    install,
+    external_search, install,
     models::{
         AutoDetectPayload, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult, InstallResult,
         ResourceUpdateStatus, SaveTempSilkBmpResult, SettingsPatch, SettingsState,
@@ -1310,12 +1310,41 @@ pub async fn place_component(app: AppHandle, payload: Value) -> CommandResult<Va
 }
 
 #[tauri::command]
-pub fn search_external(payload: Value) -> CommandResult<Value> {
-    let _ = payload;
-    unsupported(
-        "EXTERNAL_SEARCH_UNAVAILABLE",
-        "External part search is not available in the first Tauri cutover.",
-    )
+pub async fn search_external(payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let query = string_field(&payload, "query", "");
+        if query.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "Search query is required.",
+                String::new(),
+            ));
+        }
+        let limit = payload
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map(|value| value as usize)
+            .unwrap_or(10);
+        let selected_sources = payload
+            .get("sources")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|item| item.as_str().map(|value| value.trim().to_string()))
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>();
+
+        let response = external_search::search_external(&query, &selected_sources, limit);
+        serde_json::to_value(response).map_err(|error| {
+            CommandError::new(
+                "EXTERNAL_SEARCH_SERIALIZE_FAILED",
+                "Failed to serialize external search result.",
+                error.to_string(),
+            )
+        })
+    })
+    .await
 }
 
 #[tauri::command]

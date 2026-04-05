@@ -23,6 +23,8 @@ const WIZARD_STEPS: { key: LibraryCreatorStep; label: string }[] = [
 
 export function LibraryCreatorView() {
   const isTauriCutover = isTauri();
+  const searchComingSoon = false;
+  const aiComingSoon = isTauriCutover;
   const currentStep = useLibraryCreatorStore((s) => s.currentStep);
   const currentEntry = useLibraryCreatorStore((s) => s.currentEntry);
   const setStep = useLibraryCreatorStore((s) => s.setStep);
@@ -71,27 +73,27 @@ export function LibraryCreatorView() {
           <EntryCard
             title="Search Online"
             description={
-              isTauriCutover
+              searchComingSoon
                 ? "Still being migrated to Tauri"
                 : "Find footprints from online databases"
             }
             iconLucide="Search"
             iconHuge="Search01Icon"
             iconRemix="RiSearchLine"
-            comingSoon={isTauriCutover}
+            comingSoon={searchComingSoon}
             onClick={handleEntrySearch}
           />
           <EntryCard
             title="AI Recognition"
             description={
-              isTauriCutover
+              aiComingSoon
                 ? "Still being migrated to Tauri"
                 : "Extract parameters from datasheet images"
             }
             iconLucide="Brain"
             iconHuge="AiBeautifyIcon"
             iconRemix="RiRobot2Line"
-            comingSoon={isTauriCutover}
+            comingSoon={aiComingSoon}
             onClick={handleEntryAi}
           />
           <EntryCard

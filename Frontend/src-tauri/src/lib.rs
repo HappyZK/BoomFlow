@@ -3,6 +3,7 @@ mod commands;
 mod component_cache;
 mod edif;
 mod error;
+mod external_search;
 mod install;
 mod models;
 mod settings;
