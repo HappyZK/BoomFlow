@@ -17,25 +17,34 @@ cd Backend
 go run ./cmd/ota-server
 ```
 
-## Windows scripts
+## Build binary
 
-Build executable:
+The current repo does not ship `Backend/scripts/build-ota-server.ps1` or `Backend/scripts/start-ota-server.ps1`.
 
-```powershell
-./scripts/build-ota-server.ps1
+Build the binary directly instead:
+
+```bash
+cd Backend
+CGO_ENABLED=0 go build -o ./ota-server ./cmd/ota-server
 ```
 
-Start server (using `go run` by default):
+Run the built binary:
 
-```powershell
-./scripts/start-ota-server.ps1 -AdminToken "your-token" -PublicBaseUrl "https://updates.example.com"
+```bash
+OTA_HTTP_ADDR=:8080 \
+OTA_PUBLIC_BASE_URL=https://updates.example.com \
+OTA_DOWNLOAD_BASE_URL=https://updates.example.com \
+OTA_DATA_DIR=./data/ota \
+OTA_ADMIN_TOKEN=your-token \
+./ota-server
 ```
 
-Start server using compiled binary:
+For a production setup behind 1Panel, it is recommended to:
 
-```powershell
-./scripts/start-ota-server.ps1 -UseBinary -AdminToken "your-token" -PublicBaseUrl "https://updates.example.com"
-```
+- run this binary on `127.0.0.1:8080`
+- terminate HTTPS in 1Panel
+- expose the service through a 1Panel reverse proxy site
+- keep `OTA_PUBLIC_BASE_URL` and `OTA_DOWNLOAD_BASE_URL` on the public HTTPS origin
 
 ## APIs
 
