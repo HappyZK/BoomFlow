@@ -2,8 +2,36 @@ import { useEffect } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
-import { BRIDGE_STATUS_REFRESH_MS } from "@/features/boomflow/constants";
-import type { StatusDotState } from "@/features/boomflow/types";
+import {
+  BRIDGE_STATUS_REFRESH_FAST_MS,
+  BRIDGE_STATUS_REFRESH_IDLE_MS,
+  BRIDGE_STATUS_REFRESH_MS
+} from "@/features/boomflow/constants";
+import type { BridgeStatus, CaptureBridgeStatus, StatusDotState } from "@/features/boomflow/types";
+
+function resolveRefreshIntervalMs(
+  bridgeStatus: BridgeStatus | null,
+  captureBridgeStatus: CaptureBridgeStatus | null
+): number {
+  if (!bridgeStatus || !captureBridgeStatus) {
+    return BRIDGE_STATUS_REFRESH_FAST_MS;
+  }
+
+  const allegroRunning = Boolean(bridgeStatus.allegroRunning);
+  const captureRunning = Boolean(captureBridgeStatus.captureRunning);
+  const allegroBridgeReady = Boolean(bridgeStatus.bridgeReady);
+  const captureBridgeReady = Boolean(captureBridgeStatus.bridgeReady);
+
+  if ((allegroRunning && !allegroBridgeReady) || (captureRunning && !captureBridgeReady)) {
+    return BRIDGE_STATUS_REFRESH_FAST_MS;
+  }
+
+  if (!allegroRunning && !captureRunning) {
+    return BRIDGE_STATUS_REFRESH_IDLE_MS;
+  }
+
+  return BRIDGE_STATUS_REFRESH_MS;
+}
 import { useAppStore } from "@/features/boomflow/store";
 
 interface StatusIconProps {
@@ -67,6 +95,7 @@ export function AppFooter() {
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const bridgeStatus = useAppStore((s) => s.bridgeStatus);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
+  const refreshIntervalMs = resolveRefreshIntervalMs(bridgeStatus, captureBridgeStatus);
 
   useEffect(() => {
     if (!bridgeAvailable) {
@@ -74,20 +103,36 @@ export function AppFooter() {
     }
 
     let intervalId: number | null = null;
-    const rafId = window.requestAnimationFrame(() => {
+    const refresh = () => {
       void useAppStore.getState().refreshBridgeStatus({ silent: true });
+    };
+    const handleFocus = () => {
+      refresh();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(() => {
+      refresh();
       intervalId = window.setInterval(() => {
-        void useAppStore.getState().refreshBridgeStatus({ silent: true });
-      }, BRIDGE_STATUS_REFRESH_MS);
+        refresh();
+      }, refreshIntervalMs);
     });
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (intervalId !== null) {
         window.clearInterval(intervalId);
       }
     };
-  }, [bridgeAvailable]);
+  }, [bridgeAvailable, refreshIntervalMs]);
 
   const allegroConnectionState = resolveStatus(bridgeStatus, bridgeStatus?.bridgeReady);
   const allegroRunningState = resolveStatus(bridgeStatus, bridgeStatus?.allegroRunning);

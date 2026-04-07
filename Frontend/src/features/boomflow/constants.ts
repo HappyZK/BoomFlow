@@ -47,6 +47,8 @@ export const LAYER_SUBCLASS_OPTIONS: string[] = [
 ];
 
 export const BRIDGE_STATUS_REFRESH_MS = 30_000;
+export const BRIDGE_STATUS_REFRESH_FAST_MS = 3_000;
+export const BRIDGE_STATUS_REFRESH_IDLE_MS = 15_000;
 
 export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
