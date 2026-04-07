@@ -10,6 +10,9 @@ import type {
   BomExportPayload,
   BridgeCommandResult,
   CaptureBridgeStatus,
+  CaptureOffpageApplyResult,
+  CaptureOffpagePayload,
+  CaptureOffpagePreview,
   CreatePadPayload,
   CreatePadResult,
   ApiError,
@@ -81,6 +84,8 @@ export interface BoomFlowApi {
   getCaptureBomData: (value?: Record<string, unknown>) => Promise<BomDataResult>;
   exportCaptureBom: (value: BomExportPayload) => Promise<BridgeCommandResult>;
   captureReannotate: (value: ReannotatePayload) => Promise<ReannotateResult>;
+  previewCaptureOffpage: (value: CaptureOffpagePayload) => Promise<CaptureOffpagePreview>;
+  applyCaptureOffpage: (value: CaptureOffpagePayload) => Promise<CaptureOffpageApplyResult>;
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
   autoVia: (value: AutoViaPayload) => Promise<BridgeCommandResult>;
   addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
@@ -124,6 +129,8 @@ const TAURI_COMMANDS: Record<string, string> = {
   getCaptureBomData: "get_capture_bom_data",
   exportCaptureBom: "export_capture_bom",
   captureReannotate: "capture_reannotate",
+  previewCaptureOffpage: "preview_capture_offpage",
+  applyCaptureOffpage: "apply_capture_offpage",
   placeSilk: "place_silk",
   autoVia: "auto_via",
   addDynShape: "add_dyn_shape",
@@ -151,6 +158,8 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   getCaptureBomData: "payload",
   exportCaptureBom: "payload",
   captureReannotate: "payload",
+  previewCaptureOffpage: "payload",
+  applyCaptureOffpage: "payload",
   placeSilk: "payload",
   autoVia: "payload",
   addDynShape: "payload",
@@ -512,6 +521,8 @@ export const boomflowApi: BoomFlowApi = {
   getCaptureBomData: bindApiMethod<[Record<string, unknown>?], BomDataResult>("getCaptureBomData"),
   exportCaptureBom: bindApiMethod<[BomExportPayload], BridgeCommandResult>("exportCaptureBom"),
   captureReannotate: bindApiMethod<[ReannotatePayload], ReannotateResult>("captureReannotate"),
+  previewCaptureOffpage: bindApiMethod<[CaptureOffpagePayload], CaptureOffpagePreview>("previewCaptureOffpage"),
+  applyCaptureOffpage: bindApiMethod<[CaptureOffpagePayload], CaptureOffpageApplyResult>("applyCaptureOffpage"),
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
   autoVia: bindApiMethod<[AutoViaPayload], BridgeCommandResult>("autoVia"),
   addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape"),

@@ -57,6 +57,8 @@ pub fn run() {
             commands::get_capture_bom_data,
             commands::export_capture_bom,
             commands::capture_reannotate,
+            commands::preview_capture_offpage,
+            commands::apply_capture_offpage,
             commands::place_silk,
             commands::auto_via,
             commands::add_dyn_shape,

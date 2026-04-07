@@ -1502,6 +1502,86 @@ ipcMain.handle(
   }, "CAPTURE_REANNOTATE_FAILED")
 );
 
+ipcMain.handle(
+  "capture:preview-offpage",
+  invokeResult(async (_event, payload = {}) => {
+    const mode = String(payload?.mode || "batch").trim().toLowerCase();
+    const scope = String(payload?.scope || "selection").trim().toLowerCase();
+    const connectorSide = String(payload?.connectorSide || "right").trim().toLowerCase();
+    const normalizedMode = mode === "smart" ? "smart" : "batch";
+    const normalizedScope = normalizedMode === "batch" ? "selection" : scope === "page" ? "page" : "selection";
+    const normalizedSide = connectorSide === "left" ? "left" : "right";
+
+    const bridgeResult = await runViaCaptureBridge({
+      command: "previewOffpage",
+      params: {
+        mode: normalizedMode,
+        scope: normalizedScope,
+        connectorSide: normalizedSide
+      }
+    }, { timeoutMs: 120000 });
+
+    return bridgeResult && typeof bridgeResult.result === "object"
+      ? bridgeResult.result
+      : {
+          designName: "",
+          activePageName: "",
+          mode: normalizedMode,
+          scope: normalizedScope,
+          totalCandidates: 0,
+          totalPlacements: 0,
+          skippedCount: 0,
+          items: [],
+          message: "Capture bridge returned an empty off-page preview result."
+        };
+  }, "CAPTURE_PREVIEW_OFFPAGE_FAILED")
+);
+
+ipcMain.handle(
+  "capture:apply-offpage",
+  invokeResult(async (_event, payload = {}) => {
+    const mode = String(payload?.mode || "batch").trim().toLowerCase();
+    const scope = String(payload?.scope || "selection").trim().toLowerCase();
+    const connectorSide = String(payload?.connectorSide || "right").trim().toLowerCase();
+    const selectedItems = Array.isArray(payload?.selectedItems)
+      ? payload.selectedItems
+          .map((item) => ({
+            netName: String(item?.netName || "").trim(),
+            pageName: String(item?.pageName || "").trim()
+          }))
+          .filter((item) => item.netName && item.pageName)
+      : [];
+    const normalizedMode = mode === "smart" ? "smart" : "batch";
+    const normalizedScope = normalizedMode === "batch" ? "selection" : scope === "page" ? "page" : "selection";
+    const normalizedSide = connectorSide === "left" ? "left" : "right";
+
+    const bridgeResult = await runViaCaptureBridge({
+      command: "applyOffpage",
+      params: {
+        mode: normalizedMode,
+        scope: normalizedScope,
+        connectorSide: normalizedSide,
+        selectedItems
+      }
+    }, { timeoutMs: 300000 });
+
+    return bridgeResult && typeof bridgeResult.result === "object"
+      ? bridgeResult.result
+      : {
+          designName: "",
+          activePageName: "",
+          mode: normalizedMode,
+          scope: normalizedScope,
+          placedCount: 0,
+          skippedCount: 0,
+          failedCount: 0,
+          failures: [],
+          items: [],
+          message: "Capture bridge returned an empty off-page apply result."
+        };
+  }, "CAPTURE_APPLY_OFFPAGE_FAILED")
+);
+
 // ── Component Library ──
 
 ipcMain.handle(

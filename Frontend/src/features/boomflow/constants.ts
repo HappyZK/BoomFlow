@@ -120,6 +120,13 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     description: "Re-annotate reference designators by schematic page.",
     tags: ["schematic", "automation"],
     category: "capture"
+  },
+  {
+    id: "capture-offpage",
+    title: "Capture Off-Page",
+    description: "Preview and add off-page connectors for named nets.",
+    tags: ["schematic", "automation"],
+    category: "capture"
   }
 ];
 

@@ -673,6 +673,18 @@ proc ::BoomFlowCapture::appendUniqueObject {varName obj} {
     }
 }
 
+proc ::BoomFlowCapture::buildObjectMap {objList} {
+    set objMap [dict create]
+    foreach obj $objList {
+        set key [string trim "$obj"]
+        if {$key eq ""} {
+            continue
+        }
+        dict set objMap $key $obj
+    }
+    return $objMap
+}
+
 proc ::BoomFlowCapture::summarizeObjectClasses {objList {maxClasses 8}} {
     set counts [dict create]
     foreach obj $objList {
@@ -1765,6 +1777,1224 @@ proc ::BoomFlowCapture::reannotateRefdes {paramsJson} {
     ]]
 }
 
+proc ::BoomFlowCapture::jsonGetString {jsonText key {defaultValue ""}} {
+    if {[regexp [format {"%s"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"} $key] $jsonText _ value]} {
+        return [string trim "$value"]
+    }
+    return $defaultValue
+}
+
+proc ::BoomFlowCapture::jsonHasKey {jsonText key} {
+    return [expr {[regexp [format {"%s"[ \t\r\n]*:} $key] $jsonText] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::createOffpageSelectionKey {netName pageName} {
+    return "[string trim "$pageName"]::[string trim "$netName"]"
+}
+
+proc ::BoomFlowCapture::parseSelectedOffpageItems {paramsJson} {
+    set selectedKeyMap [dict create]
+
+    set remaining $paramsJson
+    while {[regexp {"netName"[ \t]*:[ \t]*"([^"]+)"} $remaining matchStr netName]} {
+        set matchPos [string first $matchStr $remaining]
+        set afterMatch [string range $remaining [expr {$matchPos + [string length $matchStr]}] end]
+        set chunk [string range $afterMatch 0 300]
+        if {[regexp {"pageName"[ \t]*:[ \t]*"([^"]+)"} $chunk _ pageName]} {
+            dict set selectedKeyMap [::BoomFlowCapture::createOffpageSelectionKey $netName $pageName] 1
+        }
+        set remaining [string range $remaining [expr {$matchPos + 1}] end]
+    }
+
+    set remaining $paramsJson
+    while {[regexp {"pageName"[ \t]*:[ \t]*"([^"]+)"} $remaining matchStr pageName]} {
+        set matchPos [string first $matchStr $remaining]
+        set afterMatch [string range $remaining [expr {$matchPos + [string length $matchStr]}] end]
+        set chunk [string range $afterMatch 0 300]
+        if {[regexp {"netName"[ \t]*:[ \t]*"([^"]+)"} $chunk _ netName]} {
+            dict set selectedKeyMap [::BoomFlowCapture::createOffpageSelectionKey $netName $pageName] 1
+        }
+        set remaining [string range $remaining [expr {$matchPos + 1}] end]
+    }
+
+    return $selectedKeyMap
+}
+
+proc ::BoomFlowCapture::getObjectTypeValue {obj} {
+    set status [::BoomFlowCapture::newDboState]
+    foreach args [list [list $status] [list]] {
+        lassign [::BoomFlowCapture::invokeMethod $obj GetObjectType $args] rc value
+        if {$rc == 0 && $value ne ""} {
+            return $value
+        }
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::objectTypeMatchesAny {obj constNames} {
+    set objectType [::BoomFlowCapture::getObjectTypeValue $obj]
+    if {$objectType eq ""} {
+        return 0
+    }
+    foreach constName $constNames {
+        if {![info exists ::$constName]} {
+            continue
+        }
+        if {$objectType == [set ::$constName]} {
+            return 1
+        }
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::isDisplayPropObject {obj} {
+    if {[::BoomFlowCapture::objectTypeMatchesAny $obj {DboBaseObject_DISPLAY_PROP}]} {
+        return 1
+    }
+    return [expr {[regexp -nocase {DisplayProp} [::BoomFlowCapture::getDboClassName $obj]] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::isAliasObject {obj} {
+    if {[::BoomFlowCapture::objectTypeMatchesAny $obj {DboBaseObject_ALIAS}]} {
+        return 1
+    }
+    return [expr {[regexp -nocase {Alias} [::BoomFlowCapture::getDboClassName $obj]] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::isWireLikeObject {obj} {
+    if {[::BoomFlowCapture::objectTypeMatchesAny $obj {
+        DboBaseObject_WIRE
+        DboBaseObject_WIRE_SCALAR
+        DboBaseObject_WIRE_BUS
+        DboBaseObject_WIRE_BUNDLE
+    }]} {
+        return 1
+    }
+    return [expr {[regexp -nocase {DboWire} [::BoomFlowCapture::getDboClassName $obj]] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::isPortLikeObject {obj} {
+    if {[::BoomFlowCapture::objectTypeMatchesAny $obj {
+        DboBaseObject_PORT
+        DboBaseObject_PORT_INSTANCE
+        DboBaseObject_PORT_INSTANCE_SCALAR
+        DboBaseObject_PORT_INSTANCE_BUS
+    }]} {
+        return 1
+    }
+    return [expr {[regexp -nocase {Port} [::BoomFlowCapture::getDboClassName $obj]] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::isOffpageLikeObject {obj} {
+    if {[::BoomFlowCapture::objectTypeMatchesAny $obj {DboBaseObject_OFF_PAGE_CONNECTOR}]} {
+        return 1
+    }
+    return [expr {[regexp -nocase {OffPage} [::BoomFlowCapture::getDboClassName $obj]] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::normalizeSelectionObject {obj} {
+    set currentObj $obj
+    for {set depth 0} {$depth < 4} {incr depth} {
+        if {![::BoomFlowCapture::isDisplayPropObject $currentObj] && ![::BoomFlowCapture::isAliasObject $currentObj]} {
+            break
+        }
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $currentObj GetOwner [::BoomFlowCapture::newDboState]] rc ownerObj
+        if {$rc != 0 || [::BoomFlowCapture::isNullLike $ownerObj]} {
+            break
+        }
+        set currentObj $ownerObj
+    }
+    return $currentObj
+}
+
+proc ::BoomFlowCapture::getActivePageObject {} {
+    if {[llength [info commands GetActivePage]] > 0} {
+        if {[catch {set pageObj [GetActivePage]}] == 0 && ![::BoomFlowCapture::isNullLike $pageObj]} {
+            return $pageObj
+        }
+    }
+
+    if {![info exists ::DboSession_s_pDboSession] || [::BoomFlowCapture::isNullLike $::DboSession_s_pDboSession]} {
+        return ""
+    }
+
+    set sessionObj $::DboSession_s_pDboSession
+    set status [::BoomFlowCapture::newDboState]
+    foreach method {GetActivePage GetCurrentPage GetPage} {
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $sessionObj $method $status] rc pageObj
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $pageObj]} {
+            return $pageObj
+        }
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::getSelectedObjectsList {} {
+    set selectedObjs {}
+    if {[llength [info commands GetSelectedObjects]] == 0} {
+        return $selectedObjs
+    }
+    if {[catch {set rawSelection [GetSelectedObjects]}] != 0} {
+        return $selectedObjs
+    }
+
+    foreach selectedObj $rawSelection {
+        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+        if {[::BoomFlowCapture::isNullLike $baseObj]} {
+            continue
+        }
+        ::BoomFlowCapture::appendUniqueObject selectedObjs $baseObj
+    }
+    return $selectedObjs
+}
+
+proc ::BoomFlowCapture::normalizeNetName {value} {
+    set text [string trim "$value"]
+    if {[::BoomFlowCapture::isNullLike $text]} {
+        return ""
+    }
+    if {[::BoomFlowCapture::isDboHandleText $text]} {
+        return ""
+    }
+    return $text
+}
+
+proc ::BoomFlowCapture::isLikelyAutoGeneratedNetName {value} {
+    set text [string trim "$value"]
+    if {$text eq ""} {
+        return 1
+    }
+    if {[regexp -nocase {^(N|NET)[0-9_]+$} $text]} {
+        return 1
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::getObjectNetName {obj} {
+    set baseObj [::BoomFlowCapture::normalizeSelectionObject $obj]
+    set netName ""
+
+    if {[::BoomFlowCapture::isPortLikeObject $baseObj] || [::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
+        set netName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $baseObj GetName]]
+    } elseif {[::BoomFlowCapture::isWireLikeObject $baseObj]} {
+        set wireName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $baseObj GetName]]
+        set wireNetName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $baseObj GetNetName]]
+        if {$wireName ne ""} {
+            set netName $wireName
+        } elseif {![::BoomFlowCapture::isLikelyAutoGeneratedNetName $wireNetName]} {
+            set netName $wireNetName
+        }
+    }
+
+    if {$netName ne ""} {
+        return $netName
+    }
+
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetNet $status] rc netObj
+    if {$rc == 0 && ![::BoomFlowCapture::isNullLike $netObj]} {
+        foreach method {GetName GetNetName GetDisplayName} {
+            set candidate [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $netObj $method]]
+            if {$candidate eq ""} {
+                continue
+            }
+            if {[::BoomFlowCapture::isWireLikeObject $baseObj] && [::BoomFlowCapture::isLikelyAutoGeneratedNetName $candidate]} {
+                continue
+            }
+            return $candidate
+        }
+    }
+
+    return ""
+}
+
+proc ::BoomFlowCapture::getSourceKindForObject {obj} {
+    if {[::BoomFlowCapture::isWireLikeObject $obj]} {
+        return "wire"
+    }
+    if {[::BoomFlowCapture::isPortLikeObject $obj]} {
+        return "port"
+    }
+    if {[::BoomFlowCapture::isOffpageLikeObject $obj]} {
+        return "offpage"
+    }
+    return "object"
+}
+
+proc ::BoomFlowCapture::appendUniqueValue {varName value} {
+    upvar 1 $varName values
+    set normalized [string trim "$value"]
+    if {$normalized eq ""} {
+        return
+    }
+    if {[lsearch -exact $values $normalized] < 0} {
+        lappend values $normalized
+    }
+}
+
+proc ::BoomFlowCapture::registerNetSource {varName obj netName sourceKind} {
+    upvar 1 $varName sourceMap
+    if {$netName eq ""} {
+        return
+    }
+    if {[dict exists $sourceMap $netName]} {
+        set sourceInfo [dict get $sourceMap $netName]
+        dict set sourceInfo objectCount [expr {[dict get $sourceInfo objectCount] + 1}]
+        dict set sourceMap $netName $sourceInfo
+        return
+    }
+    dict set sourceMap $netName [dict create \
+        object $obj \
+        sourceKind $sourceKind \
+        objectCount 1 \
+    ]
+}
+
+proc ::BoomFlowCapture::getPagePhysicalGranularity {pageObj} {
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $pageObj GetPhysicalGranularity $status] rc granularity
+    if {$rc == 0 && [catch {expr {double($granularity)}}] == 0} {
+        return [expr {double($granularity)}]
+    }
+    return 1.0
+}
+
+proc ::BoomFlowCapture::docToUser {pageObj docValue} {
+    set granularity [::BoomFlowCapture::getPagePhysicalGranularity $pageObj]
+    if {$granularity == 0} {
+        return $docValue
+    }
+    return [expr {double($docValue) / $granularity}]
+}
+
+proc ::BoomFlowCapture::getObjectBoundsDoc {obj} {
+    set baseObj [::BoomFlowCapture::normalizeSelectionObject $obj]
+    set status [::BoomFlowCapture::newDboState]
+
+    if {[::BoomFlowCapture::isWireLikeObject $baseObj]} {
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetStartPoint $status] rcStart startPoint
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetEndPoint $status] rcEnd endPoint
+        if {$rcStart == 0 && $rcEnd == 0 && ![::BoomFlowCapture::isNullLike $startPoint] && ![::BoomFlowCapture::isNullLike $endPoint]} {
+            set startX [DboTclHelper_sGetCPointX $startPoint]
+            set startY [DboTclHelper_sGetCPointY $startPoint]
+            set endX [DboTclHelper_sGetCPointX $endPoint]
+            set endY [DboTclHelper_sGetCPointY $endPoint]
+            return [list \
+                [expr {$startX < $endX ? $startX : $endX}] \
+                [expr {$startY < $endY ? $startY : $endY}] \
+                [expr {$startX > $endX ? $startX : $endX}] \
+                [expr {$startY > $endY ? $startY : $endY}] \
+            ]
+        }
+    }
+
+    lassign [::BoomFlowCapture::invokeMethod $baseObj GetBoundingBox [list]] rc bbox
+    if {$rc == 0 && ![::BoomFlowCapture::isNullLike $bbox]} {
+        set topLeft [DboTclHelper_sGetCRectTopLeft $bbox]
+        set bottomRight [DboTclHelper_sGetCRectBottomRight $bbox]
+        if {![::BoomFlowCapture::isNullLike $topLeft] && ![::BoomFlowCapture::isNullLike $bottomRight]} {
+            return [list \
+                [DboTclHelper_sGetCPointX $topLeft] \
+                [DboTclHelper_sGetCPointY $topLeft] \
+                [DboTclHelper_sGetCPointX $bottomRight] \
+                [DboTclHelper_sGetCPointY $bottomRight] \
+            ]
+        }
+    }
+
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetLocation $status] rc location
+    if {$rc == 0 && ![::BoomFlowCapture::isNullLike $location]} {
+        set xVal [DboTclHelper_sGetCPointX $location]
+        set yVal [DboTclHelper_sGetCPointY $location]
+        return [list $xVal $yVal $xVal $yVal]
+    }
+
+    return ""
+}
+
+proc ::BoomFlowCapture::getWirePlacementPointDoc {obj connectorSide} {
+    set baseObj [::BoomFlowCapture::normalizeSelectionObject $obj]
+    if {![::BoomFlowCapture::isWireLikeObject $baseObj]} {
+        return ""
+    }
+
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetStartPoint $status] rcStart startPoint
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetEndPoint $status] rcEnd endPoint
+    if {$rcStart != 0 || $rcEnd != 0 || [::BoomFlowCapture::isNullLike $startPoint] || [::BoomFlowCapture::isNullLike $endPoint]} {
+        return ""
+    }
+
+    set startX [DboTclHelper_sGetCPointX $startPoint]
+    set startY [DboTclHelper_sGetCPointY $startPoint]
+    set endX [DboTclHelper_sGetCPointX $endPoint]
+    set endY [DboTclHelper_sGetCPointY $endPoint]
+    set deltaX [expr {abs($endX - $startX)}]
+    set deltaY [expr {abs($endY - $startY)}]
+
+    if {$deltaX >= $deltaY && $deltaX > 0} {
+        if {$connectorSide eq "left"} {
+            if {$startX <= $endX} {
+                return [list $startX $startY]
+            }
+            return [list $endX $endY]
+        }
+        if {$startX >= $endX} {
+            return [list $startX $startY]
+        }
+        return [list $endX $endY]
+    }
+
+    return [list \
+        [expr {($startX + $endX) / 2.0}] \
+        [expr {($startY + $endY) / 2.0}] \
+    ]
+}
+
+proc ::BoomFlowCapture::getObjectPlacementPointDoc {obj connectorSide} {
+    set wirePoint [::BoomFlowCapture::getWirePlacementPointDoc $obj $connectorSide]
+    if {$wirePoint ne ""} {
+        return $wirePoint
+    }
+
+    set baseObj [::BoomFlowCapture::normalizeSelectionObject $obj]
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetLocation $status] rc location
+    if {$rc == 0 && ![::BoomFlowCapture::isNullLike $location]} {
+        return [list \
+            [DboTclHelper_sGetCPointX $location] \
+            [DboTclHelper_sGetCPointY $location] \
+        ]
+    }
+
+    set bounds [::BoomFlowCapture::getObjectBoundsDoc $baseObj]
+    if {$bounds eq ""} {
+        return ""
+    }
+
+    lassign $bounds minX minY maxX maxY
+    return [list \
+        [expr {($minX + $maxX) / 2.0}] \
+        [expr {($minY + $maxY) / 2.0}] \
+    ]
+}
+
+proc ::BoomFlowCapture::computeOffpagePlacement {pageObj obj connectorSide} {
+    set placementPoint [::BoomFlowCapture::getObjectPlacementPointDoc $obj $connectorSide]
+    if {$placementPoint eq ""} {
+        return [list 1.0 1.0]
+    }
+
+    lassign $placementPoint placeXDoc placeYDoc
+
+    return [list \
+        [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $placeXDoc]] \
+        [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $placeYDoc]] \
+    ]
+}
+
+proc ::BoomFlowCapture::chooseOffpageSymbolName {connectorSide} {
+    if {$connectorSide eq "left"} {
+        return "OFFPAGELEFT-R"
+    }
+    return "OFFPAGELEFT-L"
+}
+
+proc ::BoomFlowCapture::resolveCapsymLibraryPath {} {
+    set candidatePaths {}
+    if {[info exists ::env(CDSROOT)] && $::env(CDSROOT) ne ""} {
+        lappend candidatePaths [file join $::env(CDSROOT) tools capture library capsym.olb]
+    }
+    if {[info exists ::env(CDS_HOME)] && $::env(CDS_HOME) ne ""} {
+        lappend candidatePaths [file join $::env(CDS_HOME) tools capture library capsym.olb]
+    }
+    if {[info exists ::env(CAPTURE_ROOT)] && $::env(CAPTURE_ROOT) ne ""} {
+        lappend candidatePaths [file join $::env(CAPTURE_ROOT) library capsym.olb]
+    }
+
+    foreach candidatePath $candidatePaths {
+        set normalizedPath [string map {"\\" "/"} $candidatePath]
+        if {[file exists $normalizedPath]} {
+            return $normalizedPath
+        }
+    }
+    return "CAPSYM.OLB"
+}
+
+proc ::BoomFlowCapture::collectPageWires {pageObj} {
+    set wireObjs {}
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return $wireObjs
+    }
+    set status [::BoomFlowCapture::newDboState]
+    set nullObj NULL
+    if {[catch {set wiresIter [$pageObj NewWiresIter $status]}] != 0 || [::BoomFlowCapture::isNullLike $wiresIter]} {
+        return $wireObjs
+    }
+    set wireObj [$wiresIter NextWire $status]
+    while {$wireObj != $nullObj && ![::BoomFlowCapture::isNullLike $wireObj]} {
+        ::BoomFlowCapture::appendUniqueObject wireObjs $wireObj
+        set wireObj [$wiresIter NextWire $status]
+    }
+    catch {delete_DboPageWiresIter $wiresIter}
+    catch {$wiresIter -delete}
+    return $wireObjs
+}
+
+proc ::BoomFlowCapture::collectPagePorts {pageObj} {
+    set portObjs {}
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return $portObjs
+    }
+    set status [::BoomFlowCapture::newDboState]
+    set nullObj NULL
+    if {[catch {set portsIter [$pageObj NewPortsIter $status]}] != 0 || [::BoomFlowCapture::isNullLike $portsIter]} {
+        return $portObjs
+    }
+    set portObj [$portsIter NextPort $status]
+    while {$portObj != $nullObj && ![::BoomFlowCapture::isNullLike $portObj]} {
+        ::BoomFlowCapture::appendUniqueObject portObjs $portObj
+        set portObj [$portsIter NextPort $status]
+    }
+    catch {delete_DboPagePortsIter $portsIter}
+    catch {$portsIter -delete}
+    return $portObjs
+}
+
+proc ::BoomFlowCapture::collectPageOffpages {pageObj} {
+    set offpageObjs {}
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return $offpageObjs
+    }
+    set status [::BoomFlowCapture::newDboState]
+    set nullObj NULL
+    set offpageIter ""
+    if {[info exists ::IterDefs_ALL]} {
+        foreach args [list [list $status $::IterDefs_ALL] [list $status] [list]] {
+            lassign [::BoomFlowCapture::invokeMethod $pageObj NewOffPageConnectorsIter $args] rc iterObj
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+                set offpageIter $iterObj
+                break
+            }
+        }
+    } else {
+        foreach args [list [list $status] [list]] {
+            lassign [::BoomFlowCapture::invokeMethod $pageObj NewOffPageConnectorsIter $args] rc iterObj
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+                set offpageIter $iterObj
+                break
+            }
+        }
+    }
+    if {[::BoomFlowCapture::isNullLike $offpageIter]} {
+        return $offpageObjs
+    }
+
+    set offpageObj ""
+    foreach nextArgs [list [list $status] [list]] {
+        lassign [::BoomFlowCapture::invokeMethod $offpageIter NextOffPageConnector $nextArgs] nextRc candidate
+        if {$nextRc == 0} {
+            set offpageObj $candidate
+            break
+        }
+    }
+    while {$offpageObj != $nullObj && ![::BoomFlowCapture::isNullLike $offpageObj]} {
+        ::BoomFlowCapture::appendUniqueObject offpageObjs $offpageObj
+        set offpageObj ""
+        foreach nextArgs [list [list $status] [list]] {
+            lassign [::BoomFlowCapture::invokeMethod $offpageIter NextOffPageConnector $nextArgs] nextRc candidate
+            if {$nextRc == 0} {
+                set offpageObj $candidate
+                break
+            }
+        }
+        if {$offpageObj eq ""} {
+            break
+        }
+    }
+    catch {delete_DboPageOffPageConnectorsIter $offpageIter}
+    catch {$offpageIter -delete}
+    return $offpageObjs
+}
+
+proc ::BoomFlowCapture::findPlacedOffpageConnector {pageObj previousOffpageMap netName} {
+    set fallbackObj ""
+    foreach offpageObj [::BoomFlowCapture::collectPageOffpages $pageObj] {
+        set offpageKey [string trim "$offpageObj"]
+        if {$offpageKey eq ""} {
+            continue
+        }
+        if {![string equal -nocase [::BoomFlowCapture::getObjectNetName $offpageObj] $netName]} {
+            continue
+        }
+        if {![dict exists $previousOffpageMap $offpageKey]} {
+            return $offpageObj
+        }
+        if {$fallbackObj eq ""} {
+            set fallbackObj $offpageObj
+        }
+    }
+    return $fallbackObj
+}
+
+proc ::BoomFlowCapture::getPinAnchorPointDoc {pinObj} {
+    set status [::BoomFlowCapture::newDboState]
+    foreach method {GetOffsetHotSpot GetOffsetStartPoint GetHotSpot GetStartPoint} {
+        foreach args [list [list $status] [list]] {
+            lassign [::BoomFlowCapture::invokeMethod $pinObj $method $args] rc pointObj
+            if {$rc != 0 || [::BoomFlowCapture::isNullLike $pointObj]} {
+                continue
+            }
+            return [list \
+                [DboTclHelper_sGetCPointX $pointObj] \
+                [DboTclHelper_sGetCPointY $pointObj] \
+            ]
+        }
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::getOffpageAnchorPointDoc {offpageObj connectorSide} {
+    set status [::BoomFlowCapture::newDboState]
+    set pinsIter ""
+    foreach args [list [list $status] [list]] {
+        lassign [::BoomFlowCapture::invokeMethod $offpageObj NewPinsIter $args] rc iterObj
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+            set pinsIter $iterObj
+            break
+        }
+    }
+
+    if {$pinsIter ne ""} {
+        set nullObj NULL
+        set pinObj ""
+        foreach nextArgs [list [list $status] [list]] {
+            lassign [::BoomFlowCapture::invokeMethod $pinsIter NextPin $nextArgs] nextRc candidate
+            if {$nextRc == 0} {
+                set pinObj $candidate
+                break
+            }
+        }
+        while {$pinObj != $nullObj && ![::BoomFlowCapture::isNullLike $pinObj]} {
+            set anchorPoint [::BoomFlowCapture::getPinAnchorPointDoc $pinObj]
+            if {$anchorPoint ne ""} {
+                catch {delete_DboPartInstPinsIter $pinsIter}
+                catch {$pinsIter -delete}
+                return $anchorPoint
+            }
+            set pinObj ""
+            foreach nextArgs [list [list $status] [list]] {
+                lassign [::BoomFlowCapture::invokeMethod $pinsIter NextPin $nextArgs] nextRc candidate
+                if {$nextRc == 0} {
+                    set pinObj $candidate
+                    break
+                }
+            }
+            if {$pinObj eq ""} {
+                break
+            }
+        }
+        catch {delete_DboPartInstPinsIter $pinsIter}
+        catch {$pinsIter -delete}
+    }
+
+    set bounds [::BoomFlowCapture::getObjectBoundsDoc $offpageObj]
+    if {$bounds eq ""} {
+        return ""
+    }
+
+    lassign $bounds minX minY maxX maxY
+    if {$connectorSide eq "left"} {
+        return [list $maxX [expr {($minY + $maxY) / 2.0}]]
+    }
+    return [list $minX [expr {($minY + $maxY) / 2.0}]]
+}
+
+proc ::BoomFlowCapture::moveObjectByDocOffset {pageObj obj deltaXDoc deltaYDoc} {
+    if {[expr {abs($deltaXDoc)}] < 0.001 && [expr {abs($deltaYDoc)}] < 0.001} {
+        return 1
+    }
+    if {[llength [info commands SelectObjectById]] == 0 || [llength [info commands Move]] == 0} {
+        return 0
+    }
+
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $obj GetId $status] rc objId
+    if {$rc != 0 || [string trim "$objId"] eq ""} {
+        return 0
+    }
+
+    set deltaXUser [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $deltaXDoc]]
+    set deltaYUser [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $deltaYDoc]]
+
+    catch {UnSelectAll}
+    set moveRc [catch {
+        SelectObjectById $objId
+        Move $deltaXUser $deltaYUser TRUE
+    } moveErr]
+    catch {UnSelectAll}
+    if {$moveRc != 0} {
+        ::BoomFlowCapture::debugLog "moveObjectByDocOffset failed: $moveErr"
+        return 0
+    }
+    return 1
+}
+
+proc ::BoomFlowCapture::alignPlacedOffpageConnector {pageObj offpageObj connectorSide targetXDoc targetYDoc} {
+    set anchorPoint [::BoomFlowCapture::getOffpageAnchorPointDoc $offpageObj $connectorSide]
+    if {$anchorPoint eq ""} {
+        ::BoomFlowCapture::debugLog "alignPlacedOffpageConnector: unable to resolve anchor point"
+        return 0
+    }
+
+    lassign $anchorPoint anchorXDoc anchorYDoc
+    set deltaXDoc [expr {double($targetXDoc) - double($anchorXDoc)}]
+    set deltaYDoc [expr {double($targetYDoc) - double($anchorYDoc)}]
+
+    if {[expr {abs($deltaXDoc)}] < 0.001 && [expr {abs($deltaYDoc)}] < 0.001} {
+        return 1
+    }
+
+    set moved [::BoomFlowCapture::moveObjectByDocOffset $pageObj $offpageObj $deltaXDoc $deltaYDoc]
+    if {$moved} {
+        ::BoomFlowCapture::debugLog "alignPlacedOffpageConnector: moved by doc=($deltaXDoc,$deltaYDoc)"
+    }
+    return $moved
+}
+
+proc ::BoomFlowCapture::collectPageNetSources {pageObj} {
+    set sourceMap [dict create]
+    foreach wireObj [::BoomFlowCapture::collectPageWires $pageObj] {
+        set netName [::BoomFlowCapture::getObjectNetName $wireObj]
+        if {$netName eq ""} {
+            continue
+        }
+        ::BoomFlowCapture::registerNetSource sourceMap $wireObj $netName "wire"
+    }
+    foreach portObj [::BoomFlowCapture::collectPagePorts $pageObj] {
+        set netName [::BoomFlowCapture::getObjectNetName $portObj]
+        if {$netName eq ""} {
+            continue
+        }
+        ::BoomFlowCapture::registerNetSource sourceMap $portObj $netName "port"
+    }
+    return $sourceMap
+}
+
+proc ::BoomFlowCapture::collectSelectedNetSources {} {
+    set sourceMap [dict create]
+    foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
+        set sourceKind [::BoomFlowCapture::getSourceKindForObject $selectedObj]
+        if {$sourceKind ni {wire port}} {
+            continue
+        }
+        set netName [::BoomFlowCapture::getObjectNetName $selectedObj]
+        if {$netName eq ""} {
+            continue
+        }
+        ::BoomFlowCapture::registerNetSource sourceMap $selectedObj $netName $sourceKind
+    }
+    return $sourceMap
+}
+
+proc ::BoomFlowCapture::collectPageExistingOffpageCounts {pageObj} {
+    set offpageCountMap [dict create]
+    foreach offpageObj [::BoomFlowCapture::collectPageOffpages $pageObj] {
+        set netName [::BoomFlowCapture::getObjectNetName $offpageObj]
+        if {$netName eq ""} {
+            continue
+        }
+        if {[dict exists $offpageCountMap $netName]} {
+            dict set offpageCountMap $netName [expr {[dict get $offpageCountMap $netName] + 1}]
+        } else {
+            dict set offpageCountMap $netName 1
+        }
+    }
+    return $offpageCountMap
+}
+
+proc ::BoomFlowCapture::collectPageReferenceNetNames {pageObj} {
+    set netNames {}
+    set sourceMap [::BoomFlowCapture::collectPageNetSources $pageObj]
+    dict for {netName sourceInfo} $sourceMap {
+        ::BoomFlowCapture::appendUniqueValue netNames $netName
+    }
+    foreach offpageObj [::BoomFlowCapture::collectPageOffpages $pageObj] {
+        set netName [::BoomFlowCapture::getObjectNetName $offpageObj]
+        if {$netName eq ""} {
+            continue
+        }
+        ::BoomFlowCapture::appendUniqueValue netNames $netName
+    }
+    return $netNames
+}
+
+proc ::BoomFlowCapture::registerPageInfo {varName pageObj pageName} {
+    upvar 1 $varName pageInfoMap
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return
+    }
+    set pageKey [string trim "$pageObj"]
+    if {$pageKey eq "" || [dict exists $pageInfoMap $pageKey]} {
+        return
+    }
+    dict set pageInfoMap $pageKey [dict create \
+        object $pageObj \
+        pageName [string trim "$pageName"] \
+    ]
+}
+
+proc ::BoomFlowCapture::collectDesignPageInfoMap {designObj status} {
+    set pageInfoMap [dict create]
+
+    set designPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
+        $designObj \
+        $status \
+        {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
+        {NextPage NextSheet NextView Next} \
+        "offpage-design-pages" \
+    ]
+    foreach pageObj $designPageObjs {
+        set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+        if {$pageName eq ""} {
+            set pageName "Unknown Page"
+        }
+        ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj $pageName
+    }
+
+    set schematicObjs [::BoomFlowCapture::collectIteratorItemsAll \
+        $designObj \
+        $status \
+        {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
+        {NextSchematic NextView NextRootOccurrence NextOccurrence Next} \
+        "offpage-schematics" \
+    ]
+    if {[llength $schematicObjs] == 0} {
+        foreach method {GetRootSchematic GetSchematic} {
+            lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc schematicObj
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $schematicObj]} {
+                lappend schematicObjs $schematicObj
+                break
+            }
+        }
+    }
+
+    foreach schematicObj $schematicObjs {
+        set schematicName [::BoomFlowCapture::tryGetObjectName $schematicObj]
+        if {$schematicName eq ""} {
+            set schematicName "Schematic"
+        }
+
+        set childPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
+            $schematicObj \
+            $status \
+            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
+            {NextPage NextSheet NextView NextSchematicPage Next} \
+            "offpage-schematic-pages" \
+        ]
+        if {[llength $childPageObjs] == 0} {
+            ::BoomFlowCapture::registerPageInfo pageInfoMap $schematicObj $schematicName
+            continue
+        }
+
+        foreach pageObj $childPageObjs {
+            set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+            if {$pageName eq ""} {
+                set pageName $schematicName
+            }
+            ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj [::BoomFlowCapture::composeSchematicPageName $schematicName $pageName]
+        }
+    }
+
+    return $pageInfoMap
+}
+
+proc ::BoomFlowCapture::getPageNameFromInfoMap {pageInfoMap pageObj {defaultName ""}} {
+    set pageKey [string trim "$pageObj"]
+    if {$pageKey ne "" && [dict exists $pageInfoMap $pageKey]} {
+        return [dict get $pageInfoMap $pageKey pageName]
+    }
+    set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+    if {$pageName ne ""} {
+        return $pageName
+    }
+    return $defaultName
+}
+
+proc ::BoomFlowCapture::buildDesignNetPageMap {pageInfoMap} {
+    set netPageMap [dict create]
+    dict for {pageKey pageInfo} $pageInfoMap {
+        set pageObj [dict get $pageInfo object]
+        set pageName [dict get $pageInfo pageName]
+        foreach netName [::BoomFlowCapture::collectPageReferenceNetNames $pageObj] {
+            if {![dict exists $netPageMap $netName]} {
+                dict set netPageMap $netName {}
+            }
+            set pageNames [dict get $netPageMap $netName]
+            if {[lsearch -exact $pageNames $pageName] < 0} {
+                lappend pageNames $pageName
+                dict set netPageMap $netName $pageNames
+            }
+        }
+    }
+    return $netPageMap
+}
+
+proc ::BoomFlowCapture::filterReferencePages {pageNames activePageName} {
+    set filteredPages {}
+    foreach pageName $pageNames {
+        if {[string equal -nocase $pageName $activePageName]} {
+            continue
+        }
+        ::BoomFlowCapture::appendUniqueValue filteredPages $pageName
+    }
+    return $filteredPages
+}
+
+proc ::BoomFlowCapture::prepareOffpagePreviewData {paramsJson} {
+    set mode [string tolower [::BoomFlowCapture::jsonGetString $paramsJson mode "batch"]]
+    set scope [string tolower [::BoomFlowCapture::jsonGetString $paramsJson scope "selection"]]
+    set connectorSide [string tolower [::BoomFlowCapture::jsonGetString $paramsJson connectorSide "right"]]
+
+    if {$mode ne "smart"} {
+        set mode "batch"
+    }
+    if {$mode eq "batch"} {
+        set scope "selection"
+    } elseif {$scope ne "page"} {
+        set scope "selection"
+    }
+    if {$connectorSide ne "left"} {
+        set connectorSide "right"
+    }
+
+    if {![info exists ::DboSession_s_pDboSession] || [::BoomFlowCapture::isNullLike $::DboSession_s_pDboSession]} {
+        error "DboSession_s_pDboSession is unavailable."
+    }
+
+    set sessionObj $::DboSession_s_pDboSession
+    if {[llength [info commands DboSession]] > 0} {
+        catch {DboSession -this $sessionObj}
+    }
+
+    set status [::BoomFlowCapture::newDboState]
+    set designObj [::BoomFlowCapture::getActiveDesignObject $sessionObj $status]
+    if {[::BoomFlowCapture::isNullLike $designObj]} {
+        error "Unable to resolve active design object."
+    }
+
+    set activePageObj [::BoomFlowCapture::getActivePageObject]
+    if {[::BoomFlowCapture::isNullLike $activePageObj]} {
+        error "Unable to resolve the active schematic page."
+    }
+
+    set designName [::BoomFlowCapture::tryGetObjectName $designObj]
+    if {$designName eq ""} {
+        set designName "Capture"
+    }
+
+    set pageInfoMap [::BoomFlowCapture::collectDesignPageInfoMap $designObj $status]
+    set activePageName [::BoomFlowCapture::getPageNameFromInfoMap $pageInfoMap $activePageObj "Active Page"]
+    set netPageMap [::BoomFlowCapture::buildDesignNetPageMap $pageInfoMap]
+    set currentOffpageCounts [::BoomFlowCapture::collectPageExistingOffpageCounts $activePageObj]
+    set libraryPath [::BoomFlowCapture::resolveCapsymLibraryPath]
+
+    if {$mode eq "smart" && $scope eq "page"} {
+        set sourceMap [::BoomFlowCapture::collectPageNetSources $activePageObj]
+    } else {
+        set sourceMap [::BoomFlowCapture::collectSelectedNetSources]
+    }
+
+    set totalCandidates [dict size $sourceMap]
+    set skippedCount 0
+    set candidateItems {}
+
+    set requiresReferenceMatch [expr {$mode eq "smart"}]
+    dict for {netName sourceInfo} $sourceMap {
+        set existingOffpageCount 0
+        if {[dict exists $currentOffpageCounts $netName]} {
+            set existingOffpageCount [dict get $currentOffpageCounts $netName]
+        }
+
+        set referencePages {}
+        if {[dict exists $netPageMap $netName]} {
+            set referencePages [::BoomFlowCapture::filterReferencePages [dict get $netPageMap $netName] $activePageName]
+        }
+
+        if {$existingOffpageCount > 0} {
+            incr skippedCount
+            continue
+        }
+
+        if {$requiresReferenceMatch && [llength $referencePages] == 0} {
+            incr skippedCount
+            continue
+        }
+
+        set sourceObject [dict get $sourceInfo object]
+        set targetPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide]
+        if {$targetPointDoc ne ""} {
+            lassign $targetPointDoc targetXDoc targetYDoc
+            set targetX [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetXDoc]]
+            set targetY [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetYDoc]]
+            set hasTargetDoc 1
+        } else {
+            set placement [::BoomFlowCapture::computeOffpagePlacement $activePageObj $sourceObject $connectorSide]
+            lassign $placement targetX targetY
+            set targetXDoc 0.0
+            set targetYDoc 0.0
+            set hasTargetDoc 0
+        }
+        lappend candidateItems [dict create \
+            pageObj $activePageObj \
+            netName $netName \
+            pageName $activePageName \
+            sourceObject $sourceObject \
+            sourceKind [dict get $sourceInfo sourceKind] \
+            objectCount [dict get $sourceInfo objectCount] \
+            existingOffpageCount $existingOffpageCount \
+            matchingPageCount [llength $referencePages] \
+            referencePages $referencePages \
+            targetX $targetX \
+            targetY $targetY \
+            hasTargetDoc $hasTargetDoc \
+            targetXDoc $targetXDoc \
+            targetYDoc $targetYDoc \
+            connectorSide $connectorSide \
+            symbolName [::BoomFlowCapture::chooseOffpageSymbolName $connectorSide] \
+        ]
+    }
+
+    if {$totalCandidates == 0} {
+        if {$mode eq "batch"} {
+            set message "No supported objects selected. Select named wires or ports first."
+        } elseif {$scope eq "page"} {
+            set message "No named wires or ports were found on the active page."
+        } else {
+            set message "No supported objects selected. Select named wires or ports first."
+        }
+    } elseif {[llength $candidateItems] > 0} {
+        set message [format "Preview ready: %d off-page connector(s) can be placed on %s." [llength $candidateItems] $activePageName]
+    } else {
+        set message "No off-page connectors need to be created for the current scope."
+    }
+
+    return [dict create \
+        designName $designName \
+        activePageName $activePageName \
+        mode $mode \
+        scope $scope \
+        totalCandidates $totalCandidates \
+        totalPlacements [llength $candidateItems] \
+        skippedCount $skippedCount \
+        items $candidateItems \
+        message $message \
+        libraryPath $libraryPath \
+    ]
+}
+
+proc ::BoomFlowCapture::buildOffpageItemJson {itemData} {
+    set referencePageJsonList {}
+    foreach pageName [dict get $itemData referencePages] {
+        lappend referencePageJsonList [::BoomFlowCapture::jsonString $pageName]
+    }
+
+    return [::BoomFlowCapture::jsonObject [list \
+        "netName" [::BoomFlowCapture::jsonString [dict get $itemData netName]] \
+        "pageName" [::BoomFlowCapture::jsonString [dict get $itemData pageName]] \
+        "sourceKind" [::BoomFlowCapture::jsonString [dict get $itemData sourceKind]] \
+        "objectCount" [dict get $itemData objectCount] \
+        "existingOffpageCount" [dict get $itemData existingOffpageCount] \
+        "matchingPageCount" [dict get $itemData matchingPageCount] \
+        "referencePages" [::BoomFlowCapture::jsonArray $referencePageJsonList] \
+        "targetX" [dict get $itemData targetX] \
+        "targetY" [dict get $itemData targetY] \
+        "connectorSide" [::BoomFlowCapture::jsonString [dict get $itemData connectorSide]] \
+        "symbolName" [::BoomFlowCapture::jsonString [dict get $itemData symbolName]] \
+    ]]
+}
+
+proc ::BoomFlowCapture::buildOffpagePreviewJson {previewData} {
+    set itemJsonList {}
+    foreach itemData [dict get $previewData items] {
+        lappend itemJsonList [::BoomFlowCapture::buildOffpageItemJson $itemData]
+    }
+
+    return [::BoomFlowCapture::jsonObject [list \
+        "designName" [::BoomFlowCapture::jsonString [dict get $previewData designName]] \
+        "activePageName" [::BoomFlowCapture::jsonString [dict get $previewData activePageName]] \
+        "mode" [::BoomFlowCapture::jsonString [dict get $previewData mode]] \
+        "scope" [::BoomFlowCapture::jsonString [dict get $previewData scope]] \
+        "totalCandidates" [dict get $previewData totalCandidates] \
+        "totalPlacements" [dict get $previewData totalPlacements] \
+        "skippedCount" [dict get $previewData skippedCount] \
+        "items" [::BoomFlowCapture::jsonArray $itemJsonList] \
+        "message" [::BoomFlowCapture::jsonString [dict get $previewData message]] \
+        "libraryPath" [::BoomFlowCapture::jsonString [dict get $previewData libraryPath]] \
+    ]]
+}
+
+proc ::BoomFlowCapture::previewOffpageConnectors {paramsJson} {
+    return [::BoomFlowCapture::buildOffpagePreviewJson [::BoomFlowCapture::prepareOffpagePreviewData $paramsJson]]
+}
+
+proc ::BoomFlowCapture::placeOffpageConnector {pageObj xUser yUser libraryPath symbolName netName connectorSide hasTargetDoc targetXDoc targetYDoc} {
+    set normalizedLibraryPath [string map {"\\" "/"} $libraryPath]
+    set libraryCandidates {}
+    foreach candidate [list $normalizedLibraryPath [file tail $normalizedLibraryPath] "CAPSYM.OLB"] {
+        if {$candidate eq ""} {
+            continue
+        }
+        if {[lsearch -exact $libraryCandidates $candidate] < 0} {
+            lappend libraryCandidates $candidate
+        }
+    }
+
+    set symbolCandidates [list $symbolName]
+    foreach fallbackSymbol {OFFPAGELEFT-L OFFPAGELEFT-R} {
+        if {[lsearch -exact $symbolCandidates $fallbackSymbol] < 0} {
+            lappend symbolCandidates $fallbackSymbol
+        }
+    }
+
+    set errorMessages {}
+    foreach symbolCandidate $symbolCandidates {
+        foreach libraryCandidate $libraryCandidates {
+            set previousOffpageMap [::BoomFlowCapture::buildObjectMap [::BoomFlowCapture::collectPageOffpages $pageObj]]
+            if {[catch {PlaceOffPage $xUser $yUser $libraryCandidate $symbolCandidate $netName} placeResult] == 0} {
+                set placedOffpageObj [::BoomFlowCapture::findPlacedOffpageConnector $pageObj $previousOffpageMap $netName]
+                if {![::BoomFlowCapture::isNullLike $placedOffpageObj] && $hasTargetDoc} {
+                    ::BoomFlowCapture::alignPlacedOffpageConnector \
+                        $pageObj \
+                        $placedOffpageObj \
+                        $connectorSide \
+                        $targetXDoc \
+                        $targetYDoc
+                }
+                catch {$pageObj MarkModified [::BoomFlowCapture::newDboState]}
+                return $symbolCandidate
+            }
+            lappend errorMessages "$libraryCandidate/$symbolCandidate: $placeResult"
+        }
+    }
+
+    error [join $errorMessages "; "]
+}
+
+proc ::BoomFlowCapture::applyOffpageConnectors {paramsJson} {
+    set previewData [::BoomFlowCapture::prepareOffpagePreviewData $paramsJson]
+    set candidateItems [dict get $previewData items]
+    set selectionProvided [::BoomFlowCapture::jsonHasKey $paramsJson selectedItems]
+    set selectedKeyMap [::BoomFlowCapture::parseSelectedOffpageItems $paramsJson]
+    if {$selectionProvided} {
+        set filteredItems {}
+        foreach itemData $candidateItems {
+            set itemKey [::BoomFlowCapture::createOffpageSelectionKey [dict get $itemData netName] [dict get $itemData pageName]]
+            if {[dict exists $selectedKeyMap $itemKey]} {
+                lappend filteredItems $itemData
+            }
+        }
+        set candidateItems $filteredItems
+    }
+    set placedCount 0
+    set failedCount 0
+    set failureJsonList {}
+
+    if {[llength $candidateItems] == 0} {
+        set message "No selected off-page items are ready to apply."
+        if {!$selectionProvided} {
+            set message [dict get $previewData message]
+        }
+        return [::BoomFlowCapture::jsonObject [list \
+            "designName" [::BoomFlowCapture::jsonString [dict get $previewData designName]] \
+            "activePageName" [::BoomFlowCapture::jsonString [dict get $previewData activePageName]] \
+            "mode" [::BoomFlowCapture::jsonString [dict get $previewData mode]] \
+            "scope" [::BoomFlowCapture::jsonString [dict get $previewData scope]] \
+            "placedCount" 0 \
+            "skippedCount" [dict get $previewData skippedCount] \
+            "failedCount" 0 \
+            "failures" "\[\]" \
+            "items" "\[\]" \
+            "message" [::BoomFlowCapture::jsonString $message] \
+            "libraryPath" [::BoomFlowCapture::jsonString [dict get $previewData libraryPath]] \
+        ]]
+    }
+
+    foreach itemData $candidateItems {
+        set pageObj [dict get $itemData pageObj]
+        set netName [dict get $itemData netName]
+        set pageName [dict get $itemData pageName]
+        set targetX [dict get $itemData targetX]
+        set targetY [dict get $itemData targetY]
+        set hasTargetDoc [dict get $itemData hasTargetDoc]
+        set targetXDoc [dict get $itemData targetXDoc]
+        set targetYDoc [dict get $itemData targetYDoc]
+        set connectorSide [dict get $itemData connectorSide]
+        set symbolName [dict get $itemData symbolName]
+
+        if {[catch {
+            ::BoomFlowCapture::placeOffpageConnector \
+                $pageObj \
+                $targetX \
+                $targetY \
+                [dict get $previewData libraryPath] \
+                $symbolName \
+                $netName \
+                $connectorSide \
+                $hasTargetDoc \
+                $targetXDoc \
+                $targetYDoc
+        } errorMessage] == 0} {
+            incr placedCount
+        } else {
+            incr failedCount
+            lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                "netName" [::BoomFlowCapture::jsonString $netName] \
+                "pageName" [::BoomFlowCapture::jsonString $pageName] \
+                "error" [::BoomFlowCapture::jsonString $errorMessage] \
+            ]]
+            ::BoomFlowCapture::log "applyOffpage: FAILED $netName on $pageName"
+        }
+    }
+
+    if {$placedCount > 0 && [llength $candidateItems] > 0} {
+        set activePageObj [dict get [lindex $candidateItems 0] pageObj]
+        catch {DboTclHelper_sEvalPage $activePageObj}
+        catch {Menu "View::Zoom::Redraw"}
+    }
+
+    if {$placedCount > 0} {
+        set message [format "Placed %d off-page connector(s)%s." \
+            $placedCount \
+            [expr {$failedCount > 0 ? [format ", %d failed" $failedCount] : ""}] \
+        ]
+    } else {
+        set message [dict get $previewData message]
+        if {$failedCount > 0} {
+            set message [format "No off-page connectors were placed. %d placement(s) failed." $failedCount]
+        }
+    }
+
+    set itemJsonList {}
+    foreach itemData $candidateItems {
+        lappend itemJsonList [::BoomFlowCapture::buildOffpageItemJson $itemData]
+    }
+
+    return [::BoomFlowCapture::jsonObject [list \
+        "designName" [::BoomFlowCapture::jsonString [dict get $previewData designName]] \
+        "activePageName" [::BoomFlowCapture::jsonString [dict get $previewData activePageName]] \
+        "mode" [::BoomFlowCapture::jsonString [dict get $previewData mode]] \
+        "scope" [::BoomFlowCapture::jsonString [dict get $previewData scope]] \
+        "placedCount" $placedCount \
+        "skippedCount" [dict get $previewData skippedCount] \
+        "failedCount" $failedCount \
+        "failures" [::BoomFlowCapture::jsonArray $failureJsonList] \
+        "items" [::BoomFlowCapture::jsonArray $itemJsonList] \
+        "message" [::BoomFlowCapture::jsonString $message] \
+        "libraryPath" [::BoomFlowCapture::jsonString [dict get $previewData libraryPath]] \
+    ]]
+}
+
 proc ::BoomFlowCapture::parseRequest {line} {
     set id ""
     set command ""
@@ -1873,6 +3103,14 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
         }
         "reannotate" {
             set resultJson [::BoomFlowCapture::reannotateRefdes $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "previewOffpage" {
+            set resultJson [::BoomFlowCapture::previewOffpageConnectors $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "applyOffpage" {
+            set resultJson [::BoomFlowCapture::applyOffpageConnectors $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         "placeFromLibrary" {
