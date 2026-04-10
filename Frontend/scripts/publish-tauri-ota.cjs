@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { trim, assertDesktopVersionsAligned } = require("./desktop-version.cjs");
 
 function parseArgs(argv) {
   const args = {};
@@ -19,10 +20,6 @@ function parseArgs(argv) {
     index += 1;
   }
   return args;
-}
-
-function trim(value) {
-  return String(value || "").trim();
 }
 
 function trimSlashes(value) {
@@ -223,6 +220,7 @@ async function uploadOneFile(context, filename) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  assertDesktopVersionsAligned(process.cwd());
   const packageJSON = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8")
   );

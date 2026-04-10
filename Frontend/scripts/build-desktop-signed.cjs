@@ -1,10 +1,14 @@
 const fs = require("fs");
 const path = require("path");
+const readline = require("readline");
 const { spawn } = require("child_process");
-
-function trim(value) {
-  return String(value || "").trim();
-}
+const {
+  trim,
+  validateVersion,
+  assertDesktopVersionsAligned,
+  collectDesktopVersions,
+  syncDesktopVersion
+} = require("./desktop-version.cjs");
 
 function resolvePrivateKey(projectRoot) {
   const existing = trim(process.env.TAURI_SIGNING_PRIVATE_KEY);
@@ -44,8 +48,51 @@ function quoteForCmdExe(value) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+function askVersion(currentVersion) {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout
+  });
+  const ask = () =>
+    new Promise((resolve) => {
+      rl.question(
+        `\n  Current version: ${currentVersion}\n  Enter build version (press Enter to keep current): `,
+        (answer) => resolve(trim(answer))
+      );
+    });
+
+  return (async () => {
+    while (true) {
+      const input = await ask();
+      if (!input) {
+        rl.close();
+        return "";
+      }
+      try {
+        validateVersion(input);
+        rl.close();
+        return input;
+      } catch {
+        process.stdout.write(`  Invalid version: "${input}", expected format like 0.1.2\n`);
+      }
+    }
+  })();
+}
+
 async function main() {
   const projectRoot = process.cwd();
+  const versions = collectDesktopVersions(projectRoot);
+  const currentVersion = versions.packageJson;
+
+  const inputVersion = await askVersion(currentVersion);
+  if (inputVersion && inputVersion !== currentVersion) {
+    syncDesktopVersion(projectRoot, inputVersion);
+    process.stdout.write(`  Version updated: ${currentVersion} -> ${inputVersion}\n\n`);
+  } else {
+    assertDesktopVersionsAligned(projectRoot);
+    process.stdout.write(`  Using version: ${currentVersion}\n\n`);
+  }
+
   const privateKey = resolvePrivateKey(projectRoot);
   const tauriArgs = ["tauri", "build", ...process.argv.slice(2)];
 
