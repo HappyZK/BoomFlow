@@ -378,6 +378,56 @@ func TestTauriUpdaterReleaseReturnsUpdateAndNoContent(t *testing.T) {
 	}
 }
 
+func TestTauriUpdaterReleaseEncodesArtifactURL(t *testing.T) {
+	service := newTestService(t)
+
+	artifactName := "BoomFlow Desktop_0.2.0_x64-setup.exe"
+	signature := []byte("untrusted comment: boomflow\nRWQexample-signature\ntrusted comment: timestamp:1710000000\n")
+	artifactID := uploadAndCompleteWithTarget(
+		t,
+		service,
+		"stable",
+		"windows",
+		"x86_64",
+		"0.2.0",
+		artifactName,
+		[]byte("bundle-0.2.0"),
+	)
+	signatureID := uploadAndCompleteWithTarget(
+		t,
+		service,
+		"stable",
+		"windows",
+		"x86_64",
+		"0.2.0",
+		artifactName+".sig",
+		signature,
+	)
+	if _, err := service.PublishRelease(PublishReleaseRequest{
+		Channel:   "stable",
+		Platform:  "windows",
+		Arch:      "x86_64",
+		Version:   "0.2.0",
+		UploadIDs: []string{artifactID, signatureID},
+	}); err != nil {
+		t.Fatalf("PublishRelease(app with spaces) failed: %v", err)
+	}
+
+	response, handled, err := service.TauriUpdaterRelease("stable", "windows", "x86_64", "0.1.0")
+	if err != nil {
+		t.Fatalf("TauriUpdaterRelease failed: %v", err)
+	}
+	if !handled || response == nil {
+		t.Fatalf("expected updater response to be handled")
+	}
+	if strings.Contains(response.URL, " ") {
+		t.Fatalf("expected encoded updater URL, got %s", response.URL)
+	}
+	if !strings.Contains(response.URL, "BoomFlow%20Desktop_0.2.0_x64-setup.exe") {
+		t.Fatalf("expected escaped artifact name in updater URL, got %s", response.URL)
+	}
+}
+
 func TestLatestReleaseNotFound(t *testing.T) {
 	service := newTestService(t)
 	_, found := service.LatestRelease("stable", "win32", "x64")

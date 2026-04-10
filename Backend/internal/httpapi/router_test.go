@@ -94,6 +94,61 @@ func TestPublicTauriUpdaterRouteReturnsJSON(t *testing.T) {
 	}
 }
 
+func TestPublicTauriUpdaterRouteEncodesArtifactURL(t *testing.T) {
+	service, err := ota.NewService(ota.ServiceConfig{
+		DataDir:       filepath.Join(t.TempDir(), "ota"),
+		PublicBaseURL: "https://updates.example.com",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	})
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+
+	artifactName := "BoomFlow Desktop_0.2.0_x64-setup.exe"
+	signature := []byte("untrusted comment: boomflow\nRWQexample-signature\ntrusted comment: timestamp:1710000000\n")
+	uploadIDs := []string{
+		uploadWithTarget(t, service, "stable", "windows", "x86_64", "0.2.0", artifactName, []byte("bundle-0.2.0")),
+		uploadWithTarget(t, service, "stable", "windows", "x86_64", "0.2.0", artifactName+".sig", signature),
+	}
+	if _, err := service.PublishRelease(ota.PublishReleaseRequest{
+		Channel:   "stable",
+		Platform:  "windows",
+		Arch:      "x86_64",
+		Version:   "0.2.0",
+		UploadIDs: uploadIDs,
+	}); err != nil {
+		t.Fatalf("PublishRelease(app with spaces) failed: %v", err)
+	}
+
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, service)
+
+	request := httptest.NewRequest(http.MethodGet, "/ota/stable/windows/x86_64/0.1.0", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recorder.Code)
+	}
+	response := ota.TauriUpdateResponse{}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatalf("failed to decode updater response: %v", err)
+	}
+	if response.URL == "" || response.Signature == "" {
+		t.Fatalf("expected URL and signature in updater response")
+	}
+	if response.URL != "https://updates.example.com/ota/stable/windows/x86_64/BoomFlow%20Desktop_0.2.0_x64-setup.exe" {
+		t.Fatalf("unexpected encoded updater URL: %s", response.URL)
+	}
+}
+
 func TestPublicTauriUpdaterRouteReturnsNoContentWhenUpToDate(t *testing.T) {
 	otaService := setupPublishedAppService(t, "0.2.0")
 	router := NewRouter(config.Config{

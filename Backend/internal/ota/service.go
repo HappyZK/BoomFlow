@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -511,7 +512,7 @@ func (s *Service) TauriUpdaterRelease(channel, platform, arch, currentVersion st
 	baseURL := strings.TrimRight(s.downloadBaseURL(), "/")
 	response := &TauriUpdateResponse{
 		Version:   release.Version,
-		URL:       fmt.Sprintf("%s/ota/%s/%s/%s/%s", baseURL, release.Channel, release.Platform, release.Arch, release.UpdaterArtifact),
+		URL:       artifactDownloadURL(baseURL, release.Channel, release.Platform, release.Arch, release.UpdaterArtifact),
 		Signature: strings.TrimSpace(release.UpdaterSignature),
 		Notes:     release.Notes,
 		PubDate:   release.PublishedAt.UTC().Format(time.RFC3339),
@@ -762,6 +763,17 @@ func (s *Service) downloadBaseURL() string {
 		return strings.TrimRight(s.config.DownloadBaseURL, "/")
 	}
 	return strings.TrimRight(s.config.PublicBaseURL, "/")
+}
+
+func artifactDownloadURL(baseURL, channel, platform, arch, artifact string) string {
+	return fmt.Sprintf(
+		"%s/ota/%s/%s/%s/%s",
+		strings.TrimRight(baseURL, "/"),
+		channel,
+		platform,
+		arch,
+		url.PathEscape(strings.TrimSpace(artifact)),
+	)
 }
 
 func normalizeIdentifier(value string) string {

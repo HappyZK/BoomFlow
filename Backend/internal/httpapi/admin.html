@@ -117,13 +117,23 @@
   <h2 class="mb">Upload &amp; Publish</h2>
   <div class="grid4 mb">
     <div><label>Channel</label><input id="uc" value="stable" style="width:100%"></div>
-    <div><label>Platform</label><input id="up" value="resources-win32" style="width:100%"></div>
-    <div><label>Arch</label><input id="ua" value="x64" style="width:100%"></div>
+    <div><label>Platform</label><input id="up" value="windows" style="width:100%"></div>
+    <div><label>Arch</label><input id="ua" value="x86_64" style="width:100%"></div>
     <div><label>Version</label><input id="uv" placeholder="e.g. 0.0.2" style="width:100%"></div>
+  </div>
+  <div class="flex mb" style="flex-wrap:wrap">
+    <button class="btn btn-out btn-sm" type="button" onclick="applyPreset('desktop')">Desktop App OTA</button>
+    <button class="btn btn-out btn-sm" type="button" onclick="applyPreset('resource')">Resource OTA</button>
+    <span style="font-size:.78rem;color:var(--muted)">
+      Desktop OTA uses <span style="font-family:var(--mono)">windows/x86_64</span> with
+      <span style="font-family:var(--mono)">setup.exe + .sig</span>. Resource OTA uses
+      <span style="font-family:var(--mono)">resources-win32/x64</span> with
+      <span style="font-family:var(--mono)">latest.yml</span>.
+    </span>
   </div>
   <div class="drop" id="drop" onclick="$('finp').click()">
     Drop files here or click to select<br>
-    <small>latest.yml + all referenced artifacts</small>
+    <small id="dropHint">Desktop OTA: setup.exe + .sig, or Resource OTA: latest.yml + all referenced artifacts</small>
     <input type="file" id="finp" multiple>
   </div>
   <div class="flist" id="flist"></div>
@@ -191,10 +201,12 @@ function renderRel(list) {
     const id = k.replace(/\//g, '-');
     const dt = new Date(r.publishedAt).toLocaleString();
     const files = (r.files || []).join(', ');
+    const kind = (r.kind || 'resource').toUpperCase();
     return '<div class="rel-item">' +
       '<div class="flex-between">' +
         '<span class="rel-key">' + esc(k) + '</span>' +
         '<div class="flex">' +
+          '<span class="rel-meta">' + esc(kind) + '</span>' +
           '<span class="rel-meta">' + esc(dt) + '</span>' +
           '<button class="btn btn-red btn-sm" onclick="delRel(\'' + esc(r.channel) + '\',\'' + esc(r.platform) + '\',\'' + esc(r.arch) + '\')">Delete</button>' +
         '</div>' +
@@ -242,19 +254,62 @@ async function delRel(ch, pl, ar) {
 
 /* ── File selection ── */
 let files = [];
-$('finp').addEventListener('change', e => { files = Array.from(e.target.files); renderFiles(); autoVersion(); });
+$('finp').addEventListener('change', e => { files = Array.from(e.target.files); renderFiles(); autoDetectPreset(); autoVersion(); });
 const dz = $('drop');
 dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
 dz.addEventListener('dragleave', () => dz.classList.remove('over'));
 dz.addEventListener('drop', e => {
   e.preventDefault(); dz.classList.remove('over');
-  files = Array.from(e.dataTransfer.files); renderFiles(); autoVersion();
+  files = Array.from(e.dataTransfer.files); renderFiles(); autoDetectPreset(); autoVersion();
 });
 
 function renderFiles() {
   $('flist').innerHTML = files.map(f =>
     '<div class="fitem"><span>' + esc(f.name) + '</span><span class="sz">(' + fmtSize(f.size) + ')</span></div>'
   ).join('');
+}
+
+function applyPreset(kind, silent) {
+  if (kind === 'resource') {
+    $('up').value = 'resources-win32';
+    $('ua').value = 'x64';
+    $('dropHint').textContent = 'Resource OTA: latest.yml + all referenced artifacts';
+    if (!silent) log('Preset applied: resource OTA (resources-win32/x64).', 'i');
+    return;
+  }
+
+  $('up').value = 'windows';
+  $('ua').value = 'x86_64';
+  $('dropHint').textContent = 'Desktop OTA: setup.exe + .sig (or .nsis.zip + .sig)';
+  if (!silent) log('Preset applied: desktop app OTA (windows/x86_64).', 'i');
+}
+
+function detectUploadPreset() {
+  const names = files.map(f => f.name.toLowerCase());
+  const hasLatestYml = names.includes('latest.yml');
+  const hasSignature = names.some(name => name.endsWith('.sig'));
+  const hasDesktopArtifact = names.some(name =>
+    name.endsWith('.exe') || name.endsWith('.nsis.zip') || name.endsWith('.msi.zip')
+  );
+
+  if (hasLatestYml) return 'resource';
+  if (hasSignature && hasDesktopArtifact) return 'desktop';
+  return '';
+}
+
+function autoDetectPreset() {
+  const preset = detectUploadPreset();
+  if (!preset) {
+    $('dropHint').textContent = 'Desktop OTA: setup.exe + .sig, or Resource OTA: latest.yml + all referenced artifacts';
+    return;
+  }
+  applyPreset(preset, true);
+  log(
+    preset === 'desktop'
+      ? 'Detected desktop updater artifacts. Using windows/x86_64.'
+      : 'Detected resource OTA package. Using resources-win32/x64.',
+    'i'
+  );
 }
 
 async function autoVersion() {
@@ -278,13 +333,26 @@ function fmtSize(b) {
 async function doUpload() {
   const tok = getTok();
   const ch = $('uc').value.trim();
-  const pl = $('up').value.trim();
-  const ar = $('ua').value.trim();
+  let pl = $('up').value.trim();
+  let ar = $('ua').value.trim();
   const ver = $('uv').value.trim();
 
   if (!tok) { log('Enter admin token first', 'e'); return; }
   if (!ch || !pl || !ar || !ver) { log('Fill in all fields', 'e'); return; }
   if (!files.length) { log('Select files first', 'e'); return; }
+
+  const detectedPreset = detectUploadPreset();
+  if (detectedPreset === 'desktop' && (pl !== 'windows' || ar !== 'x86_64')) {
+    applyPreset('desktop', true);
+    pl = $('up').value.trim();
+    ar = $('ua').value.trim();
+    log('Detected desktop OTA files. Platform/arch corrected to windows/x86_64.', 'i');
+  } else if (detectedPreset === 'resource' && (pl !== 'resources-win32' || ar !== 'x64')) {
+    applyPreset('resource', true);
+    pl = $('up').value.trim();
+    ar = $('ua').value.trim();
+    log('Detected resource OTA files. Platform/arch corrected to resources-win32/x64.', 'i');
+  }
 
   const btn = $('btn-up'); btn.disabled = true;
   try {
@@ -355,6 +423,7 @@ function log(msg, cls) {
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
 /* ── Init ── */
+applyPreset('desktop', true);
 loadRel();
 </script>
 </body>

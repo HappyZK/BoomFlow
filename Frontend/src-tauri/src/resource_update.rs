@@ -700,7 +700,9 @@ fn resolve_updater_feed_url_template() -> String {
         .trim_end_matches('/')
         .to_string();
 
-    format!("{base}/ota/stable/{{target}}/{{arch}}/{{current_version}}")
+    format!(
+        "{base}/ota/stable/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
+    )
 }
 
 fn render_endpoint(template: &str, current_version: &str) -> String {
@@ -712,8 +714,11 @@ fn render_endpoint(template: &str, current_version: &str) -> String {
 
     template
         .replace("{{target}}", &platform)
+        .replace("{target}", &platform)
         .replace("{{arch}}", &arch)
+        .replace("{arch}", &arch)
         .replace("{{current_version}}", current_version)
+        .replace("{current_version}", current_version)
 }
 
 fn now_ms() -> u64 {

@@ -414,7 +414,7 @@ export function SettingsView() {
                 </FieldDescription>
               </Field>
               <Field>
-                <FieldLabel>Feed URL</FieldLabel>
+                <FieldLabel>Feed Template</FieldLabel>
                 <FieldDescription className="break-all text-xs">
                   {resourceUpdateStatus?.feedUrl || "-"}
                 </FieldDescription>

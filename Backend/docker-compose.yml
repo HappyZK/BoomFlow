@@ -1,12 +1,17 @@
 services:
   ota-server:
-    build: .
+    build:
+      context: .
     restart: unless-stopped
     ports:
-      - "127.0.0.1:9090:8080"
+      - "${OTA_BIND_IP:-127.0.0.1}:${OTA_HOST_PORT:-9090}:8080"
     environment:
-      - OTA_ADMIN_TOKEN=56ec1595aa8802d542ae0d47707003aee21e43823ea96c3da06f0ce87442767d
-      - OTA_PUBLIC_BASE_URL=https://flowota.boooom.cn
-      - OTA_DATA_DIR=/app/data/ota
+      OTA_HTTP_ADDR: ":8080"
+      OTA_PUBLIC_BASE_URL: "${OTA_PUBLIC_BASE_URL}"
+      OTA_DOWNLOAD_BASE_URL: "${OTA_DOWNLOAD_BASE_URL:-}"
+      OTA_DATA_DIR: /app/data/ota
+      OTA_ADMIN_TOKEN: "${OTA_ADMIN_TOKEN}"
+      OTA_CHUNK_SIZE: "${OTA_CHUNK_SIZE:-4194304}"
+      OTA_MAX_UPLOAD_SIZE: "${OTA_MAX_UPLOAD_SIZE:-2147483648}"
     volumes:
-      - ./data/ota:/app/data/ota
+      - "${OTA_DATA_HOST_DIR:-./data/ota}:/app/data/ota"

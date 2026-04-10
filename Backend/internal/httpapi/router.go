@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"net/http"
 	"os"
 	"regexp"
@@ -235,14 +236,14 @@ func (s *Server) handlePublicLatestYML(writer http.ResponseWriter, request *http
 
 func rewriteLatestYMLURLs(raw map[string]any, prefix string) {
 	if p, ok := raw["path"].(string); ok && !isAbsoluteURL(p) {
-		raw["path"] = prefix + p
+		raw["path"] = prefix + encodeArtifactURLPath(p)
 	}
 
 	if files, ok := raw["files"].([]any); ok {
 		for _, f := range files {
 			if entry, ok := f.(map[string]any); ok {
 				if u, ok := entry["url"].(string); ok && !isAbsoluteURL(u) {
-					entry["url"] = prefix + u
+					entry["url"] = prefix + encodeArtifactURLPath(u)
 				}
 			}
 		}
@@ -252,14 +253,22 @@ func rewriteLatestYMLURLs(raw map[string]any, prefix string) {
 		for _, pkg := range packages {
 			if entry, ok := pkg.(map[string]any); ok {
 				if p, ok := entry["path"].(string); ok && !isAbsoluteURL(p) {
-					entry["path"] = prefix + p
+					entry["path"] = prefix + encodeArtifactURLPath(p)
 				}
 				if f, ok := entry["file"].(string); ok && !isAbsoluteURL(f) {
-					entry["file"] = prefix + f
+					entry["file"] = prefix + encodeArtifactURLPath(f)
 				}
 			}
 		}
 	}
+}
+
+func encodeArtifactURLPath(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	return url.PathEscape(trimmed)
 }
 
 func isAbsoluteURL(s string) bool {

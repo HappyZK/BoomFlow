@@ -1,34 +1,38 @@
-# BoomFlow OTA Backend (Go)
+# BoomFlow OTA Backend
 
-## Environment variables
+## 推荐先看
 
-- `OTA_HTTP_ADDR` (default `:8080`)
-- `OTA_PUBLIC_BASE_URL` (default `http://localhost:8080`)
-- `OTA_DOWNLOAD_BASE_URL` (optional, used for artifact URLs in `latest.yml` and Tauri updater JSON)
-- `OTA_DATA_DIR` (default `./data/ota`)
-- `OTA_ADMIN_TOKEN` (required)
-- `OTA_CHUNK_SIZE` (default `4194304`)
-- `OTA_MAX_UPLOAD_SIZE` (default `2147483648`)
+- 1Panel GUI 部署文档: [deploy-1panel-gui.md](./deploy-1panel-gui.md)
+- 容器环境变量示例: [.env.example](./.env.example)
+- Compose 示例: [docker-compose.yml](./docker-compose.yml)
 
-## Run
+## 环境变量
+
+- `OTA_HTTP_ADDR` 默认 `:8080`
+- `OTA_PUBLIC_BASE_URL` 默认 `http://localhost:8080`
+- `OTA_DOWNLOAD_BASE_URL` 可选，用于重写 `latest.yml` 和 Tauri updater JSON 里的下载地址
+- `OTA_DATA_DIR` 默认 `./data/ota`
+- `OTA_ADMIN_TOKEN` 必填
+- `OTA_CHUNK_SIZE` 默认 `4194304`
+- `OTA_MAX_UPLOAD_SIZE` 默认 `2147483648`
+
+## 本地运行
 
 ```bash
 cd Backend
 go run ./cmd/ota-server
 ```
 
-## Build binary
+## 构建二进制
 
-The current repo does not ship `Backend/scripts/build-ota-server.ps1` or `Backend/scripts/start-ota-server.ps1`.
-
-Build the binary directly instead:
+当前仓库没有额外的构建脚本，直接执行：
 
 ```bash
 cd Backend
 CGO_ENABLED=0 go build -o ./ota-server ./cmd/ota-server
 ```
 
-Run the built binary:
+运行示例：
 
 ```bash
 OTA_HTTP_ADDR=:8080 \
@@ -39,29 +43,41 @@ OTA_ADMIN_TOKEN=your-token \
 ./ota-server
 ```
 
-For a production setup behind 1Panel, it is recommended to:
+## 生产部署建议
 
-- run this binary on `127.0.0.1:8080`
-- terminate HTTPS in 1Panel
-- expose the service through a 1Panel reverse proxy site
-- keep `OTA_PUBLIC_BASE_URL` and `OTA_DOWNLOAD_BASE_URL` on the public HTTPS origin
+- 服务本体只监听内网或 `127.0.0.1`
+- HTTPS 终止放在 1Panel 站点层
+- `OTA_PUBLIC_BASE_URL` 和 `OTA_DOWNLOAD_BASE_URL` 使用最终公网 HTTPS 域名
+- 保留 `OTA_DATA_DIR` 对应的数据目录，升级服务时不要删除
+
+## 管理界面
+
+- 内置 Web 管理页: `/admin`
+- 管理页使用 `OTA_ADMIN_TOKEN` 进行鉴权
+- 可以直接在浏览器里上传产物、发布版本、修改资源 OTA 版本号、删除发布记录
 
 ## APIs
 
-Admin APIs require header:
+管理接口需要请求头：
 
 ```text
 Authorization: Bearer <OTA_ADMIN_TOKEN>
 ```
 
+管理接口：
+
 - `POST /api/admin/uploads/init`
 - `PUT /api/admin/uploads/{uploadId}`
 - `POST /api/admin/uploads/{uploadId}/complete`
 - `POST /api/admin/releases/publish`
+- `GET /api/admin/releases`
+- `DELETE /api/admin/releases`
+- `PATCH /api/admin/releases/version`
 
-Public APIs:
+公开接口：
 
+- `GET /healthz`
 - `GET /api/public/releases/latest?channel=stable&platform=win32&arch=x64`
 - `GET /ota/stable/win32/x64/latest.yml`
 - `GET /ota/stable/win32/x64/{artifact}`
-- `GET /ota/stable/windows/x86_64/{currentVersion}` for Tauri dynamic updater JSON or `204 No Content`
+- `GET /ota/stable/windows/x86_64/{currentVersion}`，用于 Tauri 动态 updater，或返回 `204 No Content`
