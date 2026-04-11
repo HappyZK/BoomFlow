@@ -63,6 +63,12 @@ const STYLE_OPTIONS: Array<{
       id: "style-mira",
       label: "Mira",
       description: "Dense and compact with small-radius controls."
+    },
+    {
+      value: "luma",
+      id: "style-luma",
+      label: "Luma",
+      description: "Rounded geometry with soft elevation and breathable layouts."
     }
   ];
 
