@@ -496,10 +496,6 @@ fn query_process_running(exe_path_or_default: &str) -> bool {
         .any(|line| line.starts_with(&format!("\"{}\"", image_name)))
 }
 
-pub fn is_process_running(exe_path_or_default: &str) -> bool {
-    query_process_running(exe_path_or_default)
-}
-
 pub fn is_allegro_process_running(exe_path_or_default: &str) -> bool {
     if let Some(value) = is_cached_process_running(exe_path_or_default, &ALLEGRO_PROCESS_CACHE) {
         return value;
