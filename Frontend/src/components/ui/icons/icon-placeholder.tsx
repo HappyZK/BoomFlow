@@ -1,18 +1,9 @@
-import { lazy, Suspense } from "react"
+import { Suspense } from "react"
 
 import { type IconLibraryName, useStyle } from "@/components/style-provider"
-
-const IconLucide = lazy(() =>
-  import("./icon-lucide").then((mod) => ({ default: mod.IconLucide }))
-)
-
-const IconHugeicons = lazy(() =>
-  import("./icon-hugeicons").then((mod) => ({ default: mod.IconHugeicons }))
-)
-
-const IconRemixicon = lazy(() =>
-  import("./icon-remixicon").then((mod) => ({ default: mod.IconRemixicon }))
-)
+import { IconLucide } from "./icon-lucide"
+import { IconHugeicons } from "./icon-hugeicons"
+import { IconRemixicon } from "./icon-remixicon"
 
 export function IconPlaceholder({
   ...props
