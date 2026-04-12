@@ -172,8 +172,8 @@ export function SettingsView() {
       {/* <CardContent> */}
         {/* ── Accordion 折叠区 ── */}
         <Accordion
-          type="single"
-          collapsible
+          key={style}
+          type="multiple"
           className="style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2">
 
           {/* ── 运行环境 ── */}
