@@ -18,7 +18,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import {
   Field,
   FieldDescription,
@@ -174,7 +174,7 @@ export function SettingsView() {
         <Accordion
           key={style}
           type="multiple"
-          className="style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2">
+          className="[&_[data-slot=accordion-content]>div]:!h-auto style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2">
 
           {/* ── 运行环境 ── */}
           <AccordionItem value="runtime" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
