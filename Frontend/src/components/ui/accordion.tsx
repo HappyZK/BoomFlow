@@ -53,12 +53,14 @@ function AccordionTrigger({
           hugeicons="ArrowDown01Icon"
           remixicon="RiArrowDownSLine"
           data-slot="accordion-trigger-icon"
+          className="pointer-events-none shrink-0 group-aria-expanded/accordion-trigger:hidden"
         />
         <IconPlaceholder
           lucide="ChevronUpIcon"
           hugeicons="ArrowUp01Icon"
           remixicon="RiArrowUpSLine"
           data-slot="accordion-trigger-icon"
+          className="pointer-events-none hidden shrink-0 group-aria-expanded/accordion-trigger:inline"
         />
       </AccordionPrimitive.Trigger>
     </AccordionPrimitive.Header>

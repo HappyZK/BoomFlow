@@ -11,6 +11,12 @@ import {
   type StyleName,
   useStyle
 } from "@/components/style-provider";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -18,7 +24,6 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
-  FieldLegend,
   FieldSeparator,
   FieldSet
 } from "@/components/ui/field";
@@ -165,500 +170,524 @@ export function SettingsView() {
   return (
     <Card>
       <CardContent>
-        <FieldGroup>
-          <FieldSet>
-            <FieldLegend variant="label">Runtime Settings</FieldLegend>
-            <FieldDescription>Configure Allegro and OrCAD Capture executables.</FieldDescription>
-            {!bridgeAvailable ? (
-              <FieldDescription className="text-muted-foreground">
-                Desktop bridge is unavailable in browser preview mode.
-              </FieldDescription>
-            ) : null}
+        {/* ── Accordion 折叠区 ── */}
+        <Accordion type="multiple" className="w-full">
 
-            <Field>
-              <FieldLabel htmlFor="allegroExe">Allegro executable</FieldLabel>
-              <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-                <Input
-                  id="allegroExe"
-                  value={form.allegroExe}
-                  onChange={(event) =>
-                    setForm((previous) => ({ ...previous, allegroExe: event.target.value }))
-                  }
-                  placeholder="C:\\Cadence\\SPB_17.4\\tools\\bin\\allegro.exe"
-                  disabled={actionDisabled}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void autoDetectAllegro()}
-                  disabled={actionDisabled}
-                >
-                  <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
-                  Auto Detect
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void pickExecutable()}
-                  disabled={actionDisabled}
-                >
-                  <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
-                  Browse
-                </Button>
-              </div>
-            </Field>
+          {/* ── 运行环境 ── */}
+          <AccordionItem value="runtime">
+            <AccordionTrigger>Runtime & Bridge</AccordionTrigger>
+            <AccordionContent>
+              <FieldGroup>
+                <FieldSet>
+                  <FieldDescription>Configure EDA tool paths and install the SKILL bridge for Allegro / Capture communication.</FieldDescription>
+                  {!bridgeAvailable ? (
+                    <FieldDescription className="text-muted-foreground">
+                      Desktop bridge is unavailable in browser preview mode.
+                    </FieldDescription>
+                  ) : null}
 
-            <Field>
-              <FieldLabel htmlFor="captureExe">OrCAD Capture executable</FieldLabel>
-              <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-                <Input
-                  id="captureExe"
-                  value={form.captureExe}
-                  onChange={(event) =>
-                    setForm((previous) => ({ ...previous, captureExe: event.target.value }))
-                  }
-                  placeholder="C:\\Cadence\\SPB_17.4\\tools\\capture\\capture.exe"
-                  disabled={actionDisabled}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void autoDetectCapture()}
-                  disabled={actionDisabled}
-                >
-                  <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
-                  Auto Detect
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void pickCaptureExecutable()}
-                  disabled={actionDisabled}
-                >
-                  <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
-                  Browse
-                </Button>
-              </div>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="componentLibraryUrl">Component Library Server</FieldLabel>
-              <FieldDescription>
-                URL of the component library server for searching and placing parts.
-              </FieldDescription>
-              <Input
-                id="componentLibraryUrl"
-                value={form.componentLibraryUrl}
-                onChange={(event) =>
-                  setForm((previous) => ({ ...previous, componentLibraryUrl: event.target.value }))
-                }
-                placeholder="http://your-server:9091"
-              />
-            </Field>
-
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={() => void saveSettings()} disabled={actionDisabled}>
-                Save
-              </Button>
-              <Button type="button" onClick={() => void runDiagnose()} disabled={actionDisabled}>
-                Diagnose
-              </Button>
-            </div>
-          </FieldSet>
-
-          <FieldSeparator />
-
-          <FieldSet>
-            <FieldLegend variant="label">AI Recognition</FieldLegend>
-            <FieldDescription>
-              Configure AI provider for datasheet/pin diagram recognition.
-            </FieldDescription>
-
-            <Field>
-              <FieldLabel>Provider</FieldLabel>
-              <RadioGroup
-                value={form.aiProvider}
-                onValueChange={(value) => setForm((prev) => ({ ...prev, aiProvider: value as AppFormState["aiProvider"] }))}
-                className="grid grid-cols-2 gap-2"
-              >
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value="claude" id="ai-claude" />
-                  <label htmlFor="ai-claude">Claude</label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value="openai" id="ai-openai" />
-                  <label htmlFor="ai-openai">OpenAI</label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value="doubao" id="ai-doubao" />
-                  <label htmlFor="ai-doubao">豆包 (Doubao)</label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value="qwen" id="ai-qwen" />
-                  <label htmlFor="ai-qwen">通义千问</label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value="zhipu" id="ai-zhipu" />
-                  <label htmlFor="ai-zhipu">智谱 GLM</label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value="custom" id="ai-custom" />
-                  <label htmlFor="ai-custom">Custom</label>
-                </div>
-              </RadioGroup>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="aiBaseUrl">API Base URL {form.aiProvider === "custom" ? "" : "(optional override)"}</FieldLabel>
-              <Input
-                id="aiBaseUrl"
-                value={form.aiBaseUrl}
-                onChange={(event) => setForm((prev) => ({ ...prev, aiBaseUrl: event.target.value }))}
-                placeholder={
-                  {
-                    claude: "https://api.anthropic.com/v1/messages",
-                    openai: "https://api.openai.com/v1/chat/completions",
-                    doubao: "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-                    qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-                    zhipu: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-                    custom: "https://your-api.com/v1/chat/completions",
-                  }[form.aiProvider] || ""
-                }
-                disabled={!bridgeAvailable}
-              />
-              <FieldDescription>{form.aiProvider === "custom" ? "Required for custom provider." : "Leave empty to use the default endpoint."}</FieldDescription>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="aiApiKey">API Key</FieldLabel>
-              <Input
-                id="aiApiKey"
-                type="password"
-                value={form.aiApiKey}
-                onChange={(event) => setForm((prev) => ({ ...prev, aiApiKey: event.target.value }))}
-                placeholder={
-                  { claude: "sk-ant-...", openai: "sk-...", doubao: "...", qwen: "sk-...", zhipu: "...", custom: "..." }[form.aiProvider] || "..."
-                }
-                disabled={!bridgeAvailable}
-              />
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="aiModel">Model (optional)</FieldLabel>
-              <Input
-                id="aiModel"
-                value={form.aiModel}
-                onChange={(event) => setForm((prev) => ({ ...prev, aiModel: event.target.value }))}
-                placeholder={
-                  {
-                    claude: "claude-sonnet-4-20250514",
-                    openai: "gpt-4o",
-                    doubao: "doubao-1.5-thinking-pro-vision",
-                    qwen: "qwen-vl-max",
-                    zhipu: "glm-4v-flash",
-                    custom: "",
-                  }[form.aiProvider] || ""
-                }
-                disabled={!bridgeAvailable}
-              />
-              <FieldDescription>Leave empty to use the default model.</FieldDescription>
-            </Field>
-          </FieldSet>
-
-          <FieldSeparator />
-
-          <FieldSet>
-            <FieldLegend variant="label">SKILL Runner</FieldLegend>
-            <FieldDescription>
-              Install bridge startup entries for Allegro and OrCAD Capture.
-            </FieldDescription>
-
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" onClick={() => void runInstall()} disabled={actionDisabled}>
-                Install
-              </Button>
-            </div>
-          </FieldSet>
-
-          <FieldSeparator />
-
-          <FieldSet>
-            <FieldLegend variant="label">App Update</FieldLegend>
-            <FieldDescription>
-              Checks for new desktop builds, downloads them in the background, and applies them after restart.
-            </FieldDescription>
-
-            <Field>
-              <FieldLabel>Status</FieldLabel>
-              <FieldDescription>
-                {resolveResourceUpdatePhaseLabel(resourceUpdateStatus)}
-                {resourceUpdateStatus?.devMode ? " · Dev Build" : ""}
-              </FieldDescription>
-              <FieldDescription className="text-xs">
-                {resourceUpdateStatus?.message || "App updater status is not available yet."}
-              </FieldDescription>
-              {resourceUpdateStatus?.lastError ? (
-                <FieldDescription className="text-xs text-destructive">
-                  {resourceUpdateStatus.lastError}
-                </FieldDescription>
-              ) : null}
-            </Field>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel>Current App</FieldLabel>
-                <FieldDescription className="text-xs">
-                  {resourceUpdateStatus?.currentVersion || "-"}
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel>Pending / Latest</FieldLabel>
-                <FieldDescription className="text-xs">
-                  {resourceUpdateStatus?.pendingVersion ||
-                    resourceUpdateStatus?.availableVersion ||
-                    "-"}
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel>Feed Template</FieldLabel>
-                <FieldDescription className="break-all text-xs">
-                  {resourceUpdateStatus?.feedUrl || "-"}
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel>Download Progress</FieldLabel>
-                <FieldDescription className="text-xs">
-                  {resourceUpdateStatus?.phase === "downloading" ||
-                  resourceUpdateStatus?.pendingVersion
-                    ? `${Number(resourceUpdateStatus?.downloadPercent || 0).toFixed(1)}% · ${formatBytes(resourceUpdateStatus?.transferredBytes)} / ${formatBytes(resourceUpdateStatus?.totalBytes)}`
-                    : "-"}
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel>Manifest</FieldLabel>
-                <FieldDescription className="break-all text-xs">
-                  {resourceUpdateStatus?.manifestUrl || "-"}
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel>Base App Version</FieldLabel>
-                <FieldDescription className="text-xs">
-                  {resourceUpdateStatus?.appVersion || "-"}
-                </FieldDescription>
-              </Field>
-            </div>
-
-            <FieldDescription className="text-xs">
-              Startup: {resourceUpdateStatus?.autoCheckOnStart ? "auto-check" : "manual"} · Download:{" "}
-              {resourceUpdateStatus?.autoDownload ? "auto" : "manual"} · Apply:{" "}
-              {resourceUpdateStatus?.autoApplyOnNextStart ? "next launch" : "manual"}
-            </FieldDescription>
-
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void refreshResourceUpdateStatus()}
-                disabled={resourceUpdateBusy || !bridgeAvailable}
-              >
-                Refresh Status
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void checkForResourceUpdates()}
-                disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canCheck}
-              >
-                Check for Updates
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void downloadResourceUpdate()}
-                disabled={
-                  resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload
-                }
-              >
-                Download Update
-              </Button>
-              <Button
-                type="button"
-                onClick={() => void applyResourceUpdate()}
-                disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canApply}
-              >
-                Apply & Restart
-              </Button>
-            </div>
-          </FieldSet>
-
-          <FieldSeparator />
-
-          <FieldSet>
-            <FieldLegend variant="label">Appearance</FieldLegend>
-            <FieldDescription>Preset controls style, font, and icon library together.</FieldDescription>
-
-            <div className="space-y-6">
-              <Field>
-                <FieldLabel>Preset</FieldLabel>
-                <FieldDescription className="text-xs">Current: {activePresetDescription}</FieldDescription>
-                <RadioGroup
-                  value={preset === "custom" ? "" : preset}
-                  onValueChange={(value) => {
-                    if (PRESETS.some((presetOption) => presetOption.name === value)) {
-                      applyPreset(value as PresetName);
-                    }
-                  }}
-                >
-                  {PRESETS.map((presetOption) => {
-                    const presetId = `preset-${presetOption.name}`;
-                    return (
-                      <Field key={presetOption.name} orientation="horizontal">
-                        <RadioGroupItem value={presetOption.name} id={presetId} />
-                        <FieldLabel htmlFor={presetId}>
-                          <div>
-                            <div className="font-medium">{presetOption.title}</div>
-                            <div className="text-muted-foreground text-xs">
-                              {presetOption.description}
-                            </div>
-                          </div>
-                        </FieldLabel>
-                      </Field>
-                    );
-                  })}
-                </RadioGroup>
-              </Field>
-
-              <Field>
-                <FieldLabel>Style</FieldLabel>
-                <RadioGroup
-                  value={style}
-                  onValueChange={(value) => {
-                    if (STYLE_OPTIONS.some((option) => option.value === value)) {
-                      setStyle(value as StyleName);
-                    }
-                  }}
-                >
-                  {STYLE_OPTIONS.map((option) => (
-                    <Field key={option.value} orientation="horizontal">
-                      <RadioGroupItem value={option.value} id={option.id} />
-                      <FieldLabel htmlFor={option.id}>
-                        <div>
-                          <div className="font-medium">{option.label}</div>
-                          <div className="text-muted-foreground text-xs">
-                            {option.description}
-                          </div>
-                        </div>
-                      </FieldLabel>
-                    </Field>
-                  ))}
-                </RadioGroup>
-              </Field>
-
-              <Field>
-                <FieldLabel>Font</FieldLabel>
-                <RadioGroup
-                  value={font}
-                  onValueChange={(value) => {
-                    if (FONT_OPTIONS.some((option) => option.value === value)) {
-                      setFont(value as FontName);
-                    }
-                  }}
-                >
-                  {FONT_OPTIONS.map((option) => {
-                    const fontId = `font-${option.value}`;
-                    return (
-                      <Field key={option.value} orientation="horizontal">
-                        <RadioGroupItem value={option.value} id={fontId} />
-                        <FieldLabel htmlFor={fontId}>
-                          <div>
-                            <div className="font-medium" style={{ fontFamily: option.family }}>
-                              {option.label}
-                            </div>
-                            <div className="text-muted-foreground text-xs">{option.family}</div>
-                          </div>
-                        </FieldLabel>
-                      </Field>
-                    );
-                  })}
-                </RadioGroup>
-              </Field>
-
-              <Field>
-                <FieldLabel>Icon Library</FieldLabel>
-                <RadioGroup
-                  value={iconLibrary}
-                  onValueChange={(value) => {
-                    if (ICON_LIBRARY_OPTIONS.some((option) => option.value === value)) {
-                      setIconLibrary(value as IconLibraryName);
-                    }
-                  }}
-                >
-                  {ICON_LIBRARY_OPTIONS.map((option) => {
-                    const iconLibraryId = `icon-library-${option.value}`;
-                    return (
-                      <Field key={option.value} orientation="horizontal">
-                        <RadioGroupItem value={option.value} id={iconLibraryId} />
-                        <FieldLabel htmlFor={iconLibraryId}>
-                          <div>
-                            <div className="font-medium">{option.label}</div>
-                            <div className="text-muted-foreground text-xs">{option.description}</div>
-                          </div>
-                        </FieldLabel>
-                      </Field>
-                    );
-                  })}
-                </RadioGroup>
-              </Field>
-            </div>
-          </FieldSet>
-
-          <FieldSeparator />
-
-          <FieldSet>
-            <FieldLegend variant="label">Process Log</FieldLegend>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="self-start"
-              onClick={clearLogs}
-            >
-              Clear Logs
-            </Button>
-            <Card className="p-0">
-                <ScrollArea className="h-64 rounded-md bg-muted/30">
-                  <div className="space-y-1 p-3 font-mono text-xs">
-                    {logs.map((log, index) => (
-                      <div
-                        key={`${log.timestamp}-${index}`}
-                        className="break-all whitespace-pre-wrap"
-                        data-allow-select="true"
+                  <Field>
+                    <FieldLabel htmlFor="allegroExe">Allegro executable</FieldLabel>
+                    <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+                      <Input
+                        id="allegroExe"
+                        value={form.allegroExe}
+                        onChange={(event) =>
+                          setForm((previous) => ({ ...previous, allegroExe: event.target.value }))
+                        }
+                        placeholder="C:\\Cadence\\SPB_17.4\\tools\\bin\\allegro.exe"
+                        disabled={actionDisabled}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void autoDetectAllegro()}
+                        disabled={actionDisabled}
                       >
-                        <span className="text-muted-foreground mr-2">
-                          {new Date(log.timestamp).toLocaleTimeString()}
-                        </span>
-                        <span
-                          className={
-                            log.type === "stderr"
-                              ? "text-destructive"
-                              : log.type === "stdout"
-                                ? "text-foreground"
-                                : "text-blue-500"
-                          }
-                        >
-                          {log.message}
-                        </span>
-                      </div>
-                    ))}
-                    {logs.length === 0 ? (
-                      <div className="text-muted-foreground italic">No logs available.</div>
-                    ) : null}
+                        <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
+                        Auto Detect
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void pickExecutable()}
+                        disabled={actionDisabled}
+                      >
+                        <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
+                        Browse
+                      </Button>
+                    </div>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="captureExe">OrCAD Capture executable</FieldLabel>
+                    <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+                      <Input
+                        id="captureExe"
+                        value={form.captureExe}
+                        onChange={(event) =>
+                          setForm((previous) => ({ ...previous, captureExe: event.target.value }))
+                        }
+                        placeholder="C:\\Cadence\\SPB_17.4\\tools\\capture\\capture.exe"
+                        disabled={actionDisabled}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void autoDetectCapture()}
+                        disabled={actionDisabled}
+                      >
+                        <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
+                        Auto Detect
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void pickCaptureExecutable()}
+                        disabled={actionDisabled}
+                      >
+                        <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
+                        Browse
+                      </Button>
+                    </div>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="componentLibraryUrl">Component Library Server</FieldLabel>
+                    <FieldDescription>
+                      URL of the component library server for searching and placing parts.
+                    </FieldDescription>
+                    <Input
+                      id="componentLibraryUrl"
+                      value={form.componentLibraryUrl}
+                      onChange={(event) =>
+                        setForm((previous) => ({ ...previous, componentLibraryUrl: event.target.value }))
+                      }
+                      placeholder="http://your-server:9091"
+                    />
+                  </Field>
+
+                  <FieldSeparator />
+
+                  <Field>
+                    <FieldLabel>Bridge Installation</FieldLabel>
+                    <FieldDescription>
+                      Install SKILL bridge startup entries so Allegro and Capture can communicate with BoomFlow.
+                    </FieldDescription>
+                    <div className="flex gap-2">
+                      <Button type="button" variant="outline" onClick={() => void runInstall()} disabled={actionDisabled}>
+                        Install Bridge
+                      </Button>
+                    </div>
+                  </Field>
+
+                  <FieldSeparator />
+
+                  <div className="flex gap-2">
+                    <Button type="button" variant="outline" onClick={() => void saveSettings()} disabled={actionDisabled}>
+                      Save
+                    </Button>
+                    <Button type="button" onClick={() => void runDiagnose()} disabled={actionDisabled}>
+                      Diagnose
+                    </Button>
                   </div>
-                </ScrollArea>
-            </Card>
-          </FieldSet>
-        </FieldGroup>
+                </FieldSet>
+              </FieldGroup>
+            </AccordionContent>
+          </AccordionItem>
+
+          {/* ── AI 识别 ── */}
+          <AccordionItem value="ai">
+            <AccordionTrigger>AI Recognition</AccordionTrigger>
+            <AccordionContent>
+              <FieldGroup>
+                <FieldSet>
+                  <FieldDescription>
+                    Configure AI provider for datasheet / pin diagram recognition.
+                  </FieldDescription>
+
+                  <Field>
+                    <FieldLabel>Provider</FieldLabel>
+                    <RadioGroup
+                      value={form.aiProvider}
+                      onValueChange={(value) => setForm((prev) => ({ ...prev, aiProvider: value as AppFormState["aiProvider"] }))}
+                      className="grid grid-cols-2 gap-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="claude" id="ai-claude" />
+                        <label htmlFor="ai-claude">Claude</label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="openai" id="ai-openai" />
+                        <label htmlFor="ai-openai">OpenAI</label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="doubao" id="ai-doubao" />
+                        <label htmlFor="ai-doubao">豆包 (Doubao)</label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="qwen" id="ai-qwen" />
+                        <label htmlFor="ai-qwen">通义千问</label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="zhipu" id="ai-zhipu" />
+                        <label htmlFor="ai-zhipu">智谱 GLM</label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="custom" id="ai-custom" />
+                        <label htmlFor="ai-custom">Custom</label>
+                      </div>
+                    </RadioGroup>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="aiBaseUrl">API Base URL {form.aiProvider === "custom" ? "" : "(optional override)"}</FieldLabel>
+                    <Input
+                      id="aiBaseUrl"
+                      value={form.aiBaseUrl}
+                      onChange={(event) => setForm((prev) => ({ ...prev, aiBaseUrl: event.target.value }))}
+                      placeholder={
+                        {
+                          claude: "https://api.anthropic.com/v1/messages",
+                          openai: "https://api.openai.com/v1/chat/completions",
+                          doubao: "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+                          qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+                          zhipu: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+                          custom: "https://your-api.com/v1/chat/completions",
+                        }[form.aiProvider] || ""
+                      }
+                      disabled={!bridgeAvailable}
+                    />
+                    <FieldDescription>{form.aiProvider === "custom" ? "Required for custom provider." : "Leave empty to use the default endpoint."}</FieldDescription>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="aiApiKey">API Key</FieldLabel>
+                    <Input
+                      id="aiApiKey"
+                      type="password"
+                      value={form.aiApiKey}
+                      onChange={(event) => setForm((prev) => ({ ...prev, aiApiKey: event.target.value }))}
+                      placeholder={
+                        { claude: "sk-ant-...", openai: "sk-...", doubao: "...", qwen: "sk-...", zhipu: "...", custom: "..." }[form.aiProvider] || "..."
+                      }
+                      disabled={!bridgeAvailable}
+                    />
+                  </Field>
+
+                  <Field>
+                    <FieldLabel htmlFor="aiModel">Model (optional)</FieldLabel>
+                    <Input
+                      id="aiModel"
+                      value={form.aiModel}
+                      onChange={(event) => setForm((prev) => ({ ...prev, aiModel: event.target.value }))}
+                      placeholder={
+                        {
+                          claude: "claude-sonnet-4-20250514",
+                          openai: "gpt-4o",
+                          doubao: "doubao-1.5-thinking-pro-vision",
+                          qwen: "qwen-vl-max",
+                          zhipu: "glm-4v-flash",
+                          custom: "",
+                        }[form.aiProvider] || ""
+                      }
+                      disabled={!bridgeAvailable}
+                    />
+                    <FieldDescription>Leave empty to use the default model.</FieldDescription>
+                  </Field>
+                </FieldSet>
+              </FieldGroup>
+            </AccordionContent>
+          </AccordionItem>
+
+          {/* ── 主题 ── */}
+          <AccordionItem value="theme">
+            <AccordionTrigger>Theme</AccordionTrigger>
+            <AccordionContent>
+              <FieldGroup>
+                <div className="space-y-6">
+                  <Field>
+                    <FieldLabel>Preset</FieldLabel>
+                    <FieldDescription className="text-xs">Current: {activePresetDescription}</FieldDescription>
+                    <RadioGroup
+                      value={preset === "custom" ? "" : preset}
+                      onValueChange={(value) => {
+                        if (PRESETS.some((presetOption) => presetOption.name === value)) {
+                          applyPreset(value as PresetName);
+                        }
+                      }}
+                    >
+                      {PRESETS.map((presetOption) => {
+                        const presetId = `preset-${presetOption.name}`;
+                        return (
+                          <Field key={presetOption.name} orientation="horizontal">
+                            <RadioGroupItem value={presetOption.name} id={presetId} />
+                            <FieldLabel htmlFor={presetId}>
+                              <div>
+                                <div className="font-medium">{presetOption.title}</div>
+                                <div className="text-muted-foreground text-xs">
+                                  {presetOption.description}
+                                </div>
+                              </div>
+                            </FieldLabel>
+                          </Field>
+                        );
+                      })}
+                    </RadioGroup>
+                  </Field>
+                  <Field>
+                    <FieldLabel>Style</FieldLabel>
+                    <RadioGroup
+                      value={style}
+                      onValueChange={(value) => {
+                        if (STYLE_OPTIONS.some((option) => option.value === value)) {
+                          setStyle(value as StyleName);
+                        }
+                      }}
+                    >
+                      {STYLE_OPTIONS.map((option) => (
+                        <Field key={option.value} orientation="horizontal">
+                          <RadioGroupItem value={option.value} id={option.id} />
+                          <FieldLabel htmlFor={option.id}>
+                            <div>
+                              <div className="font-medium">{option.label}</div>
+                              <div className="text-muted-foreground text-xs">
+                                {option.description}
+                              </div>
+                            </div>
+                          </FieldLabel>
+                        </Field>
+                      ))}
+                    </RadioGroup>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel>Font</FieldLabel>
+                    <RadioGroup
+                      value={font}
+                      onValueChange={(value) => {
+                        if (FONT_OPTIONS.some((option) => option.value === value)) {
+                          setFont(value as FontName);
+                        }
+                      }}
+                    >
+                      {FONT_OPTIONS.map((option) => {
+                        const fontId = `font-${option.value}`;
+                        return (
+                          <Field key={option.value} orientation="horizontal">
+                            <RadioGroupItem value={option.value} id={fontId} />
+                            <FieldLabel htmlFor={fontId}>
+                              <div>
+                                <div className="font-medium" style={{ fontFamily: option.family }}>
+                                  {option.label}
+                                </div>
+                                <div className="text-muted-foreground text-xs">{option.family}</div>
+                              </div>
+                            </FieldLabel>
+                          </Field>
+                        );
+                      })}
+                    </RadioGroup>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel>Icon Library</FieldLabel>
+                    <RadioGroup
+                      value={iconLibrary}
+                      onValueChange={(value) => {
+                        if (ICON_LIBRARY_OPTIONS.some((option) => option.value === value)) {
+                          setIconLibrary(value as IconLibraryName);
+                        }
+                      }}
+                    >
+                      {ICON_LIBRARY_OPTIONS.map((option) => {
+                        const iconLibraryId = `icon-library-${option.value}`;
+                        return (
+                          <Field key={option.value} orientation="horizontal">
+                            <RadioGroupItem value={option.value} id={iconLibraryId} />
+                            <FieldLabel htmlFor={iconLibraryId}>
+                              <div>
+                                <div className="font-medium">{option.label}</div>
+                                <div className="text-muted-foreground text-xs">{option.description}</div>
+                              </div>
+                            </FieldLabel>
+                          </Field>
+                        );
+                      })}
+                    </RadioGroup>
+                  </Field>
+                </div>
+              </FieldGroup>
+            </AccordionContent>
+          </AccordionItem>
+
+          {/* ── 应用更新 ── */}
+          <AccordionItem value="update">
+            <AccordionTrigger>App Update</AccordionTrigger>
+            <AccordionContent>
+              <FieldGroup>
+                <FieldSet>
+                  <FieldDescription>
+                    Checks for new desktop builds, downloads them in the background, and applies them after restart.
+                  </FieldDescription>
+
+                  <Field>
+                    <FieldLabel>Status</FieldLabel>
+                    <FieldDescription>
+                      {resolveResourceUpdatePhaseLabel(resourceUpdateStatus)}
+                      {resourceUpdateStatus?.devMode ? " · Dev Build" : ""}
+                    </FieldDescription>
+                    <FieldDescription className="text-xs">
+                      {resourceUpdateStatus?.message || "App updater status is not available yet."}
+                    </FieldDescription>
+                    {resourceUpdateStatus?.lastError ? (
+                      <FieldDescription className="text-xs text-destructive">
+                        {resourceUpdateStatus.lastError}
+                      </FieldDescription>
+                    ) : null}
+                  </Field>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel>Current App</FieldLabel>
+                      <FieldDescription className="text-xs">
+                        {resourceUpdateStatus?.currentVersion || "-"}
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel>Pending / Latest</FieldLabel>
+                      <FieldDescription className="text-xs">
+                        {resourceUpdateStatus?.pendingVersion ||
+                          resourceUpdateStatus?.availableVersion ||
+                          "-"}
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel>Feed Template</FieldLabel>
+                      <FieldDescription className="break-all text-xs">
+                        {resourceUpdateStatus?.feedUrl || "-"}
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel>Download Progress</FieldLabel>
+                      <FieldDescription className="text-xs">
+                        {resourceUpdateStatus?.phase === "downloading" ||
+                          resourceUpdateStatus?.pendingVersion
+                          ? `${Number(resourceUpdateStatus?.downloadPercent || 0).toFixed(1)}% · ${formatBytes(resourceUpdateStatus?.transferredBytes)} / ${formatBytes(resourceUpdateStatus?.totalBytes)}`
+                          : "-"}
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel>Manifest</FieldLabel>
+                      <FieldDescription className="break-all text-xs">
+                        {resourceUpdateStatus?.manifestUrl || "-"}
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel>Base App Version</FieldLabel>
+                      <FieldDescription className="text-xs">
+                        {resourceUpdateStatus?.appVersion || "-"}
+                      </FieldDescription>
+                    </Field>
+                  </div>
+
+                  <FieldDescription className="text-xs">
+                    Startup: {resourceUpdateStatus?.autoCheckOnStart ? "auto-check" : "manual"} · Download:{" "}
+                    {resourceUpdateStatus?.autoDownload ? "auto" : "manual"} · Apply:{" "}
+                    {resourceUpdateStatus?.autoApplyOnNextStart ? "next launch" : "manual"}
+                  </FieldDescription>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void refreshResourceUpdateStatus()}
+                      disabled={resourceUpdateBusy || !bridgeAvailable}
+                    >
+                      Refresh Status
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void checkForResourceUpdates()}
+                      disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canCheck}
+                    >
+                      Check for Updates
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void downloadResourceUpdate()}
+                      disabled={
+                        resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload
+                      }
+                    >
+                      Download Update
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => void applyResourceUpdate()}
+                      disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canApply}
+                    >
+                      Apply & Restart
+                    </Button>
+                  </div>
+                </FieldSet>
+              </FieldGroup>
+            </AccordionContent>
+          </AccordionItem>
+
+          {/* ── 运行日志 ── */}
+          <AccordionItem value="log">
+            <AccordionTrigger>Process Log</AccordionTrigger>
+            <AccordionContent>
+              <FieldGroup>
+                <FieldSet>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="self-start"
+                    onClick={clearLogs}
+                  >
+                    Clear Logs
+                  </Button>
+                  <Card className="p-0">
+                    <ScrollArea className="h-64 rounded-md bg-muted/30">
+                      <div className="space-y-1 p-3 font-mono text-xs">
+                        {logs.map((log, index) => (
+                          <div
+                            key={`${log.timestamp}-${index}`}
+                            className="break-all whitespace-pre-wrap"
+                            data-allow-select="true"
+                          >
+                            <span className="text-muted-foreground mr-2">
+                              {new Date(log.timestamp).toLocaleTimeString()}
+                            </span>
+                            <span
+                              className={
+                                log.type === "stderr"
+                                  ? "text-destructive"
+                                  : log.type === "stdout"
+                                    ? "text-foreground"
+                                    : "text-blue-500"
+                              }
+                            >
+                              {log.message}
+                            </span>
+                          </div>
+                        ))}
+                        {logs.length === 0 ? (
+                          <div className="text-muted-foreground italic">No logs available.</div>
+                        ) : null}
+                      </div>
+                    </ScrollArea>
+                  </Card>
+                </FieldSet>
+              </FieldGroup>
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
       </CardContent>
     </Card>
   );
