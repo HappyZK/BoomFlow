@@ -168,15 +168,18 @@ export function SettingsView() {
   }, [bridgeAvailable, resourceUpdateStatus, loadResourceUpdateStatus]);
 
   return (
-    <Card>
-      <CardContent>
+    <Field>
+      {/* <CardContent> */}
         {/* ── Accordion 折叠区 ── */}
-        <Accordion type="multiple" className="w-full">
+        <Accordion
+          type="single"
+          collapsible
+          className="style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2">
 
           {/* ── 运行环境 ── */}
-          <AccordionItem value="runtime">
-            <AccordionTrigger>Runtime & Bridge</AccordionTrigger>
-            <AccordionContent>
+          <AccordionItem value="runtime" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">Runtime & Bridge</AccordionTrigger>
+            <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <FieldSet>
                   <FieldDescription>Configure EDA tool paths and install the SKILL bridge for Allegro / Capture communication.</FieldDescription>
@@ -297,9 +300,9 @@ export function SettingsView() {
           </AccordionItem>
 
           {/* ── AI 识别 ── */}
-          <AccordionItem value="ai">
-            <AccordionTrigger>AI Recognition</AccordionTrigger>
-            <AccordionContent>
+          <AccordionItem value="ai" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">AI Recognition</AccordionTrigger>
+            <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <FieldSet>
                   <FieldDescription>
@@ -401,9 +404,9 @@ export function SettingsView() {
           </AccordionItem>
 
           {/* ── 主题 ── */}
-          <AccordionItem value="theme">
-            <AccordionTrigger>Theme</AccordionTrigger>
-            <AccordionContent>
+          <AccordionItem value="theme" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">Theme</AccordionTrigger>
+            <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <div className="space-y-6">
                   <Field>
@@ -522,9 +525,9 @@ export function SettingsView() {
           </AccordionItem>
 
           {/* ── 应用更新 ── */}
-          <AccordionItem value="update">
-            <AccordionTrigger>App Update</AccordionTrigger>
-            <AccordionContent>
+          <AccordionItem value="update" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">App Update</AccordionTrigger>
+            <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <FieldSet>
                   <FieldDescription>
@@ -638,9 +641,9 @@ export function SettingsView() {
           </AccordionItem>
 
           {/* ── 运行日志 ── */}
-          <AccordionItem value="log">
-            <AccordionTrigger>Process Log</AccordionTrigger>
-            <AccordionContent>
+          <AccordionItem value="log" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">Process Log</AccordionTrigger>
+            <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <FieldSet>
                   <Button
@@ -688,7 +691,7 @@ export function SettingsView() {
             </AccordionContent>
           </AccordionItem>
         </Accordion>
-      </CardContent>
-    </Card>
+      {/* </CardContent> */}
+    </Field>
   );
 }

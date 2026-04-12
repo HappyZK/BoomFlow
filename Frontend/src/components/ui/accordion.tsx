@@ -5,7 +5,6 @@ import { Accordion as AccordionPrimitive } from "radix-ui"
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 
 import { cn } from "@/lib/utils"
-
 function Accordion({
   className,
   ...props
@@ -50,17 +49,21 @@ function AccordionTrigger({
         {children}
         <IconPlaceholder
           lucide="ChevronDownIcon"
-          hugeicons="ArrowDown01Icon"
-          remixicon="RiArrowDownSLine"
+          tabler="IconChevronDown"
           data-slot="accordion-trigger-icon"
-          className="pointer-events-none shrink-0 group-aria-expanded/accordion-trigger:hidden"
+          hugeicons="ArrowDown01Icon"
+          phosphor="CaretDownIcon"
+          remixicon="RiArrowDownSLine"
+          className="cn-accordion-trigger-icon pointer-events-none shrink-0 group-aria-expanded/accordion-trigger:hidden"
         />
         <IconPlaceholder
           lucide="ChevronUpIcon"
-          hugeicons="ArrowUp01Icon"
-          remixicon="RiArrowUpSLine"
+          tabler="IconChevronUp"
           data-slot="accordion-trigger-icon"
-          className="pointer-events-none hidden shrink-0 group-aria-expanded/accordion-trigger:inline"
+          hugeicons="ArrowUp01Icon"
+          phosphor="CaretUpIcon"
+          remixicon="RiArrowUpSLine"
+          className="cn-accordion-trigger-icon pointer-events-none hidden shrink-0 group-aria-expanded/accordion-trigger:inline"
         />
       </AccordionPrimitive.Trigger>
     </AccordionPrimitive.Header>
