@@ -275,10 +275,17 @@ fn extract_allegro_session(result: &Value, port: u16) -> Option<AllegroBridgeSes
         .or_else(|| map.get("pid"))
         .and_then(Value::as_u64)
         .and_then(|value| u32::try_from(value).ok());
+    let design_name = map
+        .get("designName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
     Some(AllegroBridgeSession {
         port,
         instance_id,
         node_pid,
+        design_name,
     })
 }
 

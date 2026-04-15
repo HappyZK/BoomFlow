@@ -52,6 +52,7 @@ export interface AllegroBridgeSession {
   port: number;
   instanceId: string;
   nodePid?: number;
+  designName?: string;
 }
 
 export interface WindowState {

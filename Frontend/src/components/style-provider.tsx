@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components */
 import {
   createContext,
   type ReactNode,
@@ -10,7 +9,7 @@ import {
 } from "react"
 import { iconLibraries, type IconLibraryName as ShadcnIconLibraryName } from "shadcn/icons"
 
-export const STYLE_NAMES = ["nova", "vega", "lyra", "maia", "mira", "luma"] as const
+export const STYLE_NAMES = ["nova", "vega", "lyra", "maia", "mira"] as const
 export type StyleName = (typeof STYLE_NAMES)[number]
 
 export const FONT_OPTIONS = [
@@ -118,14 +117,6 @@ export const PRESETS = [
     style: "mira",
     font: "inter",
     iconLibrary: "hugeicons",
-  },
-  {
-    name: "radix-luma",
-    title: "Luma",
-    description: "Luma / Lucide / Inter",
-    style: "luma",
-    font: "inter",
-    iconLibrary: "lucide",
   },
 ] as const satisfies readonly StylePreset[]
 

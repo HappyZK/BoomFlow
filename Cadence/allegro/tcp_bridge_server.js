@@ -26,6 +26,7 @@ function readArgValue(flag) {
 }
 
 const BRIDGE_INSTANCE_ID = readArgValue("--instance-id") || `bridge-instance-${process.pid}`;
+const DESIGN_NAME = readArgValue("--design-name") || "unnamed.brd";
 const PORT_START = parseInt(process.env.BOOMFLOW_TCP_PORT_START || "8331", 10);
 const PORT_END = parseInt(process.env.BOOMFLOW_TCP_PORT_END || "8345", 10);
 const RESERVED_PORTS = new Set();
@@ -33,6 +34,7 @@ const RESERVED_PORTS = new Set();
 let server = null;
 let activePort = 0;
 let shuttingDown = false;
+let resolvedDesignName = null;
 
 const pendingRequests = new Map();
 const socketAuthState = new WeakMap();
@@ -77,6 +79,17 @@ function shutdown() {
     return;
   }
   process.exit(0);
+}
+
+function resolveDisplayDesignName() {
+  if (resolvedDesignName) {
+    return resolvedDesignName;
+  }
+  const normalized = String(DESIGN_NAME || "").trim();
+  if (normalized && normalized.toLowerCase() !== "unnamed.brd") {
+    return normalized;
+  }
+  return normalized || "unnamed.brd";
 }
 
 function createServer() {
@@ -143,7 +156,8 @@ function createServer() {
                 bridge: BRIDGE_SIGNATURE,
                 port: activePort,
                 instanceId: BRIDGE_INSTANCE_ID,
-                nodePid: process.pid
+                nodePid: process.pid,
+                designName: resolveDisplayDesignName()
               }
             })}\n`);
             continue;
@@ -220,6 +234,17 @@ const stdinInterface = readline.createInterface({
 stdinInterface.on("line", (line) => {
   const trimmed = String(line || "").trim();
   if (!trimmed) {
+    return;
+  }
+
+  // Handle design name notification from SKILL: NOTIFY:designName:xxx
+  const notifyMatch = trimmed.match(/^NOTIFY:designName:(.+)$/);
+  if (notifyMatch) {
+    const name = notifyMatch[1].trim();
+    if (name && name.toLowerCase() !== "unnamed.brd") {
+      resolvedDesignName = name;
+      process.stderr.write(`[tcp-bridge] design name updated: ${name}\n`);
+    }
     return;
   }
 

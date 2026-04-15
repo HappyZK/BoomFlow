@@ -163,7 +163,7 @@ export function AppFooter() {
   );
 
   return (
-    <footer className="flex h-10 shrink-0 select-none items-center border-t px-4">
+    <footer className="flex shrink-0 select-none flex-col justify-center gap-1 border-t px-4 py-1.5">
       <div className="mx-auto flex w-full items-center gap-2">
         <Badge variant="outline" className="text-[10px]">
           Capture:
@@ -171,6 +171,8 @@ export function AppFooter() {
           <span>| Bridge:</span>
           <StatusIcon status={captureConnectionState} />
         </Badge>
+      </div>
+      <div className="mx-auto flex w-full items-center gap-2">
         <Badge variant="outline" className="text-[10px]">
           Allegro:
           <StatusIcon status={allegroRunningState} />
@@ -184,13 +186,15 @@ export function AppFooter() {
             value={selectedAllegroPort ? String(selectedAllegroPort) : undefined}
             onValueChange={(value) => void setAllegroBridgeTargetPort(Number(value))}
           >
-            <SelectTrigger className="h-6 min-w-[150px] text-[10px]">
+            <SelectTrigger className="h-5 min-w-[150px] text-[10px]">
               <SelectValue placeholder="Select Allegro port" />
             </SelectTrigger>
             <SelectContent>
               {allegroSessions.map((session: AllegroBridgeSession) => (
                 <SelectItem key={session.port} value={String(session.port)} className="text-[10px]">
-                  {`:${session.port}${session.nodePid ? ` (pid ${session.nodePid})` : ""}`}
+                  {`${session.designName || "unnamed.brd"} :${session.port}${
+                    session.nodePid ? ` (pid ${session.nodePid})` : ""
+                  }`}
                 </SelectItem>
               ))}
             </SelectContent>

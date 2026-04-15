@@ -162,6 +162,8 @@ pub struct AllegroBridgeSession {
     pub instance_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_pid: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub design_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

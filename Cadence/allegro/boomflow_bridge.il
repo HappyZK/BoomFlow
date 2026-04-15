@@ -266,6 +266,59 @@ let((fn)
 	if(fn then t else nil)
 )
 )
+procedure( boomflow_bridge_current_design_name()
+let((ret name candidate parts)
+	name = ""
+	when(boomflow_bridge_function_defined('axlCurrentDesign)
+		ret = errset(axlCurrentDesign() t)
+		when(ret && stringp(car(ret))
+			candidate = buildString(parseString(car(ret) "\r\n") " ")
+			when(candidate != "" && candidate != "nil"
+				name = candidate
+			)
+		)
+	)
+	when(name == ""
+		when(boomflow_bridge_function_defined('axlDBGetDesign)
+			ret = errset(axlDBGetDesign()->name t)
+			when(ret && stringp(car(ret))
+				candidate = buildString(parseString(car(ret) "\r\n") " ")
+				when(candidate != "" && candidate != "nil"
+					name = candidate
+				)
+			)
+		)
+	)
+	when(name == ""
+		ret = errset(axlOSSlash(getWorkingDir()) t)
+		when(ret && stringp(car(ret))
+			parts = axlDMFileParts(car(ret))
+			when(parts
+				candidate = car(last(parts))
+				when(candidate && candidate != "" && candidate != "nil"
+					name = candidate
+				)
+			)
+		)
+	)
+	when(name != ""
+		when(nindex(name "/")
+			parts = axlDMFileParts(name)
+			when(parts
+				candidate = car(last(parts))
+				when(candidate && candidate != ""
+					name = candidate
+				)
+			)
+		)
+	)
+	name = buildString(parseString(name "\r\n") " ")
+	when(name == "nil" || name == "\"\"" || name == ""
+		name = "unnamed.brd"
+	)
+	name
+)
+)
 procedure( boomflow_bridge_ipc_available()
 	and(boomflow_bridge_function_defined('ipcBeginProcess) boomflow_bridge_function_defined('ipcIsAliveProcess))
 )
@@ -428,6 +481,19 @@ prog((processed ret)
 	processed
 )
 )
+procedure( boomflow_bridge_push_design_name(@optional window timerId elapsedTime)
+let((name cid)
+	when(boundp('boomflow_global)
+		cid = boomflow_global->BridgeTcpServerCid
+		when(cid
+			name = boomflow_bridge_current_design_name()
+			when(name && name != "" && name != "unnamed.brd"
+				errset(ipcWriteProcess(cid sprintf(nil "NOTIFY:designName:%s\n" name)) t)
+			)
+		)
+	)
+)
+)
 procedure( boomflow_bridge_on_stdout(@optional a b c)
 let((line port tokens requestId command status result)
 	line = boomflow_bridge_extract_message(a b c)
@@ -442,6 +508,7 @@ let((line port tokens requestId command status result)
 					boomflow_global->BridgeMode = "tcp"
 				)
 				boomflow_log_info(">>BoomFlow TCP bridge ready on port: %d\n" port)
+					axlUIWTimerAdd(nil 3000 nil 'boomflow_bridge_push_design_name)
 			)
 		)
 		; TCP Server 收到请求，格式: REQUEST:requestId:command
@@ -497,7 +564,7 @@ procedure( boomflow_bridge_on_exit(@optional a b c)
 	boomflow_log_critical(">>BoomFlow TCP bridge exited.\n")
 )
 procedure( boomflow_bridge_start_tcp_server()
-prog((cmdLine ret cid scriptPath)
+prog((cmdLine ret cid scriptPath designName)
 	unless(boundp('boomflow_global)
 		defvar(boomflow_global ncons(nil))
 	)
@@ -519,7 +586,14 @@ prog((cmdLine ret cid scriptPath)
 	unless(boomflow_global->BridgeInstanceId
 		boomflow_global->BridgeInstanceId = axlTempFile()
 	)
-	cmdLine = sprintf(nil "node %L --instance-id %L" scriptPath boomflow_global->BridgeInstanceId)
+	designName = boomflow_bridge_current_design_name()
+	cmdLine = sprintf(
+		nil
+		"node \"%s\" --instance-id \"%s\" --design-name \"%s\""
+		scriptPath
+		boomflow_global->BridgeInstanceId
+		designName
+	)
 	ret = errset(ipcBeginProcess(cmdLine "" "boomflow_bridge_on_stdout" "boomflow_bridge_on_stderr" "boomflow_bridge_on_exit") t)
 	unless(ret
 		ret = errset(ipcBeginProcess(cmdLine "" 'boomflow_bridge_on_stdout 'boomflow_bridge_on_stderr 'boomflow_bridge_on_exit) t)
