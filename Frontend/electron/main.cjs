@@ -52,8 +52,8 @@ const componentCache = require("./component-cache.cjs");
 // ── 常量 ──
 const SETTINGS_FILE = "settings.json";
 const APP_BUILD_ID = `${app.isPackaged ? "v" : "dev-"}${app.getVersion()}`;
-const DEFAULT_ALLEGRO_BRIDGE_TCP_PORT = 8330;
-const DEFAULT_CAPTURE_BRIDGE_TCP_PORT = 8331;
+const DEFAULT_ALLEGRO_BRIDGE_TCP_PORT = 8331;
+const DEFAULT_CAPTURE_BRIDGE_TCP_PORT = 8330;
 const MAX_TEMP_BMP_BYTES = 20 * 1024 * 1024;
 const DEV_SERVER_PORT = "5173";
 

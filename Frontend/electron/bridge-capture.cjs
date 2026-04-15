@@ -19,7 +19,7 @@ const CAPTURE_BRIDGE_SIGNATURE = "boomflow-capture-bridge";
 
 // 由 init() 注入的外部依赖
 let _sendLog = () => {};
-let _getCaptureBridgeTcpPort = () => 8331;
+let _getCaptureBridgeTcpPort = () => 8330;
 let _readSettings = () => ({ allegroExe: "", captureExe: "" });
 let _isCaptureProcessRunning = async () => false;
 

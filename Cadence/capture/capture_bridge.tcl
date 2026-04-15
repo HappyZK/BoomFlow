@@ -1,10 +1,10 @@
 # BoomFlow Capture Bridge (MVP)
 # Usage in OrCAD Capture Command Window:
 #   source ".../Cadence/capture/capture_bridge.tcl"
-# This starts a TCP server (default 8331).
+# This starts a TCP server (default 8330).
 
 namespace eval ::BoomFlowCapture {
-    variable bridgePort 8331
+    variable bridgePort 8330
     variable bridgeServer ""
     variable started 0
     variable verbose 0
@@ -3251,7 +3251,7 @@ proc ::BoomFlowCapture::stopBridge {} {
     ::BoomFlowCapture::log "stopped"
 }
 
-proc ::BoomFlowCapture::startBridge {{port 8331}} {
+proc ::BoomFlowCapture::startBridge {{port 8330}} {
     variable bridgePort
     variable bridgeServer
     variable started
@@ -3274,7 +3274,7 @@ proc ::BoomFlowCapture::startBridge {{port 8331}} {
 
 # Auto-start on source for MVP workflow.
 if {![info exists ::BoomFlowCapture::started] || !$::BoomFlowCapture::started} {
-    set rc [catch {::BoomFlowCapture::startBridge 8331} err]
+    set rc [catch {::BoomFlowCapture::startBridge 8330} err]
     if {$rc != 0} {
         ::BoomFlowCapture::log "start failed: $err"
     }

@@ -26,7 +26,7 @@ type HmacSha256 = Hmac<Sha256>;
 const BRIDGE_HMAC_KEY: &str = "boomflow-bridge-hmac-v1-9f3a7c2e8d1b";
 const ALLEGRO_BRIDGE_SIGNATURE: &str = "boomflow-allegro-bridge";
 const CAPTURE_BRIDGE_SIGNATURE: &str = "boomflow-capture-bridge";
-const CAPTURE_BRIDGE_PORT: u16 = 8331;
+const CAPTURE_BRIDGE_PORT: u16 = 8330;
 const BRIDGE_PROBE_TIMEOUT_MS: u64 = 250;
 const ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS: u64 = 180;
 const BRIDGE_PROBE_CACHE_TTL: Duration = Duration::from_millis(1500);
@@ -110,9 +110,7 @@ fn localhost_socket(port: u16) -> SocketAddr {
 }
 
 fn allegro_candidate_ports() -> Vec<u16> {
-    let mut ports = vec![8330];
-    ports.extend(8332..=8345);
-    ports
+    (8331..=8345).collect()
 }
 
 fn send_json_line_request(

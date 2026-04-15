@@ -21,7 +21,7 @@ const ALLEGRO_BRIDGE_SIGNATURE = "boomflow-allegro-bridge";
 
 // 由 init() 注入的外部依赖
 let _sendLog = () => {};
-let _getBridgeTcpPort = () => 8330;
+let _getBridgeTcpPort = () => 8331;
 let _getBoomFlowMainPath = () => "";
 let _getBridgeDir = () => "";
 let _ensureBridgeDir = () => {};

@@ -26,9 +26,9 @@ function readArgValue(flag) {
 }
 
 const BRIDGE_INSTANCE_ID = readArgValue("--instance-id") || `bridge-instance-${process.pid}`;
-const PORT_START = parseInt(process.env.BOOMFLOW_TCP_PORT_START || "8330", 10);
+const PORT_START = parseInt(process.env.BOOMFLOW_TCP_PORT_START || "8331", 10);
 const PORT_END = parseInt(process.env.BOOMFLOW_TCP_PORT_END || "8345", 10);
-const RESERVED_PORTS = new Set([8331]);
+const RESERVED_PORTS = new Set();
 
 let server = null;
 let activePort = 0;
