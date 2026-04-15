@@ -14,7 +14,8 @@ use crate::{
     external_search, install,
     models::{
         AutoDetectPayload, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult, InstallResult,
-        SaveTempSilkBmpResult, SettingsPatch, SettingsState, SystemFontFamiliesResult, WindowState,
+        SaveTempSilkBmpResult, SelectAllegroBridgePortPayload, SettingsPatch, SettingsState,
+        SystemFontFamiliesResult, WindowState,
     },
     settings, system,
 };
@@ -333,6 +334,8 @@ pub async fn get_bridge_status(app: AppHandle) -> crate::models::BridgeStatus {
         bridge_ready: false,
         allegro_running: false,
         mode: "unknown".to_string(),
+        sessions: Vec::new(),
+        selected_port: None,
     })
 }
 
@@ -348,6 +351,18 @@ pub async fn get_capture_bridge_status(app: AppHandle) -> CaptureBridgeStatus {
         capture_running: false,
         mode: "unknown".to_string(),
     })
+}
+
+#[tauri::command]
+pub async fn set_allegro_bridge_target_port(
+    app: AppHandle,
+    payload: SelectAllegroBridgePortPayload,
+) -> CommandResult<crate::models::BridgeStatus> {
+    run_blocking_command(move || {
+        let settings = settings::read_settings(&app);
+        bridge::set_allegro_target_port(&settings, payload.port)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -609,7 +624,12 @@ pub async fn place_silk(app: AppHandle, payload: Value) -> CommandResult<()> {
             },
         )?;
 
-        let status_text = result.status.to_uppercase();
+        let result_text = result
+            .result
+            .as_ref()
+            .map(bridge::normalize_skill_result_text)
+            .unwrap_or_default();
+        let status_text = result_text.to_uppercase();
         if status_text.contains("CANCEL") {
             return Err(CommandError::new(
                 "SILK_PLACE_CANCELLED",

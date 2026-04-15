@@ -516,7 +516,10 @@ prog((cmdLine ret cid scriptPath)
 		boomflow_log_critical(">>BoomFlow TCP bridge server script not found: %s\n" scriptPath)
 		return(nil)
 	)
-	cmdLine = sprintf(nil "node %L" scriptPath)
+	unless(boomflow_global->BridgeInstanceId
+		boomflow_global->BridgeInstanceId = axlTempFile()
+	)
+	cmdLine = sprintf(nil "node %L --instance-id %L" scriptPath boomflow_global->BridgeInstanceId)
 	ret = errset(ipcBeginProcess(cmdLine "" "boomflow_bridge_on_stdout" "boomflow_bridge_on_stderr" "boomflow_bridge_on_exit") t)
 	unless(ret
 		ret = errset(ipcBeginProcess(cmdLine "" 'boomflow_bridge_on_stdout 'boomflow_bridge_on_stderr 'boomflow_bridge_on_exit) t)
@@ -557,6 +560,9 @@ prog((tmpRoot bridgeDir)
 	boomflow_global->BridgeMode = nil
 	boomflow_global->BridgeTcpPort = nil
 	boomflow_global->BridgeTcpServerCid = nil
+	unless(boomflow_global->BridgeInstanceId
+		boomflow_global->BridgeInstanceId = axlTempFile()
+	)
 	if(boomflow_bridge_start_tcp_server() then
 		boomflow_log_info(">>BoomFlow TCP bridge ready: %s\n" bridgeDir)
 	else

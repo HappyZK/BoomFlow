@@ -1,249 +1,286 @@
 #!/usr/bin/env node
 /**
- * TCP Bridge Server - Allegro <-> Electron 通信桥梁
+ * Allegro TCP bridge server.
  *
- * 工作原理：
- * 1. 由 Allegro SKILL 通过 ipcBeginProcess 启动
- * 2. 监听固定端口 8330（可通过环境变量 BOOMFLOW_TCP_PORT 覆盖）
- * 3. 接收 Electron 的命令请求，通过 stdout 转发给 Allegro
- * 4. 接收 Allegro 的响应（通过 stdin），转发回 Electron
- *
- * 安全机制 — Challenge-Response 认证：
- * 每个 TCP 连接建立后，server 立即发送一个随机 challenge。
- * 客户端必须在首条请求中携带 HMAC-SHA256(challenge, SHARED_KEY) 签名。
- * SHARED_KEY 硬编码在 tcp_bridge_server.js 和 electron/main.cjs 中，
- * 逆向门槛远高于读文件，且不产生任何磁盘文件。
+ * Started by Allegro SKILL via ipcBeginProcess.
+ * Responsibilities:
+ * 1. Bind a local TCP port from a small candidate pool.
+ * 2. Authenticate each client with challenge + HMAC.
+ * 3. Forward execute requests to SKILL via stdout as REQUEST:<id>:<expr>
+ * 4. Receive SKILL responses on stdin and return them to the TCP client.
  */
 
-const crypto = require('crypto');
-const net = require('net');
-const readline = require('readline');
+const crypto = require("crypto");
+const net = require("net");
+const readline = require("readline");
 
-// 固定端口（可通过环境变量覆盖）
-const FIXED_PORT = parseInt(process.env.BOOMFLOW_TCP_PORT || '8330', 10);
-const BRIDGE_SIGNATURE = 'boomflow-allegro-bridge';
+const BRIDGE_SIGNATURE = "boomflow-allegro-bridge";
+const BRIDGE_HMAC_KEY = "boomflow-bridge-hmac-v1-9f3a7c2e8d1b";
 
-/**
- * 共享 HMAC 密钥 — 与 Electron main.cjs 中的 BRIDGE_HMAC_KEY 保持一致。
- * 用于 Challenge-Response 握手，防止非授权进程连接桥接端口。
- */
-const BRIDGE_HMAC_KEY = 'boomflow-bridge-hmac-v1-9f3a7c2e8d1b';
+function readArgValue(flag) {
+  const index = process.argv.indexOf(flag);
+  if (index === -1 || index + 1 >= process.argv.length) {
+    return "";
+  }
+  return String(process.argv[index + 1] || "").trim();
+}
 
-// 存储活跃的请求
+const BRIDGE_INSTANCE_ID = readArgValue("--instance-id") || `bridge-instance-${process.pid}`;
+const PORT_START = parseInt(process.env.BOOMFLOW_TCP_PORT_START || "8330", 10);
+const PORT_END = parseInt(process.env.BOOMFLOW_TCP_PORT_END || "8345", 10);
+const RESERVED_PORTS = new Set([8331]);
+
+let server = null;
+let activePort = 0;
+let shuttingDown = false;
+
 const pendingRequests = new Map();
-
-// 每个连接的认证状态
 const socketAuthState = new WeakMap();
 
+function candidatePorts() {
+  const ports = [];
+  for (let port = PORT_START; port <= PORT_END; port += 1) {
+    if (RESERVED_PORTS.has(port)) {
+      continue;
+    }
+    ports.push(port);
+  }
+  return ports;
+}
+
 function generateChallenge() {
-  return crypto.randomBytes(16).toString('hex');
+  return crypto.randomBytes(16).toString("hex");
 }
 
 function computeHmac(challenge) {
-  return crypto.createHmac('sha256', BRIDGE_HMAC_KEY).update(challenge).digest('hex');
+  return crypto.createHmac("sha256", BRIDGE_HMAC_KEY).update(challenge).digest("hex");
 }
 
-// 创建 TCP 服务器
-const server = net.createServer((socket) => {
-  const clientAddr = `${socket.remoteAddress}:${socket.remotePort}`;
-  process.stderr.write(`[TCP] Client connected: ${clientAddr}\n`);
+function closeAllSockets() {
+  for (const pending of pendingRequests.values()) {
+    try {
+      pending.socket.destroy();
+    } catch {}
+  }
+  pendingRequests.clear();
+}
 
-  // 生成 challenge 并发送给客户端
-  const challenge = generateChallenge();
-  socketAuthState.set(socket, { authenticated: false, challenge });
-  socket.write(JSON.stringify({ challenge }) + '\n');
+function shutdown() {
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  closeAllSockets();
+  if (server) {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 500);
+    return;
+  }
+  process.exit(0);
+}
 
-  let buffer = '';
+function createServer() {
+  server = net.createServer((socket) => {
+    const clientAddr = `${socket.remoteAddress}:${socket.remotePort}`;
+    process.stderr.write(`[tcp-bridge] client connected ${clientAddr}\n`);
 
-  socket.on('data', (chunk) => {
-    buffer += chunk.toString();
+    const challenge = generateChallenge();
+    socketAuthState.set(socket, { authenticated: false, challenge });
+    socket.write(`${JSON.stringify({ challenge })}\n`);
 
-    // 处理完整的 JSON 消息（以换行符分隔）
-    let newlineIndex;
-    while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
-      const line = buffer.slice(0, newlineIndex);
-      buffer = buffer.slice(newlineIndex + 1);
+    let buffer = "";
 
-      if (!line.trim()) continue;
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString();
 
-      try {
-        const request = JSON.parse(line);
-        const { id, command, timeout } = request;
+      let newlineIndex = buffer.indexOf("\n");
+      while (newlineIndex !== -1) {
+        const line = buffer.slice(0, newlineIndex);
+        buffer = buffer.slice(newlineIndex + 1);
+        newlineIndex = buffer.indexOf("\n");
 
-        if (!id || !command) {
-          socket.write(JSON.stringify({
-            id: id || 'unknown',
-            error: 'INVALID_REQUEST',
-            message: 'Missing id or command'
-          }) + '\n');
+        if (!String(line || "").trim()) {
           continue;
         }
 
-        // Challenge-Response 认证
-        const authState = socketAuthState.get(socket);
-        if (!authState || !authState.authenticated) {
-          // 首条请求必须携带 hmac 字段
-          const expectedHmac = computeHmac(authState ? authState.challenge : '');
-          if (!request.hmac || request.hmac !== expectedHmac) {
-            socket.write(JSON.stringify({
-              id,
-              error: 'AUTH_FAILED',
-              message: 'Challenge-Response authentication failed'
-            }) + '\n');
-            socket.destroy();
-            return;
-          }
-          // 认证通过
-          authState.authenticated = true;
-          process.stderr.write(`[TCP] Client authenticated: ${clientAddr}\n`);
-        }
+        try {
+          const request = JSON.parse(line);
+          const requestId = String(request.id || "").trim();
+          const command = String(request.command || "").trim();
+          const timeout = Number.isFinite(request.timeout) ? Math.max(200, Number(request.timeout)) : 45000;
 
-        // 存储请求，等待 Allegro 响应
-        if (String(command).trim().toLowerCase() === 'ping') {
-          const endpoint = server.address();
-          const activePort =
-            endpoint && typeof endpoint === 'object' && Number.isInteger(endpoint.port)
-              ? endpoint.port
-              : FIXED_PORT;
-          socket.write(
-            JSON.stringify({
-              id,
-              status: 'OK',
+          if (!requestId || !command) {
+            socket.write(`${JSON.stringify({
+              id: requestId || "unknown",
+              error: "INVALID_REQUEST",
+              message: "Missing id or command"
+            })}\n`);
+            continue;
+          }
+
+          const authState = socketAuthState.get(socket);
+          if (!authState || !authState.authenticated) {
+            const expectedHmac = computeHmac(authState ? authState.challenge : "");
+            if (!request.hmac || request.hmac !== expectedHmac) {
+              socket.write(`${JSON.stringify({
+                id: requestId,
+                error: "AUTH_FAILED",
+                message: "Challenge-response authentication failed"
+              })}\n`);
+              socket.destroy();
+              return;
+            }
+            authState.authenticated = true;
+            process.stderr.write(`[tcp-bridge] client authenticated ${clientAddr}\n`);
+          }
+
+          if (command.toLowerCase() === "ping") {
+            socket.write(`${JSON.stringify({
+              id: requestId,
+              status: "OK",
               result: {
                 pong: true,
                 bridge: BRIDGE_SIGNATURE,
-                port: activePort
+                port: activePort,
+                instanceId: BRIDGE_INSTANCE_ID,
+                nodePid: process.pid
               }
-            }) + '\n'
-          );
-          continue;
+            })}\n`);
+            continue;
+          }
+
+          pendingRequests.set(requestId, {
+            socket,
+            timestamp: Date.now(),
+            timeout
+          });
+          process.stderr.write(`[tcp-bridge] request ${requestId}\n`);
+          process.stdout.write(`REQUEST:${requestId}:${command}\n`);
+        } catch (error) {
+          socket.write(`${JSON.stringify({
+            id: "parse-error",
+            error: "PARSE_ERROR",
+            message: error.message
+          })}\n`);
         }
-
-        pendingRequests.set(id, {
-          socket,
-          timestamp: Date.now(),
-          timeout: timeout || 45000
-        });
-
-        // 通过 stdout 发送给 Allegro
-        console.log(`REQUEST:${id}:${command}`);
-        process.stderr.write(`[TCP] Request received: ${id}\n`);
-
-      } catch (error) {
-        socket.write(JSON.stringify({
-          id: 'parse-error',
-          error: 'PARSE_ERROR',
-          message: error.message
-        }) + '\n');
       }
-    }
-  });
+    });
 
-  socket.on('error', (error) => {
-    process.stderr.write(`Socket error: ${error.message}\n`);
-  });
+    socket.on("error", (error) => {
+      process.stderr.write(`[tcp-bridge] socket error ${error.message}\n`);
+    });
 
-  // 使用 close 而非 end：socket.destroy() 不一定触发 end，但一定触发 close
-  socket.on('close', () => {
-    process.stderr.write(`[TCP] Client disconnected: ${clientAddr}\n`);
-    // 清理该 socket 的所有待处理请求
-    for (const [id, req] of pendingRequests.entries()) {
-      if (req.socket === socket) {
-        pendingRequests.delete(id);
+    socket.on("close", () => {
+      process.stderr.write(`[tcp-bridge] client disconnected ${clientAddr}\n`);
+      for (const [requestId, pending] of pendingRequests.entries()) {
+        if (pending.socket === socket) {
+          pendingRequests.delete(requestId);
+        }
       }
-    }
+    });
   });
-});
 
-// 监听固定端口
-server.listen(FIXED_PORT, '127.0.0.1', () => {
-  const port = server.address().port;
-  // 通过 stdout 告诉 Allegro 端口号
-  console.log(`READY:${port}`);
-  process.stderr.write(`[TCP] Server listening on port ${port}\n`);
-});
+  server.on("error", (error) => {
+    process.stderr.write(`[tcp-bridge] server error ${error.message}\n`);
+  });
+}
 
-// 监听 stdin，接收 Allegro 的响应
-const rl = readline.createInterface({
+function tryListen(ports, index = 0) {
+  if (index >= ports.length) {
+    process.stderr.write("[tcp-bridge] no available port in pool\n");
+    process.exit(1);
+    return;
+  }
+
+  const port = ports[index];
+  createServer();
+  server.once("error", (error) => {
+    if (error && error.code === "EADDRINUSE") {
+      process.stderr.write(`[tcp-bridge] port ${port} in use\n`);
+      server.close();
+      server = null;
+      tryListen(ports, index + 1);
+      return;
+    }
+    process.exit(1);
+  });
+
+  server.listen(port, "127.0.0.1", () => {
+    activePort = port;
+    process.stdout.write(`READY:${port}\n`);
+    process.stderr.write(`[tcp-bridge] listening ${port}\n`);
+  });
+}
+
+const stdinInterface = readline.createInterface({
   input: process.stdin,
   terminal: false
 });
 
-rl.on('line', (line) => {
-  if (!line.trim()) return;
+stdinInterface.on("line", (line) => {
+  const trimmed = String(line || "").trim();
+  if (!trimmed) {
+    return;
+  }
 
-  try {
-    // 格式: RESPONSE:requestId:status:result
-    const match = line.match(/^RESPONSE:([^:]+):([^:]+):(.*)$/);
-    if (!match) {
-      process.stderr.write(`Invalid response format: ${line}\n`);
-      return;
-    }
+  const match = trimmed.match(/^RESPONSE:([^:]+):([^:]+):(.*)$/);
+  if (!match) {
+    process.stderr.write(`[tcp-bridge] invalid response format ${trimmed}\n`);
+    return;
+  }
 
-    const [, requestId, status, result] = match;
-    const pending = pendingRequests.get(requestId);
+  const [, requestId, status, result] = match;
+  const pending = pendingRequests.get(requestId);
+  if (!pending) {
+    process.stderr.write(`[tcp-bridge] no pending request ${requestId}\n`);
+    return;
+  }
 
-    if (!pending) {
-      process.stderr.write(`No pending request for id: ${requestId}\n`);
-      return;
-    }
-
-    // 发送响应给 Electron
-    if (pending.socket.writable) {
-      pending.socket.write(JSON.stringify({
-        id: requestId,
-        status,
-        result
-      }) + '\n');
-      process.stderr.write(`[TCP] Response sent: ${requestId}\n`);
-    } else {
-      process.stderr.write(`[TCP] Socket not writable for: ${requestId}\n`);
-    }
-
-    // 清理
-    pendingRequests.delete(requestId);
-
-  } catch (error) {
-    process.stderr.write(`Error processing response: ${error.message}\n`);
+  pendingRequests.delete(requestId);
+  if (pending.socket && pending.socket.writable) {
+    pending.socket.write(`${JSON.stringify({
+      id: requestId,
+      status,
+      result
+    })}\n`);
+    process.stderr.write(`[tcp-bridge] response ${requestId} ${String(status).trim()}\n`);
   }
 });
 
-// 超时检查（每秒检查一次）
+stdinInterface.on("close", () => {
+  process.stderr.write("[tcp-bridge] stdin closed\n");
+  shutdown();
+});
+
+process.stdin.on("end", () => {
+  process.stderr.write("[tcp-bridge] stdin end\n");
+  shutdown();
+});
+
+process.stdin.on("close", () => {
+  process.stderr.write("[tcp-bridge] stdin stream closed\n");
+  shutdown();
+});
+
 setInterval(() => {
   const now = Date.now();
-  for (const [id, req] of pendingRequests.entries()) {
-    if (now - req.timestamp > req.timeout) {
-      // 尝试发送超时响应（socket 可能已关闭）
-      try {
-        req.socket.write(JSON.stringify({
-          id,
-          error: 'TIMEOUT',
-          message: 'Request timed out'
-        }) + '\n');
-      } catch (err) {
-        process.stderr.write(`[TCP] Failed to send timeout response: ${err.message}\n`);
-      }
-      pendingRequests.delete(id);
-      process.stderr.write(`[TCP] Request timeout: ${id}\n`);
+  for (const [requestId, pending] of pendingRequests.entries()) {
+    if (now - pending.timestamp <= pending.timeout) {
+      continue;
     }
+    if (pending.socket && pending.socket.writable) {
+      pending.socket.write(`${JSON.stringify({
+        id: requestId,
+        error: "TIMEOUT",
+        message: "Request timed out"
+      })}\n`);
+    }
+    pendingRequests.delete(requestId);
+    process.stderr.write(`[tcp-bridge] timeout ${requestId}\n`);
   }
 }, 1000);
 
-// 错误处理
-server.on('error', (error) => {
-  if (error && error.code === 'EADDRINUSE') {
-    process.stderr.write(`[TCP] Port ${FIXED_PORT} is already in use.\n`);
-  }
-  process.stderr.write(`Server error: ${error.message}\n`);
-  process.exit(1);
-});
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
 
-process.on('SIGTERM', () => {
-  server.close();
-  process.exit(0);
-});
-
-process.on('SIGINT', () => {
-  server.close();
-  process.exit(0);
-});
+tryListen(candidatePorts());

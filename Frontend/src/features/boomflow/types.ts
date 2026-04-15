@@ -38,12 +38,20 @@ export interface BridgeStatus {
   bridgeReady?: boolean;
   allegroRunning?: boolean;
   mode?: string;
+  sessions?: AllegroBridgeSession[];
+  selectedPort?: number | null;
 }
 
 export interface CaptureBridgeStatus {
   bridgeReady?: boolean;
   captureRunning?: boolean;
   mode?: string;
+}
+
+export interface AllegroBridgeSession {
+  port: number;
+  instanceId: string;
+  nodePid?: number;
 }
 
 export interface WindowState {

@@ -122,6 +122,7 @@ interface AppState {
 
   // 桥接状态刷新
   refreshBridgeStatus: (opts?: { silent?: boolean }) => Promise<void>;
+  setAllegroBridgeTargetPort: (port: number | null) => Promise<void>;
   setBridgeStatus: (s: BridgeStatus | null) => void;
   setCaptureBridgeStatus: (s: CaptureBridgeStatus | null) => void;
 
@@ -413,6 +414,20 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     // ── 资源更新 ──
+    setAllegroBridgeTargetPort: async (port) => {
+      if (!ensureBridgeOrNotify("Select Allegro session")) return;
+      try {
+        const status = await boomflowApi.setAllegroBridgeTargetPort({ port });
+        set({ bridgeStatus: status });
+      } catch (error) {
+        const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
+        logError(resolved);
+        toast.error("Failed to select Allegro session.", {
+          description: resolved.message || "Check bridge state and retry."
+        });
+      }
+    },
+
     loadResourceUpdateStatus: async () => {
       if (!get().bridgeAvailable) return;
       try {

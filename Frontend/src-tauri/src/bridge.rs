@@ -3,6 +3,7 @@ use std::{
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
     path::PathBuf,
     sync::{LazyLock, Mutex},
+    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -14,7 +15,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     error::{CommandError, CommandResult},
-    models::{BridgeCommandResult, BridgeStatus, CaptureBridgeStatus, SettingsState},
+    models::{
+        AllegroBridgeSession, BridgeCommandResult, BridgeStatus, CaptureBridgeStatus, SettingsState,
+    },
     settings, system,
 };
 
@@ -23,10 +26,11 @@ type HmacSha256 = Hmac<Sha256>;
 const BRIDGE_HMAC_KEY: &str = "boomflow-bridge-hmac-v1-9f3a7c2e8d1b";
 const ALLEGRO_BRIDGE_SIGNATURE: &str = "boomflow-allegro-bridge";
 const CAPTURE_BRIDGE_SIGNATURE: &str = "boomflow-capture-bridge";
-const ALLEGRO_BRIDGE_PORT: u16 = 8330;
 const CAPTURE_BRIDGE_PORT: u16 = 8331;
-const BRIDGE_PROBE_TIMEOUT_MS: u64 = 1200;
+const BRIDGE_PROBE_TIMEOUT_MS: u64 = 250;
+const ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS: u64 = 180;
 const BRIDGE_PROBE_CACHE_TTL: Duration = Duration::from_millis(1500);
+const ALLEGRO_SESSION_CACHE_TTL: Duration = Duration::from_millis(700);
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -43,10 +47,17 @@ struct BridgeProbeCache {
     expires_at: Option<Instant>,
 }
 
-static ALLEGRO_BRIDGE_PROBE_CACHE: LazyLock<Mutex<BridgeProbeCache>> =
-    LazyLock::new(|| Mutex::new(BridgeProbeCache::default()));
+#[derive(Debug, Default)]
+struct AllegroSessionCache {
+    value: Option<Vec<AllegroBridgeSession>>,
+    expires_at: Option<Instant>,
+}
+
 static CAPTURE_BRIDGE_PROBE_CACHE: LazyLock<Mutex<BridgeProbeCache>> =
     LazyLock::new(|| Mutex::new(BridgeProbeCache::default()));
+static ALLEGRO_SESSION_CACHE: LazyLock<Mutex<AllegroSessionCache>> =
+    LazyLock::new(|| Mutex::new(AllegroSessionCache::default()));
+static ALLEGRO_SELECTED_PORT: LazyLock<Mutex<Option<u16>>> = LazyLock::new(|| Mutex::new(None));
 
 pub fn get_boomflow_root(app: &AppHandle) -> CommandResult<std::path::PathBuf> {
     if cfg!(debug_assertions) {
@@ -96,6 +107,12 @@ fn compute_bridge_hmac(challenge: &str) -> CommandResult<String> {
 
 fn localhost_socket(port: u16) -> SocketAddr {
     SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
+}
+
+fn allegro_candidate_ports() -> Vec<u16> {
+    let mut ports = vec![8330];
+    ports.extend(8332..=8345);
+    ports
 }
 
 fn send_json_line_request(
@@ -241,6 +258,127 @@ fn extract_bridge_signature(result: &Value) -> String {
     }
 }
 
+fn extract_allegro_session(result: &Value, port: u16) -> Option<AllegroBridgeSession> {
+    let Value::Object(map) = result else {
+        return None;
+    };
+    if extract_bridge_signature(result) != ALLEGRO_BRIDGE_SIGNATURE {
+        return None;
+    }
+    let instance_id = map
+        .get("instanceId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| format!("port-{}", port));
+    let node_pid = map
+        .get("nodePid")
+        .or_else(|| map.get("pid"))
+        .and_then(Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok());
+    Some(AllegroBridgeSession {
+        port,
+        instance_id,
+        node_pid,
+    })
+}
+
+fn get_cached_allegro_sessions() -> Option<Vec<AllegroBridgeSession>> {
+    let guard = ALLEGRO_SESSION_CACHE.lock().ok()?;
+    if guard
+        .expires_at
+        .map(|value| value > Instant::now())
+        .unwrap_or(false)
+    {
+        return guard.value.clone();
+    }
+    None
+}
+
+fn store_allegro_sessions(sessions: Vec<AllegroBridgeSession>) -> Vec<AllegroBridgeSession> {
+    if let Ok(mut guard) = ALLEGRO_SESSION_CACHE.lock() {
+        guard.value = Some(sessions.clone());
+        guard.expires_at = Some(Instant::now() + ALLEGRO_SESSION_CACHE_TTL);
+    }
+    sessions
+}
+
+fn invalidate_allegro_sessions_cache() {
+    if let Ok(mut guard) = ALLEGRO_SESSION_CACHE.lock() {
+        guard.value = None;
+        guard.expires_at = None;
+    }
+}
+
+fn scan_allegro_bridge_sessions() -> Vec<AllegroBridgeSession> {
+    if let Some(cached) = get_cached_allegro_sessions() {
+        return cached;
+    }
+
+    let handles = allegro_candidate_ports()
+        .into_iter()
+        .map(|port| {
+            thread::spawn(move || {
+                let request_id = create_bridge_request_id();
+                let response = send_json_line_request(
+                    port,
+                    json!({
+                      "id": request_id,
+                      "command": "ping",
+                      "timeout": ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS
+                    }),
+                    ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS,
+                )
+                .ok()?;
+                if response.get("id").and_then(Value::as_str) != Some(request_id.as_str()) {
+                    return None;
+                }
+                if response.get("error").is_some() {
+                    return None;
+                }
+                response
+                    .get("result")
+                    .and_then(|result| extract_allegro_session(result, port))
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let mut sessions = handles
+        .into_iter()
+        .filter_map(|handle| handle.join().ok().flatten())
+        .collect::<Vec<_>>();
+    sessions.sort_by_key(|session| session.port);
+    store_allegro_sessions(sessions)
+}
+
+fn current_selected_allegro_port() -> Option<u16> {
+    ALLEGRO_SELECTED_PORT.lock().ok().and_then(|guard| *guard)
+}
+
+fn store_selected_allegro_port(port: Option<u16>) {
+    if let Ok(mut guard) = ALLEGRO_SELECTED_PORT.lock() {
+        *guard = port;
+    }
+    invalidate_allegro_sessions_cache();
+}
+
+fn resolve_selected_allegro_port(sessions: &[AllegroBridgeSession]) -> Option<u16> {
+    let current = current_selected_allegro_port();
+    if let Some(port) = current {
+        if sessions.iter().any(|session| session.port == port) {
+            return Some(port);
+        }
+    }
+    if sessions.len() == 1 {
+        let port = sessions[0].port;
+        store_selected_allegro_port(Some(port));
+        return Some(port);
+    }
+    store_selected_allegro_port(None);
+    None
+}
+
 fn get_cached_probe(cache: &Mutex<BridgeProbeCache>) -> Option<BridgeProbe> {
     let guard = cache.lock().ok()?;
     if guard
@@ -343,16 +481,6 @@ fn probe_bridge(port: u16, signature: &str) -> BridgeProbe {
     }
 }
 
-pub fn probe_allegro_bridge() -> BridgeProbe {
-    if let Some(cached) = get_cached_probe(&ALLEGRO_BRIDGE_PROBE_CACHE) {
-        return cached;
-    }
-    store_probe(
-        &ALLEGRO_BRIDGE_PROBE_CACHE,
-        probe_bridge(ALLEGRO_BRIDGE_PORT, ALLEGRO_BRIDGE_SIGNATURE),
-    )
-}
-
 pub fn probe_capture_bridge() -> BridgeProbe {
     if let Some(cached) = get_cached_probe(&CAPTURE_BRIDGE_PROBE_CACHE) {
         return cached;
@@ -368,10 +496,12 @@ pub fn emit_log(app: &AppHandle, line: impl Into<String>) {
 }
 
 pub fn get_bridge_status(settings: &SettingsState) -> BridgeStatus {
-    let probe = probe_allegro_bridge();
+    let sessions = scan_allegro_bridge_sessions();
+    let selected_port = resolve_selected_allegro_port(&sessions);
+    let bridge_ready = !sessions.is_empty();
     BridgeStatus {
-        bridge_ready: probe.ready,
-        allegro_running: if probe.ready {
+        bridge_ready,
+        allegro_running: if bridge_ready {
             true
         } else {
             system::is_allegro_process_running(if settings.allegro_exe.trim().is_empty() {
@@ -380,8 +510,37 @@ pub fn get_bridge_status(settings: &SettingsState) -> BridgeStatus {
                 &settings.allegro_exe
             })
         },
-        mode: if probe.ready { "tcp" } else { "unknown" }.to_string(),
+        mode: if bridge_ready { "tcp-pool" } else { "unknown" }.to_string(),
+        sessions,
+        selected_port,
     }
+}
+
+pub fn set_allegro_target_port(
+    settings: &SettingsState,
+    port: Option<u16>,
+) -> CommandResult<BridgeStatus> {
+    let sessions = scan_allegro_bridge_sessions();
+    match port {
+        Some(port) => {
+            if !sessions.iter().any(|session| session.port == port) {
+                return Err(CommandError::new(
+                    "SESSION_NOT_FOUND",
+                    "Selected Allegro bridge port is offline.",
+                    format!("port {}", port),
+                ));
+            }
+            store_selected_allegro_port(Some(port));
+        }
+        None => {
+            if sessions.len() == 1 {
+                store_selected_allegro_port(Some(sessions[0].port));
+            } else {
+                store_selected_allegro_port(None);
+            }
+        }
+    }
+    Ok(get_bridge_status(settings))
 }
 
 pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatus {
@@ -399,6 +558,53 @@ pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatu
         },
         mode: if probe.ready { "tcp" } else { "unknown" }.to_string(),
     }
+}
+
+fn resolve_allegro_target_port(status: &BridgeStatus) -> CommandResult<u16> {
+    if let Some(port) = status.selected_port {
+        return Ok(port);
+    }
+    if status.sessions.len() == 1 {
+        return Ok(status.sessions[0].port);
+    }
+    Err(CommandError::new(
+        "SESSION_AMBIGUOUS",
+        "Multiple Allegro bridge sessions are online. Choose a target port in the footer.",
+        status
+            .sessions
+            .iter()
+            .map(|session| session.port.to_string())
+            .collect::<Vec<_>>()
+        .join(", "),
+    ))
+}
+
+fn resolve_allegro_target_port_for_command(settings: &SettingsState) -> CommandResult<u16> {
+    if let Some(port) = current_selected_allegro_port() {
+        let probe = probe_bridge(port, ALLEGRO_BRIDGE_SIGNATURE);
+        if probe.ready {
+            return Ok(port);
+        }
+        store_selected_allegro_port(None);
+    }
+
+    let status = get_bridge_status(settings);
+    if !status.allegro_running {
+        return Err(CommandError::new(
+            "NO_ACTIVE_ALLEGRO",
+            "Allegro is not running.",
+            String::new(),
+        ));
+    }
+    if !status.bridge_ready {
+        return Err(CommandError::new(
+            "SESSION_BRIDGE_OFFLINE",
+            "Allegro is running, but the current session bridge is offline.",
+            String::new(),
+        ));
+    }
+
+    resolve_allegro_target_port(&status)
 }
 
 pub fn capture_command(
@@ -597,32 +803,38 @@ pub fn allegro_expression(
     timeout_ms: u64,
 ) -> CommandResult<BridgeCommandResult> {
     let settings = settings::read_settings(app);
-    let status = get_bridge_status(&settings);
-    if !status.allegro_running {
-        return Err(CommandError::new(
-            "NO_ACTIVE_ALLEGRO",
-            "Allegro is not running.",
-            format!(
-                "Please start Allegro manually, then run: skill load(\"{}\")",
-                get_boomflow_main_path(app)?
-            ),
-        ));
-    }
-    if !status.bridge_ready {
-        return Err(CommandError::new(
-            "SESSION_BRIDGE_OFFLINE",
-            "Allegro is running, but the current session bridge is offline.",
-            format!(
-                "In the open Allegro session, run: skill load(\"{}\")",
-                get_boomflow_main_path(app)?
-            ),
-        ));
-    }
+    let target_port = match resolve_allegro_target_port_for_command(&settings) {
+        Ok(port) => port,
+        Err(error) if error.code == "NO_ACTIVE_ALLEGRO" => {
+            return Err(CommandError::new(
+                "NO_ACTIVE_ALLEGRO",
+                "Allegro is not running.",
+                format!(
+                    "Please start Allegro manually, then run: skill load(\"{}\")",
+                    get_boomflow_main_path(app)?
+                ),
+            ));
+        }
+        Err(error) if error.code == "SESSION_BRIDGE_OFFLINE" => {
+            return Err(CommandError::new(
+                "SESSION_BRIDGE_OFFLINE",
+                "Allegro is running, but the current session bridge is offline.",
+                format!(
+                    "In the open Allegro session, run: skill load(\"{}\")",
+                    get_boomflow_main_path(app)?
+                ),
+            ));
+        }
+        Err(error) => return Err(error),
+    };
 
     let request_id = create_bridge_request_id();
-    emit_log(app, format!("[tcp-bridge] Sending request: {request_id}"));
+    emit_log(
+        app,
+        format!("[tcp-bridge] Sending request: {request_id} @ {target_port}"),
+    );
     let response = send_json_line_request(
-        ALLEGRO_BRIDGE_PORT,
+        target_port,
         json!({
           "id": request_id,
           "command": expression,

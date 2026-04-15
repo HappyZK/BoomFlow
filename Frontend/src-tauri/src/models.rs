@@ -157,10 +157,22 @@ pub struct SaveTempSilkBmpResult {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AllegroBridgeSession {
+    pub port: u16,
+    pub instance_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node_pid: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BridgeStatus {
     pub bridge_ready: bool,
     pub allegro_running: bool,
     pub mode: String,
+    pub sessions: Vec<AllegroBridgeSession>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected_port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -169,6 +181,12 @@ pub struct CaptureBridgeStatus {
     pub bridge_ready: bool,
     pub capture_running: bool,
     pub mode: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectAllegroBridgePortPayload {
+    pub port: Option<u16>,
 }
 
 #[derive(Debug, Clone, Serialize)]

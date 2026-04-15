@@ -3,11 +3,23 @@ import { useEffect } from "react";
 import { Badge } from "@/components/ui/badge";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from "@/components/ui/select";
+import {
   BRIDGE_STATUS_REFRESH_FAST_MS,
   BRIDGE_STATUS_REFRESH_IDLE_MS,
   BRIDGE_STATUS_REFRESH_MS
 } from "@/features/boomflow/constants";
-import type { BridgeStatus, CaptureBridgeStatus, StatusDotState } from "@/features/boomflow/types";
+import type {
+  AllegroBridgeSession,
+  BridgeStatus,
+  CaptureBridgeStatus,
+  StatusDotState
+} from "@/features/boomflow/types";
 
 function resolveRefreshIntervalMs(
   bridgeStatus: BridgeStatus | null,
@@ -95,6 +107,7 @@ export function AppFooter() {
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const bridgeStatus = useAppStore((s) => s.bridgeStatus);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
+  const setAllegroBridgeTargetPort = useAppStore((s) => s.setAllegroBridgeTargetPort);
   const refreshIntervalMs = resolveRefreshIntervalMs(bridgeStatus, captureBridgeStatus);
 
   useEffect(() => {
@@ -136,6 +149,10 @@ export function AppFooter() {
 
   const allegroConnectionState = resolveStatus(bridgeStatus, bridgeStatus?.bridgeReady);
   const allegroRunningState = resolveStatus(bridgeStatus, bridgeStatus?.allegroRunning);
+  const allegroSessions = Array.isArray(bridgeStatus?.sessions)
+    ? bridgeStatus.sessions
+    : [];
+  const selectedAllegroPort = bridgeStatus?.selectedPort ?? null;
   const captureConnectionState = resolveStatus(
     captureBridgeStatus,
     captureBridgeStatus?.bridgeReady
@@ -159,7 +176,26 @@ export function AppFooter() {
           <StatusIcon status={allegroRunningState} />
           <span>| Bridge:</span>
           <StatusIcon status={allegroConnectionState} />
+          {allegroSessions.length > 1 ? <span>| {allegroSessions.length} sessions</span> : null}
+          {selectedAllegroPort ? <span>| :{selectedAllegroPort}</span> : null}
         </Badge>
+        {allegroSessions.length > 1 ? (
+          <Select
+            value={selectedAllegroPort ? String(selectedAllegroPort) : undefined}
+            onValueChange={(value) => void setAllegroBridgeTargetPort(Number(value))}
+          >
+            <SelectTrigger className="h-6 min-w-[150px] text-[10px]">
+              <SelectValue placeholder="Select Allegro port" />
+            </SelectTrigger>
+            <SelectContent>
+              {allegroSessions.map((session: AllegroBridgeSession) => (
+                <SelectItem key={session.port} value={String(session.port)} className="text-[10px]">
+                  {`:${session.port}${session.nodePid ? ` (pid ${session.nodePid})` : ""}`}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
       </div>
     </footer>
   );

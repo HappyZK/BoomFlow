@@ -51,6 +51,7 @@ pub fn run() {
             commands::save_temp_silk_bmp,
             commands::diagnose,
             commands::get_bridge_status,
+            commands::set_allegro_bridge_target_port,
             commands::get_capture_bridge_status,
             commands::run_install,
             commands::capture_ping,
