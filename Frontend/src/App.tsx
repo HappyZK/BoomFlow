@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { OtaUpdateDialog } from "@/features/boomflow/components/ota-update-dialog";
 import { useBmpPreview } from "@/features/boomflow/hooks/use-bmp-preview";
 import { AppFooter } from "@/features/boomflow/layout/app-footer";
 import { AppHeader } from "@/features/boomflow/layout/app-header";
@@ -20,11 +21,13 @@ export default function App() {
 
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const silk = useAppStore((s) => s.silk);
+  const resourceUpdateStatus = useAppStore((s) => s.resourceUpdateStatus);
 
   const {
     loadSettings,
     loadWindowState,
-    appendLog
+    appendLog,
+    applyResourceUpdate
   } = useAppStore.getState();
 
   const {
@@ -116,6 +119,11 @@ export default function App() {
       </div>
 
       <AppFooter />
+
+      <OtaUpdateDialog
+        status={resourceUpdateStatus}
+        onApplyUpdate={() => void applyResourceUpdate()}
+      />
     </main>
   );
 }
