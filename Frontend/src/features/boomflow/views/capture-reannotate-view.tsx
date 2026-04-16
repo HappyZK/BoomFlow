@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 /** Extract the letter prefix from a refdes, e.g. "C12" → "C", "U3A" → "U" */
 function extractRefdesPrefix(refdes: string): string {
@@ -356,33 +357,34 @@ export function CaptureReannotateView() {
                   const isSelected = selectedPages.has(group.pageName);
                   const pageChangedCount = group.items.filter((item) => item.refdes !== item.newRefdes).length;
                   return (
-                    <AccordionItem key={group.pageIndex} value={String(group.pageIndex)} className={!isSelected ? "opacity-40" : ""}>
-                      <AccordionTrigger className="px-3 py-2 hover:no-underline">
-                        <div className="flex flex-1 items-center gap-3">
+                    <AccordionItem key={group.pageIndex} value={String(group.pageIndex)}>
+                      <AccordionTrigger className="items-center hover:no-underline">
+                        <div className="flex flex-1 items-center gap-2">
                           <div onClick={(e) => e.stopPropagation()}>
-                            <Checkbox
-                              checked={isSelected}
-                              onCheckedChange={(checked) => {
-                                setSelectedPages((prev) => {
-                                  const next = new Set(prev);
-                                  if (checked) {
-                                    next.add(group.pageName);
-                                  } else {
-                                    next.delete(group.pageName);
-                                  }
-                                  return next;
-                                });
-                              }}
-                              disabled={isInteractionLocked}
-                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                            >
+                              <Checkbox
+                                checked={isSelected}
+                                onCheckedChange={(checked) => {
+                                  setSelectedPages((prev) => {
+                                    const next = new Set(prev);
+                                    if (checked) {
+                                      next.add(group.pageName);
+                                    } else {
+                                      next.delete(group.pageName);
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                disabled={isInteractionLocked}
+                              />
+                            </Button>
                           </div>
-                          <span className="text-sm font-medium">
-                            Page {group.pageIndex}: {getShortPageName(group.pageName, schematicRoot)}
-                          </span>
                           <Input
-                            type="number"
                             min={0}
-                            className="w-20 text-center"
+                            className="w-16 text-center"
                             value={pageNumberMap[group.pageName] ?? group.pageIndex}
                             onChange={(e) => {
                               const val = Number(e.target.value);
@@ -392,6 +394,9 @@ export function CaptureReannotateView() {
                             disabled={isInteractionLocked}
                             onClick={(e) => e.stopPropagation()}
                           />
+                          <span>
+                            Page {group.pageIndex}: {getShortPageName(group.pageName, schematicRoot)}
+                          </span>
                           {pageChangedCount > 0 ? (
                             <Badge variant="secondary" className="ml-auto mr-2">
                               {pageChangedCount} change{pageChangedCount !== 1 ? "s" : ""}
@@ -399,37 +404,41 @@ export function CaptureReannotateView() {
                           ) : null}
                         </div>
                       </AccordionTrigger>
-                      <AccordionContent className="px-3 pb-3">
-                        <table className="w-full text-left text-sm">
-                          <thead className="bg-muted/40">
-                            <tr>
-                              <th className="px-3 py-2">Old RefDes</th>
-                              <th className="px-3 py-2">New RefDes</th>
-                              <th className="px-3 py-2">Value</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {group.items.map((item, iIdx) => {
-                              const changed = item.refdes !== item.newRefdes;
-                              return (
-                                <tr
-                                  key={`${group.pageIndex}-${item.refdes}-${iIdx}`}
-                                  className={changed ? "border-t" : "border-t text-muted-foreground"}
-                                >
-                                  <td className="px-3 py-1.5 font-mono">{item.refdes}</td>
-                                  <td className="px-3 py-1.5 font-mono">
-                                    {changed ? (
-                                      <span className="font-semibold text-foreground">{item.newRefdes}</span>
-                                    ) : (
-                                      item.newRefdes
-                                    )}
-                                  </td>
-                                  <td className="px-3 py-1.5">{item.value || "-"}</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                      <AccordionContent>
+                        {/* <Card>
+                          <CardContent> */}
+                            <Table>
+                              <TableHeader>
+                                <TableRow>
+                                  <TableHead className="w-[100px]">Old RefDes</TableHead>
+                                  <TableHead className="w-[100px] ">New RefDes</TableHead>
+                                  <TableHead className="">Value</TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {group.items.map((item, iIdx) => {
+                                  const changed = item.refdes !== item.newRefdes;
+                                  return (
+                                    <TableRow
+                                      key={`${group.pageIndex}-${item.refdes}-${iIdx}`}
+                                      className={!changed ? "text-muted-foreground" : ""}
+                                    >
+                                      <TableCell className="font-mono whitespace-normal">{item.refdes}</TableCell>
+                                      <TableCell className="font-mono whitespace-normal">
+                                        {changed ? (
+                                          <span className="font-semibold text-foreground">{item.newRefdes}</span>
+                                        ) : (
+                                          item.newRefdes
+                                        )}
+                                      </TableCell>
+                                      <TableCell className="py-1.5 whitespace-normal">{item.value || "-"}</TableCell>
+                                    </TableRow>
+                                  );
+                                })}
+                              </TableBody>
+                            </Table>
+                          {/* </CardContent>
+                        </Card> */}
                       </AccordionContent>
                     </AccordionItem>
                   );
