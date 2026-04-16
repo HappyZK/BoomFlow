@@ -3188,8 +3188,7 @@ proc ::BoomFlowCapture::handleClient {sock} {
         if {$expectedHmac ne "" && $clientHmac ne $expectedHmac} {
             set response [::BoomFlowCapture::buildErrorResponse "auth" "AUTH_FAILED" "HMAC verification failed."]
             set response [string map [list "\n" "" "\r" ""] $response]
-            puts $sock $response
-            flush $sock
+            catch {puts $sock $response; flush $sock}
             catch {dict unset clientAuth $sock}
             catch {close $sock}
             return
@@ -3216,8 +3215,7 @@ proc ::BoomFlowCapture::handleClient {sock} {
     # Sanitize: ensure response has no embedded newlines (would break line-delimited protocol)
     set response [string map [list "\n" "" "\r" ""] $response]
     ::BoomFlowCapture::debugLog "Response length: [string length $response] chars for command=$command"
-    puts $sock $response
-    flush $sock
+    catch {puts $sock $response; flush $sock}
 }
 
 proc ::BoomFlowCapture::acceptClient {sock addr port} {
@@ -3233,8 +3231,7 @@ proc ::BoomFlowCapture::acceptClient {sock addr port} {
     dict set clientAuth $sock [dict create authenticated 0 challenge $challenge]
 
     set challengeJson [format "{\"challenge\":\"%s\"}" [::BoomFlowCapture::jsonEscape $challenge]]
-    puts $sock $challengeJson
-    flush $sock
+    catch {puts $sock $challengeJson; flush $sock}
 
     fileevent $sock readable [list ::BoomFlowCapture::handleClient $sock]
 }
