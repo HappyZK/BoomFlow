@@ -195,6 +195,9 @@ function createServer() {
   });
 
   server.on("error", (error) => {
+    if (error && error.code === "EADDRINUSE") {
+      return;
+    }
     process.stderr.write(`[tcp-bridge] server error ${error.message}\n`);
   });
 }
@@ -210,7 +213,6 @@ function tryListen(ports, index = 0) {
   createServer();
   server.once("error", (error) => {
     if (error && error.code === "EADDRINUSE") {
-      process.stderr.write(`[tcp-bridge] port ${port} in use\n`);
       server.close();
       server = null;
       tryListen(ports, index + 1);

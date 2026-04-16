@@ -186,10 +186,10 @@ export function AppFooter() {
             value={selectedAllegroPort ? String(selectedAllegroPort) : undefined}
             onValueChange={(value) => void setAllegroBridgeTargetPort(Number(value))}
           >
-            <SelectTrigger className="h-5 min-w-[150px] text-[10px]">
+            <SelectTrigger size="sm" className="min-w-[150px] text-[10px]">
               <SelectValue placeholder="Select Allegro port" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent position="popper">
               {allegroSessions.map((session: AllegroBridgeSession) => (
                 <SelectItem key={session.port} value={String(session.port)} className="text-[10px]">
                   {`${session.designName || "unnamed.brd"} :${session.port}${
