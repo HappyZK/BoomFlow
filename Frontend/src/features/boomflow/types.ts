@@ -364,6 +364,7 @@ export interface SkillToolItem {
   description: string;
   tags: SkillToolTag[];
   category: SkillToolCategory;
+  icon: IconNames;
 }
 
 export interface IconNames {

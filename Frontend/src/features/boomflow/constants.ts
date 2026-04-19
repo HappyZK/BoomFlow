@@ -56,77 +56,88 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     title: "Silk Import Tool",
     description: "Text to BMP or direct BMP import.",
     tags: ["import", "graphics"],
-    category: "allegro"
+    category: "allegro",
+    icon: { lucide: "Stamp", hugeicons: "StampIcon", remixicon: "RiInkBottleLine" }
   },
   {
     id: "calculator",
     title: "Calculator",
     description: "Quick PCB-related calculations.",
     tags: ["utility"],
-    category: "allegro"
+    category: "allegro",
+    icon: { lucide: "Calculator", hugeicons: "Calculator01Icon", remixicon: "RiCalculatorLine" }
   },
   {
     id: "export-symbol",
     title: "Export Symbol",
     description: "Export symbols from Allegro.",
     tags: ["import", "management"],
-    category: "allegro"
+    category: "allegro",
+    icon: { lucide: "FileOutput", hugeicons: "FileUploadIcon", remixicon: "RiFileTransferLine" }
   },
   {
     id: "auto-via",
     title: "Auto Via",
     description: "Automatically place vias on nets.",
     tags: ["automation"],
-    category: "allegro"
+    category: "allegro",
+    icon: { lucide: "Route", hugeicons: "Route02Icon", remixicon: "RiRouteLine" }
   },
   {
     id: "add-dyn-shape",
     title: "Add Dynamic Shape",
     description: "Add dynamic copper shapes.",
     tags: ["automation", "graphics"],
-    category: "allegro"
+    category: "allegro",
+    icon: { lucide: "Shapes", hugeicons: "ShapesIcon", remixicon: "RiShapesLine" }
   },
   {
     id: "create-pad",
     title: "Create Pad",
     description: "Create custom pad definitions.",
     tags: ["management"],
-    category: "allegro"
+    category: "allegro",
+    icon: { lucide: "Package", hugeicons: "PackageIcon", remixicon: "RiInboxArchiveLine" }
   },
   {
     id: "library-creator",
     title: "Library Creator",
     description: "Create schematic symbols and PCB footprints from parameters.",
     tags: ["management", "schematic"],
-    category: "allegro"
+    category: "allegro",
+    icon: { lucide: "CircuitBoard", hugeicons: "ChipIcon", remixicon: "RiCpuLine" }
   },
   {
     id: "capture-bom",
     title: "Capture BOM",
     description: "Read and export BOM from OrCAD Capture bridge.",
     tags: ["schematic", "management"],
-    category: "capture"
+    category: "capture",
+    icon: { lucide: "ReceiptText", hugeicons: "Invoice01Icon", remixicon: "RiReceiptLine" }
   },
   {
     id: "component-library",
     title: "Component Library",
     description: "Search and place components from the shared library.",
     tags: ["schematic", "management", "import"],
-    category: "capture"
+    category: "capture",
+    icon: { lucide: "LibraryBig", hugeicons: "Book01Icon", remixicon: "RiBookShelfLine" }
   },
   {
     id: "capture-reannotate",
     title: "Capture Reannotate",
     description: "Re-annotate reference designators by schematic page.",
     tags: ["schematic", "automation"],
-    category: "capture"
+    category: "capture",
+    icon: { lucide: "SquarePen", hugeicons: "Edit02Icon", remixicon: "RiEditBoxLine" }
   },
   {
     id: "capture-offpage",
     title: "Capture Off-Page",
     description: "Preview and add off-page connectors for named nets.",
     tags: ["schematic", "automation"],
-    category: "capture"
+    category: "capture",
+    icon: { lucide: "Workflow", hugeicons: "WorkflowCircle01Icon", remixicon: "RiNodeTree" }
   }
 ];
 

@@ -1,17 +1,12 @@
 import { memo, useMemo, useRef, useState, useEffect, useCallback, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
-import boomGif from "@/assets/boom.gif";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
-import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
-import { Toggle } from "@/components/ui/toggle";
 import {
-  HOME_TOOL_FILTER_ITEMS,
   SKILL_TOOL_ITEMS
 } from "@/features/boomflow/constants";
 import type {
-  HomeToolFilterItem,
   SkillToolCategory,
   SkillToolItem
 } from "@/features/boomflow/types";
@@ -33,11 +28,19 @@ import {
   TabsTrigger
 } from "@/components/ui/tabs";
 
+/*
+Temporarily disabled home tag filters. Original imports kept here for quick restore:
+import { Button } from "@/components/ui/button";
+import { Toggle } from "@/components/ui/toggle";
+import { HOME_TOOL_FILTER_ITEMS } from "@/features/boomflow/constants";
+import type { HomeToolFilterItem } from "@/features/boomflow/types";
+*/
+
 export const HomeView = memo(function HomeView() {
   const busy = useAppStore((s) => s.busy);
 
   const [homeSearchKeyword, setHomeSearchKeyword] = useState("");
-  const [homeActiveFilters, setHomeActiveFilters] = useState<HomeToolFilterItem["id"][]>([]);
+  // const [homeActiveFilters, setHomeActiveFilters] = useState<HomeToolFilterItem["id"][]>([]);
   const homeSearchInputRef = useRef<HTMLInputElement | null>(null);
   const isInteractionLocked = busy;
 
@@ -48,14 +51,19 @@ export const HomeView = memo(function HomeView() {
       return tools.filter((tool) => {
         const tags = Array.isArray(tool.tags) ? tool.tags : [];
         const searchable = `${tool.title} ${tool.description} ${tags.join(" ")}`.toLowerCase();
-        const matchesSearch = !normalizedHomeSearchKeyword || searchable.includes(normalizedHomeSearchKeyword);
+        /*
+        const matchesSearch =
+          !normalizedHomeSearchKeyword || searchable.includes(normalizedHomeSearchKeyword);
         const matchesFilter =
           homeActiveFilters.length === 0 ||
           homeActiveFilters.some((filterId) => tags.includes(filterId));
         return matchesSearch && matchesFilter;
+        */
+        return !normalizedHomeSearchKeyword || searchable.includes(normalizedHomeSearchKeyword);
       });
     },
-    [homeActiveFilters, normalizedHomeSearchKeyword]
+    // [homeActiveFilters, normalizedHomeSearchKeyword]
+    [normalizedHomeSearchKeyword]
   );
 
   const captureTools = useMemo(
@@ -68,6 +76,7 @@ export const HomeView = memo(function HomeView() {
     [filterTools]
   );
 
+  /*
   const handleHomeFilterToggle = useCallback((filterId: HomeToolFilterItem["id"], pressed: boolean) => {
     setHomeActiveFilters((previous) => {
       if (pressed) {
@@ -79,6 +88,7 @@ export const HomeView = memo(function HomeView() {
       return previous.filter((item) => item !== filterId);
     });
   }, []);
+  */
 
   const handleToolLinkClick = useCallback(
     (event: MouseEvent<HTMLAnchorElement>) => {
@@ -126,6 +136,13 @@ export const HomeView = memo(function HomeView() {
             <Kbd>Ctrl+K</Kbd>
           </InputGroupAddon>
         </InputGroup>
+        {/*
+        暂时注释掉首页标签筛选，后续如果要恢复：
+        1. 恢复 HOME_TOOL_FILTER_ITEMS / Toggle / Button / HomeToolFilterItem 的导入
+        2. 恢复 homeActiveFilters 状态与 handleHomeFilterToggle
+        3. 在 filterTools 中恢复 matchesFilter 判断
+        4. 放开下面这段筛选按钮 JSX
+
         <div className="flex flex-wrap items-center gap-2">
           {HOME_TOOL_FILTER_ITEMS.map((filterItem) => {
             const pressed = homeActiveFilters.includes(filterItem.id);
@@ -159,6 +176,7 @@ export const HomeView = memo(function HomeView() {
             </Button>
           ) : null}
         </div>
+        */}
       </div>
 
       <Tabs defaultValue="capture">
@@ -188,8 +206,8 @@ export const HomeView = memo(function HomeView() {
               <ItemGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {tools.length ? (
                   tools.map((tool) => (
-                    <div key={tool.id} className="h-full w-full">
-                      <Item variant="outline" asChild role="listitem">
+                    <div key={tool.id} className="h-full w-full" role="listitem">
+                      <Item variant="outline" asChild>
                         <Link
                           to={buildToolRoutePath(tool.id)}
                           className={isInteractionLocked ? "cursor-not-allowed opacity-60" : undefined}
@@ -197,11 +215,12 @@ export const HomeView = memo(function HomeView() {
                           aria-disabled={isInteractionLocked}
                           tabIndex={isInteractionLocked ? -1 : undefined}
                         >
-                          <ItemMedia variant="image">
-                            <img
-                              src={boomGif}
-                              alt="BoomFlow preview"
-                              className="brightness-60 grayscale"
+                          <ItemMedia
+                            variant="icon"
+                          >
+                            <IconPlaceholder
+                              {...tool.icon}
+                              aria-hidden="true"
                             />
                           </ItemMedia>
                           <ItemContent>
@@ -222,7 +241,7 @@ export const HomeView = memo(function HomeView() {
                 ) : (
                   <div className="col-span-full py-8 text-center text-muted-foreground">
                     <p className="text-lg font-semibold">No tools found</p>
-                    <p className="text-sm">Try adjusting your search or filters.</p>
+                    <p className="text-sm">Try adjusting your search.</p>
                   </div>
                 )}
               </ItemGroup>
