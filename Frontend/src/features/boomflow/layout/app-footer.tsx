@@ -164,11 +164,8 @@ export function AppFooter() {
   );
 
   return (
-    <footer className="shrink-0 select-none px-2 pb-1.5 pt-1">
-      <Card
-        size="sm"
-        className=""
-      >
+    <footer className="px-4 pb-4 pt-2">
+      <Card size="sm" className="">
         <CardContent className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2.5">
           <Badge variant="outline" className="text-[10px]">
             Capture:

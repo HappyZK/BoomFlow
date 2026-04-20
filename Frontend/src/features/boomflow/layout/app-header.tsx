@@ -46,10 +46,6 @@ export function AppHeader() {
         </div>
         <div className="flex items-center gap-2" style={controlsStyle}>
 
-          <Button asChild type="button" variant="outline" size="icon" title="Toggle theme">
-            <AnimatedThemeToggler />
-          </Button>
-
           <Button
             type="button"
             variant="outline"
@@ -64,6 +60,11 @@ export function AppHeader() {
               remixicon="RiSettingsLine"
             />
           </Button>
+
+          <Button asChild type="button" variant="outline" size="icon" title="Toggle theme">
+            <AnimatedThemeToggler />
+          </Button>
+
           {showWindowControls ? (
             <>
               <Button
