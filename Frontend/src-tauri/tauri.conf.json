@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "BoomFlow Desktop",
+  "productName": "BoomFlow",
   "version": "0.1.1",
   "identifier": "com.boomflow.desktop",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "BoomFlow Desktop",
+        "title": "BoomFlow",
         "label": "main",
         "width": 380,
         "height": 1000,
@@ -38,6 +38,11 @@
   "bundle": {
     "active": true,
     "targets": "nsis",
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico"
+      }
+    },
     "createUpdaterArtifacts": true,
     "resources": [
       "../../Cadence"

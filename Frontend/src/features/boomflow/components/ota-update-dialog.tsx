@@ -90,10 +90,10 @@ export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps)
           </AlertDialogTitle>
           <AlertDialogDescription>
             {isDownloaded
-              ? `BoomFlow Desktop ${versionLabel} 已下载完成，点击安装后将自动重启应用以完成更新。`
+              ? `BoomFlow ${versionLabel} 已下载完成，点击安装后将自动重启应用以完成更新。`
               : isDownloading
-                ? `正在下载 BoomFlow Desktop ${versionLabel}，请稍候...`
-                : `发现新版本 BoomFlow Desktop ${versionLabel}，即将开始下载。`}
+                ? `正在下载 BoomFlow ${versionLabel}，请稍候...`
+                : `发现新版本 BoomFlow ${versionLabel}，即将开始下载。`}
           </AlertDialogDescription>
         </AlertDialogHeader>
 

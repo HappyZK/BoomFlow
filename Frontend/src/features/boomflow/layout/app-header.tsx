@@ -9,7 +9,7 @@ import {
   SETTINGS_ROUTE_PATH,
   resolveAppRouteState
 } from "@/features/boomflow/router";
-import boomFlowMark from "@/assets/boomflow-mark.svg";
+import boomFlowLogo from "@/assets/boomflow.svg";
 
 const DRAG_STYLE = { WebkitAppRegion: "drag" } as CSSProperties;
 const NO_DRAG_STYLE = { WebkitAppRegion: "no-drag" } as CSSProperties;
@@ -40,9 +40,14 @@ export function AppHeader() {
       style={headerStyle}
     >
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
-        <div className="flex items-center gap-3">
-          <img src={boomFlowMark} alt="BoomFlow Logo" className="h-6 w-6 select-none" draggable={false} />
-          <p className="select-none text-sm font-semibold">{appTitle}</p>
+        <div className="flex items-center gap-2">
+          <img
+            src={boomFlowLogo}
+            alt="BoomFlow Logo"
+            className="h-6 w-auto select-none dark:invert"
+            draggable={false}
+          />
+          <p className="select-none font-semibold">{appTitle}</p>
         </div>
         <div className="flex items-center gap-2" style={controlsStyle}>
 
