@@ -14,12 +14,6 @@ export type StyleName = (typeof STYLE_NAMES)[number]
 
 export const FONT_OPTIONS = [
   {
-    value: "geist",
-    label: "Geist",
-    family:
-      '"Geist", "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif',
-  },
-  {
     value: "inter",
     label: "Inter",
     family:
@@ -89,9 +83,9 @@ export const PRESETS = [
   {
     name: "radix-nova",
     title: "Nova",
-    description: "Nova / HugeIcons / Geist",
+    description: "Nova / HugeIcons / Inter",
     style: "nova",
-    font: "geist",
+    font: "inter",
     iconLibrary: "hugeicons",
   },
   {
@@ -99,6 +93,14 @@ export const PRESETS = [
     title: "Maia",
     description: "Maia / HugeIcons / Figtree",
     style: "maia",
+    font: "figtree",
+    iconLibrary: "hugeicons",
+  },
+  {
+    name: "radix-luma",
+    title: "Luma",
+    description: "Luma / HugeIcons / Figtree",
+    style: "luma",
     font: "figtree",
     iconLibrary: "hugeicons",
   },
@@ -139,7 +141,7 @@ const FONT_STORAGE_KEY = "boomflow-font"
 const ICON_LIBRARY_STORAGE_KEY = "boomflow-icon-library"
 
 const DEFAULT_STYLE: StyleName = "nova"
-const DEFAULT_FONT: FontName = "geist"
+const DEFAULT_FONT: FontName = "inter"
 const DEFAULT_ICON_LIBRARY: IconLibraryName = "hugeicons"
 
 const StyleContext = createContext<StyleContextValue>({
