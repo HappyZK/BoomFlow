@@ -3,9 +3,10 @@ use std::{
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
     path::PathBuf,
     sync::{LazyLock, Mutex},
-    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+use rayon::prelude::*;
 
 use hmac::{Hmac, Mac};
 use regex::Regex;
@@ -321,38 +322,32 @@ fn scan_allegro_bridge_sessions() -> Vec<AllegroBridgeSession> {
         return cached;
     }
 
-    let handles = allegro_candidate_ports()
-        .into_iter()
-        .map(|port| {
-            thread::spawn(move || {
-                let request_id = create_bridge_request_id();
-                let response = send_json_line_request(
-                    port,
-                    json!({
-                      "id": request_id,
-                      "command": "ping",
-                      "timeout": ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS
-                    }),
-                    ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS,
-                )
-                .ok()?;
-                if response.get("id").and_then(Value::as_str) != Some(request_id.as_str()) {
-                    return None;
-                }
-                if response.get("error").is_some() {
-                    return None;
-                }
-                response
-                    .get("result")
-                    .and_then(|result| extract_allegro_session(result, port))
-            })
+    let mut sessions: Vec<AllegroBridgeSession> = allegro_candidate_ports()
+        .par_iter()
+        .filter_map(|&port| {
+            let request_id = create_bridge_request_id();
+            let response = send_json_line_request(
+                port,
+                json!({
+                  "id": request_id,
+                  "command": "ping",
+                  "timeout": ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS
+                }),
+                ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS,
+            )
+            .ok()?;
+            if response.get("id").and_then(Value::as_str) != Some(request_id.as_str()) {
+                return None;
+            }
+            if response.get("error").is_some() {
+                return None;
+            }
+            response
+                .get("result")
+                .and_then(|result| extract_allegro_session(result, port))
         })
-        .collect::<Vec<_>>();
+        .collect();
 
-    let mut sessions = handles
-        .into_iter()
-        .filter_map(|handle| handle.join().ok().flatten())
-        .collect::<Vec<_>>();
     sessions.sort_by_key(|session| session.port);
     store_allegro_sessions(sessions)
 }

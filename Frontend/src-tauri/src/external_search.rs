@@ -1,4 +1,6 @@
-use std::{thread, time::Duration};
+use std::time::Duration;
+
+use rayon::prelude::*;
 
 use regex::Regex;
 use reqwest::blocking::Client;
@@ -65,23 +67,19 @@ pub fn search_external(
         selected_sources.to_vec()
     };
 
+    let query_text = query.to_string();
+    let source_results: Vec<(String, Result<Vec<ExternalComponentSearchResult>, String>)> = sources
+        .par_iter()
+        .map(|source| {
+            let result = run_source_search(source, &query_text, max_results);
+            (source.clone(), result)
+        })
+        .collect();
+
     let mut all_results = Vec::new();
     let mut summaries = Vec::new();
 
-    let mut handles = Vec::new();
-    for source in sources {
-        let source_name = source.clone();
-        let query_text = query.to_string();
-        handles.push((
-            source,
-            thread::spawn(move || run_source_search(&source_name, &query_text, max_results)),
-        ));
-    }
-
-    for (source, handle) in handles {
-        let result = handle
-            .join()
-            .unwrap_or_else(|_| Err(format!("Search worker panicked: {source}")));
+    for (source, result) in source_results {
         match result {
             Ok(results) => {
                 summaries.push(ExternalSearchSourceSummary {
