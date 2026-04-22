@@ -3,6 +3,7 @@ use std::{thread, time::Duration};
 use regex::Regex;
 use reqwest::blocking::Client;
 use reqwest::header::{ACCEPT, REFERER};
+use scraper::{Html, Selector};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -141,53 +142,64 @@ fn search_ultralibrarian(
         .text()
         .map_err(|error| error.to_string())?;
 
+    let document = Html::parse_document(&html);
+    let item_sel =
+        Selector::parse(".search-result-item").map_err(|_| "Invalid UL item selector")?;
+    let link_sel = Selector::parse("a[href*='/details/']").map_err(|_| "Invalid UL link selector")?;
+    let mfr_sel =
+        Selector::parse(".text-center").map_err(|_| "Invalid UL manufacturer selector")?;
+    let desc_sel = Selector::parse(".search-result-item-description")
+        .map_err(|_| "Invalid UL description selector")?;
+
     let mut results = Vec::new();
-    for card in html
-        .split("class=\"search-result-item ul-fat-red-panel")
-        .skip(1)
-    {
+    for card in document.select(&item_sel) {
         if results.len() >= limit {
             break;
         }
-        if let Some(parsed) = parse_ultralibrarian_card(card) {
+        if let Some(parsed) = parse_ultralibrarian_card(&card, &link_sel, &mfr_sel, &desc_sel) {
             results.push(parsed);
         }
     }
     Ok(results)
 }
 
-fn parse_ultralibrarian_card(card: &str) -> Option<ExternalComponentSearchResult> {
-    let link_regex = Regex::new(r#"href="(\/details\/[^"]+?)""#).ok()?;
-    let link_match = link_regex.captures(card)?;
-    let detail_path = decode_html_entities(link_match.get(1)?.as_str().split("&amp;").next()?);
+fn parse_ultralibrarian_card(
+    card: &scraper::ElementRef,
+    link_sel: &Selector,
+    mfr_sel: &Selector,
+    desc_sel: &Selector,
+) -> Option<ExternalComponentSearchResult> {
+    let link_el = card.select(link_sel).next()?;
+    let href = link_el.value().attr("href")?;
+    let detail_path = decode_html_entities(href.split("&amp;").next()?);
     let detail_url = format!("{UL_BASE_URL}{detail_path}");
 
     let path_only = detail_path.split('?').next().unwrap_or_default();
     let mpn = path_only
         .split('/')
         .filter(|segment| !segment.is_empty())
-        .next_back()
-        .unwrap_or_default()
+        .next_back()?
         .to_string();
     if mpn.is_empty() {
         return None;
     }
 
-    let manufacturer_regex = Regex::new(r#"<div class="text-center">([^<]+)</div>"#).ok()?;
-    let description_regex =
-        Regex::new(r#"search-result-item-description[^>]*>\s*([\s\S]*?)\s*</div>"#).ok()?;
-    let manufacturer = manufacturer_regex
-        .captures(card)
-        .and_then(|captures| {
-            captures
-                .get(1)
-                .map(|value| value.as_str().trim().to_string())
-        })
+    let html_text = card.html();
+    let manufacturer = card
+        .select(mfr_sel)
+        .next()
+        .map(|el| el.text().collect::<Vec<_>>().join("").trim().to_string())
         .unwrap_or_default();
-    let description = description_regex
-        .captures(card)
-        .and_then(|captures| captures.get(1))
-        .map(|value| strip_html_tags(value.as_str()).trim().to_string())
+    let description = card
+        .select(desc_sel)
+        .next()
+        .map(|el| {
+            el.text()
+                .collect::<Vec<_>>()
+                .join("")
+                .trim()
+                .to_string()
+        })
         .unwrap_or_default();
 
     Some(ExternalComponentSearchResult {
@@ -197,9 +209,9 @@ fn parse_ultralibrarian_card(card: &str) -> Option<ExternalComponentSearchResult
         description,
         detail_url,
         datasheet_url: String::new(),
-        has_symbol: card.contains("model-availability-symbol-active"),
-        has_footprint: card.contains("model-availability-footprint-active"),
-        has_3d_model: card.contains("model-availability-threed-active"),
+        has_symbol: html_text.contains("model-availability-symbol-active"),
+        has_footprint: html_text.contains("model-availability-footprint-active"),
+        has_3d_model: html_text.contains("model-availability-threed-active"),
     })
 }
 
@@ -301,11 +313,16 @@ fn search_szlcsc(query: &str, limit: usize) -> Result<Vec<ExternalComponentSearc
 }
 
 fn extract_szlcsc_product_list(html: &str) -> Option<Vec<Value>> {
-    let next_data_regex =
-        Regex::new(r#"<script\s+id="__NEXT_DATA__"[^>]*>([\s\S]*?)</script>"#).ok()?;
-    if let Some(captures) = next_data_regex.captures(html) {
-        if let Some(items) = parse_szlcsc_products(captures.get(1)?.as_str()) {
-            return Some(items);
+    let document = Html::parse_document(html);
+    let script_sel = Selector::parse("script").ok()?;
+
+    for script_el in document.select(&script_sel) {
+        let id = script_el.value().attr("id").unwrap_or("");
+        if id == "__NEXT_DATA__" || id == "__PROPS__" {
+            let content = script_el.text().collect::<Vec<_>>().join("");
+            if let Some(items) = parse_szlcsc_products(&content) {
+                return Some(items);
+            }
         }
     }
 
@@ -518,13 +535,6 @@ fn fetch_json(client: &Client, url: &str, referer: Option<&str>) -> Result<Value
         .map_err(|error| error.to_string())?
         .json::<Value>()
         .map_err(|error| error.to_string())
-}
-
-fn strip_html_tags(input: &str) -> String {
-    Regex::new(r"<[^>]*>")
-        .ok()
-        .map(|regex| regex.replace_all(input, "").to_string())
-        .unwrap_or_else(|| input.to_string())
 }
 
 fn decode_html_entities(input: &str) -> String {
