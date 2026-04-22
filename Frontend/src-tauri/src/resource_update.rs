@@ -1,11 +1,12 @@
 use std::{
-    env,
+    env, fs,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use reqwest::Url;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{target as updater_target, Update, UpdaterExt};
 
 use crate::{
@@ -39,7 +40,7 @@ struct ResourceUpdateRuntime {
     status: ResourceUpdateStatus,
     available_update: Option<Update>,
     downloaded_update: Option<Update>,
-    downloaded_bytes: Option<Vec<u8>>,
+    downloaded_file: Option<PathBuf>,
     running_action: Option<&'static str>,
 }
 
@@ -93,7 +94,7 @@ impl ResourceUpdateManager {
                 status,
                 available_update: None,
                 downloaded_update: None,
-                downloaded_bytes: None,
+                downloaded_file: None,
                 running_action: None,
             })),
         }
@@ -129,7 +130,7 @@ impl ResourceUpdateManager {
     }
 
     pub async fn apply_update(&self, app: AppHandle) -> CommandResult<ResourceUpdateStatus> {
-        let (update, bytes) = {
+        let (update, file_path) = {
             let mut runtime = self.lock_runtime()?;
             if !runtime.config.enabled || runtime.running_action.is_some() {
                 return Ok(runtime.status.clone());
@@ -137,7 +138,7 @@ impl ResourceUpdateManager {
             let Some(update) = runtime.downloaded_update.clone() else {
                 return Ok(runtime.status.clone());
             };
-            let Some(bytes) = runtime.downloaded_bytes.clone() else {
+            let Some(file_path) = runtime.downloaded_file.clone() else {
                 return Ok(runtime.status.clone());
             };
 
@@ -158,12 +159,22 @@ impl ResourceUpdateManager {
                     last_error: None,
                 },
             );
-            (update, bytes)
+            (update, file_path)
         };
 
         self.emit_status(&app);
 
+        let bytes = fs::read(&file_path).map_err(|error| {
+            self.finish_with_error(
+                &app,
+                "APPLY_UPDATE_READ_FAILED",
+                "Failed to read the downloaded update file.",
+                error.to_string(),
+            )
+        })?;
+
         update.install(&bytes).map_err(|error| {
+            let _ = fs::remove_file(&file_path);
             self.finish_with_error(
                 &app,
                 "APPLY_UPDATE_FAILED",
@@ -172,6 +183,7 @@ impl ResourceUpdateManager {
             )
         })?;
 
+        let _ = fs::remove_file(&file_path);
         app.restart()
     }
 
@@ -195,9 +207,10 @@ impl ResourceUpdateManager {
 
             match action {
                 "check" => {
+                    cleanup_downloaded_file(&runtime.downloaded_file);
                     runtime.available_update = None;
                     runtime.downloaded_update = None;
-                    runtime.downloaded_bytes = None;
+                    runtime.downloaded_file = None;
                     runtime.running_action = Some("check");
                     runtime.status = build_status_snapshot(
                         &runtime.config,
@@ -326,9 +339,10 @@ impl ResourceUpdateManager {
                         Ok(runtime) => runtime,
                         Err(_) => return,
                     };
+                    cleanup_downloaded_file(&runtime.downloaded_file);
                     runtime.available_update = Some(update.clone());
                     runtime.downloaded_update = None;
-                    runtime.downloaded_bytes = None;
+                    runtime.downloaded_file = None;
                     runtime.running_action = if runtime.config.auto_download {
                         Some("download")
                     } else {
@@ -379,9 +393,10 @@ impl ResourceUpdateManager {
                     Ok(runtime) => runtime,
                     Err(_) => return,
                 };
+                cleanup_downloaded_file(&runtime.downloaded_file);
                 runtime.available_update = None;
                 runtime.downloaded_update = None;
-                runtime.downloaded_bytes = None;
+                runtime.downloaded_file = None;
                 runtime.running_action = None;
                 runtime.status = build_status_snapshot(
                     &runtime.config,
@@ -428,6 +443,7 @@ impl ResourceUpdateManager {
             return;
         };
 
+        let file_path = downloaded_temp_path(&app);
         let progress_manager = self.clone();
         let progress_app = app.clone();
         match update
@@ -444,6 +460,15 @@ impl ResourceUpdateManager {
             .await
         {
             Ok(bytes) => {
+                if let Err(error) = fs::write(&file_path, &bytes) {
+                    let _ = self.finish_with_error(
+                        &app,
+                        "DOWNLOAD_UPDATE_WRITE_FAILED",
+                        "Failed to write downloaded update to disk.",
+                        error.to_string(),
+                    );
+                    return;
+                }
                 let mut runtime = match self.lock_runtime() {
                     Ok(runtime) => runtime,
                     Err(_) => return,
@@ -453,7 +478,7 @@ impl ResourceUpdateManager {
                     .total_bytes
                     .or(runtime.status.transferred_bytes);
                 runtime.downloaded_update = Some(update.clone());
-                runtime.downloaded_bytes = Some(bytes);
+                runtime.downloaded_file = Some(file_path);
                 runtime.available_update = Some(update.clone());
                 runtime.running_action = None;
                 runtime.status = build_status_snapshot(
@@ -541,9 +566,10 @@ impl ResourceUpdateManager {
         detail: String,
     ) -> CommandError {
         if let Ok(mut runtime) = self.lock_runtime() {
+            cleanup_downloaded_file(&runtime.downloaded_file);
             runtime.running_action = None;
             runtime.downloaded_update = None;
-            runtime.downloaded_bytes = None;
+            runtime.downloaded_file = None;
             runtime.status = build_status_snapshot(
                 &runtime.config,
                 ResourceUpdateFields {
@@ -726,6 +752,22 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+fn downloaded_temp_path(app: &AppHandle) -> PathBuf {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| env::temp_dir())
+        .join("updater");
+    let _ = fs::create_dir_all(&dir);
+    dir.join("pending_update.bin")
+}
+
+fn cleanup_downloaded_file(path: &Option<PathBuf>) {
+    if let Some(file) = path {
+        let _ = fs::remove_file(file);
+    }
 }
 
 #[tauri::command]
