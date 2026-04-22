@@ -175,6 +175,20 @@
   }
 }
 
+@layer utilities {
+  .app-window-frame {
+    box-shadow:
+      inset 0 0 0 1px rgba(15, 23, 42, 0.1),
+      inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  }
+
+  .dark .app-window-frame {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+}
+
 /* 新增的内容 */
 @layer base {
   /* Sonner type backgrounds: subtle grayscale-tinted palette */

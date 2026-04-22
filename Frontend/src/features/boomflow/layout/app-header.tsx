@@ -4,6 +4,7 @@ import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 import { Button } from "@/components/ui/button";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler"
 import { useAppStore } from "@/features/boomflow/store";
+import { Separator } from "@/components/ui/separator"
 import {
   HOME_ROUTE_PATH,
   SETTINGS_ROUTE_PATH,
@@ -36,7 +37,6 @@ export function AppHeader() {
 
   return (
     <header
-      className="border-b"
       style={headerStyle}
     >
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
@@ -106,6 +106,7 @@ export function AppHeader() {
           ) : null}
         </div>
       </div>
+      <Separator />
     </header>
   );
 }

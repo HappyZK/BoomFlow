@@ -105,7 +105,14 @@ export default function App() {
   }
 
   return (
-    <main className="flex h-screen flex-col overflow-hidden">
+    <main className="relative flex h-screen flex-col overflow-hidden bg-background">
+      {bridgeAvailable ? (
+        <div
+          aria-hidden="true"
+          className="app-window-frame pointer-events-none absolute inset-0 z-50"
+        />
+      ) : null}
+
       <AppHeader />
 
       <div className="flex-1 overflow-hidden">

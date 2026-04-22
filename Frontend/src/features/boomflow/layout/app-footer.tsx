@@ -1,15 +1,18 @@
 import { useEffect } from "react";
 
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from "@/components/ui/select";
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldTitle
+} from "@/components/ui/field";
+import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { Separator } from "@/components/ui/separator"
+import { HoverCard, HoverCardTrigger, HoverCardContent } from "@/components/ui/hover-card";
+import { Button } from "@/components/ui/button";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   BRIDGE_STATUS_REFRESH_FAST_MS,
   BRIDGE_STATUS_REFRESH_IDLE_MS,
@@ -21,6 +24,7 @@ import type {
   CaptureBridgeStatus,
   StatusDotState
 } from "@/features/boomflow/types";
+import { useAppStore } from "@/features/boomflow/store";
 
 function resolveRefreshIntervalMs(
   bridgeStatus: BridgeStatus | null,
@@ -45,7 +49,6 @@ function resolveRefreshIntervalMs(
 
   return BRIDGE_STATUS_REFRESH_MS;
 }
-import { useAppStore } from "@/features/boomflow/store";
 
 interface StatusIconProps {
   status: StatusDotState;
@@ -102,6 +105,73 @@ function StatusIcon({ status }: StatusIconProps) {
       remixicon="RiCheckboxBlankCircleLine"
     />
   );
+}
+
+interface FooterConnectionBadge {
+  label: string;
+  status: StatusDotState;
+}
+
+function resolveCaptureConnectionBadge(
+  bridgeAvailable: boolean,
+  status: CaptureBridgeStatus | null
+): FooterConnectionBadge {
+  if (!bridgeAvailable) {
+    return { label: "Web Preview", status: "unknown" };
+  }
+
+  if (!status) {
+    return { label: "Checking", status: "unknown" };
+  }
+
+  if (status.bridgeReady) {
+    return { label: "Connected", status: "online" };
+  }
+
+  if (status.captureRunning) {
+    return { label: "Bridge Offline", status: "offline" };
+  }
+
+  return { label: "Not Running", status: "offline" };
+}
+
+function resolveAllegroConnectionBadge(
+  bridgeAvailable: boolean,
+  status: BridgeStatus | null
+): FooterConnectionBadge {
+  if (!bridgeAvailable) {
+    return { label: "Web Preview", status: "unknown" };
+  }
+
+  if (!status) {
+    return { label: "Checking", status: "unknown" };
+  }
+
+  if (status.bridgeReady) {
+    if ((status.sessions?.length ?? 0) > 1 && !status.selectedPort) {
+      return { label: "Select Session", status: "online" };
+    }
+
+    return { label: "Connected", status: "online" };
+  }
+
+  if (status.allegroRunning) {
+    return { label: "Bridge Offline", status: "offline" };
+  }
+
+  return { label: "Not Running", status: "offline" };
+}
+
+function resolveAllegroSessionDescription(
+  session: AllegroBridgeSession
+): string {
+  const details = [`Port :${session.port}`];
+
+  if (session.nodePid) {
+    details.push(`PID ${session.nodePid}`);
+  }
+
+  return details.join(" | ");
 }
 
 export function AppFooter() {
@@ -162,49 +232,100 @@ export function AppFooter() {
     captureBridgeStatus,
     captureBridgeStatus?.captureRunning
   );
+  const captureConnectionBadge = resolveCaptureConnectionBadge(
+    bridgeAvailable,
+    captureBridgeStatus
+  );
+  const allegroConnectionBadge = resolveAllegroConnectionBadge(
+    bridgeAvailable,
+    bridgeStatus
+  );
 
   return (
-    <footer className="px-4 pb-4 pt-2">
-      <Card size="sm" className="">
-        <CardContent className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2.5">
-          <Badge variant="outline" className="text-[10px]">
-            Capture:
-            <StatusIcon status={captureRunningState} />
-            <span>| Bridge:</span>
-            <StatusIcon status={captureConnectionState} />
-          </Badge>
-          <Badge variant="outline" className="text-[10px]">
-            Allegro:
-            <StatusIcon status={allegroRunningState} />
-            <span>| Bridge:</span>
-            <StatusIcon status={allegroConnectionState} />
-            {allegroSessions.length > 1 ? <span>| {allegroSessions.length} sessions</span> : null}
-            {selectedAllegroPort ? <span>| :{selectedAllegroPort}</span> : null}
-          </Badge>
-          {allegroSessions.length > 1 ? (
-            <Select
-              value={selectedAllegroPort ? String(selectedAllegroPort) : undefined}
-              onValueChange={(value) => void setAllegroBridgeTargetPort(Number(value))}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-full max-w-full text-[10px] sm:w-auto sm:min-w-[150px]"
-              >
-                <SelectValue placeholder="Select Allegro port" />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {allegroSessions.map((session: AllegroBridgeSession) => (
-                  <SelectItem key={session.port} value={String(session.port)} className="text-[10px]">
-                    {`${session.designName || "unnamed.brd"} :${session.port}${
-                      session.nodePid ? ` (pid ${session.nodePid})` : ""
-                    }`}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-        </CardContent>
-      </Card>
-    </footer>
+    <footer>
+      <Separator />
+      <div className="mx-auto grid max-w-5xl grid-cols-2 gap-2 px-4 py-2 capitalize">
+
+        <div className="flex gap-2">
+          <HoverCard openDelay={10} closeDelay={100}>
+            <HoverCardTrigger asChild>
+              <Button variant="outline" className="w-full text-xs">
+                Capture
+                <Badge variant="secondary" className="text-[10px]">
+                  <StatusIcon status={captureConnectionBadge.status} />
+                  {captureConnectionBadge.label}
+                </Badge>
+              </Button>
+            </HoverCardTrigger>
+            <HoverCardContent className="" side="top">
+              <Badge variant="outline" className="text-[10px]">
+                Capture:
+                <StatusIcon status={captureRunningState} />
+                <span>| Bridge:</span>
+                <StatusIcon status={captureConnectionState} />
+              </Badge>
+
+            </HoverCardContent>
+          </HoverCard>
+        </div>
+
+        <div className="flex gap-2">
+          <HoverCard openDelay={10} closeDelay={100}>
+            <HoverCardTrigger asChild>
+              <Button variant="outline" className="w-full text-xs">
+                Allegro
+                <Badge variant="secondary" className="text-[10px]">
+                  <StatusIcon status={allegroConnectionBadge.status} />
+                  {allegroConnectionBadge.label}
+                </Badge>
+              </Button>
+            </HoverCardTrigger>
+            <HoverCardContent className="" side="top">
+              <Badge variant="outline" className="text-[10px]">
+                Allegro:
+                <StatusIcon status={allegroRunningState} />
+                <span>| Bridge:</span>
+                <StatusIcon status={allegroConnectionState} />
+                {allegroSessions.length > 1 ? <span>| {allegroSessions.length} sessions</span> : null}
+                {selectedAllegroPort ? <span>| :{selectedAllegroPort}</span> : null}
+              </Badge>
+              
+              {allegroSessions.length > 1 ? (
+                <RadioGroup
+                  className="gap-2 mt-2"
+                  value={selectedAllegroPort ? String(selectedAllegroPort) : undefined}
+                  onValueChange={(value) => void setAllegroBridgeTargetPort(Number(value))}
+                >
+                  {allegroSessions.map((session: AllegroBridgeSession) => {
+                    const radioId = `allegro-session-${session.port}`;
+
+                    return (
+                      <FieldLabel
+                        key={session.port}
+                        htmlFor={radioId}
+                        className="cursor-pointer"
+                      >
+                        <Field orientation="horizontal">
+                          <FieldContent>
+                            <FieldTitle className="min-w-0 truncate text-xs font-medium">
+                              {session.designName || "unnamed.brd"}
+                            </FieldTitle>
+                            <FieldDescription className="text-[10px] text-muted-foreground">
+                              {resolveAllegroSessionDescription(session)}
+                            </FieldDescription>
+                          </FieldContent>
+                          <RadioGroupItem value={String(session.port)} id={radioId} />
+                        </Field>
+                      </FieldLabel>
+                    );
+                  })}
+                </RadioGroup>
+              ) : null}
+            </HoverCardContent>
+          </HoverCard>
+        </div>
+
+      </div >
+    </footer >
   );
 }

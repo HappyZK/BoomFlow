@@ -416,10 +416,29 @@ export const useAppStore = create<AppState>((set, get) => {
     // ── 资源更新 ──
     setAllegroBridgeTargetPort: async (port) => {
       if (!ensureBridgeOrNotify("Select Allegro session")) return;
+      const previousStatus = get().bridgeStatus;
+      const previousSelectedPort = previousStatus?.selectedPort ?? null;
+
+      if (previousSelectedPort === port) {
+        return;
+      }
+
+      if (previousStatus) {
+        set({
+          bridgeStatus: {
+            ...previousStatus,
+            selectedPort: port
+          }
+        });
+      }
+
       try {
         const status = await boomflowApi.setAllegroBridgeTargetPort({ port });
         set({ bridgeStatus: status });
       } catch (error) {
+        if (previousStatus) {
+          set({ bridgeStatus: previousStatus });
+        }
         const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
         logError(resolved);
         toast.error("Failed to select Allegro session.", {
