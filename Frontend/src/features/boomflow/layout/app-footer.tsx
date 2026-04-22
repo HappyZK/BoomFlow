@@ -257,7 +257,7 @@ export function AppFooter() {
                 </Badge>
               </Button>
             </HoverCardTrigger>
-            <HoverCardContent className="" side="top">
+            <HoverCardContent side="top" collisionPadding={16}>
               <Badge variant="outline" className="text-[10px]">
                 Capture:
                 <StatusIcon status={captureRunningState} />
@@ -280,7 +280,7 @@ export function AppFooter() {
                 </Badge>
               </Button>
             </HoverCardTrigger>
-            <HoverCardContent className="" side="top">
+            <HoverCardContent side="top" collisionPadding={16}>
               <Badge variant="outline" className="text-[10px]">
                 Allegro:
                 <StatusIcon status={allegroRunningState} />
