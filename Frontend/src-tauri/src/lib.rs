@@ -5,10 +5,13 @@ mod component_cache;
 mod edif;
 mod error;
 mod external_search;
+mod footprint;
 mod install;
 mod models;
+mod pad;
 mod resource_update;
 mod settings;
+mod silk;
 mod system;
 
 use tauri::Manager;
