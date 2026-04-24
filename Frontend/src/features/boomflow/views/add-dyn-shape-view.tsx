@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function AddDynShapeView() {
@@ -23,13 +23,12 @@ export function AddDynShapeView() {
   const [thermalReliefGap, setThermalReliefGap] = useState("10");
   const [fillType, setFillType] = useState("SOLID");
   const [priority, setPriority] = useState("1");
-  const [error, setError] = useState<string | null>(null);
 
   const isInteractionLocked = busy || !bridgeAvailable;
 
   const handleRun = useCallback(async () => {
     if (!netName.trim()) {
-      setError("Please enter a net name");
+      toast.error("Please enter a net name.");
       return;
     }
 
@@ -39,11 +38,10 @@ export function AddDynShapeView() {
     const priorityNum = toFiniteNumber(priority, 1);
 
     if (voidSpacing < 0) {
-      setError("Void spacing must be non-negative");
+      toast.error("Void spacing must be non-negative.");
       return;
     }
 
-    setError(null);
     await runAddDynShape({
       netName: netName.trim(),
       layer,
@@ -77,12 +75,6 @@ export function AddDynShapeView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="net-name">Net Name</Label>

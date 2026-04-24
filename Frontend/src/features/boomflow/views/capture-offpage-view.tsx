@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
 import {
   Select,
   SelectContent,
@@ -113,8 +114,6 @@ export function CaptureOffpageView() {
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [applying, setApplying] = useState(false);
   const [selectedItemKeys, setSelectedItemKeys] = useState<Set<string>>(new Set());
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   const bridgeReady = Boolean(captureBridgeStatus?.bridgeReady);
   const bridgeChecked = captureBridgeStatus !== null;
@@ -138,8 +137,6 @@ export function CaptureOffpageView() {
 
   const handlePreview = useCallback(async () => {
     setLoadingPreview(true);
-    setError("");
-    setSuccess("");
     try {
       const result = await boomflowApi.previewCaptureOffpage({
         mode,
@@ -152,21 +149,23 @@ export function CaptureOffpageView() {
         new Set(normalized ? normalized.items.map((item) => createPreviewItemKey(item)) : [])
       );
       if (!normalized) {
-        setError("Capture bridge returned an empty preview result.");
+        toast.error("Capture bridge returned an empty preview result.");
         return;
       }
       if (normalized.totalPlacements === 0) {
-        setSuccess(normalized.message || "No off-page connectors need to be created for the current scope.");
+        toast.info(normalized.message || "No off-page connectors need to be created for the current scope.");
         return;
       }
-      setSuccess(
+      toast.success(
         normalized.message ||
           `Preview ready: ${normalized.totalPlacements} off-page connector${normalized.totalPlacements !== 1 ? "s" : ""} can be placed.`
       );
     } catch (err) {
       setPreview(null);
       setSelectedItemKeys(new Set());
-      setError(err instanceof Error ? err.message : "Failed to preview off-page connectors.");
+      toast.error("Failed to preview off-page connectors.", {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       setLoadingPreview(false);
     }
@@ -185,14 +184,11 @@ export function CaptureOffpageView() {
       }));
 
     if (!selectedItems.length) {
-      setError("Select at least one net from the preview list before applying.");
-      setSuccess("");
+      toast.error("Select at least one net from the preview list before applying.");
       return;
     }
 
     setApplying(true);
-    setError("");
-    setSuccess("");
     try {
       const result = await boomflowApi.applyCaptureOffpage({
         mode: preview.mode,
@@ -202,7 +198,7 @@ export function CaptureOffpageView() {
       });
       const normalized = normalizeApplyResult(result);
       if (!normalized) {
-        setError("Capture bridge returned an empty apply result.");
+        toast.error("Capture bridge returned an empty apply result.");
         return;
       }
       setPreview((current) => {
@@ -243,14 +239,16 @@ export function CaptureOffpageView() {
           .slice(0, 5)
           .map((item) => `${item.netName || "(unnamed)"}: ${item.error}`)
           .join("; ");
-        setError(`${normalized.failedCount} placement(s) failed. ${failureMessage}`);
+        toast.error(`${normalized.failedCount} placement(s) failed.`, { description: failureMessage });
       }
-      setSuccess(
+      toast.success(
         normalized.message ||
           `Placement complete: ${normalized.placedCount} placed${normalized.skippedCount ? `, ${normalized.skippedCount} skipped` : ""}${normalized.failedCount ? `, ${normalized.failedCount} failed` : ""}.`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add off-page connectors.");
+      toast.error("Failed to add off-page connectors.", {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       setApplying(false);
     }
@@ -287,18 +285,6 @@ export function CaptureOffpageView() {
               <AlertDescription>
                 Capture bridge is not connected. Load the bridge script in OrCAD Capture first.
               </AlertDescription>
-            </Alert>
-          ) : null}
-
-          {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {success ? (
-            <Alert>
-              <AlertDescription>{success}</AlertDescription>
             </Alert>
           ) : null}
 

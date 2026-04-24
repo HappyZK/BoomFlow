@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function CreatePadView() {
@@ -27,7 +27,7 @@ export function CreatePadView() {
   const [holeDiameter1, setHoleDiameter1] = useState("40");
   const [holeDiameter2, setHoleDiameter2] = useState("60");
   const [soldermaskExpansion, setSoldermaskExpansion] = useState("4");
-  const [error, setError] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
 
   const isInteractionLocked = busy || !bridgeAvailable;
 
@@ -69,14 +69,13 @@ export function CreatePadView() {
   }, [unit, width, height, holeDiameter1, holeDiameter2, soldermaskExpansion, toFiniteNumber]);
 
   const handlePreview = useCallback(() => {
-    // This would generate a preview of the pad
-    setError("Preview functionality will be implemented");
+    setShowPreview((value) => !value);
   }, []);
 
   const handleSave = useCallback(async () => {
     const trimmedPadName = resolvedPadName.trim();
     if (!trimmedPadName) {
-      setError("Please enter a pad name");
+      toast.error("Please enter a pad name.");
       return;
     }
 
@@ -87,12 +86,12 @@ export function CreatePadView() {
     const soldermask = toFiniteNumber(soldermaskExpansion, 4);
 
     if (w <= 0 || h <= 0) {
-      setError("Width and height must be greater than 0");
+      toast.error("Width and height must be greater than 0.");
       return;
     }
 
     if ((padType === "hole" || padType === "via") && d1 <= 0) {
-      setError("Hole diameter must be greater than 0");
+      toast.error("Hole diameter must be greater than 0.");
       return;
     }
 
@@ -101,7 +100,6 @@ export function CreatePadView() {
       return;
     }
 
-    setError(null);
     await runCreatePad({
       padType,
       padShape,
@@ -141,10 +139,23 @@ export function CreatePadView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+          {showPreview && (
+            <div className="flex h-36 items-center justify-center rounded-lg border bg-muted/20">
+              <div className="relative flex size-28 items-center justify-center rounded-md border border-dashed border-muted-foreground/40">
+                <div
+                  className={
+                    padShape === "circle"
+                      ? "size-16 rounded-full bg-primary/80"
+                      : padShape === "oblong"
+                        ? "h-12 w-24 rounded-full bg-primary/80"
+                        : "h-14 w-24 rounded-sm bg-primary/80"
+                  }
+                />
+                {padType !== "smd" && (
+                  <div className="absolute size-7 rounded-full bg-background ring-1 ring-border" />
+                )}
+              </div>
+            </div>
           )}
 
           <div className="space-y-2">

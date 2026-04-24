@@ -44,8 +44,6 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<AiRecognitionResult | null>(null);
   const [editablePins, setEditablePins] = useState<PinDefinition[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -89,8 +87,6 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
     });
     setResult(null);
     setEditablePins([]);
-    setError(null);
-    setErrorCode(null);
   }, []);
 
   const handleFileChange = useCallback(
@@ -141,8 +137,6 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
     if (files.length === 0) return;
 
     setLoading(true);
-    setError(null);
-    setErrorCode(null);
     setResult(null);
     setEditablePins([]);
 
@@ -167,10 +161,13 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
       toast.success("AI recognition complete.");
     } catch (err: unknown) {
       const meta = (err as { meta?: { code?: string; message?: string } })?.meta;
-      setErrorCode(meta?.code ?? null);
-      setError(
-        meta?.message ?? (err instanceof Error ? err.message : "AI recognition failed.")
-      );
+      const nextErrorCode = meta?.code ?? null;
+      toast.error("AI recognition failed.", {
+        description: meta?.message ?? (err instanceof Error ? err.message : undefined)
+      });
+      if (nextErrorCode === "AI_NOT_CONFIGURED") {
+        toast.info("Open Settings from the sidebar to configure your AI API key.");
+      }
     } finally {
       setLoading(false);
     }
@@ -369,31 +366,6 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
             </p>
           )}
         </div>
-      )}
-
-      {/* Error */}
-      {error && (
-        <Card className="border-destructive/50 bg-destructive/5">
-          <CardContent className="p-4">
-            <p className="text-sm text-destructive">{error}</p>
-            {errorCode === "AI_NOT_CONFIGURED" && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Go to{" "}
-                <button
-                  type="button"
-                  className="text-primary underline"
-                  onClick={() => {
-                    // Navigate to settings - use the app-level view setter
-                    toast.info("Open Settings from the sidebar to configure your AI API key.");
-                  }}
-                >
-                  Settings
-                </button>{" "}
-                to add your AI API key.
-              </p>
-            )}
-          </CardContent>
-        </Card>
       )}
 
       {/* Results */}

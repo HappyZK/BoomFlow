@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function AutoViaView() {
@@ -20,13 +20,12 @@ export function AutoViaView() {
   const [spacingMils, setSpacingMils] = useState("50");
   const [gridMils, setGridMils] = useState("100");
   const [layers, setLayers] = useState("1-2");
-  const [error, setError] = useState<string | null>(null);
 
   const isInteractionLocked = busy || !bridgeAvailable;
 
   const handleRun = useCallback(async () => {
     if (!netName.trim()) {
-      setError("Please enter a net name");
+      toast.error("Please enter a net name.");
       return;
     }
 
@@ -34,16 +33,15 @@ export function AutoViaView() {
     const grid = toFiniteNumber(gridMils, 100);
 
     if (spacing <= 0) {
-      setError("Spacing must be greater than 0");
+      toast.error("Spacing must be greater than 0.");
       return;
     }
 
     if (grid <= 0) {
-      setError("Grid must be greater than 0");
+      toast.error("Grid must be greater than 0.");
       return;
     }
 
-    setError(null);
     await runAutoVia({
       netName: netName.trim(),
       viaType,
@@ -63,12 +61,6 @@ export function AutoViaView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-
           <div className="space-y-2">
             <Label htmlFor="net-name">Net Name</Label>
             <Input

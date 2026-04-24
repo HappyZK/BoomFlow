@@ -4,8 +4,8 @@ import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function ExportSymbolView() {
@@ -16,8 +16,6 @@ export function ExportSymbolView() {
   const [symbols, setSymbols] = useState<string[]>([]);
   const [selectedSymbols, setSelectedSymbols] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const loadingRef = useRef(false);
@@ -28,17 +26,18 @@ export function ExportSymbolView() {
     if (loadingRef.current) return;
     loadingRef.current = true;
     setLoading(true);
-    setError(null);
     try {
       const symbolList = await getSymbolList();
       if (!mountedRef.current) return;
       setSymbols(symbolList);
       if (symbolList.length === 0) {
-        setError("No symbols found in the current design");
+        toast.warning("No symbols found in the current design.");
       }
     } catch (err) {
       if (!mountedRef.current) return;
-      setError(err instanceof Error ? err.message : "Failed to load symbols");
+      toast.error("Failed to load symbols.", {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       loadingRef.current = false;
       if (mountedRef.current) {
@@ -76,7 +75,7 @@ export function ExportSymbolView() {
 
   const handleExport = useCallback(async () => {
     if (selectedSymbols.size === 0) {
-      setError("Please select at least one symbol to export");
+      toast.error("Please select at least one symbol to export.");
       return;
     }
 
@@ -85,17 +84,17 @@ export function ExportSymbolView() {
       return;
     }
 
-    setError(null);
-    setSuccess(null);
     setLoading(true);
 
     try {
       await exportSymbols(Array.from(selectedSymbols), outputDir);
       if (!mountedRef.current) return;
-      setSuccess(`Successfully exported ${selectedSymbols.size} symbol(s) to ${outputDir}`);
+      toast.success(`Exported ${selectedSymbols.size} symbol(s).`, { description: outputDir });
     } catch (err) {
       if (!mountedRef.current) return;
-      setError(err instanceof Error ? err.message : "Failed to export symbols");
+      toast.error("Failed to export symbols.", {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       if (mountedRef.current) {
         setLoading(false);
@@ -113,18 +112,6 @@ export function ExportSymbolView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-
-          {success && (
-            <Alert>
-              <AlertDescription>{success}</AlertDescription>
-            </Alert>
-          )}
-
           <div className="flex gap-2">
             <Button
               variant="outline"

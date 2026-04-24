@@ -15,7 +15,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ExternalComponentSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [searched, setSearched] = useState(false);
 
   const handleSearch = useCallback(async () => {
@@ -26,7 +26,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
     }
 
     setLoading(true);
-    setError(null);
+    setSearchFailed(false);
     setResults([]);
     setSearched(true);
 
@@ -39,7 +39,10 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
       setResults(response.results ?? []);
     } catch (err: unknown) {
       const meta = (err as { meta?: { code?: string; message?: string } })?.meta;
-      setError(meta?.message ?? (err instanceof Error ? err.message : "Search failed."));
+      setSearchFailed(true);
+      toast.error("Search failed.", {
+        description: meta?.message ?? (err instanceof Error ? err.message : undefined)
+      });
     } finally {
       setLoading(false);
     }
@@ -106,17 +109,8 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
         </Button>
       </div>
 
-      {/* Error state */}
-      {error && (
-        <Card className="border-destructive/50 bg-destructive/5">
-          <CardContent className="p-4">
-            <p className="text-sm text-destructive">{error}</p>
-          </CardContent>
-        </Card>
-      )}
-
       {/* Empty state */}
-      {searched && !loading && !error && results.length === 0 && (
+      {searched && !loading && !searchFailed && results.length === 0 && (
         <Card>
           <CardContent className="flex flex-col items-center gap-2 p-8 text-center">
             <IconPlaceholder

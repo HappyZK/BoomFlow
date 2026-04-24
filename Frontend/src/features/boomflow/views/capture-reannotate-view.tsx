@@ -13,14 +13,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { toast } from "sonner";
 
-/** Extract the letter prefix from a refdes, e.g. "C12" → "C", "U3A" → "U" */
+/** Extract the letter prefix from a refdes, e.g. "C12" 鈫?"C", "U3A" 鈫?"U" */
 function extractRefdesPrefix(refdes: string): string {
   const match = refdes.match(/^([A-Za-z]+)/);
   return match ? match[1].toUpperCase() : "";
 }
 
-/** Extract the numeric part from a refdes, e.g. "C12" → 12, "U3A" → 3 */
+/** Extract the numeric part from a refdes, e.g. "C12" 鈫?12, "U3A" 鈫?3 */
 function extractRefdesNumber(refdes: string): number {
   const match = refdes.match(/^[A-Za-z]+(\d+)/);
   return match ? Number(match[1]) : 0;
@@ -148,8 +149,6 @@ export function CaptureReannotateView() {
   const [bomData, setBomData] = useState<BomDataResult | null>(null);
   const [pageNumberMap, setPageNumberMap] = useState<Record<string, number>>({});
   const [selectedPages, setSelectedPages] = useState<Set<string>>(new Set());
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   const isInteractionLocked = busy;
   const bridgeReady = Boolean(captureBridgeStatus?.bridgeReady);
@@ -196,8 +195,6 @@ export function CaptureReannotateView() {
 
   const handleLoad = useCallback(async () => {
     setLoading(true);
-    setError("");
-    setSuccess("");
     try {
       const result = await boomflowApi.getCaptureBomData({});
       const normalized: BomDataResult = {
@@ -223,10 +220,12 @@ export function CaptureReannotateView() {
         setPageNumberMap(defaultMap);
       } else {
         setPageNumberMap({});
-        setError("No components found in the schematic.");
+        toast.warning("No components found in the schematic.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load schematic data.");
+      toast.error("Failed to load schematic data.", {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       setLoading(false);
     }
@@ -240,13 +239,11 @@ export function CaptureReannotateView() {
       .map((item) => ({ refdes: item.refdes, newRefdes: item.newRefdes }));
 
     if (!itemsToApply.length) {
-      setSuccess("No changes needed — all reference designators already match.");
+      toast.info("No changes needed — all reference designators already match.");
       return;
     }
 
     setApplying(true);
-    setError("");
-    setSuccess("");
     try {
       const result = await boomflowApi.captureReannotate({ items: itemsToApply });
       const successCount = result?.successCount ?? 0;
@@ -257,14 +254,16 @@ export function CaptureReannotateView() {
           .slice(0, 5)
           .map((f) => `${f.refdes}: ${f.error}`)
           .join("; ");
-        setError(`${failedCount} failed. ${failureDetails}`);
+        toast.error(`${failedCount} failed.`, { description: failureDetails });
       }
 
       if (successCount > 0) {
-        setSuccess(`Reannotation applied: ${successCount} updated${failedCount ? `, ${failedCount} failed` : ""}.`);
+        toast.success(`Reannotation applied: ${successCount} updated${failedCount ? `, ${failedCount} failed` : ""}.`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Reannotation failed.");
+      toast.error("Reannotation failed.", {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       setApplying(false);
     }
@@ -285,18 +284,6 @@ export function CaptureReannotateView() {
               <AlertDescription>
                 Capture bridge is not connected. Load the bridge script in OrCAD Capture first.
               </AlertDescription>
-            </Alert>
-          ) : null}
-
-          {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {success ? (
-            <Alert>
-              <AlertDescription>{success}</AlertDescription>
             </Alert>
           ) : null}
 
@@ -456,3 +443,4 @@ export function CaptureReannotateView() {
     </div>
   );
 }
+

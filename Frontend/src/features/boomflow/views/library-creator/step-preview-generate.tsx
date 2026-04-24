@@ -17,7 +17,6 @@ export function StepPreviewGenerate() {
   const partName = useLibraryCreatorStore((s) => s.partName);
   const outputDir = useLibraryCreatorStore((s) => s.outputDir);
   const busy = useLibraryCreatorStore((s) => s.busy);
-  const lastError = useLibraryCreatorStore((s) => s.lastError);
   const generatedFootprintPath = useLibraryCreatorStore((s) => s.generatedFootprintPath);
   const generatedScriptPath = useLibraryCreatorStore((s) => s.generatedScriptPath);
   const generatedSymbolPath = useLibraryCreatorStore((s) => s.generatedSymbolPath);
@@ -122,13 +121,6 @@ export function StepPreviewGenerate() {
           Bridge {bridgeAvailable ? "Connected" : "Offline"}
         </span>
       </div>
-
-      {/* Error display */}
-      {lastError && (
-        <Alert variant="destructive">
-          <AlertDescription>{lastError.message}</AlertDescription>
-        </Alert>
-      )}
 
       {!selectedTemplate && (
         <Alert>

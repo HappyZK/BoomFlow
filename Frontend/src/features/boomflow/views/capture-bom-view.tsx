@@ -4,10 +4,10 @@ import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import type { BomDataResult } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 
 export function CaptureBomView() {
   const busy = useAppStore((s) => s.busy);
@@ -19,8 +19,6 @@ export function CaptureBomView() {
   const [outputDir, setOutputDir] = useState("");
   const [format, setFormat] = useState<"csv" | "xlsx" | "tsv">("csv");
   const [bomData, setBomData] = useState<BomDataResult | null>(null);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   const isInteractionLocked = busy;
   const bridgeReady = Boolean(captureBridgeStatus?.bridgeReady);
@@ -34,8 +32,6 @@ export function CaptureBomView() {
 
   const handleLoadBom = useCallback(async () => {
     setLoadingBom(true);
-    setError("");
-    setSuccess("");
     try {
       const result = await boomflowApi.getCaptureBomData({});
       const normalized: BomDataResult = {
@@ -45,11 +41,18 @@ export function CaptureBomView() {
         message: typeof result?.message === "string" ? result.message : undefined
       };
       setBomData(normalized);
-      setSuccess(
-        `BOM loaded: ${normalized.totalParts || normalized.items.length} parts${normalized.designName ? ` (${normalized.designName})` : ""}.`
-      );
+      const partCount = normalized.totalParts || normalized.items.length;
+      if (partCount > 0) {
+        toast.success(
+          `BOM loaded: ${partCount} parts${normalized.designName ? ` (${normalized.designName})` : ""}.`
+        );
+      } else {
+        toast.warning(normalized.message || "No BOM items were returned from Capture.");
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Load BOM failed.");
+      toast.error("Load BOM failed.", {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       setLoadingBom(false);
     }
@@ -63,9 +66,6 @@ export function CaptureBomView() {
   }, [pickDirectory]);
 
   const handleExportBom = useCallback(async () => {
-    setError("");
-    setSuccess("");
-
     let nextOutputDir = String(outputDir || "").trim();
     if (!nextOutputDir) {
       const selected = await pickDirectory();
@@ -82,9 +82,11 @@ export function CaptureBomView() {
         outputDir: nextOutputDir,
         format
       });
-      setSuccess(`Export command sent. Output directory: ${nextOutputDir}`);
+      toast.success("Export command sent.", { description: nextOutputDir });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Export BOM failed.");
+      toast.error("Export BOM failed.", {
+        description: err instanceof Error ? err.message : undefined
+      });
     } finally {
       setExporting(false);
     }
@@ -100,18 +102,6 @@ export function CaptureBomView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {success ? (
-            <Alert>
-              <AlertDescription>{success}</AlertDescription>
-            </Alert>
-          ) : null}
-
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
@@ -193,7 +183,9 @@ export function CaptureBomView() {
             </table>
           </div>
 
-          {bomData?.message ? <p className="text-sm text-muted-foreground">{bomData.message}</p> : null}
+          {bomData?.message && normalizedItems.length > 0 ? (
+            <p className="text-sm text-muted-foreground">{bomData.message}</p>
+          ) : null}
         </CardContent>
       </Card>
     </div>

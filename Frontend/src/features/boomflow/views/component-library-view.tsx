@@ -15,6 +15,7 @@ import type {
 } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,8 +55,6 @@ export function ComponentLibraryView() {
   const [loading, setLoading] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [downloadingFileId, setDownloadingFileId] = useState<number | null>(null);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const isInteractionLocked = busy;
@@ -80,7 +79,6 @@ export function ComponentLibraryView() {
     async (searchQuery: string, searchPage: number, categoryId?: number) => {
       if (!serverUrl) return;
       setLoading(true);
-      setError("");
       try {
         const data = await searchComponents(serverUrl, {
           query: searchQuery || undefined,
@@ -90,7 +88,9 @@ export function ComponentLibraryView() {
         });
         setResult(data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Search failed");
+        toast.error("Search failed.", {
+          description: err instanceof Error ? err.message : undefined
+        });
         setResult(null);
       } finally {
         setLoading(false);
@@ -131,8 +131,6 @@ export function ComponentLibraryView() {
     async (comp: LibraryComponent, file: LibraryComponentFile) => {
       if (!bridgeReady || !serverUrl) return;
       setPlacing(true);
-      setError("");
-      setSuccess("");
       try {
         await boomflowApi.placeComponent({
           componentId: comp.id,
@@ -140,9 +138,11 @@ export function ComponentLibraryView() {
           partNumber: comp.partNumber,
           serverUrl
         });
-        setSuccess(`${comp.partNumber} placed successfully.`);
+        toast.success(`${comp.partNumber} placed successfully.`);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Place failed");
+        toast.error("Place failed.", {
+          description: err instanceof Error ? err.message : undefined
+        });
       } finally {
         setPlacing(false);
       }
@@ -154,8 +154,6 @@ export function ComponentLibraryView() {
     async (comp: LibraryComponent, file: LibraryComponentFile) => {
       if (!serverUrl) return;
       setDownloadingFileId(file.id);
-      setError("");
-      setSuccess("");
       try {
         const result = await boomflowApi.downloadComponentFile({
           componentId: comp.id,
@@ -163,9 +161,11 @@ export function ComponentLibraryView() {
           partNumber: comp.partNumber,
           serverUrl
         });
-        setSuccess(`${file.originalName} cached at ${result.localPath}`);
+        toast.success(`${file.originalName} cached.`, { description: result.localPath });
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Download failed");
+        toast.error("Download failed.", {
+          description: err instanceof Error ? err.message : undefined
+        });
       } finally {
         setDownloadingFileId(null);
       }
@@ -201,18 +201,6 @@ export function ComponentLibraryView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {error ? (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {success ? (
-            <Alert>
-              <AlertDescription>{success}</AlertDescription>
-            </Alert>
-          ) : null}
-
           {/* Search bar */}
           <div className="flex gap-2">
             <Input
