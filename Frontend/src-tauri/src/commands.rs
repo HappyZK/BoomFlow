@@ -885,6 +885,44 @@ pub async fn update_package(app: AppHandle, payload: Value) -> CommandResult<()>
 }
 
 #[tauri::command]
+pub async fn get_component_categories(payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let server_url = string_field(&payload, "serverUrl", "");
+        component_cache::get_categories(&server_url)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn search_library_components(payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let server_url = string_field(&payload, "serverUrl", "");
+        let params = payload.get("params").cloned().unwrap_or_else(|| json!({}));
+        component_cache::search_components(&server_url, &params)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_library_component(payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let server_url = string_field(&payload, "serverUrl", "");
+        let component_id = payload
+            .get("componentId")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| {
+                CommandError::new(
+                    "COMPLIB_NO_COMPONENT_ID",
+                    "Component ID is required.",
+                    String::new(),
+                )
+            })?;
+        component_cache::get_component(&server_url, component_id)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn create_footprint(app: AppHandle, payload: Value) -> CommandResult<Value> {
     run_blocking_command(move || footprint::create_footprint(&app, &payload)).await
 }

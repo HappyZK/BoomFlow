@@ -6,7 +6,9 @@ use std::{
 };
 
 use reqwest::blocking::Client;
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 
@@ -28,6 +30,157 @@ struct CacheMeta {
 pub struct CachedComponentFile {
     pub local_path: String,
     pub sha256: String,
+}
+
+fn http_client() -> CommandResult<Client> {
+    Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|error| {
+            CommandError::new(
+                "COMPLIB_HTTP_CLIENT_FAILED",
+                "Failed to create component library HTTP client.",
+                error.to_string(),
+            )
+        })
+}
+
+fn is_local_http_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+}
+
+fn validated_base_url(server_url: &str) -> CommandResult<Url> {
+    let trimmed = server_url.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err(CommandError::new(
+            "COMPLIB_NO_SERVER",
+            "Component library server URL is not configured.",
+            String::new(),
+        ));
+    }
+
+    let url = Url::parse(trimmed).map_err(|error| {
+        CommandError::new(
+            "COMPLIB_SERVER_URL_INVALID",
+            "Component library server URL is invalid.",
+            error.to_string(),
+        )
+    })?;
+
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(CommandError::new(
+            "COMPLIB_SERVER_URL_INVALID",
+            "Component library server URL must not include credentials.",
+            String::new(),
+        ));
+    }
+
+    let scheme = url.scheme();
+    let host = url.host_str().unwrap_or_default();
+    let allowed = scheme == "https" || (scheme == "http" && is_local_http_host(host));
+    if !allowed {
+        return Err(CommandError::new(
+            "COMPLIB_SERVER_URL_NOT_ALLOWED",
+            "Component library server URL must use HTTPS, except local HTTP development URLs.",
+            server_url.to_string(),
+        ));
+    }
+
+    Ok(url)
+}
+
+fn component_api_url(server_url: &str, path: &str) -> CommandResult<Url> {
+    validated_base_url(server_url)?.join(path).map_err(|error| {
+        CommandError::new(
+            "COMPLIB_SERVER_URL_INVALID",
+            "Failed to build component library API URL.",
+            error.to_string(),
+        )
+    })
+}
+
+fn get_json(server_url: &str, path: &str) -> CommandResult<Value> {
+    let url = component_api_url(server_url, path)?;
+    let response = http_client()?.get(url).send().map_err(|error| {
+        CommandError::new(
+            "COMPLIB_REQUEST_FAILED",
+            "Failed to request component library server.",
+            error.to_string(),
+        )
+    })?;
+    let response = response.error_for_status().map_err(|error| {
+        CommandError::new(
+            "COMPLIB_REQUEST_FAILED",
+            "Component library server returned an error status.",
+            error.to_string(),
+        )
+    })?;
+    response.json::<Value>().map_err(|error| {
+        CommandError::new(
+            "COMPLIB_RESPONSE_INVALID",
+            "Component library server returned invalid JSON.",
+            error.to_string(),
+        )
+    })
+}
+
+pub fn get_categories(server_url: &str) -> CommandResult<Value> {
+    get_json(server_url, "/api/categories")
+}
+
+pub fn search_components(server_url: &str, params: &Value) -> CommandResult<Value> {
+    let mut url = component_api_url(server_url, "/api/components")?;
+    {
+        let mut query = url.query_pairs_mut();
+        for (field, key) in [
+            ("query", "q"),
+            ("manufacturer", "manufacturer"),
+            ("status", "status"),
+        ] {
+            if let Some(value) = params
+                .get(field)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                query.append_pair(key, value);
+            }
+        }
+        for (field, key) in [
+            ("categoryId", "category_id"),
+            ("page", "page"),
+            ("perPage", "per_page"),
+        ] {
+            if let Some(value) = params.get(field).and_then(Value::as_u64) {
+                query.append_pair(key, &value.to_string());
+            }
+        }
+    }
+    let response = http_client()?.get(url).send().map_err(|error| {
+        CommandError::new(
+            "COMPLIB_REQUEST_FAILED",
+            "Failed to request component library server.",
+            error.to_string(),
+        )
+    })?;
+    let response = response.error_for_status().map_err(|error| {
+        CommandError::new(
+            "COMPLIB_REQUEST_FAILED",
+            "Component library server returned an error status.",
+            error.to_string(),
+        )
+    })?;
+    response.json::<Value>().map_err(|error| {
+        CommandError::new(
+            "COMPLIB_RESPONSE_INVALID",
+            "Component library server returned invalid JSON.",
+            error.to_string(),
+        )
+    })
+}
+
+pub fn get_component(server_url: &str, component_id: u64) -> CommandResult<Value> {
+    get_json(server_url, &format!("/api/components/{component_id}"))
 }
 
 pub fn ensure_cached(
@@ -132,14 +285,7 @@ fn download_to_cache(
     cache_path: &Path,
     meta_path: &Path,
 ) -> CommandResult<CachedComponentFile> {
-    let base_url = server_url.trim().trim_end_matches('/');
-    if base_url.is_empty() {
-        return Err(CommandError::new(
-            "COMPLIB_NO_SERVER",
-            "Component library server URL is not configured.",
-            String::new(),
-        ));
-    }
+    let download_url = component_api_url(server_url, &format!("/api/files/{file_id}/download"))?;
 
     if let Some(parent) = cache_path.parent() {
         fs::create_dir_all(parent).map_err(|error| {
@@ -151,19 +297,7 @@ fn download_to_cache(
         })?;
     }
 
-    let download_url = format!("{base_url}/api/files/{file_id}/download");
-    let client = Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|error| {
-            CommandError::new(
-                "COMPLIB_HTTP_CLIENT_FAILED",
-                "Failed to create component library HTTP client.",
-                error.to_string(),
-            )
-        })?;
-
-    let response = client.get(&download_url).send().map_err(|error| {
+    let response = http_client()?.get(download_url).send().map_err(|error| {
         CommandError::new(
             "COMPLIB_DOWNLOAD_FAILED",
             "Failed to download component library file.",
