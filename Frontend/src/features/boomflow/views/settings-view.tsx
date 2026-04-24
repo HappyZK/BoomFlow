@@ -8,9 +8,11 @@ import {
   type IconLibraryName,
   PRESETS,
   type PresetName,
-  type StyleName,
+  type StyleName
+} from "@/components/style-options";
+import {
   useStyle
-} from "@/components/style-provider";
+} from "@/components/style-context";
 import {
   Accordion,
   AccordionContent,

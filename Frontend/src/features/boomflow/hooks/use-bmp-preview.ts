@@ -16,53 +16,56 @@ export function useBmpPreview(silk: SilkState) {
     }
   }, []);
 
-  const updatePreview = useCallback(() => {
-    setBmpPreviewError("");
+  useEffect(() => {
+    let nextSrc = "";
+    let nextHint = "Preview from text-generated BMP.";
+    let nextError = "";
+
     if (silk.mode === "text") {
       const text = String(silk.text || "").trim();
       if (!text) {
         revokeObjectUrl();
-        setBmpPreviewSrc("");
-        setBmpPreviewHint("Enter text to generate BMP preview.");
-        return;
+        nextHint = "Enter text to generate BMP preview.";
+      } else {
+        try {
+          const bytes = buildMonochromeBmpFromText({
+            text: silk.text,
+            font: silk.font,
+            style: silk.style,
+            sizeMm: silk.picSizeMm
+          });
+          revokeObjectUrl();
+          objectUrlRef.current = URL.createObjectURL(
+            new Blob([new Uint8Array(bytes)], { type: "image/bmp" })
+          );
+          nextSrc = objectUrlRef.current;
+          nextHint = "Preview from text-generated BMP.";
+        } catch (error) {
+          const resolved = resolveError(error, "BMP_PREVIEW_ERROR");
+          revokeObjectUrl();
+          nextHint = "Text preview is unavailable.";
+          nextError = resolved.message;
+        }
       }
-      try {
-        const bytes = buildMonochromeBmpFromText({
-          text: silk.text,
-          font: silk.font,
-          style: silk.style,
-          sizeMm: silk.picSizeMm
-        });
-        revokeObjectUrl();
-        objectUrlRef.current = URL.createObjectURL(
-          new Blob([new Uint8Array(bytes)], { type: "image/bmp" })
-        );
-        setBmpPreviewSrc(objectUrlRef.current);
-        setBmpPreviewHint("Preview from text-generated BMP.");
-      } catch (error) {
-        const resolved = resolveError(error, "BMP_PREVIEW_ERROR");
-        revokeObjectUrl();
-        setBmpPreviewSrc("");
-        setBmpPreviewHint("Text preview is unavailable.");
-        setBmpPreviewError(resolved.message);
+    } else {
+      revokeObjectUrl();
+      const bmpPath = String(silk.bmpPath || "").trim();
+      if (!bmpPath) {
+        nextHint = "Choose a BMP file to preview.";
+      } else {
+        nextSrc = toFileUrl(bmpPath);
+        nextHint = "Preview from selected BMP file.";
       }
-      return;
     }
 
-    revokeObjectUrl();
-    const bmpPath = String(silk.bmpPath || "").trim();
-    if (!bmpPath) {
-      setBmpPreviewSrc("");
-      setBmpPreviewHint("Choose a BMP file to preview.");
-      return;
-    }
-    setBmpPreviewSrc(toFileUrl(bmpPath));
-    setBmpPreviewHint("Preview from selected BMP file.");
+    const timeoutId = window.setTimeout(() => {
+      setBmpPreviewSrc(nextSrc);
+      setBmpPreviewHint(nextHint);
+      setBmpPreviewError(nextError);
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
   }, [silk, revokeObjectUrl]);
-
-  useEffect(() => {
-    updatePreview();
-  }, [updatePreview]);
 
   return {
     bmpPreviewSrc,

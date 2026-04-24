@@ -1,6 +1,7 @@
 import { Suspense } from "react"
 
-import { type IconLibraryName, useStyle } from "@/components/style-provider"
+import { type IconLibraryName } from "@/components/style-options"
+import { useStyle } from "@/components/style-context"
 import { IconLucide } from "./icon-lucide"
 import { IconHugeicons } from "./icon-hugeicons"
 import { IconRemixicon } from "./icon-remixicon"

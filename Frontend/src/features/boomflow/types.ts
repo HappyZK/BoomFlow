@@ -8,12 +8,13 @@ export type FontStyleToggle = "bold" | "italic" | "underline";
 export type FontStyleValue = string | FontStyleToggle[] | null | undefined;
 export type LogType = "stderr" | "stdout" | "system";
 export type StatusDotState = "online" | "offline" | "unknown";
+export type AiProvider = "claude" | "openai" | "doubao" | "qwen" | "zhipu" | "custom";
 
 export interface AppFormState {
   allegroExe: string;
   captureExe: string;
   componentLibraryUrl: string;
-  aiProvider: "claude" | "openai" | "doubao" | "qwen" | "zhipu" | "custom";
+  aiProvider: AiProvider;
   aiBaseUrl: string;
   aiApiKey: string;
   aiModel: string;
@@ -574,8 +575,6 @@ export interface MergedExternalSearchResponse {
 }
 
 // ── AI Recognition types ──
-
-export type AiProvider = "claude" | "openai";
 
 export interface AiRecognitionImage {
   base64: string;

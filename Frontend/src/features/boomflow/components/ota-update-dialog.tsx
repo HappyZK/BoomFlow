@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   AlertDialog,
@@ -33,34 +33,13 @@ function formatBytes(bytes: number | undefined): string {
 }
 
 export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps) {
-  const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
-  useEffect(() => {
-    if (!status) return;
-
-    const phase = status.phase;
-    const shouldOpen =
-      phase === "available" ||
-      phase === "downloading" ||
-      phase === "downloaded";
-
-    if (shouldOpen && !dismissed) {
-      setOpen(true);
-    }
-
-    if (phase === "downloaded") {
-      setDismissed(false);
-    }
-  }, [status, dismissed]);
-
   function handleDismiss() {
-    setOpen(false);
     setDismissed(true);
   }
 
   function handleApply() {
-    setOpen(false);
     onApplyUpdate();
   }
 
@@ -70,6 +49,7 @@ export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps)
   const isDownloading = phase === "downloading";
   const isDownloaded = phase === "downloaded";
   const isAvailable = phase === "available";
+  const open = (isAvailable || isDownloading || isDownloaded) && (!dismissed || isDownloaded);
   const showProgress = isDownloading || isDownloaded;
   const progressPercent = isDownloaded ? 100 : Number(status.downloadPercent || 0);
 
