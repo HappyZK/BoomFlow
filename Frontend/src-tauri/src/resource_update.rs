@@ -15,8 +15,7 @@ use crate::{
 };
 
 const DEFAULT_OTA_BASE_URL: &str = "https://flowota.boooom.cn";
-const DEFAULT_TAURI_UPDATER_PUBKEY: &str =
-    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJDNzAwRTU2MDA4MjgxQ0EKUldUS2dZSUFWZzV3TExQeU51NHpxalJvQmhrbGF2STlDSHBpODQ0MXpiNSt0ZlpKV1FEUjJjVE4K";
+const DEFAULT_OTA_CHANNEL: &str = "stable";
 
 #[derive(Clone)]
 pub struct ResourceUpdateManager {
@@ -703,7 +702,8 @@ fn resolve_updater_pubkey() -> String {
     env::var("BOOMFLOW_TAURI_UPDATER_PUBKEY")
         .ok()
         .or_else(|| option_env!("BOOMFLOW_TAURI_UPDATER_PUBKEY").map(ToString::to_string))
-        .unwrap_or_else(|| DEFAULT_TAURI_UPDATER_PUBKEY.to_string())
+        .or_else(|| option_env!("BOOMFLOW_TAURI_UPDATER_PUBKEY_DEFAULT").map(ToString::to_string))
+        .unwrap_or_default()
         .trim()
         .to_string()
 }
@@ -725,10 +725,28 @@ fn resolve_updater_feed_url_template() -> String {
         .trim()
         .trim_end_matches('/')
         .to_string();
+    let channel = resolve_updater_channel();
 
     format!(
-        "{base}/ota/stable/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
+        "{base}/ota/{channel}/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
     )
+}
+
+fn resolve_updater_channel() -> String {
+    env::var("BOOMFLOW_RESOURCE_OTA_CHANNEL")
+        .ok()
+        .or_else(|| env::var("BOOMFLOW_TAURI_OTA_CHANNEL").ok())
+        .or_else(|| option_env!("BOOMFLOW_RESOURCE_OTA_CHANNEL").map(ToString::to_string))
+        .or_else(|| option_env!("BOOMFLOW_TAURI_OTA_CHANNEL").map(ToString::to_string))
+        .unwrap_or_else(|| DEFAULT_OTA_CHANNEL.to_string())
+        .trim()
+        .trim_matches('/')
+        .to_string()
+        .split_whitespace()
+        .next()
+        .filter(|channel| !channel.is_empty())
+        .unwrap_or(DEFAULT_OTA_CHANNEL)
+        .to_string()
 }
 
 fn render_endpoint(template: &str, current_version: &str) -> String {
