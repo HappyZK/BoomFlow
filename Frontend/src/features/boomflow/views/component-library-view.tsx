@@ -5,8 +5,7 @@ import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import {
   searchComponents,
   getComponent,
-  getCategories,
-  getFileDownloadUrl
+  getCategories
 } from "@/features/boomflow/api/component-library-api";
 import type {
   LibraryComponent,
@@ -54,6 +53,7 @@ export function ComponentLibraryView() {
   const [expandedDetail, setExpandedDetail] = useState<LibraryComponent | null>(null);
   const [loading, setLoading] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [downloadingFileId, setDownloadingFileId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -148,6 +148,29 @@ export function ComponentLibraryView() {
       }
     },
     [bridgeReady, serverUrl]
+  );
+
+  const handleDownload = useCallback(
+    async (comp: LibraryComponent, file: LibraryComponentFile) => {
+      if (!serverUrl) return;
+      setDownloadingFileId(file.id);
+      setError("");
+      setSuccess("");
+      try {
+        const result = await boomflowApi.downloadComponentFile({
+          componentId: comp.id,
+          fileId: file.id,
+          partNumber: comp.partNumber,
+          serverUrl
+        });
+        setSuccess(`${file.originalName} cached at ${result.localPath}`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Download failed");
+      } finally {
+        setDownloadingFileId(null);
+      }
+    },
+    [serverUrl]
   );
 
   const items = result?.items || [];
@@ -254,8 +277,9 @@ export function ComponentLibraryView() {
                       bridgeReady={bridgeReady}
                       placing={placing}
                       locked={isInteractionLocked}
-                      serverUrl={serverUrl}
+                      downloadingFileId={downloadingFileId}
                       onToggle={() => void handleExpandRow(comp)}
+                      onDownload={(file) => void handleDownload(comp, file)}
                       onPlace={(file) => void handlePlace(comp, file)}
                     />
                   ))
@@ -313,8 +337,9 @@ interface ComponentRowProps {
   bridgeReady: boolean;
   placing: boolean;
   locked: boolean;
-  serverUrl: string;
+  downloadingFileId: number | null;
   onToggle: () => void;
+  onDownload: (file: LibraryComponentFile) => void;
   onPlace: (file: LibraryComponentFile) => void;
 }
 
@@ -325,8 +350,9 @@ function ComponentRow({
   bridgeReady,
   placing,
   locked,
-  serverUrl,
+  downloadingFileId,
   onToggle,
+  onDownload,
   onPlace
 }: ComponentRowProps) {
   const files = comp.files || [];
@@ -391,13 +417,17 @@ function ComponentRow({
                         <Badge variant="outline" className="text-[10px]">{f.fileType}</Badge>
                         <span>{f.originalName}</span>
                         <span className="text-muted-foreground">({formatFileSize(f.fileSize)})</span>
-                        <a
-                          href={getFileDownloadUrl(serverUrl, f.id)}
-                          className="text-blue-600 hover:underline"
-                          download
+                        <button
+                          type="button"
+                          className="text-blue-600 hover:underline disabled:text-muted-foreground disabled:no-underline"
+                          disabled={locked || downloadingFileId === f.id}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onDownload(f);
+                          }}
                         >
-                          Download
-                        </a>
+                          {downloadingFileId === f.id ? "Downloading..." : "Download"}
+                        </button>
                       </div>
                     ))}
                   </div>

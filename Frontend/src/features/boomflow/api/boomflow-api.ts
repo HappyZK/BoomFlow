@@ -35,7 +35,11 @@ import type {
   CreateFootprintResult,
   CreateSymbolPayload,
   CreateSymbolResult,
+  ComponentSearchParams,
+  ComponentSearchResult,
   ExternalComponentSearchPayload,
+  LibraryCategory,
+  LibraryComponent,
   MergedExternalSearchResponse,
   AiRecognitionImage,
   AiRecognitionResult,
@@ -97,6 +101,9 @@ export interface BoomFlowApi {
   installPackage: (value: { packageId: string }) => Promise<void>;
   uninstallPackage: (value: { packageId: string }) => Promise<void>;
   updatePackage: (value: { packageId: string }) => Promise<void>;
+  getComponentCategories: (value: { serverUrl: string }) => Promise<{ categories: LibraryCategory[] }>;
+  searchLibraryComponents: (value: { serverUrl: string; params: ComponentSearchParams }) => Promise<ComponentSearchResult>;
+  getLibraryComponent: (value: { serverUrl: string; componentId: number }) => Promise<LibraryComponent>;
   downloadComponentFile: (value: PlaceComponentPayload & { serverUrl: string }) => Promise<{ localPath: string }>;
   placeComponent: (value: PlaceComponentPayload & { serverUrl: string }) => Promise<PlaceComponentResult>;
   createFootprint: (value: CreateFootprintPayload) => Promise<CreateFootprintResult>;
@@ -143,6 +150,9 @@ const TAURI_COMMANDS: Record<string, string> = {
   installPackage: "install_package",
   uninstallPackage: "uninstall_package",
   updatePackage: "update_package",
+  getComponentCategories: "get_component_categories",
+  searchLibraryComponents: "search_library_components",
+  getLibraryComponent: "get_library_component",
   createFootprint: "create_footprint",
   createSymbol: "create_symbol",
   downloadComponentFile: "download_component_file",
@@ -171,6 +181,9 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   installPackage: "payload",
   uninstallPackage: "payload",
   updatePackage: "payload",
+  getComponentCategories: "payload",
+  searchLibraryComponents: "payload",
+  getLibraryComponent: "payload",
   downloadComponentFile: "payload",
   placeComponent: "payload",
   createFootprint: "payload",
@@ -545,6 +558,9 @@ export const boomflowApi: BoomFlowApi = {
   installPackage: bindApiMethod<[{ packageId: string }], void>("installPackage"),
   uninstallPackage: bindApiMethod<[{ packageId: string }], void>("uninstallPackage"),
   updatePackage: bindApiMethod<[{ packageId: string }], void>("updatePackage"),
+  getComponentCategories: bindApiMethod<[{ serverUrl: string }], { categories: LibraryCategory[] }>("getComponentCategories"),
+  searchLibraryComponents: bindApiMethod<[{ serverUrl: string; params: ComponentSearchParams }], ComponentSearchResult>("searchLibraryComponents"),
+  getLibraryComponent: bindApiMethod<[{ serverUrl: string; componentId: number }], LibraryComponent>("getLibraryComponent"),
   downloadComponentFile: bindApiMethod<[PlaceComponentPayload & { serverUrl: string }], { localPath: string }>("downloadComponentFile"),
   placeComponent: bindApiMethod<[PlaceComponentPayload & { serverUrl: string }], PlaceComponentResult>("placeComponent"),
   createFootprint: bindApiMethod<[CreateFootprintPayload], CreateFootprintResult>("createFootprint"),
