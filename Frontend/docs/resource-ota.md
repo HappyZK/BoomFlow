@@ -389,3 +389,18 @@ npm.cmd run build:desktop:signed
 
 - 一份只讲 1Panel 服务器部署
 - 一份只讲桌面端发版与 OTA 验证
+
+## P1 安全说明
+
+BoomFlow Desktop 当前使用 Tauri 官方 updater 执行应用 OTA，更新包由 minisign 公钥校验。仓库中的 `src-tauri/tauri.conf.json` 和 `resource_update.rs` 只保存公钥；私钥必须只存在于本地构建机或 CI Secret，不能提交到仓库。
+
+客户端构建时的 updater 配置优先级：
+
+1. `BOOMFLOW_TAURI_UPDATER_PUBKEY`：覆盖默认 minisign 公钥，用于公钥轮换或独立环境。
+2. `BOOMFLOW_RESOURCE_OTA_FEED_URL`：完整覆盖 updater feed URL 模板。
+3. `BOOMFLOW_RESOURCE_OTA_BASE_URL`：只覆盖 OTA 基础域名，客户端会拼接 `/ota/stable/{target}/{arch}/{current_version}`。
+4. 未设置环境变量时使用默认线上地址 `https://flowota.boooom.cn`。
+
+历史上的 `RESOURCE_OTA` 命名现在仅作为兼容配置名称使用；实际更新路径是 Tauri app updater，不再执行 Electron 时代的资源热更新。轮换公钥时必须同步完成客户端新包构建、服务端新签名发布和旧版本兼容验证。
+
+`opener:default` 目前保留，用于避免破坏已有外链打开行为；后续若要继续收敛权限，需要先盘点所有外链和文件打开入口，再改为更细的 capability。
