@@ -649,6 +649,213 @@ proc ::BoomFlowCapture::collectIteratorItemsAll {parentObj status createMethodCa
     return $allItems
 }
 
+proc ::BoomFlowCapture::normalizeSchematicObject {obj status} {
+    if {[::BoomFlowCapture::isNullLike $obj]} {
+        return ""
+    }
+
+    set candidateObjs {}
+    ::BoomFlowCapture::appendUniqueObject candidateObjs $obj
+
+    foreach castCommand {DboViewToDboSchematic DboInstOccMapperToDboSchematic} {
+        if {[llength [info commands $castCommand]] == 0} {
+            continue
+        }
+        if {[catch {set candidate [$castCommand $obj]}] == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
+            ::BoomFlowCapture::appendUniqueObject candidateObjs $candidate
+        }
+    }
+
+    foreach candidate $candidateObjs {
+        set className [::BoomFlowCapture::getDboClassName $candidate]
+        if {$className eq "DboSchematic"} {
+            return $candidate
+        }
+
+        lassign [::BoomFlowCapture::invokeMethod $candidate NewPagesIter [list $status]] rc iterObj
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+            catch {delete_DboSchematicPagesIter $iterObj}
+            return $candidate
+        }
+    }
+
+    return ""
+}
+
+proc ::BoomFlowCapture::collectDesignSchematicObjects {designObj status {debugLabel ""}} {
+    set schematicObjs {}
+
+    # Official Capture flow: design NewViewsIter(..., IterDefs_SCHEMATICS)
+    # returns DboView objects that must be cast to DboSchematic.
+    if {[info exists ::IterDefs_SCHEMATICS]} {
+        lassign [::BoomFlowCapture::invokeMethod $designObj NewViewsIter [list $status $::IterDefs_SCHEMATICS]] rc iterObj
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+            set viewCount 0
+            while {1} {
+                lassign [::BoomFlowCapture::invokeMethod $iterObj NextView [list $status]] nextRc viewObj
+                if {$nextRc != 0 || [::BoomFlowCapture::isNullLike $viewObj]} {
+                    break
+                }
+                set schematicObj [::BoomFlowCapture::normalizeSchematicObject $viewObj $status]
+                if {![::BoomFlowCapture::isNullLike $schematicObj]} {
+                    ::BoomFlowCapture::appendUniqueObject schematicObjs $schematicObj
+                }
+                incr viewCount
+            }
+            catch {delete_DboLibViewsIter $iterObj}
+            if {$debugLabel ne ""} {
+                ::BoomFlowCapture::debugLog "collectSchematics($debugLabel): NewViewsIter(SCHEMATICS) views=$viewCount schematics=[llength $schematicObjs]"
+            }
+        }
+    }
+
+    foreach obj [::BoomFlowCapture::collectIteratorItemsAll \
+        $designObj \
+        $status \
+        {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
+        {NextSchematic NextView NextRootOccurrence NextOccurrence Next} \
+        $debugLabel \
+    ] {
+        set schematicObj [::BoomFlowCapture::normalizeSchematicObject $obj $status]
+        if {![::BoomFlowCapture::isNullLike $schematicObj]} {
+            ::BoomFlowCapture::appendUniqueObject schematicObjs $schematicObj
+        }
+    }
+
+    return $schematicObjs
+}
+
+proc ::BoomFlowCapture::collectSchematicPageObjects {schematicObj status {debugLabel ""}} {
+    set normalizedSchematic [::BoomFlowCapture::normalizeSchematicObject $schematicObj $status]
+    if {[::BoomFlowCapture::isNullLike $normalizedSchematic]} {
+        return {}
+    }
+
+    # Some sessions lazy-load pages; this is harmless when pages are already loaded.
+    catch {::BoomFlowCapture::invokeMethodWithOptionalStatus $normalizedSchematic ReadAllPages $status}
+
+    return [::BoomFlowCapture::collectIteratorItemsAll \
+        $normalizedSchematic \
+        $status \
+        {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
+        {NextPage NextSheet NextView NextSchematicPage Next} \
+        $debugLabel \
+    ]
+}
+
+proc ::BoomFlowCapture::getPartObjectsFromPage {pageObj status {debugLabel ""}} {
+    set partObjs {}
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return $partObjs
+    }
+
+    foreach createArgs [list [list $status] [list]] {
+        lassign [::BoomFlowCapture::invokeMethod $pageObj NewPartInstsIter $createArgs] createRc iterObj
+        if {$createRc != 0 || [::BoomFlowCapture::isNullLike $iterObj]} {
+            continue
+        }
+
+        set usedNextMethod ""
+        while {1} {
+            set hasNext 0
+            set nextObj ""
+            foreach nextArgs [list [list $status] [list]] {
+                lassign [::BoomFlowCapture::invokeMethod $iterObj NextPartInst $nextArgs] nextRc candidate
+                if {$nextRc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
+                    set hasNext 1
+                    set nextObj $candidate
+                    set usedNextMethod "NextPartInst"
+                    break
+                }
+            }
+
+            if {!$hasNext || [::BoomFlowCapture::isNullLike $nextObj]} {
+                break
+            }
+
+            set normalizedObj [::BoomFlowCapture::normalizeBomCandidateObject $nextObj $status]
+            if {[::BoomFlowCapture::isNullLike $normalizedObj]} {
+                set normalizedObj $nextObj
+            }
+            set objClass [::BoomFlowCapture::getDboClassName $normalizedObj]
+            if {[::BoomFlowCapture::isDefinitionObjectClass $objClass]} {
+                continue
+            }
+            if {![::BoomFlowCapture::isLikelyBomObjectClass $objClass]} {
+                continue
+            }
+            ::BoomFlowCapture::appendUniqueObject partObjs $normalizedObj
+        }
+
+        catch {delete_DboPagePartInstsIter $iterObj}
+        if {$debugLabel ne ""} {
+            ::BoomFlowCapture::debugLog "collectPageParts($debugLabel): [llength $partObjs] items (next=$usedNextMethod)"
+        }
+        if {[llength $partObjs] > 0} {
+            return $partObjs
+        }
+    }
+
+    if {$debugLabel ne ""} {
+        ::BoomFlowCapture::debugLog "collectPageParts($debugLabel): no page part iterator found"
+    }
+    return $partObjs
+}
+
+proc ::BoomFlowCapture::getRootSchematicObject {designObj status} {
+    foreach method {GetRootSchematic GetRootView GetSchematic GetRoot} {
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
+            set schematicObj [::BoomFlowCapture::normalizeSchematicObject $candidate $status]
+            if {![::BoomFlowCapture::isNullLike $schematicObj]} {
+                set schematicName [::BoomFlowCapture::tryGetObjectName $schematicObj]
+                if {[::BoomFlowCapture::isBackupLikeSchematicName $schematicName]} {
+                    continue
+                }
+                return $schematicObj
+            }
+        }
+    }
+
+    return ""
+}
+
+proc ::BoomFlowCapture::isBackupLikeSchematicName {schematicName} {
+    set name [string trim "$schematicName"]
+    if {$name eq ""} {
+        return 0
+    }
+    return [expr {[regexp -nocase "(backup|bak|\u5907\u4efd|\u526f\u672c|copy)" $name] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::filterSchematicsToRoot {designObj schematicObjs status {debugLabel ""}} {
+    set rootSchematicObj [::BoomFlowCapture::getRootSchematicObject $designObj $status]
+    if {![::BoomFlowCapture::isNullLike $rootSchematicObj]} {
+        if {$debugLabel ne ""} {
+            set rootName [::BoomFlowCapture::tryGetObjectName $rootSchematicObj]
+            ::BoomFlowCapture::debugLog "filterSchematics($debugLabel): using root schematic $rootName"
+        }
+        return [list $rootSchematicObj]
+    }
+
+    set nonBackupSchematics {}
+    foreach schematicObj $schematicObjs {
+        set schematicName [::BoomFlowCapture::tryGetObjectName $schematicObj]
+        if {[::BoomFlowCapture::isBackupLikeSchematicName $schematicName]} {
+            continue
+        }
+        lappend nonBackupSchematics $schematicObj
+    }
+    if {[llength $nonBackupSchematics] > 0} {
+        if {$debugLabel ne "" && [llength $nonBackupSchematics] != [llength $schematicObjs]} {
+            ::BoomFlowCapture::debugLog "filterSchematics($debugLabel): no root schematic found; ignored backup-like schematic(s)"
+        }
+        return $nonBackupSchematics
+    }
+
+    return $schematicObjs
+}
+
 proc ::BoomFlowCapture::getActiveDesignObject {sessionObj status} {
     foreach method {GetActiveDesign GetCurrentDesign GetDesign} {
         lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $sessionObj $method $status] rc designObj
@@ -746,6 +953,30 @@ proc ::BoomFlowCapture::normalizeBomCandidateObject {obj status} {
     return $obj
 }
 
+proc ::BoomFlowCapture::isMoreSpecificPageName {currentPageName nextPageName} {
+    set current [string trim "$currentPageName"]
+    set next [string trim "$nextPageName"]
+    if {$next eq "" || $next eq "Unknown Page"} {
+        return 0
+    }
+    if {$current eq "" || $current eq "Unknown Page"} {
+        return 1
+    }
+    if {[string equal -nocase $current $next]} {
+        return 0
+    }
+    if {[string first "/" $next] >= 0 && [string first "/" $current] < 0} {
+        return 1
+    }
+    if {[string length $next] > [string length $current] && [string equal -nocase [string range $next 0 [expr {[string length $current] - 1}]] $current]} {
+        set sepChar [string index $next [string length $current]]
+        if {$sepChar in {":" "/" "\\"}} {
+            return 1
+        }
+    }
+    return 0
+}
+
 proc ::BoomFlowCapture::appendPartsWithPage {listVarName pageMapVarName partObjs pageName} {
     upvar 1 $listVarName partList
     upvar 1 $pageMapVarName partPageMap
@@ -762,6 +993,10 @@ proc ::BoomFlowCapture::appendPartsWithPage {listVarName pageMapVarName partObjs
             continue
         }
         if {[dict exists $partPageMap $key]} {
+            set currentPageName [dict get $partPageMap $key]
+            if {[::BoomFlowCapture::isMoreSpecificPageName $currentPageName $pageName]} {
+                dict set partPageMap $key $pageName
+            }
             continue
         }
         lappend partList $key
@@ -813,8 +1048,12 @@ proc ::BoomFlowCapture::expandPartContainerCandidates {containerObj status} {
     return $candidateObjs
 }
 
-proc ::BoomFlowCapture::getPartObjectsFromContainer {containerObj status {debugLabel ""}} {
-    set containers [::BoomFlowCapture::expandPartContainerCandidates $containerObj $status]
+proc ::BoomFlowCapture::getPartObjectsFromContainer {containerObj status {debugLabel ""} {allowAncestorExpansion 1} {allowDefinitionExpansion 1}} {
+    if {$allowAncestorExpansion} {
+        set containers [::BoomFlowCapture::expandPartContainerCandidates $containerObj $status]
+    } else {
+        set containers [list $containerObj]
+    }
     set rawPartObjs {}
     set candidateIndex 0
     foreach candidateObj $containers {
@@ -849,7 +1088,11 @@ proc ::BoomFlowCapture::getPartObjectsFromContainer {containerObj status {debugL
         ::BoomFlowCapture::debugLog "collectParts($debugLabel): raw=[llength $rawPartObjs] classes=[::BoomFlowCapture::summarizeObjectClasses $rawPartObjs]"
     }
 
-    set expandedPartObjs [::BoomFlowCapture::expandDefinitionPartsToInstances $rawPartObjs $status "${debugLabel}-expand-all"]
+    if {$allowDefinitionExpansion} {
+        set expandedPartObjs [::BoomFlowCapture::expandDefinitionPartsToInstances $rawPartObjs $status "${debugLabel}-expand-all"]
+    } else {
+        set expandedPartObjs $rawPartObjs
+    }
     if {[llength $expandedPartObjs] == 0} {
         return {}
     }
@@ -969,9 +1212,27 @@ proc ::BoomFlowCapture::isLikelyPageName {name} {
     return 1
 }
 
+proc ::BoomFlowCapture::isSchematicLikeName {name} {
+    set text [string trim "$name"]
+    if {$text eq ""} {
+        return 0
+    }
+    return [expr {[regexp -nocase {^(SCHEMATIC|ROOT|MAIN)[A-Za-z0-9_ -]*$} $text] ? 1 : 0}]
+}
+
 proc ::BoomFlowCapture::composeSchematicPageName {schematicName pageName} {
     set schematic [string trim "$schematicName"]
     set page [string trim "$pageName"]
+    regsub -all {\\} $page "/" page
+
+    set lastSlashIdx [string last "/" $page]
+    if {$lastSlashIdx > 0} {
+        set prefixPart [string trim [string range $page 0 [expr {$lastSlashIdx - 1}]]]
+        set suffixPart [string trim [string range $page [expr {$lastSlashIdx + 1}] end]]
+        if {$schematic eq "" && [::BoomFlowCapture::isSchematicLikeName $suffixPart] && ![::BoomFlowCapture::isSchematicLikeName $prefixPart]} {
+            return "$suffixPart/$prefixPart"
+        }
+    }
 
     if {$schematic eq "" || $schematic eq "Unknown Page"} {
         return $page
@@ -981,6 +1242,14 @@ proc ::BoomFlowCapture::composeSchematicPageName {schematicName pageName} {
     }
     if {[string equal -nocase $schematic $page]} {
         return $schematic
+    }
+
+    set trailingSuffix "/$schematic"
+    if {[string length $page] > [string length $trailingSuffix] && [string equal -nocase [string range $page end-[expr {[string length $trailingSuffix] - 1}] end] $trailingSuffix]} {
+        set page [string trim [string range $page 0 end-[string length $trailingSuffix]]]
+        if {$page eq ""} {
+            return $schematic
+        }
     }
 
     # If page already starts with schematic prefix (SCHEMATIC1:xx / SCHEMATIC1/xx / SCHEMATIC1\xx),
@@ -1004,6 +1273,13 @@ proc ::BoomFlowCapture::resolvePartPageName {partObj fallbackPageName} {
     set schematicName ""
     if {$fallbackPageName ne "" && $fallbackPageName ne "Unknown Page"} {
         set schematicName [string trim "$fallbackPageName"]
+    }
+
+    # If the caller already mapped the part from an actual schematic page,
+    # trust that page. Part properties sometimes report reversed paths such as
+    # "01 POWER/SCHEMATIC1", which should not override "SCHEMATIC1/01 POWER".
+    if {[string first "/" $schematicName] >= 0} {
+        return $schematicName
     }
 
     # Try reading explicit page fields from part properties.
@@ -1404,32 +1680,29 @@ proc ::BoomFlowCapture::getBomDataResultJson {paramsJson} {
         set partPageMap [dict create]
         set schematicNameList {}
 
-        set schematicObjs [::BoomFlowCapture::collectIteratorItems \
-            $designObj \
-            $status \
-            {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
-            {NextSchematic NextView NextRootOccurrence NextOccurrence Next} \
-            "design-schematics" \
-        ]
+        set schematicObjs [::BoomFlowCapture::collectDesignSchematicObjects $designObj $status "design-schematics"]
+        set schematicObjs [::BoomFlowCapture::filterSchematicsToRoot $designObj $schematicObjs $status "bom"]
         set schematicCount [llength $schematicObjs]
 
-        # Phase 1: Try design-level pages first
-        set designPageObjs [::BoomFlowCapture::collectIteratorItems \
-            $designObj \
-            $status \
-            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
-            {NextPage NextSheet NextView Next} \
-            "design-pages" \
-        ]
+        # Phase 1: Try design-level pages only when no root/main schematic is available.
+        if {[llength $schematicObjs] == 0} {
+            set designPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
+                $designObj \
+                $status \
+                {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
+                {NextPage NextSheet NextView Next} \
+                "design-pages" \
+            ]
 
-        foreach pageObj $designPageObjs {
-            incr pageCount
-            set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
-            if {$pageName eq ""} {
-                set pageName "Unknown Page"
+            foreach pageObj $designPageObjs {
+                incr pageCount
+                set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+                if {$pageName eq ""} {
+                    set pageName "Unknown Page"
+                }
+                set pagePartObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "design-page-parts" 0 0]
+                ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $pagePartObjs $pageName
             }
-            set pagePartObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "design-page-parts"]
-            ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $pagePartObjs $pageName
         }
 
         # Phase 2: Iterate schematics — in OrCAD Dbo, each schematic IS a page
@@ -1463,29 +1736,32 @@ proc ::BoomFlowCapture::getBomDataResultJson {paramsJson} {
                 lappend schematicNameList $schematicName
             }
 
-            # Get parts directly from the schematic (schematic IS a page in OrCAD Dbo)
-            set schematicPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $schematicObj $status "schematic-parts"]
-            set directSchematicPartCount [expr {$directSchematicPartCount + [llength $schematicPartObjs]}]
-            ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $schematicPartObjs $schematicName
-
             # Phase 3: Some designs have sub-pages under schematics
-            set pageObjs [::BoomFlowCapture::collectIteratorItems \
-                $schematicObj \
-                $status \
-                {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
-                {NextPage NextSheet NextView NextSchematicPage Next} \
-                "schematic-pages" \
-            ]
+            set pageObjs [::BoomFlowCapture::collectSchematicPageObjects $schematicObj $status "schematic-pages"]
 
-            foreach pageObj $pageObjs {
-                incr pageCount
-                set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
-                if {$pageName eq ""} {
-                    set pageName $schematicName
+            if {[llength $pageObjs] > 0} {
+                set partCountBeforePages [llength $uniquePartObjs]
+                foreach pageObj $pageObjs {
+                    incr pageCount
+                    set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+                    if {$pageName eq ""} {
+                        set pageName $schematicName
+                    }
+                    set pageName [::BoomFlowCapture::composeSchematicPageName $schematicName $pageName]
+
+                    set partObjs [::BoomFlowCapture::getPartObjectsFromPage $pageObj $status "schematic-page-parts"]
+                    ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $partObjs $pageName
                 }
-
-                set partObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "schematic-page-parts"]
-                ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $partObjs $pageName
+                if {[llength $pageObjs] <= 1 && [llength $uniquePartObjs] == $partCountBeforePages} {
+                    set schematicPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $schematicObj $status "schematic-parts-page-fallback" 0]
+                    set directSchematicPartCount [expr {$directSchematicPartCount + [llength $schematicPartObjs]}]
+                    ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $schematicPartObjs $schematicName
+                }
+            } else {
+                # Get parts directly from the schematic when the schematic itself is the page.
+                set schematicPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $schematicObj $status "schematic-parts" 0 0]
+                set directSchematicPartCount [expr {$directSchematicPartCount + [llength $schematicPartObjs]}]
+                ::BoomFlowCapture::appendPartsWithPage uniquePartObjs partPageMap $schematicPartObjs $schematicName
             }
         }
 
@@ -1495,9 +1771,27 @@ proc ::BoomFlowCapture::getBomDataResultJson {paramsJson} {
         set expandedDesignPartObjs [::BoomFlowCapture::expandDefinitionPartsToInstances $designPartObjs $status "design-parts-expand"]
         set expandedDesignPartCount [llength $expandedDesignPartObjs]
 
+        if {$pageCount > 1 && [llength $uniquePartObjs] > 0 && $expandedDesignPartCount > 0 && [llength $uniquePartObjs] >= $expandedDesignPartCount} {
+            set mappedPages {}
+            dict for {_ mappedPageName} $partPageMap {
+                if {$mappedPageName eq "" || $mappedPageName eq "Unknown Page"} {
+                    continue
+                }
+                if {[lsearch -exact $mappedPages $mappedPageName] < 0} {
+                    lappend mappedPages $mappedPageName
+                }
+            }
+            if {[llength $mappedPages] == 1} {
+                ::BoomFlowCapture::log "getBomData: single-page mapping covered the full design; resolving pages from part ownership instead"
+                foreach partObj $uniquePartObjs {
+                    dict set partPageMap $partObj "Unknown Page"
+                }
+            }
+        }
+
         if {[llength $uniquePartObjs] == 0 && [llength $expandedDesignPartObjs] > 0} {
             set designLevelFallbackPage "Unknown Page"
-            if {[llength $schematicNameList] == 1} {
+            if {$pageCount <= 1 && [llength $schematicNameList] == 1} {
                 set onlySchematicName [lindex $schematicNameList 0]
                 if {$onlySchematicName ne "" && [::BoomFlowCapture::isLikelyPageName $onlySchematicName]} {
                     set designLevelFallbackPage $onlySchematicName
@@ -1514,6 +1808,14 @@ proc ::BoomFlowCapture::getBomDataResultJson {paramsJson} {
                 set fallbackPageName [dict get $partPageMap $partObj]
             }
             set pageName [::BoomFlowCapture::resolvePartPageName $partObj $fallbackPageName]
+            set pageRootName $pageName
+            set slashIdx [string first "/" $pageRootName]
+            if {$slashIdx >= 0} {
+                set pageRootName [string range $pageRootName 0 [expr {$slashIdx - 1}]]
+            }
+            if {[::BoomFlowCapture::isBackupLikeSchematicName $pageRootName]} {
+                continue
+            }
             set itemJson [::BoomFlowCapture::buildBomItemJson $pageName $partObj]
             if {$itemJson eq ""} {
                 continue
@@ -1671,26 +1973,23 @@ proc ::BoomFlowCapture::reannotateRefdes {paramsJson} {
         # Collect all parts from all pages (reuse same traversal as getBomData)
         set allPartObjs {}
 
-        set schematicObjs [::BoomFlowCapture::collectIteratorItems \
-            $designObj \
-            $status \
-            {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
-            {NextSchematic NextView NextRootOccurrence NextOccurrence Next} \
-            "reannotate-schematics" \
-        ]
+        set schematicObjs [::BoomFlowCapture::collectDesignSchematicObjects $designObj $status "reannotate-schematics"]
+        set schematicObjs [::BoomFlowCapture::filterSchematicsToRoot $designObj $schematicObjs $status "reannotate"]
 
-        # Design-level pages
-        set designPageObjs [::BoomFlowCapture::collectIteratorItems \
-            $designObj \
-            $status \
-            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
-            {NextPage NextSheet NextView Next} \
-            "reannotate-design-pages" \
-        ]
-        foreach pageObj $designPageObjs {
-            set pagePartObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "reannotate-design-page-parts"]
-            foreach p $pagePartObjs {
-                ::BoomFlowCapture::appendUniqueObject allPartObjs $p
+        # Design-level pages are a fallback only; root/main schematic is authoritative.
+        if {[llength $schematicObjs] == 0} {
+            set designPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
+                $designObj \
+                $status \
+                {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
+                {NextPage NextSheet NextView Next} \
+                "reannotate-design-pages" \
+            ]
+            foreach pageObj $designPageObjs {
+                set pagePartObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "reannotate-design-page-parts" 0 0]
+                foreach p $pagePartObjs {
+                    ::BoomFlowCapture::appendUniqueObject allPartObjs $p
+                }
             }
         }
 
@@ -1706,21 +2005,15 @@ proc ::BoomFlowCapture::reannotateRefdes {paramsJson} {
         }
 
         foreach schematicObj $schematicObjs {
-            set schematicPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $schematicObj $status "reannotate-schematic-parts"]
+            set schematicPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $schematicObj $status "reannotate-schematic-parts" 0]
             foreach p $schematicPartObjs {
                 ::BoomFlowCapture::appendUniqueObject allPartObjs $p
             }
 
-            set pageObjs [::BoomFlowCapture::collectIteratorItems \
-                $schematicObj \
-                $status \
-                {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
-                {NextPage NextSheet NextView NextSchematicPage Next} \
-                "reannotate-schematic-pages" \
-            ]
+            set pageObjs [::BoomFlowCapture::collectSchematicPageObjects $schematicObj $status "reannotate-schematic-pages"]
 
             foreach pageObj $pageObjs {
-                set partObjs [::BoomFlowCapture::getPartObjectsFromContainer $pageObj $status "reannotate-schematic-page-parts"]
+                set partObjs [::BoomFlowCapture::getPartObjectsFromPage $pageObj $status "reannotate-schematic-page-parts"]
                 foreach p $partObjs {
                     ::BoomFlowCapture::appendUniqueObject allPartObjs $p
                 }
@@ -1728,7 +2021,7 @@ proc ::BoomFlowCapture::reannotateRefdes {paramsJson} {
         }
 
         # Design-level fallback
-        if {[llength $allPartObjs] == 0} {
+        if {[llength $allPartObjs] == 0 && [llength $schematicObjs] == 0} {
             set designPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $designObj $status "reannotate-design-parts"]
             set expandedPartObjs [::BoomFlowCapture::expandDefinitionPartsToInstances $designPartObjs $status "reannotate-expand"]
             foreach p $expandedPartObjs {
@@ -2578,13 +2871,8 @@ proc ::BoomFlowCapture::collectDesignPageInfoMap {designObj status} {
         ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj $pageName
     }
 
-    set schematicObjs [::BoomFlowCapture::collectIteratorItemsAll \
-        $designObj \
-        $status \
-        {NewSchematicsIter NewSchematicIter NewViewsIter NewViewIter NewRootOccurrencesIter NewRootOccurrenceIter} \
-        {NextSchematic NextView NextRootOccurrence NextOccurrence Next} \
-        "offpage-schematics" \
-    ]
+    set schematicObjs [::BoomFlowCapture::collectDesignSchematicObjects $designObj $status "offpage-schematics"]
+    set schematicObjs [::BoomFlowCapture::filterSchematicsToRoot $designObj $schematicObjs $status "offpage"]
     if {[llength $schematicObjs] == 0} {
         foreach method {GetRootSchematic GetSchematic} {
             lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc schematicObj
@@ -2601,13 +2889,7 @@ proc ::BoomFlowCapture::collectDesignPageInfoMap {designObj status} {
             set schematicName "Schematic"
         }
 
-        set childPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
-            $schematicObj \
-            $status \
-            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter NewSchematicPagesIter NewSchematicPageIter} \
-            {NextPage NextSheet NextView NextSchematicPage Next} \
-            "offpage-schematic-pages" \
-        ]
+        set childPageObjs [::BoomFlowCapture::collectSchematicPageObjects $schematicObj $status "offpage-schematic-pages"]
         if {[llength $childPageObjs] == 0} {
             ::BoomFlowCapture::registerPageInfo pageInfoMap $schematicObj $schematicName
             continue

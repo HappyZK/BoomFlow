@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 
 /** Extract the letter prefix from a refdes, e.g. "C12" 鈫?"C", "U3A" 鈫?"U" */
@@ -71,7 +72,12 @@ function getSchematicRoot(pages: string[]): string {
 }
 
 function getShortPageName(pageName: string, root: string): string {
-  if (root && pageName.startsWith(root + "/")) return pageName.slice(root.length + 1);
+  if (root && pageName.startsWith(root + "/")) {
+    const shortName = pageName.slice(root.length + 1);
+    return shortName.endsWith("/" + root) ? shortName.slice(0, -(root.length + 1)) : shortName;
+  }
+  const slashIdx = pageName.lastIndexOf("/");
+  if (slashIdx >= 0) return pageName.slice(slashIdx + 1);
   return pageName;
 }
 
@@ -194,10 +200,7 @@ export function CaptureReannotateView() {
   const handleLoad = useCallback(async () => {
     setLoading(true);
     try {
-      const selectedDesign = useAppStore.getState().captureBridgeStatus?.selectedDesign;
-      const result = await boomflowApi.getCaptureBomData(
-        selectedDesign ? { designPath: selectedDesign } : {}
-      );
+      const result = await boomflowApi.getCaptureBomData({});
       const normalized: BomDataResult = {
         designName: String(result?.designName || ""),
         totalParts: Number(result?.totalParts || 0),
@@ -347,84 +350,90 @@ export function CaptureReannotateView() {
                   const pageChangedCount = group.items.filter((item) => item.refdes !== item.newRefdes).length;
                   return (
                     <AccordionItem key={group.pageIndex} value={String(group.pageIndex)}>
-                      <AccordionTrigger className="py-2 hover:no-underline">
-                        <div className="flex flex-1 items-center gap-2 min-w-0">
-                          <div
-                            className="shrink-0"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <Checkbox
-                              checked={isSelected}
-                              onCheckedChange={(checked) => {
-                                setSelectedPages((prev) => {
-                                  const next = new Set(prev);
-                                  if (checked) {
-                                    next.add(group.pageName);
-                                  } else {
-                                    next.delete(group.pageName);
-                                  }
-                                  return next;
-                                });
-                              }}
-                              disabled={isInteractionLocked}
-                            />
+                      <AccordionTrigger className="py-3 hover:no-underline">
+                        <div className="flex flex-1 flex-col gap-1.5 min-w-0 text-left">
+                          <div className="flex items-center gap-2 justify-between">
+                            <div className="flex flex-direction items-center gap-2">
+                              <div
+                                className="shrink-0"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <Checkbox
+                                  checked={isSelected}
+                                  onCheckedChange={(checked) => {
+                                    setSelectedPages((prev) => {
+                                      const next = new Set(prev);
+                                      if (checked) {
+                                        next.add(group.pageName);
+                                      } else {
+                                        next.delete(group.pageName);
+                                      }
+                                      return next;
+                                    });
+                                  }}
+                                  disabled={isInteractionLocked}
+                                />
+                              </div>
+                              <span className="text-sm">
+                                {getShortPageName(group.pageName, schematicRoot)}
+                              </span>
+                            </div>
+                            <div className="flex flex-direction items-center gap-2">
+                              {pageChangedCount > 0 ? (
+                                <div>
+                                  <Badge variant="secondary" className="text-[10px]">
+                                    {pageChangedCount} change{pageChangedCount !== 1 ? "s" : ""}
+                                  </Badge>
+                                </div>
+                              ) : null}
+                              <Input
+                                type="number"
+                                min={0}
+                                className="w-14 shrink-0 text-center text-xs"
+                                value={pageNumberMap[group.pageName] ?? group.pageIndex}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value);
+                                  if (!Number.isFinite(val) || val < 0) return;
+                                  setPageNumberMap((prev) => ({ ...prev, [group.pageName]: val }));
+                                }}
+                                disabled={isInteractionLocked}
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                            </div>
                           </div>
-                          <Input
-                            type="number"
-                            min={0}
-                            className="w-14 shrink-0 text-center text-xs"
-                            value={pageNumberMap[group.pageName] ?? group.pageIndex}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              if (!Number.isFinite(val) || val < 0) return;
-                              setPageNumberMap((prev) => ({ ...prev, [group.pageName]: val }));
-                            }}
-                            disabled={isInteractionLocked}
-                            onClick={(e) => e.stopPropagation()}
-                          />
-                          <span className="truncate min-w-0 text-sm">
-                            {getShortPageName(group.pageName, schematicRoot)}
-                          </span>
-                          {pageChangedCount > 0 ? (
-                            <Badge variant="secondary" className="ml-auto shrink-0">
-                              {pageChangedCount} change{pageChangedCount !== 1 ? "s" : ""}
-                            </Badge>
-                          ) : null}
                         </div>
                       </AccordionTrigger>
                       <AccordionContent>
-                        <div className="overflow-x-auto rounded-lg border">
-                          <table className="w-full text-left text-sm">
-                            <thead className="bg-muted/40">
-                              <tr>
-                                <th className="px-3 py-2">Old RefDes</th>
-                                <th className="px-3 py-2">New RefDes</th>
-                                <th className="px-3 py-2">Value</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {group.items.map((item, iIdx) => {
-                                const changed = item.refdes !== item.newRefdes;
-                                return (
-                                  <tr
-                                    key={`${group.pageIndex}-${item.refdes}-${iIdx}`}
-                                    className={`border-t ${!changed ? "text-muted-foreground" : ""}`}
-                                  >
-                                    <td className="px-3 py-2 font-mono">{item.refdes}</td>
-                                    <td className="px-3 py-2 font-mono">
-                                      {changed ? (
-                                        <span className="font-semibold text-foreground">{item.newRefdes}</span>
-                                      ) : (
-                                        item.newRefdes
-                                      )}
-                                    </td>
-                                    <td className="px-3 py-2">{item.value || "-"}</td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className="whitespace-nowrap">Old</TableHead>
+                              <TableHead className="whitespace-nowrap">New</TableHead>
+                              <TableHead>Value</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {group.items.map((item, iIdx) => {
+                              const changed = item.refdes !== item.newRefdes;
+                              return (
+                                <TableRow
+                                  key={`${group.pageIndex}-${item.refdes}-${iIdx}`}
+                                  className={!changed ? "text-muted-foreground" : ""}
+                                >
+                                  <TableCell className="font-mono whitespace-nowrap">{item.refdes}</TableCell>
+                                  <TableCell className="font-mono whitespace-nowrap">
+                                    {changed ? (
+                                      <span className="font-semibold text-foreground">{item.newRefdes}</span>
+                                    ) : (
+                                      item.newRefdes
+                                    )}
+                                  </TableCell>
+                                  <TableCell className="max-w-[200px] truncate">{item.value || "-"}</TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
                       </AccordionContent>
                     </AccordionItem>
                   );

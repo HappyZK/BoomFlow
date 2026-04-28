@@ -33,10 +33,7 @@ export function CaptureBomView() {
   const handleLoadBom = useCallback(async () => {
     setLoadingBom(true);
     try {
-      const selectedDesign = useAppStore.getState().captureBridgeStatus?.selectedDesign;
-      const result = await boomflowApi.getCaptureBomData(
-        selectedDesign ? { designPath: selectedDesign } : {}
-      );
+      const result = await boomflowApi.getCaptureBomData({});
       const normalized: BomDataResult = {
         designName: String(result?.designName || ""),
         totalParts: Number(result?.totalParts || 0),
