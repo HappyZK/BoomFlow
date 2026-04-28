@@ -287,7 +287,7 @@ export function AppFooter() {
                 </Badge>
               </Button>
             </HoverCardTrigger>
-            <HoverCardContent side="top" collisionPadding={16}>
+            <HoverCardContent side="top" collisionPadding={16} className="w-72">
               <p className="text-xs font-medium mb-2">选择 DSN 文件</p>
               <RadioGroup
                 className="gap-2"
@@ -304,11 +304,11 @@ export function AppFooter() {
                       className="cursor-pointer"
                     >
                       <Field orientation="horizontal">
-                        <FieldContent>
-                          <FieldTitle className="min-w-0 truncate text-xs font-medium">
+                        <FieldContent className="min-w-0">
+                          <FieldTitle className="w-full min-w-0 truncate text-xs font-medium">
                             {resolveCaptureDesignName(design)}
                           </FieldTitle>
-                          <FieldDescription className="text-[10px] text-muted-foreground">
+                          <FieldDescription className="w-full min-w-0 truncate text-[10px] text-muted-foreground">
                             {resolveCaptureDesignDescription(design)}
                           </FieldDescription>
                         </FieldContent>
