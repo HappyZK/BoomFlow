@@ -62,6 +62,7 @@ pub fn run() {
             commands::diagnose,
             commands::get_bridge_status,
             commands::set_allegro_bridge_target_port,
+            commands::set_capture_active_design,
             commands::get_capture_bridge_status,
             commands::run_install,
             commands::capture_ping,

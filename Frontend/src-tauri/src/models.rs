@@ -179,16 +179,34 @@ pub struct BridgeStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CaptureDesignSession {
+    pub name: String,
+    pub path: String,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CaptureBridgeStatus {
     pub bridge_ready: bool,
     pub capture_running: bool,
     pub mode: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub designs: Vec<CaptureDesignSession>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected_design: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SelectAllegroBridgePortPayload {
     pub port: Option<u16>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectCaptureDesignPayload {
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

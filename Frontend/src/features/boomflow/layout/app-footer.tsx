@@ -22,6 +22,7 @@ import type {
   AllegroBridgeSession,
   BridgeStatus,
   CaptureBridgeStatus,
+  CaptureDesignSession,
   StatusDotState
 } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
@@ -115,6 +116,10 @@ function resolveCaptureConnectionBadge(
   }
 
   if (status.bridgeReady) {
+    if ((status.designs?.length ?? 0) > 1 && !status.selectedDesign) {
+      return { label: "Select Design", status: "online" };
+    }
+
     return { label: "Connected", status: "online" };
   }
 
@@ -152,6 +157,44 @@ function resolveAllegroConnectionBadge(
   return { label: "Not Running", status: "offline" };
 }
 
+function resolveCaptureDesignName(design: CaptureDesignSession): string {
+  const path = design.path || design.name;
+  const separators = ["\\", "/"];
+  let filename = path;
+  for (const sep of separators) {
+    const idx = filename.lastIndexOf(sep);
+    if (idx >= 0) {
+      filename = filename.slice(idx + 1);
+    }
+  }
+  return filename || design.name || "unnamed.dsn";
+}
+
+function resolveCaptureDesignDescription(
+  design: CaptureDesignSession
+): string {
+  const path = design.path;
+  if (!path) return "";
+
+  const separators = ["\\", "/"];
+  let dir = path;
+  for (const sep of separators) {
+    const idx = dir.lastIndexOf(sep);
+    if (idx >= 0) {
+      dir = dir.slice(0, idx);
+      break;
+    }
+  }
+
+  if (!dir) return "";
+
+  const maxLen = 36;
+  if (dir.length > maxLen) {
+    return "..." + dir.slice(-(maxLen - 3));
+  }
+  return dir;
+}
+
 function resolveAllegroSessionDescription(
   session: AllegroBridgeSession
 ): string {
@@ -169,6 +212,7 @@ export function AppFooter() {
   const bridgeStatus = useAppStore((s) => s.bridgeStatus);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
   const setAllegroBridgeTargetPort = useAppStore((s) => s.setAllegroBridgeTargetPort);
+  const setCaptureActiveDesign = useAppStore((s) => s.setCaptureActiveDesign);
   const refreshIntervalMs = resolveRefreshIntervalMs(bridgeStatus, captureBridgeStatus);
 
   useEffect(() => {
@@ -222,17 +266,69 @@ export function AppFooter() {
   );
   const showAllegroSessionPicker = allegroSessions.length > 1;
 
+  const captureDesigns = Array.isArray(captureBridgeStatus?.designs)
+    ? captureBridgeStatus.designs
+    : [];
+  const selectedCaptureDesign = captureBridgeStatus?.selectedDesign ?? null;
+  const showCaptureDesignPicker = captureDesigns.length > 1;
+
   return (
     <footer>
       <Separator />
       <div className="mx-auto grid max-w-5xl grid-cols-2 gap-2 px-4 py-2 capitalize">
-        <Button variant="outline" className="w-full text-xs">
-          Capture
-          <Badge variant="secondary" className="text-[10px]">
-            <StatusIcon status={captureConnectionBadge.status} />
-            {captureConnectionBadge.label}
-          </Badge>
-        </Button>
+        {showCaptureDesignPicker ? (
+          <HoverCard openDelay={10} closeDelay={100}>
+            <HoverCardTrigger asChild>
+              <Button variant="outline" className="w-full text-xs">
+                Capture
+                <Badge variant="secondary" className="text-[10px]">
+                  <StatusIcon status={captureConnectionBadge.status} />
+                  {captureConnectionBadge.label}
+                </Badge>
+              </Button>
+            </HoverCardTrigger>
+            <HoverCardContent side="top" collisionPadding={16}>
+              <p className="text-xs font-medium mb-2">选择 DSN 文件</p>
+              <RadioGroup
+                className="gap-2"
+                value={selectedCaptureDesign ?? undefined}
+                onValueChange={(value) => void setCaptureActiveDesign(value)}
+              >
+                {captureDesigns.map((design: CaptureDesignSession) => {
+                  const radioId = `capture-design-${design.path}`;
+
+                  return (
+                    <FieldLabel
+                      key={design.path}
+                      htmlFor={radioId}
+                      className="cursor-pointer"
+                    >
+                      <Field orientation="horizontal">
+                        <FieldContent>
+                          <FieldTitle className="min-w-0 truncate text-xs font-medium">
+                            {resolveCaptureDesignName(design)}
+                          </FieldTitle>
+                          <FieldDescription className="text-[10px] text-muted-foreground">
+                            {resolveCaptureDesignDescription(design)}
+                          </FieldDescription>
+                        </FieldContent>
+                        <RadioGroupItem value={design.path} id={radioId} />
+                      </Field>
+                    </FieldLabel>
+                  );
+                })}
+              </RadioGroup>
+            </HoverCardContent>
+          </HoverCard>
+        ) : (
+          <Button variant="outline" className="w-full text-xs">
+            Capture
+            <Badge variant="secondary" className="text-[10px]">
+              <StatusIcon status={captureConnectionBadge.status} />
+              {captureConnectionBadge.label}
+            </Badge>
+          </Button>
+        )}
 
         {showAllegroSessionPicker ? (
           <HoverCard openDelay={10} closeDelay={100}>

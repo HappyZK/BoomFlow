@@ -123,6 +123,7 @@ interface AppState {
   // 桥接状态刷新
   refreshBridgeStatus: (opts?: { silent?: boolean }) => Promise<void>;
   setAllegroBridgeTargetPort: (port: number | null) => Promise<void>;
+  setCaptureActiveDesign: (path: string | null) => Promise<void>;
   setBridgeStatus: (s: BridgeStatus | null) => void;
   setCaptureBridgeStatus: (s: CaptureBridgeStatus | null) => void;
 
@@ -442,6 +443,39 @@ export const useAppStore = create<AppState>((set, get) => {
         const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
         logError(resolved);
         toast.error("Failed to select Allegro session.", {
+          description: resolved.message || "Check bridge state and retry."
+        });
+      }
+    },
+
+    setCaptureActiveDesign: async (path) => {
+      if (!ensureBridgeOrNotify("Select Capture design")) return;
+      const previousStatus = get().captureBridgeStatus;
+      const previousSelected = previousStatus?.selectedDesign ?? null;
+
+      if (previousSelected === path) {
+        return;
+      }
+
+      if (previousStatus) {
+        set({
+          captureBridgeStatus: {
+            ...previousStatus,
+            selectedDesign: path
+          }
+        });
+      }
+
+      try {
+        const status = await boomflowApi.setCaptureActiveDesign({ path });
+        set({ captureBridgeStatus: status });
+      } catch (error) {
+        if (previousStatus) {
+          set({ captureBridgeStatus: previousStatus });
+        }
+        const resolved = resolveError(error, "CAPTURE_BRIDGE_STATUS_ERROR");
+        logError(resolved);
+        toast.error("Failed to select Capture design.", {
           description: resolved.message || "Check bridge state and retry."
         });
       }

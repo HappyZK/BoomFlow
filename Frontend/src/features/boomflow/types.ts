@@ -43,10 +43,18 @@ export interface BridgeStatus {
   selectedPort?: number | null;
 }
 
+export interface CaptureDesignSession {
+  name: string;
+  path: string;
+  isActive: boolean;
+}
+
 export interface CaptureBridgeStatus {
   bridgeReady?: boolean;
   captureRunning?: boolean;
   mode?: string;
+  designs?: CaptureDesignSession[];
+  selectedDesign?: string | null;
 }
 
 export interface AllegroBridgeSession {

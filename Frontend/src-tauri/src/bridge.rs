@@ -17,7 +17,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::{
     error::{CommandError, CommandResult},
     models::{
-        AllegroBridgeSession, BridgeCommandResult, BridgeStatus, CaptureBridgeStatus, SettingsState,
+        AllegroBridgeSession, BridgeCommandResult, BridgeStatus, CaptureBridgeStatus,
+        CaptureDesignSession, SettingsState,
     },
     settings, system,
 };
@@ -59,6 +60,7 @@ static CAPTURE_BRIDGE_PROBE_CACHE: LazyLock<Mutex<BridgeProbeCache>> =
 static ALLEGRO_SESSION_CACHE: LazyLock<Mutex<AllegroSessionCache>> =
     LazyLock::new(|| Mutex::new(AllegroSessionCache::default()));
 static ALLEGRO_SELECTED_PORT: LazyLock<Mutex<Option<u16>>> = LazyLock::new(|| Mutex::new(None));
+static CAPTURE_SELECTED_DESIGN: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 
 pub fn get_boomflow_root(app: &AppHandle) -> CommandResult<std::path::PathBuf> {
     if cfg!(debug_assertions) {
@@ -379,6 +381,41 @@ fn resolve_selected_allegro_port(sessions: &[AllegroBridgeSession]) -> Option<u1
     None
 }
 
+fn current_selected_capture_design() -> Option<String> {
+    CAPTURE_SELECTED_DESIGN
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+}
+
+fn store_selected_capture_design(path: Option<String>) {
+    if let Ok(mut guard) = CAPTURE_SELECTED_DESIGN.lock() {
+        *guard = path;
+    }
+}
+
+fn resolve_selected_capture_design(designs: &[CaptureDesignSession]) -> Option<String> {
+    // If user explicitly selected a design, honour it
+    let current = current_selected_capture_design();
+    if let Some(ref selected) = current {
+        if designs.iter().any(|d| &d.path == selected) {
+            return current;
+        }
+    }
+    // Single open design: auto-select
+    if designs.len() == 1 {
+        let path = designs[0].path.clone();
+        store_selected_capture_design(Some(path.clone()));
+        return Some(path);
+    }
+    // Fall back to what Capture reports as active
+    if let Some(active) = designs.iter().find(|d| d.is_active) {
+        return Some(active.path.clone());
+    }
+    store_selected_capture_design(None);
+    None
+}
+
 fn get_cached_probe(cache: &Mutex<BridgeProbeCache>) -> Option<BridgeProbe> {
     let guard = cache.lock().ok()?;
     if guard
@@ -543,21 +580,125 @@ pub fn set_allegro_target_port(
     Ok(get_bridge_status(settings))
 }
 
+fn capture_bridge_raw_command(command: &str, params: Value, timeout_ms: u64) -> CommandResult<Value> {
+    let request_id = create_bridge_request_id();
+    let response = send_json_line_request(
+        CAPTURE_BRIDGE_PORT,
+        json!({
+          "id": request_id,
+          "command": command,
+          "params": params
+        }),
+        timeout_ms,
+    )?;
+
+    if response.get("id").and_then(Value::as_str) != Some(request_id.as_str()) {
+        return Err(CommandError::new(
+            "CAPTURE_BRIDGE_PROTOCOL_MISMATCH",
+            "Unexpected Capture bridge response id.",
+            format!("Expected {}, got {:?}", request_id, response.get("id")),
+        ));
+    }
+
+    if let Some(error_code) = response.get("error").and_then(Value::as_str) {
+        return Err(CommandError::new(
+            error_code.to_string(),
+            "Capture bridge error",
+            response
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("Unknown error")
+                .to_string(),
+        ));
+    }
+
+    Ok(response.get("result").cloned().unwrap_or(Value::Null))
+}
+
+fn fetch_capture_designs() -> Vec<CaptureDesignSession> {
+    let Ok(result) = capture_bridge_raw_command("getOpenDesigns", json!({}), 5_000) else {
+        return Vec::new();
+    };
+
+    let Some(designs) = result.get("designs").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+
+    designs
+        .iter()
+        .filter_map(|item| {
+            let name = item.get("name")?.as_str()?.to_string();
+            let path = item.get("path")?.as_str()?.to_string();
+            let is_active = item.get("isActive").and_then(Value::as_bool).unwrap_or(false);
+            Some(CaptureDesignSession {
+                name,
+                path,
+                is_active,
+            })
+        })
+        .collect()
+}
+
 pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatus {
     let probe = probe_capture_bridge();
+    let capture_running = if probe.ready {
+        true
+    } else {
+        system::is_capture_process_running(if settings.capture_exe.trim().is_empty() {
+            "capture.exe"
+        } else {
+            &settings.capture_exe
+        })
+    };
+
+    let (designs, selected_design) = if probe.ready {
+        let designs = fetch_capture_designs();
+        let selected = resolve_selected_capture_design(&designs);
+        (designs, selected)
+    } else {
+        (Vec::new(), None)
+    };
+
     CaptureBridgeStatus {
         bridge_ready: probe.ready,
-        capture_running: if probe.ready {
-            true
-        } else {
-            system::is_capture_process_running(if settings.capture_exe.trim().is_empty() {
-                "capture.exe"
-            } else {
-                &settings.capture_exe
-            })
-        },
+        capture_running,
         mode: if probe.ready { "tcp" } else { "unknown" }.to_string(),
+        designs,
+        selected_design,
     }
+}
+
+pub fn set_capture_active_design(
+    settings: &SettingsState,
+    path: Option<String>,
+) -> CommandResult<CaptureBridgeStatus> {
+    let probe = probe_capture_bridge();
+    if !probe.ready {
+        return Err(CommandError::new(
+            "CAPTURE_BRIDGE_OFFLINE",
+            "OrCAD Capture bridge is offline.",
+            String::new(),
+        ));
+    }
+
+    match path {
+        Some(ref p) => {
+            let designs = fetch_capture_designs();
+            if !designs.iter().any(|d| &d.path == p) {
+                return Err(CommandError::new(
+                    "DESIGN_NOT_FOUND",
+                    "Selected design is not in the list of open designs.",
+                    p.clone(),
+                ));
+            }
+            store_selected_capture_design(Some(p.clone()));
+        }
+        None => {
+            store_selected_capture_design(None);
+        }
+    }
+
+    Ok(get_capture_bridge_status(settings))
 }
 
 fn resolve_allegro_target_port(status: &BridgeStatus) -> CommandResult<u16> {

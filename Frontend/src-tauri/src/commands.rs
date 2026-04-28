@@ -14,8 +14,8 @@ use crate::{
     external_search, footprint, install, pad, silk,
     models::{
         AutoDetectPayload, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult, InstallResult,
-        SaveTempSilkBmpResult, SelectAllegroBridgePortPayload, SettingsPatch, SettingsState,
-        SystemFontFamiliesResult, WindowState,
+        SaveTempSilkBmpResult, SelectAllegroBridgePortPayload, SelectCaptureDesignPayload,
+        SettingsPatch, SettingsState, SystemFontFamiliesResult, WindowState,
     },
     settings, system,
 };
@@ -350,6 +350,8 @@ pub async fn get_capture_bridge_status(app: AppHandle) -> CaptureBridgeStatus {
         bridge_ready: false,
         capture_running: false,
         mode: "unknown".to_string(),
+        designs: Vec::new(),
+        selected_design: None,
     })
 }
 
@@ -361,6 +363,18 @@ pub async fn set_allegro_bridge_target_port(
     run_blocking_command(move || {
         let settings = settings::read_settings(&app);
         bridge::set_allegro_target_port(&settings, payload.port)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_capture_active_design(
+    app: AppHandle,
+    payload: SelectCaptureDesignPayload,
+) -> CommandResult<CaptureBridgeStatus> {
+    run_blocking_command(move || {
+        let settings = settings::read_settings(&app);
+        bridge::set_capture_active_design(&settings, payload.path)
     })
     .await
 }

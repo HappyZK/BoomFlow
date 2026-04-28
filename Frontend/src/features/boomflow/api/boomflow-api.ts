@@ -84,6 +84,7 @@ export interface BoomFlowApi {
   getBridgeStatus: () => Promise<BridgeStatus>;
   setAllegroBridgeTargetPort: (value: { port?: number | null }) => Promise<BridgeStatus>;
   getCaptureBridgeStatus: () => Promise<CaptureBridgeStatus>;
+  setCaptureActiveDesign: (value: { path?: string | null }) => Promise<CaptureBridgeStatus>;
   runInstall: () => Promise<InstallResult>;
   capturePing: () => Promise<BridgeCommandResult>;
   getCaptureBomData: (value?: Record<string, unknown>) => Promise<BomDataResult>;
@@ -133,6 +134,7 @@ const TAURI_COMMANDS: Record<string, string> = {
   getBridgeStatus: "get_bridge_status",
   setAllegroBridgeTargetPort: "set_allegro_bridge_target_port",
   getCaptureBridgeStatus: "get_capture_bridge_status",
+  setCaptureActiveDesign: "set_capture_active_design",
   runInstall: "run_install",
   capturePing: "capture_ping",
   getCaptureBomData: "get_capture_bom_data",
@@ -167,6 +169,7 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   autoDetectCapture: "payload",
   setAlwaysOnTop: "value",
   setAllegroBridgeTargetPort: "payload",
+  setCaptureActiveDesign: "payload",
   saveTempSilkBmp: "payload",
   getCaptureBomData: "payload",
   exportCaptureBom: "payload",
@@ -535,6 +538,9 @@ export const boomflowApi: BoomFlowApi = {
     "setAllegroBridgeTargetPort"
   ),
   getCaptureBridgeStatus: bindApiMethod<[], CaptureBridgeStatus>("getCaptureBridgeStatus"),
+  setCaptureActiveDesign: bindApiMethod<[{ path?: string | null }], CaptureBridgeStatus>(
+    "setCaptureActiveDesign"
+  ),
   runInstall: bindApiMethod<[], InstallResult>("runInstall"),
   capturePing: bindApiMethod<[], BridgeCommandResult>("capturePing"),
   getCaptureBomData: bindApiMethod<[Record<string, unknown>?], BomDataResult>("getCaptureBomData"),

@@ -196,7 +196,10 @@ export function CaptureReannotateView() {
   const handleLoad = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await boomflowApi.getCaptureBomData({});
+      const selectedDesign = useAppStore.getState().captureBridgeStatus?.selectedDesign;
+      const result = await boomflowApi.getCaptureBomData(
+        selectedDesign ? { designPath: selectedDesign } : {}
+      );
       const normalized: BomDataResult = {
         designName: String(result?.designName || ""),
         totalParts: Number(result?.totalParts || 0),
