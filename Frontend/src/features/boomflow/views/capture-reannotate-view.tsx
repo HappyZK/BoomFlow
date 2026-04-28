@@ -11,8 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 
 /** Extract the letter prefix from a refdes, e.g. "C12" 鈫?"C", "U3A" 鈫?"U" */
@@ -319,9 +317,9 @@ export function CaptureReannotateView() {
           </div>
 
           {groupedByPage.length > 0 ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-3">
-                <Label className="text-sm font-medium">Page Configuration</Label>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-sm font-medium">Page Configuration</span>
                 <Button
                   type="button"
                   variant="outline"
@@ -338,43 +336,43 @@ export function CaptureReannotateView() {
                 >
                   {selectedPages.size === pageList.length ? "Deselect All" : "Select All"}
                 </Button>
+                {schematicRoot ? (
+                  <span className="text-xs text-muted-foreground truncate min-w-0">{schematicRoot}</span>
+                ) : null}
               </div>
-              {schematicRoot ? (
-                <div className="text-xs text-muted-foreground">{schematicRoot}</div>
-              ) : null}
+
               <Accordion type="multiple" className="w-full">
                 {groupedByPage.map((group) => {
                   const isSelected = selectedPages.has(group.pageName);
                   const pageChangedCount = group.items.filter((item) => item.refdes !== item.newRefdes).length;
                   return (
                     <AccordionItem key={group.pageIndex} value={String(group.pageIndex)}>
-                      <AccordionTrigger className="items-center hover:no-underline">
-                        <div className="flex flex-1 items-center gap-2">
-                          <div onClick={(e) => e.stopPropagation()}>
-                            <Button
-                              type="button"
-                              variant="outline"
-                            >
-                              <Checkbox
-                                checked={isSelected}
-                                onCheckedChange={(checked) => {
-                                  setSelectedPages((prev) => {
-                                    const next = new Set(prev);
-                                    if (checked) {
-                                      next.add(group.pageName);
-                                    } else {
-                                      next.delete(group.pageName);
-                                    }
-                                    return next;
-                                  });
-                                }}
-                                disabled={isInteractionLocked}
-                              />
-                            </Button>
+                      <AccordionTrigger className="py-2 hover:no-underline">
+                        <div className="flex flex-1 items-center gap-2 min-w-0">
+                          <div
+                            className="shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={(checked) => {
+                                setSelectedPages((prev) => {
+                                  const next = new Set(prev);
+                                  if (checked) {
+                                    next.add(group.pageName);
+                                  } else {
+                                    next.delete(group.pageName);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              disabled={isInteractionLocked}
+                            />
                           </div>
                           <Input
+                            type="number"
                             min={0}
-                            className="w-16 text-center"
+                            className="w-14 shrink-0 text-center text-xs"
                             value={pageNumberMap[group.pageName] ?? group.pageIndex}
                             onChange={(e) => {
                               const val = Number(e.target.value);
@@ -384,51 +382,49 @@ export function CaptureReannotateView() {
                             disabled={isInteractionLocked}
                             onClick={(e) => e.stopPropagation()}
                           />
-                          <span>
-                            Page {group.pageIndex}: {getShortPageName(group.pageName, schematicRoot)}
+                          <span className="truncate min-w-0 text-sm">
+                            {getShortPageName(group.pageName, schematicRoot)}
                           </span>
                           {pageChangedCount > 0 ? (
-                            <Badge variant="secondary" className="ml-auto mr-2">
+                            <Badge variant="secondary" className="ml-auto shrink-0">
                               {pageChangedCount} change{pageChangedCount !== 1 ? "s" : ""}
                             </Badge>
                           ) : null}
                         </div>
                       </AccordionTrigger>
                       <AccordionContent>
-                        {/* <Card>
-                          <CardContent> */}
-                            <Table>
-                              <TableHeader>
-                                <TableRow>
-                                  <TableHead className="w-[100px]">Old RefDes</TableHead>
-                                  <TableHead className="w-[100px] ">New RefDes</TableHead>
-                                  <TableHead className="">Value</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {group.items.map((item, iIdx) => {
-                                  const changed = item.refdes !== item.newRefdes;
-                                  return (
-                                    <TableRow
-                                      key={`${group.pageIndex}-${item.refdes}-${iIdx}`}
-                                      className={!changed ? "text-muted-foreground" : ""}
-                                    >
-                                      <TableCell className="font-mono whitespace-normal">{item.refdes}</TableCell>
-                                      <TableCell className="font-mono whitespace-normal">
-                                        {changed ? (
-                                          <span className="font-semibold text-foreground">{item.newRefdes}</span>
-                                        ) : (
-                                          item.newRefdes
-                                        )}
-                                      </TableCell>
-                                      <TableCell className="py-1.5 whitespace-normal">{item.value || "-"}</TableCell>
-                                    </TableRow>
-                                  );
-                                })}
-                              </TableBody>
-                            </Table>
-                          {/* </CardContent>
-                        </Card> */}
+                        <div className="overflow-x-auto rounded-lg border">
+                          <table className="w-full text-left text-sm">
+                            <thead className="bg-muted/40">
+                              <tr>
+                                <th className="px-3 py-2">Old RefDes</th>
+                                <th className="px-3 py-2">New RefDes</th>
+                                <th className="px-3 py-2">Value</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {group.items.map((item, iIdx) => {
+                                const changed = item.refdes !== item.newRefdes;
+                                return (
+                                  <tr
+                                    key={`${group.pageIndex}-${item.refdes}-${iIdx}`}
+                                    className={`border-t ${!changed ? "text-muted-foreground" : ""}`}
+                                  >
+                                    <td className="px-3 py-2 font-mono">{item.refdes}</td>
+                                    <td className="px-3 py-2 font-mono">
+                                      {changed ? (
+                                        <span className="font-semibold text-foreground">{item.newRefdes}</span>
+                                      ) : (
+                                        item.newRefdes
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2">{item.value || "-"}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
                       </AccordionContent>
                     </AccordionItem>
                   );
