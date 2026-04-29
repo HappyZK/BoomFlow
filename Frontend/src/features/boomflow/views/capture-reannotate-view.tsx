@@ -127,7 +127,7 @@ function buildReannotatePreview(
 
       for (let i = 0; i < prefixItems.length; i++) {
         const item = prefixItems[i];
-        const seq = String(i + 1).padStart(seqDigits, "0");
+        const seq = String(i).padStart(seqDigits, "0");
         const newRefdes = `${prefix}${pageNumber}${seq}`;
 
         result.push({
@@ -322,7 +322,6 @@ export function CaptureReannotateView() {
           {groupedByPage.length > 0 ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-sm font-medium">Page Configuration</span>
                 <Button
                   type="button"
                   variant="outline"
@@ -350,7 +349,7 @@ export function CaptureReannotateView() {
                   const pageChangedCount = group.items.filter((item) => item.refdes !== item.newRefdes).length;
                   return (
                     <AccordionItem key={group.pageIndex} value={String(group.pageIndex)}>
-                      <AccordionTrigger className="py-3 hover:no-underline">
+                      <AccordionTrigger className="py-3 hover:no-underline items-center">
                         <div className="flex flex-1 flex-col gap-1.5 min-w-0 text-left">
                           <div className="flex items-center gap-2 justify-between">
                             <div className="flex flex-direction items-center gap-2">
@@ -378,7 +377,7 @@ export function CaptureReannotateView() {
                                 {getShortPageName(group.pageName, schematicRoot)}
                               </span>
                             </div>
-                            <div className="flex flex-direction items-center gap-2">
+                            <div className="flex flex-direction items-center gap-2 px-2">
                               {pageChangedCount > 0 ? (
                                 <div>
                                   <Badge variant="secondary" className="text-[10px]">
