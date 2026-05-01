@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
@@ -100,12 +100,14 @@ export function AddDynShapeView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="TOP">{t("top")}</SelectItem>
-                  <SelectItem value="BOTTOM">{t("bottom")}</SelectItem>
-                  <SelectItem value="INNER1">{t("inner1")}</SelectItem>
-                  <SelectItem value="INNER2">{t("inner2")}</SelectItem>
-                  <SelectItem value="INNER3">{t("inner3")}</SelectItem>
-                  <SelectItem value="INNER4">{t("inner4")}</SelectItem>
+                  <SelectGroup>
+                    <SelectItem value="TOP">{t("top")}</SelectItem>
+                    <SelectItem value="BOTTOM">{t("bottom")}</SelectItem>
+                    <SelectItem value="INNER1">{t("inner1")}</SelectItem>
+                    <SelectItem value="INNER2">{t("inner2")}</SelectItem>
+                    <SelectItem value="INNER3">{t("inner3")}</SelectItem>
+                    <SelectItem value="INNER4">{t("inner4")}</SelectItem>
+                  </SelectGroup>
                 </SelectContent>
               </Select>
             </div>
@@ -123,9 +125,11 @@ export function AddDynShapeView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="RECTANGLE">{t("rectangle")}</SelectItem>
-                  <SelectItem value="POLYGON">{t("polygon")}</SelectItem>
-                  <SelectItem value="CIRCLE">{t("circle")}</SelectItem>
+                  <SelectGroup>
+                    <SelectItem value="RECTANGLE">{t("rectangle")}</SelectItem>
+                    <SelectItem value="POLYGON">{t("polygon")}</SelectItem>
+                    <SelectItem value="CIRCLE">{t("circle")}</SelectItem>
+                  </SelectGroup>
                 </SelectContent>
               </Select>
             </div>
@@ -141,9 +145,11 @@ export function AddDynShapeView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="SOLID">{t("solid")}</SelectItem>
-                  <SelectItem value="HATCHED">{t("hatched")}</SelectItem>
-                  <SelectItem value="OUTLINE">{t("outlineOnly")}</SelectItem>
+                  <SelectGroup>
+                    <SelectItem value="SOLID">{t("solid")}</SelectItem>
+                    <SelectItem value="HATCHED">{t("hatched")}</SelectItem>
+                    <SelectItem value="OUTLINE">{t("outlineOnly")}</SelectItem>
+                  </SelectGroup>
                 </SelectContent>
               </Select>
             </div>

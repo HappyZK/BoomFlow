@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -489,11 +490,13 @@ function PinRow({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {PIN_FUNCTIONS.map((fn) => (
-            <SelectItem key={fn} value={fn} className="text-xs">
-              {fn}
-            </SelectItem>
-          ))}
+          <SelectGroup>
+            {PIN_FUNCTIONS.map((fn) => (
+              <SelectItem key={fn} value={fn} className="text-xs">
+                {fn}
+              </SelectItem>
+            ))}
+          </SelectGroup>
         </SelectContent>
       </Select>
       <Select
@@ -504,11 +507,13 @@ function PinRow({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {PIN_SIDES.map((s) => (
-            <SelectItem key={s} value={s} className="text-xs">
-              {s}
-            </SelectItem>
-          ))}
+          <SelectGroup>
+            {PIN_SIDES.map((s) => (
+              <SelectItem key={s} value={s} className="text-xs">
+                {s}
+              </SelectItem>
+            ))}
+          </SelectGroup>
         </SelectContent>
       </Select>
     </>

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
@@ -271,8 +271,10 @@ export function CreatePadView() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="mil">mil</SelectItem>
-                <SelectItem value="mm">mm</SelectItem>
+                <SelectGroup>
+                  <SelectItem value="mil">mil</SelectItem>
+                  <SelectItem value="mm">mm</SelectItem>
+                </SelectGroup>
               </SelectContent>
             </Select>
           </div>

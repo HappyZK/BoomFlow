@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
@@ -147,9 +147,11 @@ export function StepPinDefinition() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {PIN_FUNCTIONS.map((fn) => (
-                          <SelectItem key={fn} value={fn}>{fn}</SelectItem>
-                        ))}
+                        <SelectGroup>
+                          {PIN_FUNCTIONS.map((fn) => (
+                            <SelectItem key={fn} value={fn}>{fn}</SelectItem>
+                          ))}
+                        </SelectGroup>
                       </SelectContent>
                     </Select>
                   </td>
@@ -162,9 +164,11 @@ export function StepPinDefinition() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {PIN_SIDES.map((side) => (
-                          <SelectItem key={side} value={side}>{side}</SelectItem>
-                        ))}
+                        <SelectGroup>
+                          {PIN_SIDES.map((side) => (
+                            <SelectItem key={side} value={side}>{side}</SelectItem>
+                          ))}
+                        </SelectGroup>
                       </SelectContent>
                     </Select>
                   </td>

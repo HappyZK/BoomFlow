@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue
@@ -317,8 +318,10 @@ export function CaptureOffpageView() {
                     <SelectValue placeholder={t("chooseScope")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="selection">{t("selection")}</SelectItem>
-                    <SelectItem value="page">{t("activePage")}</SelectItem>
+                    <SelectGroup>
+                      <SelectItem value="selection">{t("selection")}</SelectItem>
+                      <SelectItem value="page">{t("activePage")}</SelectItem>
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
               </div>
@@ -333,8 +336,10 @@ export function CaptureOffpageView() {
                     <SelectValue placeholder={t("chooseSide")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="right">{t("right")}</SelectItem>
-                    <SelectItem value="left">{t("left")}</SelectItem>
+                    <SelectGroup>
+                      <SelectItem value="right">{t("right")}</SelectItem>
+                      <SelectItem value="left">{t("left")}</SelectItem>
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
               </div>

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
@@ -88,10 +88,12 @@ export function AutoViaView() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="VIA">{t("standardVia")}</SelectItem>
-                <SelectItem value="MICROVIA">{t("microVia")}</SelectItem>
-                <SelectItem value="BLIND">{t("blindVia")}</SelectItem>
-                <SelectItem value="BURIED">{t("buriedVia")}</SelectItem>
+                <SelectGroup>
+                  <SelectItem value="VIA">{t("standardVia")}</SelectItem>
+                  <SelectItem value="MICROVIA">{t("microVia")}</SelectItem>
+                  <SelectItem value="BLIND">{t("blindVia")}</SelectItem>
+                  <SelectItem value="BURIED">{t("buriedVia")}</SelectItem>
+                </SelectGroup>
               </SelectContent>
             </Select>
           </div>
