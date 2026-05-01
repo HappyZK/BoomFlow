@@ -370,9 +370,18 @@ export type SkillToolCategory = "capture" | "allegro";
 export interface SkillToolItem {
   id: string;
   title: string;
+  titleKey?: string;
   description: string;
+  descriptionKey?: string;
   tags: SkillToolTag[];
   category: SkillToolCategory;
+  icon: IconNames;
+}
+
+export interface HomeToolFilterItem {
+  id: Exclude<SkillToolTag, "utility">;
+  label: string;
+  labelKey?: string;
   icon: IconNames;
 }
 
@@ -380,12 +389,6 @@ export interface IconNames {
   lucide: string;
   hugeicons: string;
   remixicon: string;
-}
-
-export interface HomeToolFilterItem {
-  id: Exclude<SkillToolTag, "utility">;
-  label: string;
-  icon: IconNames;
 }
 
 // ── Component Library types ──

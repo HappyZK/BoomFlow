@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,7 @@ import { FootprintPreviewSvg } from "./footprint-preview-svg";
 import { SymbolPreviewSvg } from "./symbol-preview-svg";
 
 export function StepPreviewGenerate() {
+  const { t } = useTranslation("library-creator");
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const { pickDirectory } = useAppStore.getState();
 
@@ -53,7 +55,7 @@ export function StepPreviewGenerate() {
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <CardContent className="p-3">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">Footprint Preview</p>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{t("footprintPreview")}</p>
             <div className="flex aspect-square items-center justify-center rounded-md border bg-muted/10">
               <FootprintPreviewSvg
                 bodyLengthMm={bodyLengthMm}
@@ -74,12 +76,12 @@ export function StepPreviewGenerate() {
 
         <Card>
           <CardContent className="p-3">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">Symbol Preview</p>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{t("symbolPreview")}</p>
             <div className="flex aspect-square items-center justify-center rounded-md border bg-muted/10">
               {pins.length > 0 ? (
                 <SymbolPreviewSvg pins={pins} partName={partName || undefined} />
               ) : (
-                <p className="text-xs text-muted-foreground">No pins defined</p>
+                <p className="text-xs text-muted-foreground">{t("noPinsDefined")}</p>
               )}
             </div>
           </CardContent>
@@ -88,7 +90,7 @@ export function StepPreviewGenerate() {
 
       {/* Part name and output */}
       <div className="space-y-2">
-        <Label htmlFor="gen-partname">Part Name</Label>
+        <Label htmlFor="gen-partname">{t("partName")}</Label>
         <Input
           id="gen-partname"
           placeholder="e.g. CAP_0402_100nF"
@@ -99,17 +101,17 @@ export function StepPreviewGenerate() {
       </div>
 
       <div className="space-y-2">
-        <Label>Output Directory</Label>
+        <Label>{t("outputDirectory")}</Label>
         <div className="flex gap-2">
           <Input
             readOnly
             value={outputDir}
-            placeholder="Select output directory..."
+            placeholder={t("selectOutputDirectory")}
             className="flex-1"
           />
           <Button variant="outline" onClick={handlePickDir} disabled={busy}>
             <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
-            Browse
+            {t("browse")}
           </Button>
         </div>
       </div>
@@ -118,14 +120,14 @@ export function StepPreviewGenerate() {
       <div className="flex items-center gap-3 text-sm">
         <span className="flex items-center gap-1.5">
           <span className={`inline-block size-2 rounded-full ${bridgeAvailable ? "bg-emerald-500" : "bg-red-500"}`} />
-          Bridge {bridgeAvailable ? "Connected" : "Offline"}
+          {t("bridgeStatus")} {bridgeAvailable ? t("bridgeConnectedStatus") : t("bridgeOfflineStatus")}
         </span>
       </div>
 
       {!selectedTemplate && (
         <Alert>
           <AlertDescription>
-            Select a package template before generating a footprint so pad layout and pin arrangement are known.
+            {t("selectTemplateFirst")}
           </AlertDescription>
         </Alert>
       )}
@@ -138,7 +140,7 @@ export function StepPreviewGenerate() {
           className="flex-1"
         >
           <IconPlaceholder lucide="Cpu" hugeicons="Cpu" remixicon="RiCpuLine" />
-          Generate Footprint
+          {t("generateFootprint")}
         </Button>
 
         <Button
@@ -148,7 +150,7 @@ export function StepPreviewGenerate() {
           className="flex-1"
         >
           <IconPlaceholder lucide="Component" hugeicons="SchemaIcon" remixicon="RiShapeLine" />
-          Generate Symbol
+          {t("generateSymbol")}
         </Button>
       </div>
 
@@ -156,10 +158,10 @@ export function StepPreviewGenerate() {
       {generatedFootprintPath && (
         <Alert>
           <AlertDescription className="space-y-1">
-            <div>Footprint saved: <span className="font-mono text-xs">{generatedFootprintPath}</span></div>
+            <div>{t("footprintSaved")} <span className="font-mono text-xs">{generatedFootprintPath}</span></div>
             {generatedScriptPath && (
-              <div>Footprint script: <span className="font-mono text-xs">{generatedScriptPath}</span>
-                <p className="text-muted-foreground text-xs mt-1">Open Package Designer → File → New → Package Symbol → load this script in SKILL console to create .dra/.psm</p>
+              <div>{t("footprintScript")} <span className="font-mono text-xs">{generatedScriptPath}</span>
+                <p className="text-muted-foreground text-xs mt-1">{t("openPackageDesigner")}</p>
               </div>
             )}
           </AlertDescription>
@@ -168,15 +170,15 @@ export function StepPreviewGenerate() {
       {generatedSymbolPath && (
         <Alert>
           <AlertDescription className="space-y-1">
-            <div>Symbol EDIF: <span className="font-mono text-xs">{generatedSymbolPath}</span></div>
-            <p className="text-muted-foreground text-xs">Import in Capture: File &rarr; Import &rarr; EDIF, select this .edf file</p>
+            <div>{t("symbolEdif")} <span className="font-mono text-xs">{generatedSymbolPath}</span></div>
+            <p className="text-muted-foreground text-xs">{t("importInCapture")}</p>
           </AlertDescription>
         </Alert>
       )}
 
       {!bridgeAvailable && (
         <p className="text-center text-sm text-muted-foreground">
-          Bridge not available. Please ensure Allegro is running.
+          {t("bridgeNotAvailable")}
         </p>
       )}
     </div>

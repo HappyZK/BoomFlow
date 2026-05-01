@@ -1,0 +1,20 @@
+{
+  "boomflow": "BoomFlow",
+  "boomflowWebPreview": "BoomFlow Web Preview",
+  "backToHome": "Back to home",
+  "openSettings": "Open settings",
+  "toggleTheme": "Toggle theme",
+  "disableAlwaysOnTop": "Disable always on top",
+  "enableAlwaysOnTop": "Enable always on top",
+  "minimize": "Minimize",
+  "close": "Close",
+  "webPreview": "Web Preview",
+  "checking": "Checking",
+  "connected": "Connected",
+  "selectDesign": "Select Design",
+  "bridgeOffline": "Bridge Offline",
+  "notRunning": "Not Running",
+  "selectSession": "Select Session",
+  "selectDsnFile": "Select DSN file",
+  "selectAllegroSession": "Select Allegro session"
+}

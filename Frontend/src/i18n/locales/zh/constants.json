@@ -1,0 +1,55 @@
+{
+  "tools": {
+    "silk": {
+      "title": "丝印导入工具",
+      "description": "文本转 BMP 或直接导入 BMP。"
+    },
+    "calculator": {
+      "title": "计算器",
+      "description": "快速 PCB 相关计算。"
+    },
+    "exportSymbol": {
+      "title": "导出符号",
+      "description": "从 Allegro 导出符号。"
+    },
+    "autoVia": {
+      "title": "自动过孔",
+      "description": "在网络上自动放置过孔。"
+    },
+    "addDynShape": {
+      "title": "添加动态铜皮",
+      "description": "添加动态铜皮区域。"
+    },
+    "createPad": {
+      "title": "创建焊盘",
+      "description": "创建自定义焊盘定义。"
+    },
+    "libraryCreator": {
+      "title": "库创建器",
+      "description": "从参数创建原理图符号和 PCB 封装。"
+    },
+    "captureBom": {
+      "title": "Capture BOM",
+      "description": "从 OrCAD Capture 桥接读取并导出 BOM。"
+    },
+    "componentLibrary": {
+      "title": "元器件库",
+      "description": "从共享库搜索和放置元器件。"
+    },
+    "captureReannotate": {
+      "title": "Capture 重新标注",
+      "description": "按原理图页面重新标注位号。"
+    },
+    "captureOffpage": {
+      "title": "Capture 离页连接",
+      "description": "预览并添加命名网络的离页连接器。"
+    }
+  },
+  "filters": {
+    "import": "导入",
+    "graphics": "图形",
+    "automation": "自动化",
+    "management": "管理",
+    "schematic": "原理图"
+  }
+}

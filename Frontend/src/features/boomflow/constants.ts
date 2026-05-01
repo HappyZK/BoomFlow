@@ -54,7 +54,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "silk",
     title: "Silk Import Tool",
+    titleKey: "constants:tools.silk.title",
     description: "Text to BMP or direct BMP import.",
+    descriptionKey: "constants:tools.silk.description",
     tags: ["import", "graphics"],
     category: "allegro",
     icon: { lucide: "Stamp", hugeicons: "StampIcon", remixicon: "RiInkBottleLine" }
@@ -62,7 +64,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "calculator",
     title: "Calculator",
+    titleKey: "constants:tools.calculator.title",
     description: "Quick PCB-related calculations.",
+    descriptionKey: "constants:tools.calculator.description",
     tags: ["utility"],
     category: "allegro",
     icon: { lucide: "Calculator", hugeicons: "Calculator01Icon", remixicon: "RiCalculatorLine" }
@@ -70,7 +74,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "export-symbol",
     title: "Export Symbol",
+    titleKey: "constants:tools.exportSymbol.title",
     description: "Export symbols from Allegro.",
+    descriptionKey: "constants:tools.exportSymbol.description",
     tags: ["import", "management"],
     category: "allegro",
     icon: { lucide: "FileOutput", hugeicons: "FileUploadIcon", remixicon: "RiFileTransferLine" }
@@ -78,7 +84,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "auto-via",
     title: "Auto Via",
+    titleKey: "constants:tools.autoVia.title",
     description: "Automatically place vias on nets.",
+    descriptionKey: "constants:tools.autoVia.description",
     tags: ["automation"],
     category: "allegro",
     icon: { lucide: "Route", hugeicons: "Route02Icon", remixicon: "RiRouteLine" }
@@ -86,7 +94,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "add-dyn-shape",
     title: "Add Dynamic Shape",
+    titleKey: "constants:tools.addDynShape.title",
     description: "Add dynamic copper shapes.",
+    descriptionKey: "constants:tools.addDynShape.description",
     tags: ["automation", "graphics"],
     category: "allegro",
     icon: { lucide: "Shapes", hugeicons: "ShapesIcon", remixicon: "RiShapesLine" }
@@ -94,7 +104,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "create-pad",
     title: "Create Pad",
+    titleKey: "constants:tools.createPad.title",
     description: "Create custom pad definitions.",
+    descriptionKey: "constants:tools.createPad.description",
     tags: ["management"],
     category: "allegro",
     icon: { lucide: "Package", hugeicons: "PackageIcon", remixicon: "RiInboxArchiveLine" }
@@ -102,7 +114,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "library-creator",
     title: "Library Creator",
+    titleKey: "constants:tools.libraryCreator.title",
     description: "Create schematic symbols and PCB footprints from parameters.",
+    descriptionKey: "constants:tools.libraryCreator.description",
     tags: ["management", "schematic"],
     category: "allegro",
     icon: { lucide: "CircuitBoard", hugeicons: "ChipIcon", remixicon: "RiCpuLine" }
@@ -110,7 +124,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "capture-bom",
     title: "Capture BOM",
+    titleKey: "constants:tools.captureBom.title",
     description: "Read and export BOM from OrCAD Capture bridge.",
+    descriptionKey: "constants:tools.captureBom.description",
     tags: ["schematic", "management"],
     category: "capture",
     icon: { lucide: "ReceiptText", hugeicons: "Invoice01Icon", remixicon: "RiReceiptLine" }
@@ -118,7 +134,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "component-library",
     title: "Component Library",
+    titleKey: "constants:tools.componentLibrary.title",
     description: "Search and place components from the shared library.",
+    descriptionKey: "constants:tools.componentLibrary.description",
     tags: ["schematic", "management", "import"],
     category: "capture",
     icon: { lucide: "LibraryBig", hugeicons: "Book01Icon", remixicon: "RiBookShelfLine" }
@@ -126,7 +144,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "capture-reannotate",
     title: "Capture Reannotate",
+    titleKey: "constants:tools.captureReannotate.title",
     description: "Re-annotate reference designators by schematic page.",
+    descriptionKey: "constants:tools.captureReannotate.description",
     tags: ["schematic", "automation"],
     category: "capture",
     icon: { lucide: "SquarePen", hugeicons: "Edit02Icon", remixicon: "RiEditBoxLine" }
@@ -134,7 +154,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "capture-offpage",
     title: "Capture Off-Page",
+    titleKey: "constants:tools.captureOffpage.title",
     description: "Preview and add off-page connectors for named nets.",
+    descriptionKey: "constants:tools.captureOffpage.description",
     tags: ["schematic", "automation"],
     category: "capture",
     icon: { lucide: "Workflow", hugeicons: "WorkflowCircle01Icon", remixicon: "RiNodeTree" }
@@ -145,26 +167,31 @@ export const HOME_TOOL_FILTER_ITEMS: HomeToolFilterItem[] = [
   {
     id: "import",
     label: "Import",
+    labelKey: "constants:filters.import",
     icon: { lucide: "FolderOpen", hugeicons: "FolderOpenIcon", remixicon: "RiFolderOpenLine" }
   },
   {
     id: "graphics",
     label: "Graphics",
+    labelKey: "constants:filters.graphics",
     icon: { lucide: "ImageIcon", hugeicons: "Image01Icon", remixicon: "RiImageLine" }
   },
   {
     id: "automation",
     label: "Automation",
+    labelKey: "constants:filters.automation",
     icon: { lucide: "Terminal", hugeicons: "ComputerTerminal01Icon", remixicon: "RiTerminalBoxLine" }
   },
   {
     id: "management",
     label: "Management",
+    labelKey: "constants:filters.management",
     icon: { lucide: "BookmarkIcon", hugeicons: "Bookmark01Icon", remixicon: "RiBookmarkLine" }
   },
   {
     id: "schematic",
     label: "Schematic",
+    labelKey: "constants:filters.schematic",
     icon: { lucide: "FileText", hugeicons: "File01Icon", remixicon: "RiFileTextLine" }
   }
 ];

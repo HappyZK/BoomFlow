@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function CalculatorView() {
+  const { t } = useTranslation("calculator");
   const busy = useAppStore((s) => s.busy);
 
   const [milsValue, setMilsValue] = useState("");
@@ -62,25 +64,25 @@ export function CalculatorView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Unit Converter</CardTitle>
+          <CardTitle>{t("unitConverter")}</CardTitle>
           <CardDescription>
-            Convert between mils and millimeters for PCB design
+            {t("unitConverterDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="grid gap-6 sm:grid-cols-[1fr_auto_1fr]">
             <div className="space-y-2">
-              <Label htmlFor="mils-input">Mils</Label>
+              <Label htmlFor="mils-input">{t("mils")}</Label>
               <Input
                 id="mils-input"
                 type="text"
-                placeholder="Enter value in mils"
+                placeholder={t("enterValueInMils")}
                 value={milsValue}
                 onChange={(e) => handleMilsChange(e.target.value)}
                 disabled={busy}
               />
               <p className="text-xs text-muted-foreground">
-                Max: 393,700,787 mils
+                {t("maxMils")}
               </p>
             </div>
 
@@ -90,24 +92,24 @@ export function CalculatorView() {
                 size="icon-lg"
                 onClick={handleSwap}
                 disabled={busy || (!milsValue && !mmValue)}
-                title="Swap values"
+                title={t("swapValues")}
               >
                 <IconPlaceholder lucide="ArrowLeftRight" hugeicons="ArrowLeftRightIcon" remixicon="RiArrowLeftRightLine" />
               </Button>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="mm-input">Millimeters</Label>
+              <Label htmlFor="mm-input">{t("millimeters")}</Label>
               <Input
                 id="mm-input"
                 type="text"
-                placeholder="Enter value in mm"
+                placeholder={t("enterValueInMm")}
                 value={mmValue}
                 onChange={(e) => handleMmChange(e.target.value)}
                 disabled={busy}
               />
               <p className="text-xs text-muted-foreground">
-                Max: 2,539,999 mm
+                {t("maxMm")}
               </p>
             </div>
           </div>
@@ -118,15 +120,15 @@ export function CalculatorView() {
               onClick={handleClear}
               disabled={busy || (!milsValue && !mmValue)}
             >
-              Clear
+              {t("clear")}
             </Button>
           </div>
 
           <div className="rounded-lg bg-muted p-4 text-sm">
-            <p className="font-medium mb-2">Conversion Formula:</p>
+            <p className="font-medium mb-2">{t("conversionFormula")}</p>
             <ul className="space-y-1 text-muted-foreground">
-              <li>- 1 mil = 0.0254 mm</li>
-              <li>- 1 mm = 39.3700787 mils</li>
+              <li>- {t("milToMm")}</li>
+              <li>- {t("mmToMils")}</li>
             </ul>
           </div>
         </CardContent>

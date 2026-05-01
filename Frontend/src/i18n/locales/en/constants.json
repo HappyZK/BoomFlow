@@ -1,0 +1,55 @@
+{
+  "tools": {
+    "silk": {
+      "title": "Silk Import Tool",
+      "description": "Text to BMP or direct BMP import."
+    },
+    "calculator": {
+      "title": "Calculator",
+      "description": "Quick PCB-related calculations."
+    },
+    "exportSymbol": {
+      "title": "Export Symbol",
+      "description": "Export symbols from Allegro."
+    },
+    "autoVia": {
+      "title": "Auto Via",
+      "description": "Automatically place vias on nets."
+    },
+    "addDynShape": {
+      "title": "Add Dynamic Shape",
+      "description": "Add dynamic copper shapes."
+    },
+    "createPad": {
+      "title": "Create Pad",
+      "description": "Create custom pad definitions."
+    },
+    "libraryCreator": {
+      "title": "Library Creator",
+      "description": "Create schematic symbols and PCB footprints from parameters."
+    },
+    "captureBom": {
+      "title": "Capture BOM",
+      "description": "Read and export BOM from OrCAD Capture bridge."
+    },
+    "componentLibrary": {
+      "title": "Component Library",
+      "description": "Search and place components from the shared library."
+    },
+    "captureReannotate": {
+      "title": "Capture Reannotate",
+      "description": "Re-annotate reference designators by schematic page."
+    },
+    "captureOffpage": {
+      "title": "Capture Off-Page",
+      "description": "Preview and add off-page connectors for named nets."
+    }
+  },
+  "filters": {
+    "import": "Import",
+    "graphics": "Graphics",
+    "automation": "Automation",
+    "management": "Management",
+    "schematic": "Schematic"
+  }
+}

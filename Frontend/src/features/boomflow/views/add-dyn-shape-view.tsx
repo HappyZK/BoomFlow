@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function AddDynShapeView() {
+  const { t } = useTranslation("add-dyn-shape");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
@@ -28,7 +30,7 @@ export function AddDynShapeView() {
 
   const handleRun = useCallback(async () => {
     if (!netName.trim()) {
-      toast.error("Please enter a net name.");
+      toast.error(t("pleaseEnterNetName"));
       return;
     }
 
@@ -38,7 +40,7 @@ export function AddDynShapeView() {
     const priorityNum = toFiniteNumber(priority, 1);
 
     if (voidSpacing < 0) {
-      toast.error("Void spacing must be non-negative.");
+      toast.error(t("voidSpacingNonNegative"));
       return;
     }
 
@@ -69,18 +71,18 @@ export function AddDynShapeView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Dynamic Shape Configuration</CardTitle>
+          <CardTitle>{t("dynamicShapeConfiguration")}</CardTitle>
           <CardDescription>
-            Add and configure dynamic copper shapes for power/ground planes
+            {t("dynamicShapeConfigurationDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="net-name">Net Name</Label>
+              <Label htmlFor="net-name">{t("netName")}</Label>
               <Input
                 id="net-name"
-                placeholder="e.g., GND, VCC"
+                placeholder={t("netNamePlaceholder")}
                 value={netName}
                 onChange={(e) => setNetName(e.target.value)}
                 disabled={isInteractionLocked}
@@ -88,7 +90,7 @@ export function AddDynShapeView() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="layer">Layer</Label>
+              <Label htmlFor="layer">{t("layer")}</Label>
               <Select
                 value={layer}
                 onValueChange={setLayer}
@@ -98,12 +100,12 @@ export function AddDynShapeView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="TOP">Top</SelectItem>
-                  <SelectItem value="BOTTOM">Bottom</SelectItem>
-                  <SelectItem value="INNER1">Inner 1</SelectItem>
-                  <SelectItem value="INNER2">Inner 2</SelectItem>
-                  <SelectItem value="INNER3">Inner 3</SelectItem>
-                  <SelectItem value="INNER4">Inner 4</SelectItem>
+                  <SelectItem value="TOP">{t("top")}</SelectItem>
+                  <SelectItem value="BOTTOM">{t("bottom")}</SelectItem>
+                  <SelectItem value="INNER1">{t("inner1")}</SelectItem>
+                  <SelectItem value="INNER2">{t("inner2")}</SelectItem>
+                  <SelectItem value="INNER3">{t("inner3")}</SelectItem>
+                  <SelectItem value="INNER4">{t("inner4")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -111,7 +113,7 @@ export function AddDynShapeView() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="shape-type">Shape Type</Label>
+              <Label htmlFor="shape-type">{t("shapeType")}</Label>
               <Select
                 value={shapeType}
                 onValueChange={setShapeType}
@@ -121,15 +123,15 @@ export function AddDynShapeView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="RECTANGLE">Rectangle</SelectItem>
-                  <SelectItem value="POLYGON">Polygon</SelectItem>
-                  <SelectItem value="CIRCLE">Circle</SelectItem>
+                  <SelectItem value="RECTANGLE">{t("rectangle")}</SelectItem>
+                  <SelectItem value="POLYGON">{t("polygon")}</SelectItem>
+                  <SelectItem value="CIRCLE">{t("circle")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="fill-type">Fill Type</Label>
+              <Label htmlFor="fill-type">{t("fillType")}</Label>
               <Select
                 value={fillType}
                 onValueChange={setFillType}
@@ -139,16 +141,16 @@ export function AddDynShapeView() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="SOLID">Solid</SelectItem>
-                  <SelectItem value="HATCHED">Hatched</SelectItem>
-                  <SelectItem value="OUTLINE">Outline Only</SelectItem>
+                  <SelectItem value="SOLID">{t("solid")}</SelectItem>
+                  <SelectItem value="HATCHED">{t("hatched")}</SelectItem>
+                  <SelectItem value="OUTLINE">{t("outlineOnly")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="void-spacing">Void Spacing (mils)</Label>
+            <Label htmlFor="void-spacing">{t("voidSpacingMils")}</Label>
             <Input
               id="void-spacing"
               type="number"
@@ -159,13 +161,13 @@ export function AddDynShapeView() {
               disabled={isInteractionLocked}
             />
             <p className="text-xs text-muted-foreground">
-              Clearance around non-connected objects
+              {t("clearanceHint")}
             </p>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="thermal-width">Thermal Relief Width (mils)</Label>
+              <Label htmlFor="thermal-width">{t("thermalReliefWidthMils")}</Label>
               <Input
                 id="thermal-width"
                 type="number"
@@ -178,7 +180,7 @@ export function AddDynShapeView() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="thermal-gap">Thermal Relief Gap (mils)</Label>
+              <Label htmlFor="thermal-gap">{t("thermalReliefGapMils")}</Label>
               <Input
                 id="thermal-gap"
                 type="number"
@@ -192,7 +194,7 @@ export function AddDynShapeView() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="priority">Priority</Label>
+            <Label htmlFor="priority">{t("priority")}</Label>
             <Input
               id="priority"
               type="number"
@@ -203,7 +205,7 @@ export function AddDynShapeView() {
               disabled={isInteractionLocked}
             />
             <p className="text-xs text-muted-foreground">
-              Higher priority shapes override lower priority ones
+              {t("priorityHint")}
             </p>
           </div>
 
@@ -213,12 +215,12 @@ export function AddDynShapeView() {
             className="w-full"
           >
             <IconPlaceholder lucide="Shapes" hugeicons="ShapesIcon" remixicon="RiShapesLine" />
-            Add Dynamic Shape
+            {t("addDynamicShape")}
           </Button>
 
           {!bridgeAvailable && (
             <p className="text-center text-sm text-muted-foreground">
-              Bridge not available. Please ensure Allegro is running.
+              {t("bridgeNotAvailable")}
             </p>
           )}
         </CardContent>
@@ -226,15 +228,15 @@ export function AddDynShapeView() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Usage Tips</CardTitle>
+          <CardTitle>{t("usageTips")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <ul className="list-inside list-disc space-y-1">
-            <li>Dynamic shapes automatically fill copper areas</li>
-            <li>Thermal reliefs prevent heat sinking during soldering</li>
-            <li>Void spacing creates clearance around traces and pads</li>
-            <li>Use solid fill for power/ground planes</li>
-            <li>Hatched fill reduces copper usage and stress</li>
+            <li>{t("tip1")}</li>
+            <li>{t("tip2")}</li>
+            <li>{t("tip3")}</li>
+            <li>{t("tip4")}</li>
+            <li>{t("tip5")}</li>
           </ul>
         </CardContent>
       </Card>

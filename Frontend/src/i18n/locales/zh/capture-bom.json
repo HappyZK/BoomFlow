@@ -1,0 +1,21 @@
+{
+  "title": "Capture BOM",
+  "description": "OrCAD Capture 桥接的 MVP 路径验证（加载 BOM、导出）。",
+  "loading": "加载中...",
+  "loadBomData": "加载 BOM 数据",
+  "outputDirPlaceholder": "输出目录（MVP 可选）",
+  "formatPlaceholder": "格式（csv、xlsx、tsv）",
+  "browse": "浏览",
+  "exporting": "导出中...",
+  "exportBom": "导出 BOM",
+  "colRefDes": "位号",
+  "colValue": "值",
+  "colFootprint": "封装",
+  "colPage": "页",
+  "noBomItems": "尚未加载 BOM 项目。",
+  "toastBomLoaded": "BOM 已加载: {{count}} 个元器件，来自 {{designName}}。",
+  "toastNoBomItems": "Capture 未返回任何 BOM 项目。",
+  "toastLoadBomFailed": "加载 BOM 失败。",
+  "toastExportCommandSent": "导出命令已发送。",
+  "toastExportBomFailed": "导出 BOM 失败。"
+}

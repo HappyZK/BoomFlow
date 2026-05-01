@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
@@ -145,6 +146,7 @@ function buildReannotatePreview(
 }
 
 export function CaptureReannotateView() {
+  const { t } = useTranslation("capture-reannotate");
   const busy = useAppStore((s) => s.busy);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
 
@@ -224,10 +226,10 @@ export function CaptureReannotateView() {
         setPageNumberMap(defaultMap);
       } else {
         setPageNumberMap({});
-        toast.warning("No components found in the schematic.");
+        toast.warning(t("toastNoComponents"));
       }
     } catch (err) {
-      toast.error("Failed to load schematic data.", {
+      toast.error(t("toastLoadFailed"), {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {
@@ -243,7 +245,7 @@ export function CaptureReannotateView() {
       .map((item) => ({ refdes: item.refdes, newRefdes: item.newRefdes }));
 
     if (!itemsToApply.length) {
-      toast.info("No changes needed — all reference designators already match.");
+      toast.info(t("toastNoChangesNeeded"));
       return;
     }
 
@@ -258,14 +260,14 @@ export function CaptureReannotateView() {
           .slice(0, 5)
           .map((f) => `${f.refdes}: ${f.error}`)
           .join("; ");
-        toast.error(`${failedCount} failed.`, { description: failureDetails });
+        toast.error(t("toastFailedCount", { count: failedCount }), { description: failureDetails });
       }
 
       if (successCount > 0) {
-        toast.success(`Reannotation applied: ${successCount} updated${failedCount ? `, ${failedCount} failed` : ""}.`);
+        toast.success(t("toastReannotationApplied", { updated: successCount, failed: failedCount }));
       }
     } catch (err) {
-      toast.error("Reannotation failed.", {
+      toast.error(t("toastReannotationFailed"), {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {
@@ -277,16 +279,16 @@ export function CaptureReannotateView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Capture Reannotate</CardTitle>
+          <CardTitle>{t("title")}</CardTitle>
           <CardDescription>
-            Re-annotate reference designators by schematic page. Rule: Prefix + PageNumber + Sequence (e.g. C101, C102, ... C901, C902).
+            {t("description")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {bridgeChecked && !bridgeReady ? (
             <Alert variant="destructive">
               <AlertDescription>
-                Capture bridge is not connected. Load the bridge script in OrCAD Capture first.
+                {t("bridgeNotConnected")}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -298,7 +300,7 @@ export function CaptureReannotateView() {
               disabled={isInteractionLocked || loading || !bridgeReady}
             >
               <IconPlaceholder lucide="RefreshCw" hugeicons="Refresh01Icon" remixicon="RiRefreshLine" />
-              {loading ? "Loading..." : "Load Schematic Data"}
+              {loading ? t("loading") : t("loadSchematicData")}
             </Button>
 
             {preview.length > 0 ? (
@@ -308,13 +310,13 @@ export function CaptureReannotateView() {
                 disabled={isInteractionLocked || applying || !bridgeReady || changedCount === 0}
               >
                 <IconPlaceholder lucide="Check" hugeicons="Tick01Icon" remixicon="RiCheckLine" />
-                {applying ? "Applying..." : "Apply Reannotation"}
+                {applying ? t("applying") : t("applyReannotation")}
               </Button>
             ) : null}
 
             {preview.length > 0 ? (
               <Badge variant="secondary">
-                {changedCount} change{changedCount !== 1 ? "s" : ""}
+                {t("changeCount", { count: changedCount })}
               </Badge>
             ) : null}
           </div>
@@ -336,7 +338,7 @@ export function CaptureReannotateView() {
                   }}
                   disabled={isInteractionLocked}
                 >
-                  {selectedPages.size === pageList.length ? "Deselect All" : "Select All"}
+                  {selectedPages.size === pageList.length ? t("deselectAll") : t("selectAll")}
                 </Button>
                 {schematicRoot ? (
                   <span className="text-xs text-muted-foreground truncate min-w-0">{schematicRoot}</span>
@@ -381,7 +383,7 @@ export function CaptureReannotateView() {
                               {pageChangedCount > 0 ? (
                                 <div>
                                   <Badge variant="secondary" className="text-[10px]">
-                                    {pageChangedCount} change{pageChangedCount !== 1 ? "s" : ""}
+                                    {t("changeCount", { count: pageChangedCount })}
                                   </Badge>
                                 </div>
                               ) : null}
@@ -406,9 +408,9 @@ export function CaptureReannotateView() {
                         <Table>
                           <TableHeader>
                             <TableRow>
-                              <TableHead className="whitespace-nowrap">Old</TableHead>
-                              <TableHead className="whitespace-nowrap">New</TableHead>
-                              <TableHead>Value</TableHead>
+                              <TableHead className="whitespace-nowrap">{t("colOld")}</TableHead>
+                              <TableHead className="whitespace-nowrap">{t("colNew")}</TableHead>
+                              <TableHead>{t("colValue")}</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -441,7 +443,7 @@ export function CaptureReannotateView() {
             </div>
           ) : (
             bomData ? (
-              <p className="text-sm text-muted-foreground">No annotatable components found.</p>
+              <p className="text-sm text-muted-foreground">{t("noAnnotatableComponents")}</p>
             ) : null
           )}
 

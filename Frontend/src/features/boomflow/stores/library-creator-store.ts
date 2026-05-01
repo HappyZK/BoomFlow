@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { toast } from "sonner";
+import i18n from "@/i18n";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { resolveError } from "@/features/boomflow/utils";
 import type {
@@ -160,9 +161,9 @@ export const useLibraryCreatorStore = create<LibraryCreatorState>((set, get) => 
           generatedFootprintPath: result.filePath ?? null,
           generatedScriptPath: null,
         });
-        toast.success(`Footprint created: ${result.filePath}`);
+        toast.success(i18n.t("library-creator:footprintCreated", { path: result.filePath }));
       } else {
-        toast.error("Footprint generation failed.");
+        toast.error(i18n.t("library-creator:footprintGenFailed"));
       }
     } catch (err) {
       const resolved = resolveError(err);
@@ -188,9 +189,9 @@ export const useLibraryCreatorStore = create<LibraryCreatorState>((set, get) => 
       if (result.ok) {
         set({ generatedSymbolPath: result.filePath ?? null });
         const msg = (result as { message?: string }).message;
-        toast.success(msg || `Symbol EDIF created: ${result.filePath}`);
+        toast.success(msg || i18n.t("library-creator:symbolCreated", { path: result.filePath }));
       } else {
-        toast.error("Symbol generation failed.");
+        toast.error(i18n.t("library-creator:symbolGenFailed"));
       }
     } catch (err) {
       const resolved = resolveError(err);

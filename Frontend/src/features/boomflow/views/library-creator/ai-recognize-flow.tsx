@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ interface AiRecognizeFlowProps {
 }
 
 export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
+  const { t } = useTranslation("library-creator");
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -59,11 +61,11 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
     const valid: File[] = [];
     for (const f of incoming) {
       if (!ACCEPTED_TYPES.includes(f.type)) {
-        toast.warning(`Skipped "${f.name}": unsupported file type.`);
+        toast.warning(t("skippedUnsupportedType", { name: f.name }));
         continue;
       }
       if (f.size > MAX_FILE_SIZE) {
-        toast.warning(`Skipped "${f.name}": file too large (max 20 MB).`);
+        toast.warning(t("skippedFileTooLarge", { name: f.name }));
         continue;
       }
       valid.push(f);
@@ -73,7 +75,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
     setFiles((prev) => {
       const combined = [...prev, ...valid].slice(0, MAX_FILES);
       if (prev.length + valid.length > MAX_FILES) {
-        toast.warning(`Maximum ${MAX_FILES} images allowed. Some files were not added.`);
+        toast.warning(t("maxImagesAllowed", { max: MAX_FILES }));
       }
       // Build previews for the new combined list
       setPreviews((oldPreviews) => {
@@ -158,15 +160,15 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
 
       setResult(res);
       setEditablePins(res.pins ?? []);
-      toast.success("AI recognition complete.");
+      toast.success(t("aiRecognitionComplete"));
     } catch (err: unknown) {
       const meta = (err as { meta?: { code?: string; message?: string } })?.meta;
       const nextErrorCode = meta?.code ?? null;
-      toast.error("AI recognition failed.", {
+      toast.error(t("aiRecognitionFailed"), {
         description: meta?.message ?? (err instanceof Error ? err.message : undefined)
       });
       if (nextErrorCode === "AI_NOT_CONFIGURED") {
-        toast.info("Open Settings from the sidebar to configure your AI API key.");
+        toast.info(t("aiNotConfigured"));
       }
     } finally {
       setLoading(false);
@@ -211,12 +213,10 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
     setEntry("manual");
     setStep("pin-definition");
     if (matchedTemplate) {
-      toast.success(`AI results applied with template ${matchedTemplate.name}.`);
+      toast.success(t("aiResultsAppliedWithTemplate", { name: matchedTemplate.name }));
       return;
     }
-    toast.warning(
-      "AI results applied, but no matching package template was found. Select the closest template before generating a footprint."
-    );
+    toast.warning(t("aiResultsAppliedNoTemplate"));
   }, [result, editablePins, selectTemplate, setPartName, setPinCount, setPins, setDimension, setEntry, setStep]);
 
   return (
@@ -229,10 +229,10 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
             hugeicons="ArrowLeft01Icon"
             remixicon="RiArrowLeftSLine"
           />
-          Back
+          {t("back")}
         </Button>
         <p className="text-sm text-muted-foreground">
-          Upload a datasheet image or pin diagram for AI recognition
+          {t("uploadDatasheet")}
         </p>
       </div>
 
@@ -291,7 +291,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                {files.length} {files.length === 1 ? "image" : "images"} selected
+                {t("imagesSelected", { count: files.length })}
                 {files.length < MAX_FILES && ` (max ${MAX_FILES})`}
               </p>
             </>
@@ -304,7 +304,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                 className="size-10 text-muted-foreground"
               />
               <p className="text-sm text-muted-foreground">
-                Drag & drop images or PDFs here, or click to browse (up to {MAX_FILES})
+                {t("dragDropImages", { max: MAX_FILES })}
               </p>
             </>
           )}
@@ -329,7 +329,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                 hugeicons="Folder01Icon"
                 remixicon="RiFolderOpenLine"
               />
-              Browse Files
+              {t("browseFiles")}
             </Button>
             {files.length > 0 && (
               <Button
@@ -352,17 +352,17 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                   />
                 )}
                 {loading
-                  ? "Analyzing..."
+                  ? t("analyzing")
                   : files.length === 1
-                    ? "Analyze"
-                    : `Analyze ${files.length} images`}
+                    ? t("analyze")
+                    : t("analyzingImages", { count: files.length })}
               </Button>
             )}
           </div>
 
           {loading && (
             <p className="text-xs text-muted-foreground">
-              This may take 10-30 seconds depending on the image complexity...
+              {t("analyzingMayTakeTime")}
             </p>
           )}
         </div>
@@ -374,25 +374,25 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
           {/* Detected info summary */}
           <Card>
             <CardContent className="p-4">
-              <p className="mb-2 text-sm font-medium">Detected Information</p>
+              <p className="mb-2 text-sm font-medium">{t("detectedInfo")}</p>
               <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs">
-                <span className="text-muted-foreground">Part Name</span>
+                <span className="text-muted-foreground">{t("partNameLabel")}</span>
                 <span>{result.partName ?? "N/A"}</span>
-                <span className="text-muted-foreground">Package Type</span>
+                <span className="text-muted-foreground">{t("packageType")}</span>
                 <span>{result.packageType ?? "N/A"}</span>
-                <span className="text-muted-foreground">Pin Count</span>
+                <span className="text-muted-foreground">{t("pinCountLabel")}</span>
                 <span>{result.pinCount}</span>
-                <span className="text-muted-foreground">Body (L x W)</span>
+                <span className="text-muted-foreground">{t("bodyDimensions")}</span>
                 <span>
                   {result.dimensions.bodyLengthMm ?? "?"} x{" "}
                   {result.dimensions.bodyWidthMm ?? "?"} mm
                 </span>
-                <span className="text-muted-foreground">Pad (L x W)</span>
+                <span className="text-muted-foreground">{t("padDimensions")}</span>
                 <span>
                   {result.dimensions.padLengthMm ?? "?"} x{" "}
                   {result.dimensions.padWidthMm ?? "?"} mm
                 </span>
-                <span className="text-muted-foreground">Pitch</span>
+                <span className="text-muted-foreground">{t("pitchLabel")}</span>
                 <span>{result.dimensions.pitchMm ?? "?"} mm</span>
               </div>
             </CardContent>
@@ -403,15 +403,15 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
             <Card>
               <CardContent className="p-4">
                 <p className="mb-2 text-sm font-medium">
-                  Pin Definitions ({editablePins.length} pins)
+                  {t("pinDefinitions", { count: editablePins.length })}
                 </p>
                 <div className="max-h-64 overflow-auto">
                   <div className="grid grid-cols-[60px_1fr_1fr_1fr] gap-1 text-xs">
                     {/* Header */}
-                    <Label className="px-1 py-1 font-semibold">Pin #</Label>
-                    <Label className="px-1 py-1 font-semibold">Name</Label>
-                    <Label className="px-1 py-1 font-semibold">Function</Label>
-                    <Label className="px-1 py-1 font-semibold">Side</Label>
+                    <Label className="px-1 py-1 font-semibold">{t("pinHash")}</Label>
+                    <Label className="px-1 py-1 font-semibold">{t("pinName")}</Label>
+                    <Label className="px-1 py-1 font-semibold">{t("pinFunction")}</Label>
+                    <Label className="px-1 py-1 font-semibold">{t("pinSide")}</Label>
 
                     {editablePins.map((pin, i) => (
                       <PinRow
@@ -441,7 +441,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                 hugeicons="ArrowReloadHorizontalIcon"
                 remixicon="RiRefreshLine"
               />
-              Start Over
+              {t("startOver")}
             </Button>
             <Button onClick={handleApply}>
               <IconPlaceholder
@@ -449,7 +449,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                 hugeicons="Tick01Icon"
                 remixicon="RiCheckLine"
               />
-              Apply & Continue
+              {t("applyContinue")}
             </Button>
           </div>
         </div>

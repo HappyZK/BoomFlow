@@ -1,0 +1,15 @@
+{
+  "unitConverter": "Unit Converter",
+  "unitConverterDescription": "Convert between mils and millimeters for PCB design",
+  "mils": "Mils",
+  "enterValueInMils": "Enter value in mils",
+  "maxMils": "Max: 393,700,787 mils",
+  "swapValues": "Swap values",
+  "millimeters": "Millimeters",
+  "enterValueInMm": "Enter value in mm",
+  "maxMm": "Max: 2,539,999 mm",
+  "clear": "Clear",
+  "conversionFormula": "Conversion Formula:",
+  "milToMm": "1 mil = 0.0254 mm",
+  "mmToMils": "1 mm = 39.3700787 mils"
+}

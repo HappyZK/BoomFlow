@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { AnimatePresence, motion } from "motion/react";
 
@@ -41,21 +42,22 @@ export function AppContent({
   selectedToolId,
   goHome
 }: AppContentProps) {
+  const { t } = useTranslation(["common", "constants"]);
   const busy = useAppStore((s) => s.busy);
 
   const selectedTool = SKILL_TOOL_ITEMS.find((tool) => tool.id === selectedToolId) || null;
   const currentTitle =
     currentView === "settings"
-      ? "Settings"
+      ? t("settings")
       : currentView === "tool"
-        ? selectedTool?.title || "Tool Detail"
-        : "Skill Tools";
+        ? (selectedTool?.titleKey ? t(selectedTool.titleKey) : selectedTool?.title) || t("toolDetail")
+        : t("skillTools");
   const currentDescription =
     currentView === "settings"
-      ? "Configure runtime options and review process logs."
+      ? t("settingsDesc")
       : currentView === "tool"
-        ? selectedTool?.description || "Tool details."
-        : "Select a SKILL tool to open its detail page.";
+        ? (selectedTool?.descriptionKey ? t(selectedTool.descriptionKey) : selectedTool?.description) || t("toolDetailDesc")
+        : t("skillToolsDesc");
 
   const handleBackNavigation = useCallback(() => {
     if (busy) {
@@ -157,7 +159,7 @@ export function AppContent({
                   <ItemActions>
                     <Button variant="outline" type="button" onClick={handleBackNavigation} disabled={busy}>
                       <IconPlaceholder lucide="ChevronLeft" hugeicons="ArrowLeft01Icon" remixicon="RiArrowLeftSLine" />
-                      Back
+                      {t("back")}
                     </Button>
                   </ItemActions>
                 </Item>

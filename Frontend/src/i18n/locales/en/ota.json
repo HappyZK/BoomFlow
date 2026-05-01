@@ -1,0 +1,11 @@
+{
+  "updateReady": "Update Ready",
+  "downloadingUpdate": "Downloading Update",
+  "newVersionFound": "New Version Found",
+  "updateReadyDesc": "BoomFlow {{version}} has been downloaded. Click install to restart and complete the update.",
+  "downloadingDesc": "Downloading BoomFlow {{version}}, please wait...",
+  "newVersionDesc": "New version BoomFlow {{version}} found, download will begin shortly.",
+  "continueInBackground": "Continue in Background",
+  "installLater": "Install Later",
+  "install": "Install"
+}

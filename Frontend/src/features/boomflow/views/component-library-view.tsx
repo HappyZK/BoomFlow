@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
@@ -40,6 +41,7 @@ function formatFileSize(bytes: number): string {
 }
 
 export function ComponentLibraryView() {
+  const { t } = useTranslation("component-library");
   const busy = useAppStore((s) => s.busy);
   const form = useAppStore((s) => s.form);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
@@ -88,7 +90,7 @@ export function ComponentLibraryView() {
         });
         setResult(data);
       } catch (err) {
-        toast.error("Search failed.", {
+        toast.error(t("toastSearchFailed"), {
           description: err instanceof Error ? err.message : undefined
         });
         setResult(null);
@@ -138,9 +140,9 @@ export function ComponentLibraryView() {
           partNumber: comp.partNumber,
           serverUrl
         });
-        toast.success(`${comp.partNumber} placed successfully.`);
+        toast.success(t("toastPlacedSuccess", { partNumber: comp.partNumber }));
       } catch (err) {
-        toast.error("Place failed.", {
+        toast.error(t("toastPlaceFailed"), {
           description: err instanceof Error ? err.message : undefined
         });
       } finally {
@@ -161,9 +163,9 @@ export function ComponentLibraryView() {
           partNumber: comp.partNumber,
           serverUrl
         });
-        toast.success(`${file.originalName} cached.`, { description: result.localPath });
+        toast.success(t("toastFileCached", { fileName: file.originalName }), { description: result.localPath });
       } catch (err) {
-        toast.error("Download failed.", {
+        toast.error(t("toastDownloadFailed"), {
           description: err instanceof Error ? err.message : undefined
         });
       } finally {
@@ -181,9 +183,9 @@ export function ComponentLibraryView() {
       <div className="space-y-4">
         <Card>
           <CardHeader>
-            <CardTitle>Component Library</CardTitle>
+            <CardTitle>{t("title")}</CardTitle>
             <CardDescription>
-              Please configure the component library server URL in Settings first.
+              {t("configureServerUrl")}
             </CardDescription>
           </CardHeader>
         </Card>
@@ -195,9 +197,9 @@ export function ComponentLibraryView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Component Library</CardTitle>
+          <CardTitle>{t("title")}</CardTitle>
           <CardDescription>
-            Search and place components from the shared library.
+            {t("description")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -206,7 +208,7 @@ export function ComponentLibraryView() {
             <Input
               value={query}
               onChange={(e) => { setQuery(e.target.value); setPage(1); }}
-              placeholder="Search by part number, description, manufacturer..."
+              placeholder={t("searchPlaceholder")}
               className="flex-1"
             />
             {categories.length > 0 ? (
@@ -219,7 +221,7 @@ export function ComponentLibraryView() {
                   setPage(1);
                 }}
               >
-                <option value="">All Categories</option>
+                <option value="">{t("allCategories")}</option>
                 {categories.map((cat) => (
                   <option key={cat.id} value={cat.id}>{cat.name}</option>
                 ))}
@@ -230,7 +232,7 @@ export function ComponentLibraryView() {
           {bridgeChecked && !bridgeReady ? (
             <Alert>
               <AlertDescription>
-                Capture bridge is not connected. Search works but "Place" requires an active bridge.
+                {t("bridgeNotConnected")}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -240,19 +242,19 @@ export function ComponentLibraryView() {
             <table className="w-full text-left text-sm">
               <thead className="bg-muted/40">
                 <tr>
-                  <th className="px-3 py-2">Part Number</th>
-                  <th className="px-3 py-2">Description</th>
-                  <th className="px-3 py-2">Manufacturer</th>
-                  <th className="px-3 py-2">Package</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Files</th>
+                  <th className="px-3 py-2">{t("colPartNumber")}</th>
+                  <th className="px-3 py-2">{t("colDescription")}</th>
+                  <th className="px-3 py-2">{t("colManufacturer")}</th>
+                  <th className="px-3 py-2">{t("colPackage")}</th>
+                  <th className="px-3 py-2">{t("colStatus")}</th>
+                  <th className="px-3 py-2">{t("colFiles")}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading && !items.length ? (
                   <tr>
                     <td className="px-3 py-6 text-muted-foreground text-center" colSpan={6}>
-                      Searching...
+                      {t("searching")}
                     </td>
                   </tr>
                 ) : items.length ? (
@@ -274,7 +276,7 @@ export function ComponentLibraryView() {
                 ) : (
                   <tr>
                     <td className="px-3 py-6 text-muted-foreground text-center" colSpan={6}>
-                      {serverUrl ? "No components found." : "Configure server URL in Settings."}
+                      {serverUrl ? t("noComponentsFound") : t("configureServerUrl")}
                     </td>
                   </tr>
                 )}
@@ -291,10 +293,10 @@ export function ComponentLibraryView() {
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
-                Previous
+                {t("previous")}
               </Button>
               <span className="text-sm text-muted-foreground">
-                Page {page} of {totalPages} ({result?.total || 0} results)
+                {t("pageInfo", { page, totalPages, total: result?.total || 0 })}
               </span>
               <Button
                 variant="outline"
@@ -302,12 +304,12 @@ export function ComponentLibraryView() {
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => p + 1)}
               >
-                Next
+                {t("next")}
               </Button>
             </div>
           ) : result?.total ? (
             <p className="text-center text-sm text-muted-foreground">
-              {result.total} result{result.total === 1 ? "" : "s"}
+              {t("resultCount", { count: result.total })}
             </p>
           ) : null}
         </CardContent>
@@ -343,6 +345,7 @@ function ComponentRow({
   onDownload,
   onPlace
 }: ComponentRowProps) {
+  const { t } = useTranslation("component-library");
   const files = comp.files || [];
   const olbFile = files.find((f) => f.fileType === "olb");
 
@@ -370,7 +373,7 @@ function ComponentRow({
               {/* Parameters */}
               {detail?.params && Object.keys(detail.params).length ? (
                 <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-1">Parameters</p>
+                  <p className="text-xs font-medium text-muted-foreground mb-1">{t("parameters")}</p>
                   <div className="flex flex-wrap gap-2">
                     {Object.entries(detail.params).map(([k, v]) => (
                       <Badge key={k} variant="secondary" className="text-xs">
@@ -390,7 +393,7 @@ function ComponentRow({
                     rel="noopener noreferrer"
                     className="text-xs text-blue-600 hover:underline"
                   >
-                    View Datasheet
+                    {t("viewDatasheet")}
                   </a>
                 </div>
               ) : null}
@@ -398,7 +401,7 @@ function ComponentRow({
               {/* Files */}
               {detail?.files?.length ? (
                 <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-1">CAD Files</p>
+                  <p className="text-xs font-medium text-muted-foreground mb-1">{t("cadFiles")}</p>
                   <div className="space-y-1">
                     {detail.files.map((f) => (
                       <div key={f.id} className="flex items-center gap-2 text-xs">
@@ -414,7 +417,7 @@ function ComponentRow({
                             onDownload(f);
                           }}
                         >
-                          {downloadingFileId === f.id ? "Downloading..." : "Download"}
+                          {downloadingFileId === f.id ? t("downloading") : t("download")}
                         </button>
                       </div>
                     ))}
@@ -430,10 +433,10 @@ function ComponentRow({
                   onClick={(e) => { e.stopPropagation(); onPlace(olbFile); }}
                 >
                   <IconPlaceholder lucide="Component" hugeicons="Chip01Icon" remixicon="RiCpuLine" />
-                  {placing ? "Placing..." : "Place in Schematic"}
+                  {placing ? t("placing") : t("placeInSchematic")}
                 </Button>
               ) : (
-                <p className="text-xs text-muted-foreground">No .olb symbol file available for placement.</p>
+                <p className="text-xs text-muted-foreground">{t("noOlbFile")}</p>
               )}
             </div>
           </td>

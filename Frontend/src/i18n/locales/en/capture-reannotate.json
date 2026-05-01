@@ -1,0 +1,22 @@
+{
+  "title": "Capture Reannotate",
+  "description": "Re-annotate reference designators by schematic page. Rule: Prefix + PageNumber + Sequence (e.g. C101, C102, ... C901, C902).",
+  "bridgeNotConnected": "Capture bridge is not connected. Load the bridge script in OrCAD Capture first.",
+  "loading": "Loading...",
+  "loadSchematicData": "Load Schematic Data",
+  "applying": "Applying...",
+  "applyReannotation": "Apply Reannotation",
+  "changeCount": "{{count}} change(s)",
+  "selectAll": "Select All",
+  "deselectAll": "Deselect All",
+  "colOld": "Old",
+  "colNew": "New",
+  "colValue": "Value",
+  "noAnnotatableComponents": "No annotatable components found.",
+  "toastNoComponents": "No components found in the schematic.",
+  "toastLoadFailed": "Failed to load schematic data.",
+  "toastNoChangesNeeded": "No changes needed — all reference designators already match.",
+  "toastFailedCount": "{{count}} failed.",
+  "toastReannotationApplied": "Reannotation applied: {{updated}} updated, {{failed}} failed.",
+  "toastReannotationFailed": "Reannotation failed."
+}

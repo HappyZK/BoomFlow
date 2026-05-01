@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +20,7 @@ const PIN_FUNCTIONS: PinFunction[] = [
 const PIN_SIDES: PinSide[] = ["left", "right", "top", "bottom"];
 
 export function StepPinDefinition() {
+  const { t } = useTranslation("library-creator");
   const pins = useLibraryCreatorStore((s) => s.pins);
   const selectedTemplate = useLibraryCreatorStore((s) => s.selectedTemplate);
   const pinCount = useLibraryCreatorStore((s) => s.pinCount);
@@ -61,20 +63,20 @@ export function StepPinDefinition() {
     <div className="space-y-4">
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
-          <TabsTrigger value="manual">Manual Edit</TabsTrigger>
-          <TabsTrigger value="infer">Smart Infer</TabsTrigger>
-          <TabsTrigger value="csv">CSV Import</TabsTrigger>
+          <TabsTrigger value="manual">{t("manualEdit")}</TabsTrigger>
+          <TabsTrigger value="infer">{t("smartInfer")}</TabsTrigger>
+          <TabsTrigger value="csv">{t("csvImport")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="manual" className="mt-3 space-y-3">
           <div className="flex items-center gap-2">
             <p className="text-sm text-muted-foreground">
-              {pins.length} of {pinCount} pins defined.
+              {t("pinsOfTotal", { defined: pins.length, total: pinCount })}
             </p>
             {pins.length < pinCount && (
               <Button variant="outline" size="sm" onClick={handleAddEmptyPins}>
                 <IconPlaceholder lucide="Plus" hugeicons="PlusSignIcon" remixicon="RiAddLine" />
-                Add Missing Pins
+                {t("addMissingPins")}
               </Button>
             )}
           </div>
@@ -82,18 +84,17 @@ export function StepPinDefinition() {
 
         <TabsContent value="infer" className="mt-3 space-y-3">
           <p className="text-sm text-muted-foreground">
-            Automatically generate pin definitions based on the selected package template
-            ({selectedTemplate?.name ?? "none"}) and pin count ({pinCount}).
+            {t("inferPinsDesc", { name: selectedTemplate?.name ?? "none", count: pinCount })}
           </p>
           <Button onClick={handleInfer} disabled={!selectedTemplate}>
             <IconPlaceholder lucide="Sparkles" hugeicons="Magic02Icon" remixicon="RiMagicLine" />
-            Infer Pins
+            {t("inferPins")}
           </Button>
         </TabsContent>
 
         <TabsContent value="csv" className="mt-3 space-y-3">
           <div className="space-y-2">
-            <Label>Paste CSV (columns: pin, name, function, side)</Label>
+            <Label>{t("csvColumnsHint")}</Label>
             <Textarea
               rows={6}
               placeholder={"pin,name,function,side\n1,VCC,VCC,left\n2,GND,GND,left\n3,OUT,OUTPUT,right"}
@@ -103,7 +104,7 @@ export function StepPinDefinition() {
           </div>
           <Button onClick={handleParseCsv} disabled={!csvText.trim()}>
             <IconPlaceholder lucide="FileSpreadsheet" hugeicons="File02Icon" remixicon="RiFileTextLine" />
-            Parse CSV
+            {t("parseCsv")}
           </Button>
         </TabsContent>
       </Tabs>
@@ -114,10 +115,10 @@ export function StepPinDefinition() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left">
-                <th className="w-16 px-2 py-1.5 font-medium">Pin #</th>
-                <th className="px-2 py-1.5 font-medium">Name</th>
-                <th className="w-36 px-2 py-1.5 font-medium">Function</th>
-                <th className="w-28 px-2 py-1.5 font-medium">Side</th>
+                <th className="w-16 px-2 py-1.5 font-medium">{t("pinHash")}</th>
+                <th className="px-2 py-1.5 font-medium">{t("pinName")}</th>
+                <th className="w-36 px-2 py-1.5 font-medium">{t("pinFunction")}</th>
+                <th className="w-28 px-2 py-1.5 font-medium">{t("pinSide")}</th>
               </tr>
             </thead>
             <tbody>

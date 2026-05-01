@@ -1,0 +1,21 @@
+{
+  "title": "Capture BOM",
+  "description": "MVP path validation for OrCAD Capture bridge (load BOM, export).",
+  "loading": "Loading...",
+  "loadBomData": "Load BOM Data",
+  "outputDirPlaceholder": "Output directory (optional for MVP)",
+  "formatPlaceholder": "Format (csv, xlsx, tsv)",
+  "browse": "Browse",
+  "exporting": "Exporting...",
+  "exportBom": "Export BOM",
+  "colRefDes": "RefDes",
+  "colValue": "Value",
+  "colFootprint": "Footprint",
+  "colPage": "Page",
+  "noBomItems": "No BOM items loaded yet.",
+  "toastBomLoaded": "BOM loaded: {{count}} parts from {{designName}}.",
+  "toastNoBomItems": "No BOM items were returned from Capture.",
+  "toastLoadBomFailed": "Load BOM failed.",
+  "toastExportCommandSent": "Export command sent.",
+  "toastExportBomFailed": "Export BOM failed."
+}

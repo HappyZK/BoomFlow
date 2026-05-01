@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   AlertDialog,
@@ -33,6 +34,7 @@ function formatBytes(bytes: number | undefined): string {
 }
 
 export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps) {
+  const { t } = useTranslation("ota");
   const [dismissed, setDismissed] = useState(false);
 
   function handleDismiss() {
@@ -63,17 +65,17 @@ export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps)
         <AlertDialogHeader>
           <AlertDialogTitle>
             {isDownloaded
-              ? "更新已就绪"
+              ? t("updateReady")
               : isDownloading
-                ? "正在下载更新"
-                : "发现新版本"}
+                ? t("downloadingUpdate")
+                : t("newVersionFound")}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {isDownloaded
-              ? `BoomFlow ${versionLabel} 已下载完成，点击安装后将自动重启应用以完成更新。`
+              ? t("updateReadyDesc", { version: versionLabel })
               : isDownloading
-                ? `正在下载 BoomFlow ${versionLabel}，请稍候...`
-                : `发现新版本 BoomFlow ${versionLabel}，即将开始下载。`}
+                ? t("downloadingUpdateDesc", { version: versionLabel })
+                : t("newVersionFoundDesc", { version: versionLabel })}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -92,16 +94,16 @@ export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps)
         <AlertDialogFooter>
           {!isDownloaded && (
             <AlertDialogCancel onClick={handleDismiss}>
-              后台继续
+              {t("continueInBackground")}
             </AlertDialogCancel>
           )}
           {isDownloaded && (
             <>
               <AlertDialogCancel onClick={handleDismiss}>
-                稍后安装
+                {t("installLater")}
               </AlertDialogCancel>
               <AlertDialogAction onClick={handleApply}>
-                安装
+                {t("install")}
               </AlertDialogAction>
             </>
           )}

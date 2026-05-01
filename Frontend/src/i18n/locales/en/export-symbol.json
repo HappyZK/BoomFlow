@@ -1,0 +1,19 @@
+{
+  "symbolList": "Symbol List",
+  "symbolListDescription": "Select symbols to export from the current design",
+  "selectAll": "Select All",
+  "deselectAll": "Deselect All",
+  "refresh": "Refresh",
+  "loadSymbols": "Load Symbols",
+  "loadingSymbols": "Loading symbols... (Allegro may be temporarily unresponsive)",
+  "clickLoadSymbols": "Click \"Load Symbols\" to fetch the symbol list",
+  "queryCurrentDesign": "This will query the current design in Allegro",
+  "selectedCount": "Selected: {{selected}} / {{total}}",
+  "exportSelected": "Export Selected",
+  "bridgeNotAvailable": "Bridge not available. Please ensure Allegro is running.",
+  "noSymbolsFound": "No symbols found in the current design.",
+  "failedToLoadSymbols": "Failed to load symbols.",
+  "pleaseSelectSymbol": "Please select at least one symbol to export.",
+  "exportedSymbols": "Exported {{count}} symbol(s).",
+  "failedToExportSymbols": "Failed to export symbols."
+}

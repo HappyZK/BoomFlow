@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ const HEIGHT_INPUT_CLASS_NAME =
   "[appearance:textfield] [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
 export function SilkToolView() {
+  const { t } = useTranslation("silk-tool");
   const silk = useAppStore((s) => s.silk);
   const setSilk = useAppStore((s) => s.setSilk);
   const busy = useAppStore((s) => s.busy);
@@ -119,17 +121,17 @@ export function SilkToolView() {
 
   const renderPreviewField = () => (
     <Field>
-      <FieldLabel>Preview</FieldLabel>
+      <FieldLabel>{t("preview")}</FieldLabel>
       {bmpPreviewSrc ? (
         <div className="border p-2">
           <img
             src={bmpPreviewSrc}
-            alt="Silk preview"
+            alt={t("silkPreview")}
             className="max-h-44 max-w-full"
             style={{ filter: silk.neg ? "invert(1)" : "none" }}
             onLoad={() => setBmpPreviewError("")}
             onError={() =>
-              setBmpPreviewError("Cannot preview BMP. Check file path/format and retry.")
+              setBmpPreviewError(t("cannotPreviewBmp"))
             }
           />
         </div>
@@ -149,7 +151,7 @@ export function SilkToolView() {
     return (
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
         <Field className="min-w-0">
-          <FieldLabel htmlFor={heightId}>Height (mm)</FieldLabel>
+          <FieldLabel htmlFor={heightId}>{t("heightMm")}</FieldLabel>
           <ButtonGroup className="w-full">
             <Input
               id={heightId}
@@ -165,7 +167,7 @@ export function SilkToolView() {
               type="button"
               variant="outline"
               size="icon"
-              aria-label="Decrease height"
+              aria-label={t("decreaseHeight")}
               onClick={() => stepSilkHeight(-1)}
               disabled={busy || toFiniteNumber(silk.picSizeMm, HEIGHT_MIN_MM) <= HEIGHT_MIN_MM}
             >
@@ -175,7 +177,7 @@ export function SilkToolView() {
               type="button"
               variant="outline"
               size="icon"
-              aria-label="Increase height"
+              aria-label={t("increaseHeight")}
               onClick={() => stepSilkHeight(1)}
               disabled={busy}
             >
@@ -197,7 +199,7 @@ export function SilkToolView() {
               onCheckedChange={(checked) => updateSilkField("neg", Boolean(checked))}
               disabled={busy}
             />
-            Negative
+            {t("negative")}
           </Label>
         </Button>
       </div>
@@ -207,7 +209,7 @@ export function SilkToolView() {
   const renderLayerFields = () => (
     <div className="grid gap-6 sm:grid-cols-2">
       <Field>
-        <FieldLabel>Layer class</FieldLabel>
+        <FieldLabel>{t("layerClass")}</FieldLabel>
         <Select
           value={silk.layerClass}
           onValueChange={(value) => updateSilkField("layerClass", value)}
@@ -227,7 +229,7 @@ export function SilkToolView() {
         </Select>
       </Field>
       <Field>
-        <FieldLabel>Layer subclass</FieldLabel>
+        <FieldLabel>{t("layerSubclass")}</FieldLabel>
         <Select
           value={silk.layerSubclass}
           onValueChange={(value) => updateSilkField("layerSubclass", value)}
@@ -255,7 +257,7 @@ export function SilkToolView() {
 
     return (
       <Field>
-        <FieldLabel>Place mode</FieldLabel>
+        <FieldLabel>{t("placeMode")}</FieldLabel>
         <RadioGroup
           defaultValue={silk.placeMode}
           onValueChange={(value) =>
@@ -266,13 +268,13 @@ export function SilkToolView() {
           <FieldLabel htmlFor={pickId}>
             <Field orientation="horizontal">
               <RadioGroupItem value="pick" id={pickId} />
-              <div className="font-medium">Pick</div>
+              <div className="font-medium">{t("pick")}</div>
             </Field>
           </FieldLabel>
           <FieldLabel htmlFor={xyId}>
             <Field orientation="horizontal">
               <RadioGroupItem value="xy" id={xyId} />
-              <div className="font-medium">XY</div>
+              <div className="font-medium">{t("xy")}</div>
             </Field>
           </FieldLabel>
         </RadioGroup>
@@ -291,7 +293,7 @@ export function SilkToolView() {
     return (
       <div className="flex min-w-0 items-end gap-2">
         <Field>
-          <FieldLabel htmlFor={xId}>X (mm)</FieldLabel>
+          <FieldLabel htmlFor={xId}>{t("xMm")}</FieldLabel>
           <Input
             id={xId}
             type="number"
@@ -307,7 +309,7 @@ export function SilkToolView() {
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor={yId}>Y (mm)</FieldLabel>
+          <FieldLabel htmlFor={yId}>{t("yMm")}</FieldLabel>
           <Input
             id={yId}
             type="number"
@@ -333,7 +335,7 @@ export function SilkToolView() {
       {renderPlaceModeField(idPrefix)}
       {renderCoordinateFields(idPrefix)}
       <Button size="lg" type="button" onClick={() => void runPlaceSilk()} disabled={isActionLocked}>
-        Place Silk
+        {t("placeSilk")}
       </Button>
     </>
   );
@@ -350,7 +352,7 @@ export function SilkToolView() {
             hugeicons="CodeIcon"
             remixicon="RiFileImageLine"
           />
-          Text
+          {t("text")}
           </TabsTrigger>
         <TabsTrigger value="bmp">
           <IconPlaceholder
@@ -358,7 +360,7 @@ export function SilkToolView() {
             hugeicons="CursorInWindowIcon"
             remixicon="RiFileTextLine"
           />
-          BMP
+          {t("bmp")}
         </TabsTrigger>
       </TabsList>
 
@@ -367,24 +369,24 @@ export function SilkToolView() {
           <FieldGroup className="gap-6 p-6">
             {!bridgeAvailable ? (
               <FieldDescription className="text-muted-foreground">
-                Silk placement requires the BoomFlow desktop bridge.
+                {t("bridgeRequired")}
               </FieldDescription>
             ) : null}
             {renderPreviewField()}
             <Field>
-              <FieldLabel htmlFor="text-silkText">Silk text</FieldLabel>
+              <FieldLabel htmlFor="text-silkText">{t("silkText")}</FieldLabel>
               <Input
                 id="text-silkText"
                 value={silk.text}
                 onChange={(event) => updateSilkField("text", event.target.value)}
-                placeholder="Enter silk text..."
+                placeholder={t("enterSilkText")}
                 disabled={busy}
               />
             </Field>
             <div className="flex min-w-0 items-end gap-2">
               <div className="min-w-0 flex-1">
                 <Field className="min-w-0">
-                  <FieldLabel htmlFor="text-silkFont">Font</FieldLabel>
+                  <FieldLabel htmlFor="text-silkFont">{t("font")}</FieldLabel>
                   <Select
                     value={silk.font}
                     onValueChange={(value) => updateSilkField("font", value)}
@@ -395,7 +397,7 @@ export function SilkToolView() {
                       className="w-full"
                       style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
                     >
-                      <SelectValue placeholder="Select font">
+                      <SelectValue placeholder={t("selectFont")}>
                         {silk.font ? (
                           <span
                             className="block truncate"
@@ -437,13 +439,13 @@ export function SilkToolView() {
                     updateSilkField("style", formatFontStyleFromToggles(values))
                   }
                 >
-                  <ToggleGroupItem value="bold" aria-label="Toggle bold">
+                  <ToggleGroupItem value="bold" aria-label={t("toggleBold")}>
                     <IconPlaceholder lucide="Bold" hugeicons="TextBoldIcon" remixicon="RiBold" />
                   </ToggleGroupItem>
-                  <ToggleGroupItem value="italic" aria-label="Toggle italic">
+                  <ToggleGroupItem value="italic" aria-label={t("toggleItalic")}>
                     <IconPlaceholder lucide="Italic" hugeicons="TextItalicIcon" remixicon="RiItalic" />
                   </ToggleGroupItem>
-                  <ToggleGroupItem value="underline" aria-label="Toggle underline">
+                  <ToggleGroupItem value="underline" aria-label={t("toggleUnderline")}>
                     <IconPlaceholder lucide="Underline" hugeicons="TextUnderlineIcon" remixicon="RiUnderline" />
                   </ToggleGroupItem>
                 </ToggleGroup>
@@ -459,12 +461,12 @@ export function SilkToolView() {
           <FieldGroup className="gap-6 p-6">
             {!bridgeAvailable ? (
               <FieldDescription className="text-muted-foreground">
-                Silk placement requires the BoomFlow desktop bridge.
+                {t("bridgeRequired")}
               </FieldDescription>
             ) : null}
             {renderPreviewField()}
             <Field>
-              <FieldLabel htmlFor="bmp-silkBmp">BMP path</FieldLabel>
+              <FieldLabel htmlFor="bmp-silkBmp">{t("bmpPath")}</FieldLabel>
               <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
                 <Input
                   id="bmp-silkBmp"
@@ -480,7 +482,7 @@ export function SilkToolView() {
                   disabled={isActionLocked}
                 >
                   <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
-                  Browse
+                  {t("browse")}
                 </Button>
               </div>
             </Field>

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import i18n from "@/i18n";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -40,12 +41,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (this.state.hasError) {
       return (
         <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-          <h2 className="text-lg font-semibold">Something went wrong</h2>
+          <h2 className="text-lg font-semibold">{i18n.t("errors:somethingWentWrong")}</h2>
           <p className="max-w-md text-sm text-muted-foreground">
-            {this.state.error?.message || "An unexpected error occurred."}
+            {this.state.error?.message || i18n.t("errors:unexpectedError")}
           </p>
           <Button variant="outline" onClick={this.handleReset}>
-            Try Again
+            {i18n.t("errors:tryAgain")}
           </Button>
         </div>
       );

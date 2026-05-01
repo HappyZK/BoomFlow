@@ -1,0 +1,19 @@
+{
+  "symbolList": "符号列表",
+  "symbolListDescription": "从当前设计中选择要导出的符号",
+  "selectAll": "全选",
+  "deselectAll": "取消全选",
+  "refresh": "刷新",
+  "loadSymbols": "加载符号",
+  "loadingSymbols": "正在加载符号...（Allegro 可能暂时无响应）",
+  "clickLoadSymbols": "点击\"加载符号\"获取符号列表",
+  "queryCurrentDesign": "这将查询 Allegro 中的当前设计",
+  "selectedCount": "已选择: {{selected}} / {{total}}",
+  "exportSelected": "导出所选",
+  "bridgeNotAvailable": "桥接不可用。请确保 Allegro 正在运行。",
+  "noSymbolsFound": "当前设计中未找到符号。",
+  "failedToLoadSymbols": "加载符号失败。",
+  "pleaseSelectSymbol": "请至少选择一个符号进行导出。",
+  "exportedSymbols": "已导出 {{count}} 个符号。",
+  "failedToExportSymbols": "导出符号失败。"
+}

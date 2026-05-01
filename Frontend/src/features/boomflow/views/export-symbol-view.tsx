@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function ExportSymbolView() {
+  const { t } = useTranslation("export-symbol");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const { getSymbolList, exportSymbols, pickDirectory } = useAppStore.getState();
@@ -31,11 +33,11 @@ export function ExportSymbolView() {
       if (!mountedRef.current) return;
       setSymbols(symbolList);
       if (symbolList.length === 0) {
-        toast.warning("No symbols found in the current design.");
+        toast.warning(t("noSymbolsFound"));
       }
     } catch (err) {
       if (!mountedRef.current) return;
-      toast.error("Failed to load symbols.", {
+      toast.error(t("failedToLoadSymbols"), {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {
@@ -75,7 +77,7 @@ export function ExportSymbolView() {
 
   const handleExport = useCallback(async () => {
     if (selectedSymbols.size === 0) {
-      toast.error("Please select at least one symbol to export.");
+      toast.error(t("pleaseSelectSymbol"));
       return;
     }
 
@@ -89,10 +91,10 @@ export function ExportSymbolView() {
     try {
       await exportSymbols(Array.from(selectedSymbols), outputDir);
       if (!mountedRef.current) return;
-      toast.success(`Exported ${selectedSymbols.size} symbol(s).`, { description: outputDir });
+      toast.success(t("exportedSymbols", { count: selectedSymbols.size }), { description: outputDir });
     } catch (err) {
       if (!mountedRef.current) return;
-      toast.error("Failed to export symbols.", {
+      toast.error(t("failedToExportSymbols"), {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {
@@ -106,9 +108,9 @@ export function ExportSymbolView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Symbol List</CardTitle>
+          <CardTitle>{t("symbolList")}</CardTitle>
           <CardDescription>
-            Select symbols to export from the current design
+            {t("symbolListDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -119,7 +121,7 @@ export function ExportSymbolView() {
               onClick={handleSelectAll}
               disabled={isInteractionLocked || symbols.length === 0}
             >
-              Select All
+              {t("selectAll")}
             </Button>
             <Button
               variant="outline"
@@ -127,7 +129,7 @@ export function ExportSymbolView() {
               onClick={handleDeselectAll}
               disabled={isInteractionLocked || selectedSymbols.size === 0}
             >
-              Deselect All
+              {t("deselectAll")}
             </Button>
             <Button
               variant="outline"
@@ -136,7 +138,7 @@ export function ExportSymbolView() {
               disabled={isInteractionLocked || loading}
             >
               <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" />
-              {symbols.length ? "Refresh" : "Load Symbols"}
+              {symbols.length ? t("refresh") : t("loadSymbols")}
             </Button>
           </div>
 
@@ -144,13 +146,13 @@ export function ExportSymbolView() {
             <ScrollArea className="h-[400px]">
               {loading ? (
                 <div className="flex h-full items-center justify-center p-8 text-muted-foreground">
-                  <p>Loading symbols... (Allegro may be temporarily unresponsive)</p>
+                  <p>{t("loadingSymbols")}</p>
                 </div>
               ) : symbols.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-muted-foreground">
                   <IconPlaceholder lucide="Package" hugeicons="PackageIcon" remixicon="RiArchiveLine" />
-                  <p>Click &quot;Load Symbols&quot; to fetch the symbol list</p>
-                  <p className="text-sm">This will query the current design in Allegro</p>
+                  <p>{t("clickLoadSymbols")}</p>
+                  <p className="text-sm">{t("queryCurrentDesign")}</p>
                 </div>
               ) : (
                 <div className="space-y-1 p-4">
@@ -182,20 +184,20 @@ export function ExportSymbolView() {
 
           <div className="flex items-center justify-between rounded-lg bg-muted p-3">
             <span className="text-sm font-medium">
-              Selected: {selectedSymbols.size} / {symbols.length}
+              {t("selectedCount", { selected: selectedSymbols.size, total: symbols.length })}
             </span>
             <Button
               onClick={handleExport}
               disabled={isInteractionLocked || selectedSymbols.size === 0 || loading}
             >
               <IconPlaceholder lucide="Download" hugeicons="Download01Icon" remixicon="RiDownloadLine" />
-              Export Selected
+              {t("exportSelected")}
             </Button>
           </div>
 
           {!bridgeAvailable && (
             <p className="text-center text-sm text-muted-foreground">
-              Bridge not available. Please ensure Allegro is running.
+              {t("bridgeNotAvailable")}
             </p>
           )}
         </CardContent>

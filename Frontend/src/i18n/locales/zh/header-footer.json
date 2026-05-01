@@ -1,0 +1,20 @@
+{
+  "boomflow": "BoomFlow",
+  "boomflowWebPreview": "BoomFlow 网页预览",
+  "backToHome": "返回首页",
+  "openSettings": "打开设置",
+  "toggleTheme": "切换主题",
+  "disableAlwaysOnTop": "取消置顶",
+  "enableAlwaysOnTop": "启用置顶",
+  "minimize": "最小化",
+  "close": "关闭",
+  "webPreview": "网页预览",
+  "checking": "检查中",
+  "connected": "已连接",
+  "selectDesign": "选择设计",
+  "bridgeOffline": "桥接离线",
+  "notRunning": "未运行",
+  "selectSession": "选择会话",
+  "selectDsnFile": "选择 DSN 文件",
+  "selectAllegroSession": "选择 Allegro 会话"
+}

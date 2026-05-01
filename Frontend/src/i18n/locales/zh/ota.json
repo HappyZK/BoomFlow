@@ -1,0 +1,11 @@
+{
+  "updateReady": "更新已就绪",
+  "downloadingUpdate": "正在下载更新",
+  "newVersionFound": "发现新版本",
+  "updateReadyDesc": "BoomFlow {{version}} 已下载完成，点击安装后将自动重启应用以完成更新。",
+  "downloadingDesc": "正在下载 BoomFlow {{version}}，请稍候...",
+  "newVersionDesc": "发现新版本 BoomFlow {{version}}，即将开始下载。",
+  "continueInBackground": "后台继续",
+  "installLater": "稍后安装",
+  "install": "安装"
+}

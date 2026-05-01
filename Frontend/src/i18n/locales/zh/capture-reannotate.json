@@ -1,0 +1,22 @@
+{
+  "title": "Capture 重新标注",
+  "description": "按原理图页面重新标注位号。规则: 前缀 + 页码 + 序号（例如 C101, C102, ... C901, C902）。",
+  "bridgeNotConnected": "Capture 桥接未连接。请先在 OrCAD Capture 中加载桥接脚本。",
+  "loading": "加载中...",
+  "loadSchematicData": "加载原理图数据",
+  "applying": "应用中...",
+  "applyReannotation": "应用重新标注",
+  "changeCount": "{{count}} 个更改",
+  "selectAll": "全选",
+  "deselectAll": "取消全选",
+  "colOld": "旧",
+  "colNew": "新",
+  "colValue": "值",
+  "noAnnotatableComponents": "未找到可标注的元器件。",
+  "toastNoComponents": "原理图中未找到元器件。",
+  "toastLoadFailed": "加载原理图数据失败。",
+  "toastNoChangesNeeded": "无需更改——所有位号已匹配。",
+  "toastFailedCount": "{{count}} 个失败。",
+  "toastReannotationApplied": "重新标注已应用: {{updated}} 个已更新, {{failed}} 个失败。",
+  "toastReannotationFailed": "重新标注失败。"
+}

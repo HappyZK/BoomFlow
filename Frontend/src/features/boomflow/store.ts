@@ -34,6 +34,7 @@ import {
   resolveError,
   toFiniteNumber
 } from "@/features/boomflow/utils";
+import i18n from "@/i18n";
 
 // ── 默认值 ──
 
@@ -183,7 +184,7 @@ export const useAppStore = create<AppState>((set, get) => {
     if (get().bridgeAvailable) return true;
     const error = createBridgeUnavailableError(actionLabel);
     get().appendLog(`[warn] ${error.message}`);
-    toast.info("Bridge unavailable", { description: error.message });
+    toast.info(i18n.t("store:bridgeUnavailable"), { description: error.message });
     return false;
   }
 
@@ -442,8 +443,8 @@ export const useAppStore = create<AppState>((set, get) => {
         }
         const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
         logError(resolved);
-        toast.error("Failed to select Allegro session.", {
-          description: resolved.message || "Check bridge state and retry."
+        toast.error(i18n.t("store:failedSelectAllegroSession"), {
+          description: resolved.message || i18n.t("store:checkBridgeStateAndRetry")
         });
       }
     },
@@ -475,8 +476,8 @@ export const useAppStore = create<AppState>((set, get) => {
         }
         const resolved = resolveError(error, "CAPTURE_BRIDGE_STATUS_ERROR");
         logError(resolved);
-        toast.error("Failed to select Capture design.", {
-          description: resolved.message || "Check bridge state and retry."
+        toast.error(i18n.t("store:failedSelectCaptureDesign"), {
+          description: resolved.message || i18n.t("store:checkBridgeStateAndRetry")
         });
       }
     },
@@ -534,18 +535,18 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!ensureBridgeOrNotify("Place silk")) return;
       if (silk.mode === "bmp" && !String(silk.bmpPath || "").trim()) {
         appendLog("[warn] BMP path is empty.");
-        toast.error("BMP path is empty. Select a BMP file first.");
+        toast.error(i18n.t("store:bmpPathEmpty"));
         return;
       }
       if (silk.mode === "text" && !String(silk.text || "").trim()) {
         appendLog("[warn] Silk text is empty.");
-        toast.error("Silk text is empty. Enter text first.");
+        toast.error(i18n.t("store:silkTextEmpty"));
         return;
       }
-      toast.info("Switch to Allegro to place silk.", {
+      toast.info(i18n.t("store:switchToAllegro"), {
         description: silk.placeMode === "pick"
-          ? "Left-click on Allegro canvas to place the silk."
-          : "Silk will be placed automatically at the configured XY coordinates."
+          ? i18n.t("store:leftClickCanvas")
+          : i18n.t("store:autoPlaceXY")
       });
       const result = await runAction<void>(async () => {
         let mode: SilkState["mode"] = silk.mode;
@@ -567,103 +568,103 @@ export const useAppStore = create<AppState>((set, get) => {
           xMm: silk.xMm, yMm: silk.yMm, neg: silk.neg
         });
       });
-      if (result.ok) { toast.success("Silk placed successfully."); return; }
-      if (result.error.code === "SILK_PLACE_CANCELLED") { toast.warning("Silk placement was cancelled."); return; }
-      toast.error("Silk placement failed.", { description: result.error.message || "Check Allegro state and logs, then retry." });
+      if (result.ok) { toast.success(i18n.t("store:silkPlaced")); return; }
+      if (result.error.code === "SILK_PLACE_CANCELLED") { toast.warning(i18n.t("store:silkCancelled")); return; }
+      toast.error(i18n.t("store:silkFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
     },
 
     runAutoVia: async (params) => {
       if (!ensureBridgeOrNotify("Auto via")) return;
-      toast.info("Running auto via placement...");
+      toast.info(i18n.t("store:runningAutoVia"));
       const result = await runAction<void>(async () => { await boomflowApi.autoVia(params); });
-      if (result.ok) { toast.success("Auto via completed successfully."); return; }
-      toast.error("Auto via failed.", { description: result.error.message || "Check Allegro state and logs, then retry." });
+      if (result.ok) { toast.success(i18n.t("store:autoViaCompleted")); return; }
+      toast.error(i18n.t("store:autoViaFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
     },
 
     runAddDynShape: async (params) => {
       if (!ensureBridgeOrNotify("Add dynamic shape")) return;
-      toast.info("Adding dynamic shape...");
+      toast.info(i18n.t("store:addingDynamicShape"));
       const result = await runAction<void>(async () => { await boomflowApi.addDynShape(params); });
-      if (result.ok) { toast.success("Dynamic shape added successfully."); return; }
-      toast.error("Add dynamic shape failed.", { description: result.error.message || "Check Allegro state and logs, then retry." });
+      if (result.ok) { toast.success(i18n.t("store:dynamicShapeAdded")); return; }
+      toast.error(i18n.t("store:addDynShapeFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
     },
 
     runCreatePad: async (params) => {
       if (!ensureBridgeOrNotify("Create pad")) return;
-      toast.info("Creating pad...");
+      toast.info(i18n.t("store:creatingPad"));
       const result = await runAction<CreatePadResult>(() => boomflowApi.createPad(params));
       if (result.ok) {
         if (result.data.alreadyExists) {
-          toast.warning("Pad file already exists.", { description: result.data.filePath || "Use another pad name or output directory." });
+          toast.warning(i18n.t("store:padAlreadyExists"), { description: result.data.filePath || i18n.t("store:useAnotherPadName") });
           return;
         }
-        toast.success("Pad created successfully.");
+        toast.success(i18n.t("store:padCreated"));
         return;
       }
       if (result.error.code === "CREATE_PAD_ALREADY_EXISTS") {
-        toast.warning("Pad file already exists.", { description: result.error.detail || "Use another pad name or output directory." });
+        toast.warning(i18n.t("store:padAlreadyExists"), { description: result.error.detail || i18n.t("store:useAnotherPadName") });
         return;
       }
-      toast.error("Create pad failed.", { description: result.error.message || "Check Allegro state and logs, then retry." });
+      toast.error(i18n.t("store:createPadFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
     },
 
     getSymbolList: async () => {
-      if (!get().bridgeAvailable) { toast.error("Bridge not available."); return []; }
+      if (!get().bridgeAvailable) { toast.error(i18n.t("store:bridgeNotAvailable")); return []; }
       try {
         const symbols = await boomflowApi.getSymbolList();
         return Array.isArray(symbols) ? symbols : [];
       } catch (error) {
         const resolved = resolveError(error, "GET_SYMBOL_LIST_ERROR");
         logError(resolved);
-        toast.error("Failed to get symbol list.", { description: resolved.message });
+        toast.error(i18n.t("store:failedGetSymbolList"), { description: resolved.message });
         return [];
       }
     },
 
     exportSymbols: async (symbols, outputDir) => {
       if (!ensureBridgeOrNotify("Export symbols")) return;
-      if (!symbols.length) { toast.error("No symbols selected."); return; }
-      toast.info(`Exporting ${symbols.length} symbol(s)...`);
+      if (!symbols.length) { toast.error(i18n.t("store:noSymbolsSelected")); return; }
+      toast.info(i18n.t("store:exportingSymbols", { count: symbols.length }));
       const result = await runAction<void>(async () => { await boomflowApi.exportSymbols({ symbols, outputDir }); });
-      if (result.ok) { toast.success("Symbols exported successfully."); return; }
-      toast.error("Export symbols failed.", { description: result.error.message || "Check Allegro state and logs, then retry." });
+      if (result.ok) { toast.success(i18n.t("store:symbolsExported")); return; }
+      toast.error(i18n.t("store:exportSymbolsFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
     },
 
     getInstalledPackages: async () => {
-      if (!get().bridgeAvailable) { toast.error("Bridge not available."); return []; }
+      if (!get().bridgeAvailable) { toast.error(i18n.t("store:bridgeNotAvailable")); return []; }
       try {
         const packages = await boomflowApi.getInstalledPackages();
         return Array.isArray(packages) ? packages : [];
       } catch (error) {
         const resolved = resolveError(error, "GET_PACKAGES_ERROR");
         logError(resolved);
-        toast.error("Failed to get package list.", { description: resolved.message });
+        toast.error(i18n.t("store:failedGetPackageList"), { description: resolved.message });
         return [];
       }
     },
 
     installPackage: async (packageId) => {
       if (!ensureBridgeOrNotify("Install package")) return;
-      toast.info("Installing package...");
+      toast.info(i18n.t("store:installingPackage"));
       const result = await runAction<void>(async () => { await boomflowApi.installPackage({ packageId }); });
-      if (result.ok) { toast.success("Package installed successfully."); return; }
-      toast.error("Install package failed.", { description: result.error.message || "Check logs for details." });
+      if (result.ok) { toast.success(i18n.t("store:packageInstalled")); return; }
+      toast.error(i18n.t("store:installPackageFailed"), { description: result.error.message || i18n.t("store:checkLogsForDetails") });
     },
 
     uninstallPackage: async (packageId) => {
       if (!ensureBridgeOrNotify("Uninstall package")) return;
-      toast.info("Uninstalling package...");
+      toast.info(i18n.t("store:uninstallingPackage"));
       const result = await runAction<void>(async () => { await boomflowApi.uninstallPackage({ packageId }); });
-      if (result.ok) { toast.success("Package uninstalled successfully."); return; }
-      toast.error("Uninstall package failed.", { description: result.error.message || "Check logs for details." });
+      if (result.ok) { toast.success(i18n.t("store:packageUninstalled")); return; }
+      toast.error(i18n.t("store:uninstallPackageFailed"), { description: result.error.message || i18n.t("store:checkLogsForDetails") });
     },
 
     updatePackage: async (packageId) => {
       if (!ensureBridgeOrNotify("Update package")) return;
-      toast.info("Updating package...");
+      toast.info(i18n.t("store:updatingPackage"));
       const result = await runAction<void>(async () => { await boomflowApi.updatePackage({ packageId }); });
-      if (result.ok) { toast.success("Package updated successfully."); return; }
-      toast.error("Update package failed.", { description: result.error.message || "Check logs for details." });
+      if (result.ok) { toast.success(i18n.t("store:packageUpdated")); return; }
+      toast.error(i18n.t("store:updatePackageFailed"), { description: result.error.message || i18n.t("store:checkLogsForDetails") });
     },
 
     // ── Settings 页面 handler ──
@@ -671,57 +672,57 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!ensureBridgeOrNotify("Executable picker")) return;
       try {
         const selected = await get().pickExecutable();
-        if (selected) toast.success("Executable selected.", { description: selected });
-        else toast.info("Executable selection cancelled.");
+        if (selected) toast.success(i18n.t("store:executableSelected"), { description: selected });
+        else toast.info(i18n.t("store:executableSelectionCancelled"));
       } catch (error) {
         const resolved = resolveError(error, "PICK_EXECUTABLE_ERROR");
         logError(resolved);
-        toast.error("Failed to open executable picker.", { description: resolved.message });
+        toast.error(i18n.t("store:failedOpenPicker"), { description: resolved.message });
       }
     },
     handleSettingsBrowseCaptureExecutable: async () => {
       if (!ensureBridgeOrNotify("Capture executable picker")) return;
       try {
         const selected = await get().pickCaptureExecutable();
-        if (selected) toast.success("Capture executable selected.", { description: selected });
-        else toast.info("Capture executable selection cancelled.");
+        if (selected) toast.success(i18n.t("store:captureExeSelected"), { description: selected });
+        else toast.info(i18n.t("store:captureExeCancelled"));
       } catch (error) {
         const resolved = resolveError(error, "PICK_CAPTURE_EXECUTABLE_ERROR");
         logError(resolved);
-        toast.error("Failed to open Capture executable picker.", { description: resolved.message });
+        toast.error(i18n.t("store:failedOpenCapturePicker"), { description: resolved.message });
       }
     },
     handleSettingsAutoDetect: async () => {
       if (!ensureBridgeOrNotify("Auto detect")) return;
       const result = await get().autoDetectAllegro({ silent: false, persist: true });
       if (result?.found && result.path) {
-        toast.success("Allegro executable detected.", { description: result.path });
+        toast.success(i18n.t("store:allegroDetected"), { description: result.path });
       } else if (result?.found === false) {
-        toast.warning("No Allegro executable detected.");
+        toast.warning(i18n.t("store:noAllegroDetected"));
       } else {
-        toast.error("Auto detect failed. Check Process Log for details.");
+        toast.error(i18n.t("store:autoDetectFailed"));
       }
     },
     handleSettingsAutoDetectCapture: async () => {
       if (!ensureBridgeOrNotify("Auto detect Capture")) return;
       const result = await get().autoDetectCapture({ silent: false, persist: true });
       if (result?.found && result.path) {
-        toast.success("Capture executable detected.", { description: result.path });
+        toast.success(i18n.t("store:captureDetected"), { description: result.path });
       } else if (result?.found === false) {
-        toast.warning("No Capture executable detected.");
+        toast.warning(i18n.t("store:noCaptureDetected"));
       } else {
-        toast.error("Capture auto detect failed. Check Process Log for details.");
+        toast.error(i18n.t("store:captureAutoDetectFailed"));
       }
     },
     handleSettingsSave: async () => {
       if (!ensureBridgeOrNotify("Save settings")) return;
       try {
         await get().saveSettings();
-        toast.success("Settings saved.");
+        toast.success(i18n.t("store:settingsSaved"));
       } catch (error) {
         const resolved = resolveError(error, "SAVE_SETTINGS_ERROR");
         logError(resolved);
-        toast.error("Failed to save settings.", { description: resolved.message });
+        toast.error(i18n.t("store:failedSaveSettings"), { description: resolved.message });
       }
     },
     handleSettingsDiagnose: async () => {
@@ -735,20 +736,20 @@ export const useAppStore = create<AppState>((set, get) => {
         const failedChecks = checks.filter((item) => !item.ok);
         if (diagResult.ok) {
           appendLog("[diagnose] All checks passed.");
-          toast.success("Diagnose passed.");
+          toast.success(i18n.t("store:diagnosePassed"));
         } else {
           if (!failedChecks.length) appendLog("[diagnose] Completed with warnings.");
           failedChecks.forEach((item) => appendLog(`[diagnose-fail] ${item.key}: ${item.message}`));
-          toast.warning("Diagnose completed with warnings.", {
+          toast.warning(i18n.t("store:diagnoseWarnings"), {
             description: failedChecks.length > 0
-              ? `${failedChecks.length} checks failed. See Process Log for details.`
-              : "See Process Log for details."
+              ? `${i18n.t("store:checksFailed", { count: failedChecks.length })} ${i18n.t("store:seeProcessLog")}`
+              : i18n.t("store:seeProcessLog")
           });
         }
       } catch (error) {
         const resolved = resolveError(error, "DIAGNOSE_ERROR");
         logError(resolved);
-        toast.error("Diagnose failed.", { description: resolved.message });
+        toast.error(i18n.t("store:diagnoseFailed"), { description: resolved.message });
       } finally {
         set({ busy: false });
       }
@@ -761,10 +762,10 @@ export const useAppStore = create<AppState>((set, get) => {
         const parts = [`Status: ${info.status ? String(info.status) : "completed"}.`];
         if (info.ilinitPath) parts.push(`Allegro: ${info.ilinitPath}`);
         if (info.captureAutoloadPath) parts.push(`Capture: ${info.captureAutoloadPath}`);
-        toast.success("Install completed.", { description: parts.join(" ") });
+        toast.success(i18n.t("store:installCompleted"), { description: parts.join(" ") });
         return;
       }
-      toast.error("Install failed.", { description: result.error.message || "Check Process Log for details." });
+      toast.error(i18n.t("store:installFailed"), { description: result.error.message || i18n.t("store:checkProcessLog") });
     },
 
     // ── 工具 ──

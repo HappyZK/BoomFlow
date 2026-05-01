@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,14 +14,15 @@ import { StepPreviewGenerate } from "./step-preview-generate";
 import { SearchFlow } from "./search-flow";
 import { AiRecognizeFlow } from "./ai-recognize-flow";
 
-const WIZARD_STEPS: { key: LibraryCreatorStep; label: string }[] = [
-  { key: "package-select", label: "Package" },
-  { key: "dimensions", label: "Dimensions" },
-  { key: "pin-definition", label: "Pins" },
-  { key: "preview-generate", label: "Generate" },
+const WIZARD_STEPS: { key: LibraryCreatorStep; labelKey: string }[] = [
+  { key: "package-select", labelKey: "package" },
+  { key: "dimensions", labelKey: "dimensions" },
+  { key: "pin-definition", labelKey: "pins" },
+  { key: "preview-generate", labelKey: "generate" },
 ];
 
 export function LibraryCreatorView() {
+  const { t } = useTranslation("library-creator");
   const searchComingSoon = false;
   const aiComingSoon = false;
   const currentStep = useLibraryCreatorStore((s) => s.currentStep);
@@ -65,15 +67,15 @@ export function LibraryCreatorView() {
     return (
       <div className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Choose how you want to create your library component.
+          {t("chooseCreationMethod")}
         </p>
         <div className="grid gap-3 sm:grid-cols-3">
           <EntryCard
-            title="Search Online"
+            title={t("searchOnline")}
             description={
               searchComingSoon
-                ? "Still being migrated to Tauri"
-                : "Find footprints from online databases"
+                ? t("stillMigrating")
+                : t("searchOnlineDesc")
             }
             iconLucide="Search"
             iconHuge="Search01Icon"
@@ -82,11 +84,11 @@ export function LibraryCreatorView() {
             onClick={handleEntrySearch}
           />
           <EntryCard
-            title="AI Recognition"
+            title={t("aiRecognition")}
             description={
               aiComingSoon
-                ? "Still being migrated to Tauri"
-                : "Extract parameters from datasheet images"
+                ? t("stillMigrating")
+                : t("aiRecognitionDesc")
             }
             iconLucide="Brain"
             iconHuge="AiBeautifyIcon"
@@ -95,8 +97,8 @@ export function LibraryCreatorView() {
             onClick={handleEntryAi}
           />
           <EntryCard
-            title="Manual Parameters"
-            description="Select a template and customize dimensions"
+            title={t("manualParameters")}
+            description={t("manualParametersDesc")}
             iconLucide="PenTool"
             iconHuge="Edit02Icon"
             iconRemix="RiEdit2Line"
@@ -149,7 +151,7 @@ export function LibraryCreatorView() {
                 <span className="flex size-4 items-center justify-center rounded-full text-[10px]">
                   {i < currentStepIndex ? "\u2713" : i + 1}
                 </span>
-                {step.label}
+                {t(step.labelKey)}
               </button>
             </div>
           ))}
@@ -157,7 +159,7 @@ export function LibraryCreatorView() {
           <div className="flex-1" />
           <Button variant="ghost" size="sm" onClick={reset} disabled={busy}>
             <IconPlaceholder lucide="RotateCcw" hugeicons="ArrowReloadHorizontalIcon" remixicon="RiRefreshLine" />
-            Reset
+            {t("reset")}
           </Button>
         </div>
 
@@ -176,7 +178,7 @@ export function LibraryCreatorView() {
           disabled={busy}
         >
           <IconPlaceholder lucide="ChevronLeft" hugeicons="ArrowLeft01Icon" remixicon="RiArrowLeftSLine" />
-          {currentStepIndex <= 0 ? "Back to Entry" : "Back"}
+          {currentStepIndex <= 0 ? t("backToEntry") : t("back")}
         </Button>
 
         {currentStepIndex < WIZARD_STEPS.length - 1 && (
@@ -184,7 +186,7 @@ export function LibraryCreatorView() {
             onClick={handleNext}
             disabled={busy}
           >
-            Next
+            {t("next")}
             <IconPlaceholder lucide="ChevronRight" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
           </Button>
         )}
@@ -210,6 +212,7 @@ function EntryCard({
   comingSoon?: boolean;
   onClick: () => void;
 }) {
+  const { t } = useTranslation("library-creator");
   return (
     <Card
       className={cn(
@@ -230,7 +233,7 @@ function EntryCard({
           <p className="text-sm font-medium">
             {title}
             {comingSoon && (
-              <Badge variant="secondary" className="ml-1.5 text-[10px]">Soon</Badge>
+              <Badge variant="secondary" className="ml-1.5 text-[10px]">{t("soon")}</Badge>
             )}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>

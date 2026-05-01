@@ -1,9 +1,11 @@
+import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
 
 export function StepDimensions() {
+  const { t } = useTranslation("library-creator");
   const selectedTemplate = useLibraryCreatorStore((s) => s.selectedTemplate);
   const pinCount = useLibraryCreatorStore((s) => s.pinCount);
   const bodyLengthMm = useLibraryCreatorStore((s) => s.bodyLengthMm);
@@ -32,13 +34,13 @@ export function StepDimensions() {
     <div className="space-y-4">
       {selectedTemplate && (
         <p className="text-sm text-muted-foreground">
-          Template: <span className="font-medium text-foreground">{selectedTemplate.name}</span>
+          {t("templateLabel")} <span className="font-medium text-foreground">{selectedTemplate.name}</span>
           {" "}({selectedTemplate.pinArrangement})
         </p>
       )}
 
       <div className="space-y-2">
-        <Label htmlFor="dim-pincount">Pin Count</Label>
+        <Label htmlFor="dim-pincount">{t("pinCount")}</Label>
         <Input
           id="dim-pincount"
           type="number"
@@ -49,20 +51,20 @@ export function StepDimensions() {
           disabled={isPassive}
         />
         {isPassive && (
-          <p className="text-xs text-muted-foreground">Passive components are fixed at 2 pins.</p>
+          <p className="text-xs text-muted-foreground">{t("passiveFixed2Pins")}</p>
         )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <DimensionField
           id="dim-bodylength"
-          label="Body Length (mm)"
+          label={t("bodyLength")}
           value={bodyLengthMm}
           onChange={(v) => handleNumberChange("bodyLengthMm", v)}
         />
         <DimensionField
           id="dim-bodywidth"
-          label="Body Width (mm)"
+          label={t("bodyWidth")}
           value={bodyWidthMm}
           onChange={(v) => handleNumberChange("bodyWidthMm", v)}
         />
@@ -71,13 +73,13 @@ export function StepDimensions() {
       <div className="grid gap-4 sm:grid-cols-2">
         <DimensionField
           id="dim-padlength"
-          label="Pad Length (mm)"
+          label={t("padLength")}
           value={padLengthMm}
           onChange={(v) => handleNumberChange("padLengthMm", v)}
         />
         <DimensionField
           id="dim-padwidth"
-          label="Pad Width (mm)"
+          label={t("padWidth")}
           value={padWidthMm}
           onChange={(v) => handleNumberChange("padWidthMm", v)}
         />
@@ -86,13 +88,13 @@ export function StepDimensions() {
       <div className="grid gap-4 sm:grid-cols-2">
         <DimensionField
           id="dim-pitch"
-          label="Pitch (mm)"
+          label={t("pitch")}
           value={pitchMm}
           onChange={(v) => handleNumberChange("pitchMm", v)}
         />
         <DimensionField
           id="dim-padspacing"
-          label="Pad Spacing (mm)"
+          label={t("padSpacing")}
           value={padSpacingMm}
           onChange={(v) => handleNumberChange("padSpacingMm", v)}
         />
@@ -100,7 +102,7 @@ export function StepDimensions() {
 
       <DimensionField
         id="dim-soldermask"
-        label="Soldermask Expansion (mm)"
+        label={t("soldermaskExpansion")}
         value={soldermaskExpansionMm}
         onChange={(v) => handleNumberChange("soldermaskExpansionMm", v)}
       />
@@ -114,7 +116,7 @@ export function StepDimensions() {
           }}
         />
         <Label htmlFor="dim-exposedpad" className="cursor-pointer font-normal">
-          Has Exposed Pad (thermal pad)
+          {t("hasExposedPad")}
         </Label>
       </div>
 
@@ -122,13 +124,13 @@ export function StepDimensions() {
         <div className="grid gap-4 sm:grid-cols-2">
           <DimensionField
             id="dim-ep-length"
-            label="Exposed Pad Length (mm)"
+            label={t("exposedPadLength")}
             value={exposedPadLengthMm}
             onChange={(v) => handleNumberChange("exposedPadLengthMm", v)}
           />
           <DimensionField
             id="dim-ep-width"
-            label="Exposed Pad Width (mm)"
+            label={t("exposedPadWidth")}
             value={exposedPadWidthMm}
             onChange={(v) => handleNumberChange("exposedPadWidthMm", v)}
           />

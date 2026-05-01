@@ -1,5 +1,6 @@
 import { memo, useMemo, useRef, useState, useEffect, useCallback, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
@@ -37,6 +38,7 @@ import type { HomeToolFilterItem } from "@/features/boomflow/types";
 */
 
 export const HomeView = memo(function HomeView() {
+  const { t } = useTranslation(["home", "constants"]);
   const busy = useAppStore((s) => s.busy);
 
   const [homeSearchKeyword, setHomeSearchKeyword] = useState("");
@@ -50,7 +52,9 @@ export const HomeView = memo(function HomeView() {
     (tools: SkillToolItem[]) => {
       return tools.filter((tool) => {
         const tags = Array.isArray(tool.tags) ? tool.tags : [];
-        const searchable = `${tool.title} ${tool.description} ${tags.join(" ")}`.toLowerCase();
+        const translatedTitle = tool.titleKey ? t(tool.titleKey) : tool.title;
+        const translatedDesc = tool.descriptionKey ? t(tool.descriptionKey) : tool.description;
+        const searchable = `${tool.title} ${tool.description} ${translatedTitle} ${translatedDesc} ${tags.join(" ")}`.toLowerCase();
         /*
         const matchesSearch =
           !normalizedHomeSearchKeyword || searchable.includes(normalizedHomeSearchKeyword);
@@ -63,7 +67,7 @@ export const HomeView = memo(function HomeView() {
       });
     },
     // [homeActiveFilters, normalizedHomeSearchKeyword]
-    [normalizedHomeSearchKeyword]
+    [normalizedHomeSearchKeyword, t]
   );
 
   const captureTools = useMemo(
@@ -124,7 +128,7 @@ export const HomeView = memo(function HomeView() {
         <InputGroup>
           <InputGroupInput
             ref={homeSearchInputRef}
-            placeholder="Search tools..."
+            placeholder={t("searchTools")}
             value={homeSearchKeyword}
             onChange={(event) => setHomeSearchKeyword(event.target.value)}
             disabled={isInteractionLocked}
@@ -225,10 +229,10 @@ export const HomeView = memo(function HomeView() {
                           </ItemMedia>
                           <ItemContent>
                             <ItemTitle className="line-clamp-1">
-                              {tool.title}
+                              {tool.titleKey ? t(tool.titleKey) : tool.title}
                             </ItemTitle>
                             <ItemDescription className="line-clamp-1">
-                              {tool.description}
+                              {tool.descriptionKey ? t(tool.descriptionKey) : tool.description}
                             </ItemDescription>
                           </ItemContent>
                           <ItemActions>
@@ -240,8 +244,8 @@ export const HomeView = memo(function HomeView() {
                   ))
                 ) : (
                   <div className="col-span-full py-8 text-center text-muted-foreground">
-                    <p className="text-lg font-semibold">No tools found</p>
-                    <p className="text-sm">Try adjusting your search.</p>
+                    <p className="text-lg font-semibold">{t("noToolsFound")}</p>
+                    <p className="text-sm">{t("tryAdjustingSearch")}</p>
                   </div>
                 )}
               </ItemGroup>

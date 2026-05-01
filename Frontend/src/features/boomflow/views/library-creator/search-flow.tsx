@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ interface SearchFlowProps {
 }
 
 export function SearchFlow({ onBack }: SearchFlowProps) {
+  const { t } = useTranslation("library-creator");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ExternalComponentSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -21,7 +23,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
   const handleSearch = useCallback(async () => {
     const trimmed = query.trim();
     if (!trimmed) {
-      toast.warning("Please enter a part number to search.");
+      toast.warning(t("enterPartNumberToSearch"));
       return;
     }
 
@@ -40,7 +42,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
     } catch (err: unknown) {
       const meta = (err as { meta?: { code?: string; message?: string } })?.meta;
       setSearchFailed(true);
-      toast.error("Search failed.", {
+      toast.error(t("searchFailed"), {
         description: meta?.message ?? (err instanceof Error ? err.message : undefined)
       });
     } finally {
@@ -58,9 +60,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
   );
 
   const handleUsePart = useCallback(() => {
-    toast.info(
-      "CAD model download coming soon - use the detail link to get specifications, then try Manual mode."
-    );
+    toast.info(t("cadModelComingSoonFull"));
   }, []);
 
   return (
@@ -73,17 +73,17 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
             hugeicons="ArrowLeft01Icon"
             remixicon="RiArrowLeftSLine"
           />
-          Back
+          {t("back")}
         </Button>
         <p className="text-sm text-muted-foreground">
-          Search for components by part number (MPN)
+          {t("searchByPartNumber")}
         </p>
       </div>
 
       {/* Search bar */}
       <div className="flex gap-2">
         <Input
-          placeholder="Enter part number, e.g. STM32F103C8T6"
+          placeholder={t("enterPartNumber")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -105,7 +105,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
               remixicon="RiSearchLine"
             />
           )}
-          {loading ? "Searching..." : "Search"}
+          {loading ? t("searching") : t("search")}
         </Button>
       </div>
 
@@ -120,7 +120,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
               className="size-8 text-muted-foreground"
             />
             <p className="text-sm text-muted-foreground">
-              No results found for &quot;{query.trim()}&quot;. Try a different part number.
+              {t("noResultsFoundQuery", { query: query.trim() })}
             </p>
           </CardContent>
         </Card>
@@ -130,7 +130,7 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
       {results.length > 0 && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
-            {results.length} result{results.length !== 1 ? "s" : ""} found
+            {t("resultsFoundCount", { count: results.length })}
           </p>
           {results.map((result, index) => (
             <ResultCard
@@ -209,6 +209,7 @@ function ResultCard({
   result: ExternalComponentSearchResult;
   onUse: (result: ExternalComponentSearchResult) => void;
 }) {
+  const { t } = useTranslation("library-creator");
   return (
     <Card className="transition-colors hover:border-primary/30">
       <CardContent className="flex items-start gap-4 p-4">
@@ -222,7 +223,7 @@ function ResultCard({
           {/* Manufacturer */}
           {result.manufacturer && (
             <p className="text-xs text-muted-foreground">
-              by {result.manufacturer}
+              {t("by")} {result.manufacturer}
             </p>
           )}
 
@@ -235,8 +236,8 @@ function ResultCard({
 
           {/* Model availability indicators */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
-            <ModelIndicator available={result.hasSymbol} label="Symbol" />
-            <ModelIndicator available={result.hasFootprint} label="Footprint" />
+            <ModelIndicator available={result.hasSymbol} label={t("symbolLabel")} />
+            <ModelIndicator available={result.hasFootprint} label={t("footprintLabel")} />
             <ModelIndicator available={result.has3dModel} label="3D" />
           </div>
 
@@ -256,7 +257,7 @@ function ResultCard({
                   remixicon="RiExternalLinkLine"
                   className="size-3"
                 />
-                View Details
+                {t("viewDetails")}
               </a>
             )}
             {result.datasheetUrl && (
@@ -273,7 +274,7 @@ function ResultCard({
                   remixicon="RiFileTextLine"
                   className="size-3"
                 />
-                Datasheet
+                {t("datasheet")}
               </a>
             )}
           </div>
@@ -290,7 +291,7 @@ function ResultCard({
             hugeicons="Download01Icon"
             remixicon="RiDownloadLine"
           />
-          Use This Part
+          {t("useThisPart")}
         </Button>
       </CardContent>
     </Card>

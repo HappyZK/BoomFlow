@@ -1,0 +1,15 @@
+{
+  "unitConverter": "单位转换器",
+  "unitConverterDescription": "在 mil 和毫米之间转换，用于 PCB 设计",
+  "mils": "Mil",
+  "enterValueInMils": "输入 mil 值",
+  "maxMils": "最大: 393,700,787 mil",
+  "swapValues": "交换数值",
+  "millimeters": "毫米",
+  "enterValueInMm": "输入毫米值",
+  "maxMm": "最大: 2,539,999 mm",
+  "clear": "清除",
+  "conversionFormula": "转换公式:",
+  "milToMm": "1 mil = 0.0254 mm",
+  "mmToMils": "1 mm = 39.3700787 mil"
+}

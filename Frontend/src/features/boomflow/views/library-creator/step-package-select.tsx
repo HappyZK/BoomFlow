@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Card, CardContent } from "@/components/ui/card";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -8,6 +9,7 @@ import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creat
 import type { PackageFamily, PackageTemplate } from "@/features/boomflow/types";
 
 export function StepPackageSelect() {
+  const { t } = useTranslation("library-creator");
   const selectedFamily = useLibraryCreatorStore((s) => s.selectedFamily);
   const selectedTemplateId = useLibraryCreatorStore((s) => s.selectedTemplateId);
   const setFamily = useLibraryCreatorStore((s) => s.setFamily);
@@ -24,7 +26,7 @@ export function StepPackageSelect() {
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <Label className="text-sm font-medium">Package Family</Label>
+        <Label className="text-sm font-medium">{t("packageFamily")}</Label>
         <RadioGroup
           value={selectedFamily}
           onValueChange={(v) => setFamily(v as PackageFamily)}
@@ -33,13 +35,13 @@ export function StepPackageSelect() {
           <div className="flex items-center space-x-2">
             <RadioGroupItem value="passive" id="family-passive" />
             <Label htmlFor="family-passive" className="cursor-pointer font-normal">
-              Passive (R/C/L)
+              {t("passive")}
             </Label>
           </div>
           <div className="flex items-center space-x-2">
             <RadioGroupItem value="ic" id="family-ic" />
             <Label htmlFor="family-ic" className="cursor-pointer font-normal">
-              IC / Semiconductor
+              {t("icSemiconductor")}
             </Label>
           </div>
         </RadioGroup>
@@ -68,6 +70,7 @@ function TemplateCard({
   isSelected: boolean;
   onSelect: (id: string) => void;
 }) {
+  const { t } = useTranslation("library-creator");
   return (
     <Card
       className={cn(
@@ -87,7 +90,7 @@ function TemplateCard({
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{template.name}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {template.defaultPinCount} pins
+              {template.defaultPinCount} {t("pinsCount")}
               {" | "}
               {template.bodyLengthMm} x {template.bodyWidthMm} mm
             </p>

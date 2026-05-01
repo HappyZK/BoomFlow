@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
@@ -10,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
 export function CaptureBomView() {
+  const { t } = useTranslation("capture-bom");
   const busy = useAppStore((s) => s.busy);
   const pickDirectory = useAppStore((s) => s.pickDirectory);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
@@ -44,13 +46,13 @@ export function CaptureBomView() {
       const partCount = normalized.totalParts || normalized.items.length;
       if (partCount > 0) {
         toast.success(
-          `BOM loaded: ${partCount} parts${normalized.designName ? ` (${normalized.designName})` : ""}.`
+          t("toastBomLoaded", { count: partCount, designName: normalized.designName || "" })
         );
       } else {
-        toast.warning(normalized.message || "No BOM items were returned from Capture.");
+        toast.warning(normalized.message || t("toastNoBomItems"));
       }
     } catch (err) {
-      toast.error("Load BOM failed.", {
+      toast.error(t("toastLoadBomFailed"), {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {
@@ -82,9 +84,9 @@ export function CaptureBomView() {
         outputDir: nextOutputDir,
         format
       });
-      toast.success("Export command sent.", { description: nextOutputDir });
+      toast.success(t("toastExportCommandSent"), { description: nextOutputDir });
     } catch (err) {
-      toast.error("Export BOM failed.", {
+      toast.error(t("toastExportBomFailed"), {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {
@@ -96,9 +98,9 @@ export function CaptureBomView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Capture BOM</CardTitle>
+          <CardTitle>{t("title")}</CardTitle>
           <CardDescription>
-            MVP path validation for OrCAD Capture bridge (load BOM, export).
+            {t("description")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -108,7 +110,7 @@ export function CaptureBomView() {
               onClick={() => void handleLoadBom()}
               disabled={isInteractionLocked || loadingBom || !bridgeReady}
             >
-              {loadingBom ? "Loading..." : "Load BOM Data"}
+              {loadingBom ? t("loading") : t("loadBomData")}
             </Button>
           </div>
 
@@ -116,7 +118,7 @@ export function CaptureBomView() {
             <Input
               value={outputDir}
               onChange={(event) => setOutputDir(event.target.value)}
-              placeholder="Output directory (optional for MVP)"
+              placeholder={t("outputDirPlaceholder")}
               disabled={isInteractionLocked || exporting}
             />
             <Input
@@ -127,7 +129,7 @@ export function CaptureBomView() {
                   setFormat(next);
                 }
               }}
-              placeholder="csv | xlsx | tsv"
+              placeholder={t("formatPlaceholder")}
               disabled={isInteractionLocked || exporting}
             />
             <Button
@@ -136,7 +138,7 @@ export function CaptureBomView() {
               onClick={() => void handlePickDirectory()}
               disabled={isInteractionLocked || exporting}
             >
-              Browse
+              {t("browse")}
             </Button>
           </div>
 
@@ -148,7 +150,7 @@ export function CaptureBomView() {
               disabled={isInteractionLocked || exporting}
             >
               <IconPlaceholder lucide="Download" hugeicons="Download01Icon" remixicon="RiDownloadLine" />
-              {exporting ? "Exporting..." : "Export BOM"}
+              {exporting ? t("exporting") : t("exportBom")}
             </Button>
           </div>
 
@@ -156,10 +158,10 @@ export function CaptureBomView() {
             <table className="w-full text-left text-sm">
               <thead className="bg-muted/40">
                 <tr>
-                  <th className="px-3 py-2">RefDes</th>
-                  <th className="px-3 py-2">Value</th>
-                  <th className="px-3 py-2">Footprint</th>
-                  <th className="px-3 py-2">Page</th>
+                  <th className="px-3 py-2">{t("colRefDes")}</th>
+                  <th className="px-3 py-2">{t("colValue")}</th>
+                  <th className="px-3 py-2">{t("colFootprint")}</th>
+                  <th className="px-3 py-2">{t("colPage")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -175,7 +177,7 @@ export function CaptureBomView() {
                 ) : (
                   <tr>
                     <td className="px-3 py-6 text-muted-foreground" colSpan={4}>
-                      No BOM items loaded yet.
+                      {t("noBomItems")}
                     </td>
                   </tr>
                 )}

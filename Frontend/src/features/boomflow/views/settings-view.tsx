@@ -1,5 +1,13 @@
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 import {
   FONT_OPTIONS,
@@ -95,28 +103,18 @@ function formatBytes(bytes: number | undefined): string {
   return `${size.toFixed(fixed)} ${units[unitIndex]}`;
 }
 
-function resolveResourceUpdatePhaseLabel(status: ResourceUpdateStatus | null): string {
+function resolveResourceUpdatePhaseLabel(status: ResourceUpdateStatus | null, t: (key: string) => string): string {
   switch (status?.phase) {
-    case "disabled":
-      return "Disabled";
-    case "idle":
-      return "Ready";
-    case "checking":
-      return "Checking";
-    case "available":
-      return "Update Available";
-    case "not-available":
-      return "Up to Date";
-    case "downloading":
-      return "Downloading";
-    case "downloaded":
-      return "Ready to Apply";
-    case "applying":
-      return "Applying";
-    case "error":
-      return "Error";
-    default:
-      return "Unknown";
+    case "disabled": return t("disabled");
+    case "idle": return t("ready");
+    case "checking": return t("checking");
+    case "available": return t("updateAvailable");
+    case "not-available": return t("upToDate");
+    case "downloading": return t("downloading");
+    case "downloaded": return t("readyToApply");
+    case "applying": return t("applying");
+    case "error": return t("error");
+    default: return t("unknown");
   }
 }
 
@@ -145,6 +143,8 @@ export function SettingsView() {
     applyResourceUpdate
   } = useAppStore.getState();
 
+  const { t, i18n } = useTranslation("settings");
+
   const actionDisabled = busy || !bridgeAvailable;
   const {
     style,
@@ -159,8 +159,8 @@ export function SettingsView() {
 
   const activePresetDescription =
     preset === "custom"
-      ? "Custom (manually adjusted)"
-      : PRESETS.find((presetOption) => presetOption.name === preset)?.description || "Custom";
+      ? t("customPreset")
+      : PRESETS.find((presetOption) => presetOption.name === preset)?.description || t("custom");
 
   useEffect(() => {
     if (!bridgeAvailable || resourceUpdateStatus !== null) {
@@ -180,19 +180,19 @@ export function SettingsView() {
 
           {/* ── 运行环境 ── */}
           <AccordionItem value="runtime" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">Runtime & Bridge</AccordionTrigger>
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("runtimeBridge")}</AccordionTrigger>
             <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <FieldSet>
-                  <FieldDescription>Configure EDA tool paths and install the SKILL bridge for Allegro / Capture communication.</FieldDescription>
+                  <FieldDescription>{t("runtimeBridgeDesc")}</FieldDescription>
                   {!bridgeAvailable ? (
                     <FieldDescription className="text-muted-foreground">
-                      Desktop bridge is unavailable in browser preview mode.
+                      {t("bridgeUnavailablePreview")}
                     </FieldDescription>
                   ) : null}
 
                   <Field>
-                    <FieldLabel htmlFor="allegroExe">Allegro executable</FieldLabel>
+                    <FieldLabel htmlFor="allegroExe">{t("allegroExecutable")}</FieldLabel>
                     <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
                       <Input
                         id="allegroExe"
@@ -210,7 +210,7 @@ export function SettingsView() {
                         disabled={actionDisabled}
                       >
                         <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
-                        Auto Detect
+                        {t("autoDetect")}
                       </Button>
                       <Button
                         type="button"
@@ -219,13 +219,13 @@ export function SettingsView() {
                         disabled={actionDisabled}
                       >
                         <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
-                        Browse
+                        {t("browse")}
                       </Button>
                     </div>
                   </Field>
 
                   <Field>
-                    <FieldLabel htmlFor="captureExe">OrCAD Capture executable</FieldLabel>
+                    <FieldLabel htmlFor="captureExe">{t("captureExecutable")}</FieldLabel>
                     <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
                       <Input
                         id="captureExe"
@@ -243,7 +243,7 @@ export function SettingsView() {
                         disabled={actionDisabled}
                       >
                         <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
-                        Auto Detect
+                        {t("autoDetect")}
                       </Button>
                       <Button
                         type="button"
@@ -252,15 +252,15 @@ export function SettingsView() {
                         disabled={actionDisabled}
                       >
                         <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
-                        Browse
+                        {t("browse")}
                       </Button>
                     </div>
                   </Field>
 
                   <Field>
-                    <FieldLabel htmlFor="componentLibraryUrl">Component Library Server</FieldLabel>
+                    <FieldLabel htmlFor="componentLibraryUrl">{t("componentLibraryServer")}</FieldLabel>
                     <FieldDescription>
-                      URL of the component library server for searching and placing parts.
+                      {t("componentLibraryServerDesc")}
                     </FieldDescription>
                     <Input
                       id="componentLibraryUrl"
@@ -275,13 +275,13 @@ export function SettingsView() {
                   <FieldSeparator />
 
                   <Field>
-                    <FieldLabel>Bridge Installation</FieldLabel>
+                    <FieldLabel>{t("bridgeInstallation")}</FieldLabel>
                     <FieldDescription>
-                      Install SKILL bridge startup entries so Allegro and Capture can communicate with BoomFlow.
+                      {t("bridgeInstallationDesc")}
                     </FieldDescription>
                     <div className="flex gap-2">
                       <Button type="button" variant="outline" onClick={() => void runInstall()} disabled={actionDisabled}>
-                        Install Bridge
+                        {t("installBridge")}
                       </Button>
                     </div>
                   </Field>
@@ -290,10 +290,10 @@ export function SettingsView() {
 
                   <div className="flex gap-2">
                     <Button type="button" variant="outline" onClick={() => void saveSettings()} disabled={actionDisabled}>
-                      Save
+                      {t("save")}
                     </Button>
                     <Button type="button" onClick={() => void runDiagnose()} disabled={actionDisabled}>
-                      Diagnose
+                      {t("diagnose")}
                     </Button>
                   </div>
                 </FieldSet>
@@ -303,16 +303,16 @@ export function SettingsView() {
 
           {/* ── AI 识别 ── */}
           <AccordionItem value="ai" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">AI Recognition</AccordionTrigger>
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("aiRecognition")}</AccordionTrigger>
             <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <FieldSet>
                   <FieldDescription>
-                    Configure AI provider for datasheet / pin diagram recognition.
+                    {t("aiRecognitionDesc")}
                   </FieldDescription>
 
                   <Field>
-                    <FieldLabel>Provider</FieldLabel>
+                    <FieldLabel>{t("provider")}</FieldLabel>
                     <RadioGroup
                       value={form.aiProvider}
                       onValueChange={(value) => setForm((prev) => ({ ...prev, aiProvider: value as AppFormState["aiProvider"] }))}
@@ -340,13 +340,13 @@ export function SettingsView() {
                       </div>
                       <div className="flex items-center gap-2">
                         <RadioGroupItem value="custom" id="ai-custom" />
-                        <label htmlFor="ai-custom">Custom</label>
+                        <label htmlFor="ai-custom">{t("custom")}</label>
                       </div>
                     </RadioGroup>
                   </Field>
 
                   <Field>
-                    <FieldLabel htmlFor="aiBaseUrl">API Base URL {form.aiProvider === "custom" ? "" : "(optional override)"}</FieldLabel>
+                    <FieldLabel htmlFor="aiBaseUrl">{t("apiBaseUrl")} {form.aiProvider === "custom" ? "" : t("apiBaseUrlOptional")}</FieldLabel>
                     <Input
                       id="aiBaseUrl"
                       value={form.aiBaseUrl}
@@ -363,11 +363,11 @@ export function SettingsView() {
                       }
                       disabled={!bridgeAvailable}
                     />
-                    <FieldDescription>{form.aiProvider === "custom" ? "Required for custom provider." : "Leave empty to use the default endpoint."}</FieldDescription>
+                    <FieldDescription>{form.aiProvider === "custom" ? t("apiBaseUrlRequired") : t("apiBaseUrlDefault")}</FieldDescription>
                   </Field>
 
                   <Field>
-                    <FieldLabel htmlFor="aiApiKey">API Key</FieldLabel>
+                    <FieldLabel htmlFor="aiApiKey">{t("apiKey")}</FieldLabel>
                     <Input
                       id="aiApiKey"
                       type="password"
@@ -381,7 +381,7 @@ export function SettingsView() {
                   </Field>
 
                   <Field>
-                    <FieldLabel htmlFor="aiModel">Model (optional)</FieldLabel>
+                    <FieldLabel htmlFor="aiModel">{t("modelOptional")}</FieldLabel>
                     <Input
                       id="aiModel"
                       value={form.aiModel}
@@ -398,7 +398,7 @@ export function SettingsView() {
                       }
                       disabled={!bridgeAvailable}
                     />
-                    <FieldDescription>Leave empty to use the default model.</FieldDescription>
+                    <FieldDescription>{t("modelDefault")}</FieldDescription>
                   </Field>
                 </FieldSet>
               </FieldGroup>
@@ -407,13 +407,28 @@ export function SettingsView() {
 
           {/* ── 主题 ── */}
           <AccordionItem value="theme" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">Theme</AccordionTrigger>
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("theme")}</AccordionTrigger>
             <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
+                <Field>
+                  <FieldLabel>{t("language")}</FieldLabel>
+                  <Select
+                    value={i18n.language}
+                    onValueChange={(value) => void i18n.changeLanguage(value)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="en">English</SelectItem>
+                      <SelectItem value="zh">简体中文</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
                 <div className="space-y-6">
                   <Field>
-                    <FieldLabel>Preset</FieldLabel>
-                    <FieldDescription className="text-xs">Current: {activePresetDescription}</FieldDescription>
+                    <FieldLabel>{t("preset")}</FieldLabel>
+                    <FieldDescription className="text-xs">{t("current")}: {activePresetDescription}</FieldDescription>
                     <RadioGroup
                       value={preset === "custom" ? "" : preset}
                       onValueChange={(value) => {
@@ -441,7 +456,7 @@ export function SettingsView() {
                     </RadioGroup>
                   </Field>
                   <Field>
-                    <FieldLabel>Style</FieldLabel>
+                    <FieldLabel>{t("style")}</FieldLabel>
                     <RadioGroup
                       value={style}
                       onValueChange={(value) => {
@@ -467,7 +482,7 @@ export function SettingsView() {
                   </Field>
 
                   <Field>
-                    <FieldLabel>Font</FieldLabel>
+                    <FieldLabel>{t("font")}</FieldLabel>
                     <RadioGroup
                       value={font}
                       onValueChange={(value) => {
@@ -496,7 +511,7 @@ export function SettingsView() {
                   </Field>
 
                   <Field>
-                    <FieldLabel>Icon Library</FieldLabel>
+                    <FieldLabel>{t("iconLibrary")}</FieldLabel>
                     <RadioGroup
                       value={iconLibrary}
                       onValueChange={(value) => {
@@ -528,22 +543,22 @@ export function SettingsView() {
 
           {/* ── 应用更新 ── */}
           <AccordionItem value="update" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">App Update</AccordionTrigger>
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("appUpdate")}</AccordionTrigger>
             <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <FieldSet>
                   <FieldDescription>
-                    Checks for new desktop builds, downloads them in the background, and applies them after restart.
+                    {t("appUpdateDesc")}
                   </FieldDescription>
 
                   <Field>
-                    <FieldLabel>Status</FieldLabel>
+                    <FieldLabel>{t("status")}</FieldLabel>
                     <FieldDescription>
-                      {resolveResourceUpdatePhaseLabel(resourceUpdateStatus)}
-                      {resourceUpdateStatus?.devMode ? " · Dev Build" : ""}
+                      {resolveResourceUpdatePhaseLabel(resourceUpdateStatus, t)}
+                      {resourceUpdateStatus?.devMode ? ` · ${t("devBuild")}` : ""}
                     </FieldDescription>
                     <FieldDescription className="text-xs">
-                      {resourceUpdateStatus?.message || "App updater status is not available yet."}
+                      {resourceUpdateStatus?.message || t("updaterStatusUnavailable")}
                     </FieldDescription>
                     {resourceUpdateStatus?.lastError ? (
                       <FieldDescription className="text-xs text-destructive">
@@ -554,13 +569,13 @@ export function SettingsView() {
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field>
-                      <FieldLabel>Current App</FieldLabel>
+                      <FieldLabel>{t("currentApp")}</FieldLabel>
                       <FieldDescription className="text-xs">
                         {resourceUpdateStatus?.currentVersion || "-"}
                       </FieldDescription>
                     </Field>
                     <Field>
-                      <FieldLabel>Pending / Latest</FieldLabel>
+                      <FieldLabel>{t("pendingLatest")}</FieldLabel>
                       <FieldDescription className="text-xs">
                         {resourceUpdateStatus?.pendingVersion ||
                           resourceUpdateStatus?.availableVersion ||
@@ -568,13 +583,13 @@ export function SettingsView() {
                       </FieldDescription>
                     </Field>
                     <Field>
-                      <FieldLabel>Feed Template</FieldLabel>
+                      <FieldLabel>{t("feedTemplate")}</FieldLabel>
                       <FieldDescription className="break-all text-xs">
                         {resourceUpdateStatus?.feedUrl || "-"}
                       </FieldDescription>
                     </Field>
                     <Field>
-                      <FieldLabel>Download Progress</FieldLabel>
+                      <FieldLabel>{t("downloadProgress")}</FieldLabel>
                       <FieldDescription className="text-xs">
                         {resourceUpdateStatus?.phase === "downloading" ||
                           resourceUpdateStatus?.pendingVersion
@@ -583,13 +598,13 @@ export function SettingsView() {
                       </FieldDescription>
                     </Field>
                     <Field>
-                      <FieldLabel>Manifest</FieldLabel>
+                      <FieldLabel>{t("manifest")}</FieldLabel>
                       <FieldDescription className="break-all text-xs">
                         {resourceUpdateStatus?.manifestUrl || "-"}
                       </FieldDescription>
                     </Field>
                     <Field>
-                      <FieldLabel>Base App Version</FieldLabel>
+                      <FieldLabel>{t("baseAppVersion")}</FieldLabel>
                       <FieldDescription className="text-xs">
                         {resourceUpdateStatus?.appVersion || "-"}
                       </FieldDescription>
@@ -597,9 +612,9 @@ export function SettingsView() {
                   </div>
 
                   <FieldDescription className="text-xs">
-                    Startup: {resourceUpdateStatus?.autoCheckOnStart ? "auto-check" : "manual"} · Download:{" "}
-                    {resourceUpdateStatus?.autoDownload ? "auto" : "manual"} · Apply:{" "}
-                    {resourceUpdateStatus?.autoApplyOnNextStart ? "next launch" : "manual"}
+                    {t("startup")}: {resourceUpdateStatus?.autoCheckOnStart ? t("autoCheck") : t("manual")} · {t("download")}:{" "}
+                    {resourceUpdateStatus?.autoDownload ? t("auto") : t("manual")} · {t("applyLabel")}:{" "}
+                    {resourceUpdateStatus?.autoApplyOnNextStart ? t("nextLaunch") : t("manual")}
                   </FieldDescription>
 
                   <div className="flex flex-wrap gap-2">
@@ -609,7 +624,7 @@ export function SettingsView() {
                       onClick={() => void refreshResourceUpdateStatus()}
                       disabled={resourceUpdateBusy || !bridgeAvailable}
                     >
-                      Refresh Status
+                      {t("refreshStatus")}
                     </Button>
                     <Button
                       type="button"
@@ -617,7 +632,7 @@ export function SettingsView() {
                       onClick={() => void checkForResourceUpdates()}
                       disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canCheck}
                     >
-                      Check for Updates
+                      {t("checkForUpdates")}
                     </Button>
                     <Button
                       type="button"
@@ -627,14 +642,14 @@ export function SettingsView() {
                         resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload
                       }
                     >
-                      Download Update
+                      {t("downloadUpdate")}
                     </Button>
                     <Button
                       type="button"
                       onClick={() => void applyResourceUpdate()}
                       disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canApply}
                     >
-                      Apply & Restart
+                      {t("applyRestart")}
                     </Button>
                   </div>
                 </FieldSet>
@@ -644,7 +659,7 @@ export function SettingsView() {
 
           {/* ── 运行日志 ── */}
           <AccordionItem value="log" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">Process Log</AccordionTrigger>
+            <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("processLog")}</AccordionTrigger>
             <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
               <FieldGroup>
                 <FieldSet>
@@ -655,7 +670,7 @@ export function SettingsView() {
                     className="self-start"
                     onClick={clearLogs}
                   >
-                    Clear Logs
+                    {t("clearLogs")}
                   </Button>
                   <Card className="p-0">
                     <ScrollArea className="h-64 rounded-md bg-muted/30">
@@ -683,7 +698,7 @@ export function SettingsView() {
                           </div>
                         ))}
                         {logs.length === 0 ? (
-                          <div className="text-muted-foreground italic">No logs available.</div>
+                          <div className="text-muted-foreground italic">{t("noLogs")}</div>
                         ) : null}
                       </div>
                     </ScrollArea>

@@ -63,6 +63,8 @@
   "dependencies": {
     "@fontsource/figtree": "^5.2.10",
     "@fontsource/inter": "^5.2.8",
-    "@fontsource/jetbrains-mono": "^5.2.8"
+    "@fontsource/jetbrains-mono": "^5.2.8",
+    "i18next": "^26.0.8",
+    "react-i18next": "^17.0.6"
   }
 }

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
@@ -26,14 +27,14 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-function getScopeDescription(mode: CaptureOffpageMode, scope: CaptureOffpageScope): string {
+function getScopeDescription(mode: CaptureOffpageMode, scope: CaptureOffpageScope, t: (key: string) => string): string {
   if (mode === "batch") {
-    return "Only the current selection is analyzed. Duplicate off-page names on the active page are skipped.";
+    return t("scopeDescriptionBatch");
   }
   if (scope === "page") {
-    return "The active page is scanned for named wire and port objects. Other pages are only used as matching references.";
+    return t("scopeDescriptionPage");
   }
-  return "Only the current selection is analyzed. Other pages are only used as matching references.";
+  return t("scopeDescriptionSelection");
 }
 
 function normalizePreviewItems(items: CaptureOffpagePreview["items"] | null | undefined) {
@@ -104,6 +105,7 @@ function normalizePreview(input: CaptureOffpagePreview | null | undefined): Capt
 }
 
 export function CaptureOffpageView() {
+  const { t } = useTranslation("capture-offpage");
   const busy = useAppStore((s) => s.busy);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
 
@@ -121,8 +123,8 @@ export function CaptureOffpageView() {
   const isInteractionLocked = busy;
 
   const scopeDescription = useMemo(
-    () => getScopeDescription(mode, effectiveScope),
-    [effectiveScope, mode]
+    () => getScopeDescription(mode, effectiveScope, t),
+    [effectiveScope, mode, t]
   );
   const previewItemKeys = useMemo(
     () => (preview ? preview.items.map((item) => createPreviewItemKey(item)) : []),
@@ -149,21 +151,21 @@ export function CaptureOffpageView() {
         new Set(normalized ? normalized.items.map((item) => createPreviewItemKey(item)) : [])
       );
       if (!normalized) {
-        toast.error("Capture bridge returned an empty preview result.");
+        toast.error(t("toastEmptyPreview"));
         return;
       }
       if (normalized.totalPlacements === 0) {
-        toast.info(normalized.message || "No off-page connectors need to be created for the current scope.");
+        toast.info(normalized.message || t("toastNoOffpageNeeded"));
         return;
       }
       toast.success(
         normalized.message ||
-          `Preview ready: ${normalized.totalPlacements} off-page connector${normalized.totalPlacements !== 1 ? "s" : ""} can be placed.`
+          t("toastPreviewReady", { count: normalized.totalPlacements })
       );
     } catch (err) {
       setPreview(null);
       setSelectedItemKeys(new Set());
-      toast.error("Failed to preview off-page connectors.", {
+      toast.error(t("toastPreviewFailed"), {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {
@@ -184,7 +186,7 @@ export function CaptureOffpageView() {
       }));
 
     if (!selectedItems.length) {
-      toast.error("Select at least one net from the preview list before applying.");
+      toast.error(t("toastSelectAtLeastOne"));
       return;
     }
 
@@ -198,7 +200,7 @@ export function CaptureOffpageView() {
       });
       const normalized = normalizeApplyResult(result);
       if (!normalized) {
-        toast.error("Capture bridge returned an empty apply result.");
+        toast.error(t("toastEmptyApplyResult"));
         return;
       }
       setPreview((current) => {
@@ -237,16 +239,20 @@ export function CaptureOffpageView() {
       if (normalized.failedCount > 0) {
         const failureMessage = normalized.failures
           .slice(0, 5)
-          .map((item) => `${item.netName || "(unnamed)"}: ${item.error}`)
+          .map((item) => `${item.netName || t("unnamed")}: ${item.error}`)
           .join("; ");
-        toast.error(`${normalized.failedCount} placement(s) failed.`, { description: failureMessage });
+        toast.error(t("toastPlacementsFailed", { count: normalized.failedCount }), { description: failureMessage });
       }
       toast.success(
         normalized.message ||
-          `Placement complete: ${normalized.placedCount} placed${normalized.skippedCount ? `, ${normalized.skippedCount} skipped` : ""}${normalized.failedCount ? `, ${normalized.failedCount} failed` : ""}.`
+          t("toastPlacementComplete", {
+            placed: normalized.placedCount,
+            skipped: normalized.skippedCount,
+            failed: normalized.failedCount
+          })
       );
     } catch (err) {
-      toast.error("Failed to add off-page connectors.", {
+      toast.error(t("toastAddOffpageFailed"), {
         description: err instanceof Error ? err.message : undefined
       });
     } finally {
@@ -274,61 +280,61 @@ export function CaptureOffpageView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Capture Off-Page</CardTitle>
+          <CardTitle>{t("title")}</CardTitle>
           <CardDescription>
-            Preview and place off-page connectors for named nets. Smart mode only fills the selected objects or active page, while other pages are used as matching references.
+            {t("description")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {bridgeChecked && !bridgeReady ? (
             <Alert variant="destructive">
               <AlertDescription>
-                Capture bridge is not connected. Load the bridge script in OrCAD Capture first.
+                {t("bridgeNotConnected")}
               </AlertDescription>
             </Alert>
           ) : null}
 
           <div className="space-y-3 rounded-lg border p-4">
             <div className="space-y-2">
-              <Label className="text-sm font-medium">Mode</Label>
+              <Label className="text-sm font-medium">{t("mode")}</Label>
               <Tabs value={mode} onValueChange={(value) => setMode(value === "smart" ? "smart" : "batch")}>
                 <TabsList variant="line" className="w-full">
-                  <TabsTrigger value="batch">Batch Generate</TabsTrigger>
-                  <TabsTrigger value="smart">Smart Fill</TabsTrigger>
+                  <TabsTrigger value="batch">{t("batchGenerate")}</TabsTrigger>
+                  <TabsTrigger value="smart">{t("smartFill")}</TabsTrigger>
                 </TabsList>
               </Tabs>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label className="text-sm font-medium">Scope</Label>
+                <Label className="text-sm font-medium">{t("scope")}</Label>
                 <Select
                   value={effectiveScope}
                   onValueChange={(value) => setScope(value === "page" ? "page" : "selection")}
                   disabled={mode === "batch"}
                 >
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Choose scope" />
+                    <SelectValue placeholder={t("chooseScope")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="selection">Selection</SelectItem>
-                    <SelectItem value="page">Active Page</SelectItem>
+                    <SelectItem value="selection">{t("selection")}</SelectItem>
+                    <SelectItem value="page">{t("activePage")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-2">
-                <Label className="text-sm font-medium">Connector Side</Label>
+                <Label className="text-sm font-medium">{t("connectorSide")}</Label>
                 <Select
                   value={connectorSide}
                   onValueChange={(value) => setConnectorSide(value === "left" ? "left" : "right")}
                 >
                   <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Choose side" />
+                    <SelectValue placeholder={t("chooseSide")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="right">Right</SelectItem>
-                    <SelectItem value="left">Left</SelectItem>
+                    <SelectItem value="right">{t("right")}</SelectItem>
+                    <SelectItem value="left">{t("left")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -343,7 +349,7 @@ export function CaptureOffpageView() {
                 disabled={isInteractionLocked || loadingPreview || !bridgeReady}
               >
                 <IconPlaceholder lucide="ScanSearch" hugeicons="Search01Icon" remixicon="RiSearchLine" />
-                {loadingPreview ? "Previewing..." : "Preview"}
+                {loadingPreview ? t("previewing") : t("preview")}
               </Button>
 
               <Button
@@ -360,19 +366,19 @@ export function CaptureOffpageView() {
                 }
               >
                 <IconPlaceholder lucide="WandSparkles" hugeicons="MagicWand01Icon" remixicon="RiMagicLine" />
-                {applying ? "Applying..." : "Apply"}
+                {applying ? t("applying") : t("apply")}
               </Button>
 
               {preview ? (
                 <>
                   <Badge variant="secondary">
-                    {preview.totalPlacements} placement{preview.totalPlacements !== 1 ? "s" : ""}
+                    {t("placementCount", { count: preview.totalPlacements })}
                   </Badge>
                   <Badge variant="outline">
-                    {preview.skippedCount} skipped
+                    {t("skippedCount", { count: preview.skippedCount })}
                   </Badge>
                   <Badge variant="outline">
-                    {selectedPlacementCount} selected
+                    {t("selectedCount", { count: selectedPlacementCount })}
                   </Badge>
                 </>
               ) : null}
@@ -382,9 +388,9 @@ export function CaptureOffpageView() {
           {preview ? (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2 text-sm text-muted-foreground">
-                {preview.designName ? <span>Design: {preview.designName}</span> : null}
-                {preview.activePageName ? <span>Page: {preview.activePageName}</span> : null}
-                {preview.libraryPath ? <span>Library: {preview.libraryPath}</span> : null}
+                {preview.designName ? <span>{t("designLabel", { name: preview.designName })}</span> : null}
+                {preview.activePageName ? <span>{t("pageLabel", { name: preview.activePageName })}</span> : null}
+                {preview.libraryPath ? <span>{t("libraryLabel", { path: preview.libraryPath })}</span> : null}
               </div>
 
               {preview.items.length ? (
@@ -397,7 +403,7 @@ export function CaptureOffpageView() {
                       disabled={isInteractionLocked || applying}
                     />
                     <label htmlFor="offpage-select-all" className="cursor-pointer font-medium">
-                      Select all previewed nets
+                      {t("selectAllPreviewed")}
                     </label>
                   </div>
                   <Button
@@ -406,7 +412,7 @@ export function CaptureOffpageView() {
                     onClick={() => handleToggleAll(true)}
                     disabled={isInteractionLocked || applying || allSelected}
                   >
-                    All
+                    {t("all")}
                   </Button>
                   <Button
                     type="button"
@@ -414,7 +420,7 @@ export function CaptureOffpageView() {
                     onClick={() => handleToggleAll(false)}
                     disabled={isInteractionLocked || applying || selectedPlacementCount === 0}
                   >
-                    Clear
+                    {t("clear")}
                   </Button>
                 </div>
               ) : null}
@@ -423,12 +429,12 @@ export function CaptureOffpageView() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-muted/40">
                     <tr>
-                      <th className="px-3 py-2">Pick</th>
-                      <th className="px-3 py-2">Net</th>
-                      <th className="px-3 py-2">Source</th>
-                      <th className="px-3 py-2">Reference Pages</th>
-                      <th className="px-3 py-2">Placement</th>
-                      <th className="px-3 py-2">Symbol</th>
+                      <th className="px-3 py-2">{t("colPick")}</th>
+                      <th className="px-3 py-2">{t("colNet")}</th>
+                      <th className="px-3 py-2">{t("colSource")}</th>
+                      <th className="px-3 py-2">{t("colReferencePages")}</th>
+                      <th className="px-3 py-2">{t("colPlacement")}</th>
+                      <th className="px-3 py-2">{t("colSymbol")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -450,7 +456,7 @@ export function CaptureOffpageView() {
                           <td className="px-3 py-2">
                             <div>{item.sourceKind || "-"}</div>
                             <div className="text-xs text-muted-foreground">
-                              {item.objectCount} object{item.objectCount !== 1 ? "s" : ""} on {item.pageName || "active page"}
+                              {t("objectsOnPage", { count: item.objectCount, page: item.pageName || t("activePageLower") })}
                             </div>
                           </td>
                           <td className="px-3 py-2">
@@ -462,7 +468,7 @@ export function CaptureOffpageView() {
                           <td className="px-3 py-2">
                             <div className="font-mono">{item.symbolName || "-"}</div>
                             <div className="text-xs text-muted-foreground">
-                              matched pages: {item.matchingPageCount}, existing on page: {item.existingOffpageCount}
+                              {t("matchedAndExisting", { matched: item.matchingPageCount, existing: item.existingOffpageCount })}
                             </div>
                           </td>
                         </tr>
@@ -470,7 +476,7 @@ export function CaptureOffpageView() {
                     ) : (
                       <tr>
                         <td className="px-3 py-6 text-muted-foreground" colSpan={6}>
-                          No off-page connector placements are needed for the current scope.
+                          {t("noPlacementsNeeded")}
                         </td>
                       </tr>
                     )}

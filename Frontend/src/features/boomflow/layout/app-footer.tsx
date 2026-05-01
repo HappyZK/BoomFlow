@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -105,56 +106,58 @@ interface FooterConnectionBadge {
 
 function resolveCaptureConnectionBadge(
   bridgeAvailable: boolean,
-  status: CaptureBridgeStatus | null
+  status: CaptureBridgeStatus | null,
+  t: (key: string) => string
 ): FooterConnectionBadge {
   if (!bridgeAvailable) {
-    return { label: "Web Preview", status: "unknown" };
+    return { label: t("webPreview"), status: "unknown" };
   }
 
   if (!status) {
-    return { label: "Checking", status: "unknown" };
+    return { label: t("checking"), status: "unknown" };
   }
 
   if (status.bridgeReady) {
     if ((status.designs?.length ?? 0) > 1 && !status.selectedDesign) {
-      return { label: "Select Design", status: "online" };
+      return { label: t("selectDesign"), status: "online" };
     }
 
-    return { label: "Connected", status: "online" };
+    return { label: t("connected"), status: "online" };
   }
 
   if (status.captureRunning) {
-    return { label: "Bridge Offline", status: "offline" };
+    return { label: t("bridgeOffline"), status: "offline" };
   }
 
-  return { label: "Not Running", status: "offline" };
+  return { label: t("notRunning"), status: "offline" };
 }
 
 function resolveAllegroConnectionBadge(
   bridgeAvailable: boolean,
-  status: BridgeStatus | null
+  status: BridgeStatus | null,
+  t: (key: string) => string
 ): FooterConnectionBadge {
   if (!bridgeAvailable) {
-    return { label: "Web Preview", status: "unknown" };
+    return { label: t("webPreview"), status: "unknown" };
   }
 
   if (!status) {
-    return { label: "Checking", status: "unknown" };
+    return { label: t("checking"), status: "unknown" };
   }
 
   if (status.bridgeReady) {
     if ((status.sessions?.length ?? 0) > 1 && !status.selectedPort) {
-      return { label: "Select Session", status: "online" };
+      return { label: t("selectSession"), status: "online" };
     }
 
-    return { label: "Connected", status: "online" };
+    return { label: t("connected"), status: "online" };
   }
 
   if (status.allegroRunning) {
-    return { label: "Bridge Offline", status: "offline" };
+    return { label: t("bridgeOffline"), status: "offline" };
   }
 
-  return { label: "Not Running", status: "offline" };
+  return { label: t("notRunning"), status: "offline" };
 }
 
 function resolveCaptureDesignName(design: CaptureDesignSession): string {
@@ -208,6 +211,7 @@ function resolveAllegroSessionDescription(
 }
 
 export function AppFooter() {
+  const { t } = useTranslation("header-footer");
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const bridgeStatus = useAppStore((s) => s.bridgeStatus);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
@@ -258,11 +262,13 @@ export function AppFooter() {
   const selectedAllegroPort = bridgeStatus?.selectedPort ?? null;
   const captureConnectionBadge = resolveCaptureConnectionBadge(
     bridgeAvailable,
-    captureBridgeStatus
+    captureBridgeStatus,
+    t
   );
   const allegroConnectionBadge = resolveAllegroConnectionBadge(
     bridgeAvailable,
-    bridgeStatus
+    bridgeStatus,
+    t
   );
   const showAllegroSessionPicker = allegroSessions.length > 1;
 
@@ -288,7 +294,7 @@ export function AppFooter() {
               </Button>
             </HoverCardTrigger>
             <HoverCardContent side="top" collisionPadding={16} className="w-72">
-              <p className="text-xs font-medium mb-2">选择 DSN 文件</p>
+              <p className="text-xs font-medium mb-2">{t("selectDsnFile")}</p>
               <RadioGroup
                 className="gap-2"
                 value={selectedCaptureDesign ?? undefined}
@@ -342,7 +348,7 @@ export function AppFooter() {
               </Button>
             </HoverCardTrigger>
             <HoverCardContent side="top" collisionPadding={16}>
-              <p className="text-xs font-medium mb-2">选择 Allegro 会话</p>
+              <p className="text-xs font-medium mb-2">{t("selectAllegroSession")}</p>
               <RadioGroup
                 className="gap-2"
                 value={selectedAllegroPort ? String(selectedAllegroPort) : undefined}

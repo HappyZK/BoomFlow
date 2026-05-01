@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function AutoViaView() {
+  const { t } = useTranslation("auto-via");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
@@ -25,7 +27,7 @@ export function AutoViaView() {
 
   const handleRun = useCallback(async () => {
     if (!netName.trim()) {
-      toast.error("Please enter a net name.");
+      toast.error(t("pleaseEnterNetName"));
       return;
     }
 
@@ -33,12 +35,12 @@ export function AutoViaView() {
     const grid = toFiniteNumber(gridMils, 100);
 
     if (spacing <= 0) {
-      toast.error("Spacing must be greater than 0.");
+      toast.error(t("spacingMustBeGreaterThanZero"));
       return;
     }
 
     if (grid <= 0) {
-      toast.error("Grid must be greater than 0.");
+      toast.error(t("gridMustBeGreaterThanZero"));
       return;
     }
 
@@ -55,28 +57,28 @@ export function AutoViaView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Auto Via Configuration</CardTitle>
+          <CardTitle>{t("autoViaConfiguration")}</CardTitle>
           <CardDescription>
-            Automatically place vias on ground or power nets
+            {t("autoViaConfigurationDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="net-name">Net Name</Label>
+            <Label htmlFor="net-name">{t("netName")}</Label>
             <Input
               id="net-name"
-              placeholder="e.g., GND, VCC, VDD"
+              placeholder={t("netNamePlaceholder")}
               value={netName}
               onChange={(e) => setNetName(e.target.value)}
               disabled={isInteractionLocked}
             />
             <p className="text-xs text-muted-foreground">
-              Enter the net name to place vias on (typically GND or power nets)
+              {t("netNameHint")}
             </p>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="via-type">Via Type</Label>
+            <Label htmlFor="via-type">{t("viaType")}</Label>
             <Select
               value={viaType}
               onValueChange={setViaType}
@@ -86,17 +88,17 @@ export function AutoViaView() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="VIA">Standard Via</SelectItem>
-                <SelectItem value="MICROVIA">Micro Via</SelectItem>
-                <SelectItem value="BLIND">Blind Via</SelectItem>
-                <SelectItem value="BURIED">Buried Via</SelectItem>
+                <SelectItem value="VIA">{t("standardVia")}</SelectItem>
+                <SelectItem value="MICROVIA">{t("microVia")}</SelectItem>
+                <SelectItem value="BLIND">{t("blindVia")}</SelectItem>
+                <SelectItem value="BURIED">{t("buriedVia")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="spacing">Via Spacing (mils)</Label>
+              <Label htmlFor="spacing">{t("viaSpacingMils")}</Label>
               <Input
                 id="spacing"
                 type="number"
@@ -107,12 +109,12 @@ export function AutoViaView() {
                 disabled={isInteractionLocked}
               />
               <p className="text-xs text-muted-foreground">
-                Minimum spacing between vias
+                {t("minimumSpacingHint")}
               </p>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="grid">Grid Size (mils)</Label>
+              <Label htmlFor="grid">{t("gridSizeMils")}</Label>
               <Input
                 id="grid"
                 type="number"
@@ -123,22 +125,22 @@ export function AutoViaView() {
                 disabled={isInteractionLocked}
               />
               <p className="text-xs text-muted-foreground">
-                Via placement grid
+                {t("viaPlacementGridHint")}
               </p>
             </div>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="layers">Layer Range</Label>
+            <Label htmlFor="layers">{t("layerRange")}</Label>
             <Input
               id="layers"
-              placeholder="e.g., 1-2, 1-4"
+              placeholder={t("layerRangePlaceholder")}
               value={layers}
               onChange={(e) => setLayers(e.target.value)}
               disabled={isInteractionLocked}
             />
             <p className="text-xs text-muted-foreground">
-              Specify layer range (e.g., 1-2 for top to bottom)
+              {t("layerRangeHint")}
             </p>
           </div>
 
@@ -148,12 +150,12 @@ export function AutoViaView() {
             className="w-full"
           >
             <IconPlaceholder lucide="Zap" hugeicons="ZapIcon" remixicon="RiFlashlightLine" />
-            Run Auto Via
+            {t("runAutoVia")}
           </Button>
 
           {!bridgeAvailable && (
             <p className="text-center text-sm text-muted-foreground">
-              Bridge not available. Please ensure Allegro is running.
+              {t("bridgeNotAvailable")}
             </p>
           )}
         </CardContent>
@@ -161,15 +163,15 @@ export function AutoViaView() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Usage Tips</CardTitle>
+          <CardTitle>{t("usageTips")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
           <ul className="list-inside list-disc space-y-1">
-            <li>Ensure the net exists in your design before running</li>
-            <li>Typical spacing for GND vias: 50-100 mils</li>
-            <li>Grid size should match your design grid</li>
-            <li>Vias will be placed automatically on copper areas</li>
-            <li>Review and adjust via placement after generation</li>
+            <li>{t("tip1")}</li>
+            <li>{t("tip2")}</li>
+            <li>{t("tip3")}</li>
+            <li>{t("tip4")}</li>
+            <li>{t("tip5")}</li>
           </ul>
         </CardContent>
       </Card>

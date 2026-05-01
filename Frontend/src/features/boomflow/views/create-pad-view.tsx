@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { toast } from "sonner";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function CreatePadView() {
+  const { t } = useTranslation("create-pad");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
@@ -75,7 +77,7 @@ export function CreatePadView() {
   const handleSave = useCallback(async () => {
     const trimmedPadName = resolvedPadName.trim();
     if (!trimmedPadName) {
-      toast.error("Please enter a pad name.");
+      toast.error(t("pleaseEnterPadName"));
       return;
     }
 
@@ -86,12 +88,12 @@ export function CreatePadView() {
     const soldermask = toFiniteNumber(soldermaskExpansion, 4);
 
     if (w <= 0 || h <= 0) {
-      toast.error("Width and height must be greater than 0.");
+      toast.error(t("widthHeightMustBePositive"));
       return;
     }
 
     if ((padType === "hole" || padType === "via") && d1 <= 0) {
-      toast.error("Hole diameter must be greater than 0.");
+      toast.error(t("holeDiameterMustBePositive"));
       return;
     }
 
@@ -133,9 +135,9 @@ export function CreatePadView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Pad Configuration</CardTitle>
+          <CardTitle>{t("padConfiguration")}</CardTitle>
           <CardDescription>
-            Create custom pad definitions for your PCB design
+            {t("padConfigurationDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -159,7 +161,7 @@ export function CreatePadView() {
           )}
 
           <div className="space-y-2">
-            <Label>Pad Type</Label>
+            <Label>{t("padType")}</Label>
             <RadioGroup
               value={padType}
               onValueChange={(value) => setPadType(value as "smd" | "hole" | "via")}
@@ -168,26 +170,26 @@ export function CreatePadView() {
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="smd" id="type-smd" />
                 <Label htmlFor="type-smd" className="cursor-pointer font-normal">
-                  SMD (Surface Mount)
+                  {t("smdSurfaceMount")}
                 </Label>
               </div>
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="hole" id="type-hole" />
                 <Label htmlFor="type-hole" className="cursor-pointer font-normal">
-                  Through Hole
+                  {t("throughHole")}
                 </Label>
               </div>
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="via" id="type-via" />
                 <Label htmlFor="type-via" className="cursor-pointer font-normal">
-                  Via
+                  {t("via")}
                 </Label>
               </div>
             </RadioGroup>
           </div>
 
           <div className="space-y-2">
-            <Label>Pad Shape</Label>
+            <Label>{t("padShape")}</Label>
             <RadioGroup
               value={padShape}
               onValueChange={(value) => setPadShape(value as "rectangle" | "circle" | "oblong")}
@@ -196,19 +198,19 @@ export function CreatePadView() {
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="rectangle" id="shape-rect" />
                 <Label htmlFor="shape-rect" className="cursor-pointer font-normal">
-                  Rectangle
+                  {t("rectangle")}
                 </Label>
               </div>
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="circle" id="shape-circle" />
                 <Label htmlFor="shape-circle" className="cursor-pointer font-normal">
-                  Circle
+                  {t("circle")}
                 </Label>
               </div>
               <div className="flex items-center space-x-2">
                 <RadioGroupItem value="oblong" id="shape-oblong" />
                 <Label htmlFor="shape-oblong" className="cursor-pointer font-normal">
-                  Oblong
+                  {t("oblong")}
                 </Label>
               </div>
             </RadioGroup>
@@ -216,7 +218,7 @@ export function CreatePadView() {
 
           {padType !== "smd" && (
             <div className="space-y-2">
-              <Label>Hole Shape</Label>
+              <Label>{t("holeShape")}</Label>
               <RadioGroup
                 value={holeShape}
                 onValueChange={(value) => setHoleShape(value as "circle" | "rectangle" | "oval")}
@@ -225,19 +227,19 @@ export function CreatePadView() {
                 <div className="flex items-center space-x-2">
                   <RadioGroupItem value="circle" id="hole-circle" />
                   <Label htmlFor="hole-circle" className="cursor-pointer font-normal">
-                    Circle
+                    {t("circle")}
                   </Label>
                 </div>
                 <div className="flex items-center space-x-2">
                   <RadioGroupItem value="rectangle" id="hole-rect" />
                   <Label htmlFor="hole-rect" className="cursor-pointer font-normal">
-                    Rectangle
+                    {t("rectangle")}
                   </Label>
                 </div>
                 <div className="flex items-center space-x-2">
                   <RadioGroupItem value="oval" id="hole-oval" />
                   <Label htmlFor="hole-oval" className="cursor-pointer font-normal">
-                    Oval
+                    {t("oval")}
                   </Label>
                 </div>
               </RadioGroup>
@@ -245,7 +247,7 @@ export function CreatePadView() {
           )}
 
           <div className="space-y-2">
-              <Label htmlFor="pad-name">Pad Name</Label>
+              <Label htmlFor="pad-name">{t("padName")}</Label>
               <Input
                 id="pad-name"
                 value={resolvedPadName}
@@ -259,7 +261,7 @@ export function CreatePadView() {
             </div>
 
           <div className="space-y-2">
-            <Label htmlFor="unit">Unit</Label>
+            <Label htmlFor="unit">{t("unit")}</Label>
             <Select
               value={unit}
               onValueChange={(value) => handleUnitChange(value as "mil" | "mm")}
@@ -277,7 +279,7 @@ export function CreatePadView() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="width">Width ({unit})</Label>
+              <Label htmlFor="width">{t("widthUnit", { unit })}</Label>
               <Input
                 id="width"
                 type="number"
@@ -291,7 +293,7 @@ export function CreatePadView() {
 
             <div className="space-y-2">
               <Label htmlFor="height">
-                {padShape === "circle" ? "Diameter" : "Height"} ({unit})
+                {t(padShape === "circle" ? "diameterUnit" : "heightUnit", { unit })}
               </Label>
               <Input
                 id="height"
@@ -309,7 +311,7 @@ export function CreatePadView() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="hole-d1">
-                  Hole {holeShape === "circle" ? "Diameter" : "Width"} ({unit})
+                  {t(holeShape === "circle" ? "holeDiameterUnit" : "holeWidthUnit", { unit })}
                 </Label>
                 <Input
                   id="hole-d1"
@@ -324,7 +326,7 @@ export function CreatePadView() {
 
               {holeShape !== "circle" && (
                 <div className="space-y-2">
-                  <Label htmlFor="hole-d2">Hole Height ({unit})</Label>
+                  <Label htmlFor="hole-d2">{t("holeHeightUnit", { unit })}</Label>
                   <Input
                     id="hole-d2"
                     type="number"
@@ -340,7 +342,7 @@ export function CreatePadView() {
           )}
 
           <div className="space-y-2">
-            <Label htmlFor="soldermask">Soldermask Expansion ({unit})</Label>
+            <Label htmlFor="soldermask">{t("soldermaskExpansionUnit", { unit })}</Label>
             <Input
               id="soldermask"
               type="number"
@@ -360,7 +362,7 @@ export function CreatePadView() {
               className="flex-1"
             >
               <IconPlaceholder lucide="Eye" hugeicons="ViewIcon" remixicon="RiEyeLine" />
-              Preview
+              {t("preview")}
             </Button>
 
             <Button
@@ -369,13 +371,13 @@ export function CreatePadView() {
               className="flex-1"
             >
               <IconPlaceholder lucide="Save" hugeicons="FloppyDiskIcon" remixicon="RiSaveLine" />
-              Save Pad
+              {t("savePad")}
             </Button>
           </div>
 
           {!bridgeAvailable && (
             <p className="text-center text-sm text-muted-foreground">
-              Bridge not available. Please ensure Allegro is running.
+              {t("bridgeNotAvailable")}
             </p>
           )}
         </CardContent>

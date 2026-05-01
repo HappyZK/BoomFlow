@@ -1,0 +1,118 @@
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+
+import enCommon from "./locales/en/common.json";
+import enSettings from "./locales/en/settings.json";
+import enStore from "./locales/en/store.json";
+import enConstants from "./locales/en/constants.json";
+import enHeaderFooter from "./locales/en/header-footer.json";
+import enHome from "./locales/en/home.json";
+import enSilkTool from "./locales/en/silk-tool.json";
+import enCalculator from "./locales/en/calculator.json";
+import enAutoVia from "./locales/en/auto-via.json";
+import enAddDynShape from "./locales/en/add-dyn-shape.json";
+import enCreatePad from "./locales/en/create-pad.json";
+import enExportSymbol from "./locales/en/export-symbol.json";
+import enCaptureBom from "./locales/en/capture-bom.json";
+import enCaptureOffpage from "./locales/en/capture-offpage.json";
+import enCaptureReannotate from "./locales/en/capture-reannotate.json";
+import enComponentLibrary from "./locales/en/component-library.json";
+import enLibraryCreator from "./locales/en/library-creator.json";
+import enOta from "./locales/en/ota.json";
+import enErrors from "./locales/en/errors.json";
+
+import zhCommon from "./locales/zh/common.json";
+import zhSettings from "./locales/zh/settings.json";
+import zhStore from "./locales/zh/store.json";
+import zhConstants from "./locales/zh/constants.json";
+import zhHeaderFooter from "./locales/zh/header-footer.json";
+import zhHome from "./locales/zh/home.json";
+import zhSilkTool from "./locales/zh/silk-tool.json";
+import zhCalculator from "./locales/zh/calculator.json";
+import zhAutoVia from "./locales/zh/auto-via.json";
+import zhAddDynShape from "./locales/zh/add-dyn-shape.json";
+import zhCreatePad from "./locales/zh/create-pad.json";
+import zhExportSymbol from "./locales/zh/export-symbol.json";
+import zhCaptureBom from "./locales/zh/capture-bom.json";
+import zhCaptureOffpage from "./locales/zh/capture-offpage.json";
+import zhCaptureReannotate from "./locales/zh/capture-reannotate.json";
+import zhComponentLibrary from "./locales/zh/component-library.json";
+import zhLibraryCreator from "./locales/zh/library-creator.json";
+import zhOta from "./locales/zh/ota.json";
+import zhErrors from "./locales/zh/errors.json";
+
+const LANGUAGE_STORAGE_KEY = "boomflow-language";
+const SUPPORTED_LANGUAGES = ["en", "zh"] as const;
+type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+
+function getInitialLanguage(): SupportedLanguage {
+  if (typeof window === "undefined") return "en";
+  const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+  if (saved && SUPPORTED_LANGUAGES.includes(saved as SupportedLanguage)) {
+    return saved as SupportedLanguage;
+  }
+  return "en";
+}
+
+i18n.use(initReactI18next).init({
+  resources: {
+    en: {
+      common: enCommon,
+      settings: enSettings,
+      store: enStore,
+      constants: enConstants,
+      "header-footer": enHeaderFooter,
+      home: enHome,
+      "silk-tool": enSilkTool,
+      calculator: enCalculator,
+      "auto-via": enAutoVia,
+      "add-dyn-shape": enAddDynShape,
+      "create-pad": enCreatePad,
+      "export-symbol": enExportSymbol,
+      "capture-bom": enCaptureBom,
+      "capture-offpage": enCaptureOffpage,
+      "capture-reannotate": enCaptureReannotate,
+      "component-library": enComponentLibrary,
+      "library-creator": enLibraryCreator,
+      ota: enOta,
+      errors: enErrors,
+    },
+    zh: {
+      common: zhCommon,
+      settings: zhSettings,
+      store: zhStore,
+      constants: zhConstants,
+      "header-footer": zhHeaderFooter,
+      home: zhHome,
+      "silk-tool": zhSilkTool,
+      calculator: zhCalculator,
+      "auto-via": zhAutoVia,
+      "add-dyn-shape": zhAddDynShape,
+      "create-pad": zhCreatePad,
+      "export-symbol": zhExportSymbol,
+      "capture-bom": zhCaptureBom,
+      "capture-offpage": zhCaptureOffpage,
+      "capture-reannotate": zhCaptureReannotate,
+      "component-library": zhComponentLibrary,
+      "library-creator": zhLibraryCreator,
+      ota: zhOta,
+      errors: zhErrors,
+    },
+  },
+  lng: getInitialLanguage(),
+  fallbackLng: "en",
+  ns: ["common"],
+  defaultNS: "common",
+  interpolation: {
+    escapeValue: false,
+  },
+});
+
+i18n.on("languageChanged", (lng) => {
+  localStorage.setItem(LANGUAGE_STORAGE_KEY, lng);
+  document.documentElement.lang = lng;
+});
+
+export { LANGUAGE_STORAGE_KEY, SUPPORTED_LANGUAGES };
+export type { SupportedLanguage };
+export default i18n;
