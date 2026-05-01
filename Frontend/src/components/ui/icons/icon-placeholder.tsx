@@ -5,11 +5,13 @@ import { useStyle } from "@/components/style-context"
 import { IconLucide } from "./icon-lucide"
 import { IconHugeicons } from "./icon-hugeicons"
 import { IconRemixicon } from "./icon-remixicon"
+import { IconTabler } from "./icon-tabler"
+import { IconPhosphor } from "./icon-phosphor"
 
 export function IconPlaceholder({
   ...props
 }: {
-  [K in IconLibraryName]: string
+  [K in IconLibraryName]?: string
 } & React.ComponentProps<"svg">) {
   const { iconLibrary } = useStyle()
   const iconName = props[iconLibrary]
@@ -26,6 +28,10 @@ export function IconPlaceholder({
       )}
       {iconLibrary === "remixicon" && (
         <IconRemixicon name={iconName} {...props} />
+      )}
+      {iconLibrary === "tabler" && <IconTabler name={iconName} {...props} />}
+      {iconLibrary === "phosphor" && (
+        <IconPhosphor name={iconName} {...props} />
       )}
     </Suspense>
   )

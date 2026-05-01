@@ -40,51 +40,55 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Item,
+  ItemContent,
+  ItemTitle,
+  ItemDescription,
+} from "@/components/ui/item";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { AppFormState, ResourceUpdateStatus } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
 
 const STYLE_OPTIONS: Array<{
   value: StyleName;
-  id: string;
   label: string;
   description: string;
 }> = [
     {
       value: "nova",
-      id: "style-nova",
       label: "Nova",
       description: "Compact layout with reduced padding."
     },
     {
       value: "vega",
-      id: "style-vega",
       label: "Vega",
       description: "Classic look with generous spacing."
     },
     {
       value: "lyra",
-      id: "style-lyra",
       label: "Lyra",
       description: "Minimal and sharp with lighter visual weight."
     },
     {
       value: "maia",
-      id: "style-maia",
       label: "Maia",
       description: "Rounded and warm with larger spacing."
     },
     {
       value: "mira",
-      id: "style-mira",
       label: "Mira",
       description: "Dense and compact with small-radius controls."
     },
     {
       value: "luma",
-      id: "style-luma",
       label: "Luma",
       description: "Rounded geometry with soft elevation and breathable layouts."
+    },
+    {
+      value: "sera",
+      label: "Sera",
+      description: "Editorial and typographic."
     }
   ];
 
@@ -158,10 +162,10 @@ export function SettingsView() {
     applyPreset
   } = useStyle();
 
-  const activePresetDescription =
-    preset === "custom"
-      ? t("customPreset")
-      : PRESETS.find((presetOption) => presetOption.name === preset)?.description || t("custom");
+  // const activePresetDescription =
+  //   preset === "custom"
+  //     ? t("customPreset")
+  //     : PRESETS.find((presetOption) => presetOption.name === preset)?.description || t("custom");
 
   useEffect(() => {
     if (!bridgeAvailable || resourceUpdateStatus !== null) {
@@ -431,36 +435,38 @@ export function SettingsView() {
               <div className="space-y-6">
                 <Field>
                   <FieldLabel>{t("preset")}</FieldLabel>
-                  <FieldDescription className="text-xs">{t("current")}: {activePresetDescription}</FieldDescription>
-                  <RadioGroup
-                    value={preset === "custom" ? "" : preset}
+                  <Select
+                    value={preset === "custom" ? undefined : preset}
                     onValueChange={(value) => {
                       if (PRESETS.some((presetOption) => presetOption.name === value)) {
                         applyPreset(value as PresetName);
                       }
                     }}
                   >
-                    {PRESETS.map((presetOption) => {
-                      const presetId = `preset-${presetOption.name}`;
-                      return (
-                        <Field key={presetOption.name} orientation="horizontal">
-                          <RadioGroupItem value={presetOption.name} id={presetId} />
-                          <FieldLabel htmlFor={presetId}>
-                            <div>
-                              <div className="font-medium">{presetOption.title}</div>
-                              <div className="text-muted-foreground text-xs">
-                                {presetOption.description}
-                              </div>
-                            </div>
-                          </FieldLabel>
-                        </Field>
-                      );
-                    })}
-                  </RadioGroup>
+                    <SelectTrigger className="h-auto! w-full">
+                      <SelectValue placeholder={t("customPreset")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {PRESETS.map((presetOption) => (
+                          <SelectItem key={presetOption.name} value={presetOption.name}>
+                            <Item size="xs" className="w-full p-0">
+                              <ItemContent className="gap-0 normal-case">
+                                <ItemTitle className="font-sans">{presetOption.title}</ItemTitle>
+                                <ItemDescription className="text-xs font-normal tracking-normal">
+                                  {presetOption.description}
+                                </ItemDescription>
+                              </ItemContent>
+                            </Item>
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </Field>
                 <Field>
                   <FieldLabel>{t("style")}</FieldLabel>
-                  <RadioGroup
+                  <Select
                     value={style}
                     onValueChange={(value) => {
                       if (STYLE_OPTIONS.some((option) => option.value === value)) {
@@ -468,25 +474,31 @@ export function SettingsView() {
                       }
                     }}
                   >
-                    {STYLE_OPTIONS.map((option) => (
-                      <Field key={option.value} orientation="horizontal">
-                        <RadioGroupItem value={option.value} id={option.id} />
-                        <FieldLabel htmlFor={option.id}>
-                          <div>
-                            <div className="font-medium">{option.label}</div>
-                            <div className="text-muted-foreground text-xs">
-                              {option.description}
-                            </div>
-                          </div>
-                        </FieldLabel>
-                      </Field>
-                    ))}
-                  </RadioGroup>
+                    <SelectTrigger className="h-auto! w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {STYLE_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            <Item size="xs" className="w-full p-0">
+                              <ItemContent className="gap-0 normal-case">
+                                <ItemTitle className="font-sans">{option.label}</ItemTitle>
+                                <ItemDescription className="text-xs font-normal tracking-normal">
+                                  {option.description}
+                                </ItemDescription>
+                              </ItemContent>
+                            </Item>
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field>
                   <FieldLabel>{t("font")}</FieldLabel>
-                  <RadioGroup
+                  <Select
                     value={font}
                     onValueChange={(value) => {
                       if (FONT_OPTIONS.some((option) => option.value === value)) {
@@ -494,28 +506,33 @@ export function SettingsView() {
                       }
                     }}
                   >
-                    {FONT_OPTIONS.map((option) => {
-                      const fontId = `font-${option.value}`;
-                      return (
-                        <Field key={option.value} orientation="horizontal">
-                          <RadioGroupItem value={option.value} id={fontId} />
-                          <FieldLabel htmlFor={fontId}>
-                            <div>
-                              <div className="font-medium" style={{ fontFamily: option.family }}>
-                                {option.label}
-                              </div>
-                              <div className="text-muted-foreground text-xs">{option.family}</div>
-                            </div>
-                          </FieldLabel>
-                        </Field>
-                      );
-                    })}
-                  </RadioGroup>
+                    <SelectTrigger className="h-auto! w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {FONT_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            <Item size="xs" className="w-full p-0">
+                              <ItemContent className="gap-0 normal-case">
+                                <ItemTitle className="font-sans" style={{ fontFamily: option.family }}>
+                                  {option.label}
+                                </ItemTitle>
+                                <ItemDescription className="text-xs font-normal tracking-normal">
+                                  {option.family}
+                                </ItemDescription>
+                              </ItemContent>
+                            </Item>
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </Field>
 
                 <Field>
                   <FieldLabel>{t("iconLibrary")}</FieldLabel>
-                  <RadioGroup
+                  <Select
                     value={iconLibrary}
                     onValueChange={(value) => {
                       if (ICON_LIBRARY_OPTIONS.some((option) => option.value === value)) {
@@ -523,21 +540,26 @@ export function SettingsView() {
                       }
                     }}
                   >
-                    {ICON_LIBRARY_OPTIONS.map((option) => {
-                      const iconLibraryId = `icon-library-${option.value}`;
-                      return (
-                        <Field key={option.value} orientation="horizontal">
-                          <RadioGroupItem value={option.value} id={iconLibraryId} />
-                          <FieldLabel htmlFor={iconLibraryId}>
-                            <div>
-                              <div className="font-medium">{option.label}</div>
-                              <div className="text-muted-foreground text-xs">{option.description}</div>
-                            </div>
-                          </FieldLabel>
-                        </Field>
-                      );
-                    })}
-                  </RadioGroup>
+                    <SelectTrigger className="h-auto! w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {ICON_LIBRARY_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            <Item size="xs" className="w-full p-0">
+                              <ItemContent className="gap-0 normal-case">
+                                <ItemTitle className="font-sans">{option.label}</ItemTitle>
+                                <ItemDescription className="text-xs font-normal tracking-normal">
+                                  {option.description}
+                                </ItemDescription>
+                              </ItemContent>
+                            </Item>
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </Field>
               </div>
             </FieldGroup>

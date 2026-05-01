@@ -51,7 +51,14 @@ function SelectTrigger({
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <IconPlaceholder lucide="ChevronDownIcon" hugeicons="ArrowDown01Icon" remixicon="RiArrowDownSLine" />
+        <IconPlaceholder
+          lucide="ChevronDownIcon"
+          tabler="IconSelector"
+          hugeicons="ArrowDown01Icon"
+          phosphor="CaretDownIcon"
+          remixicon="RiArrowDownSLine"
+          className="cn-select-trigger-icon pointer-events-none"
+        />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
@@ -70,7 +77,7 @@ function SelectContent({
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
         className={cn(
-          "cn-select-content cn-menu-target relative z-50 max-h-(--radix-select-content-available-height) origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto data-[align-trigger=true]:animate-none",
+          "cn-select-content cn-menu-target cn-menu-translucent relative z-50 max-h-(--radix-select-content-available-height) origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto data-[align-trigger=true]:animate-none",
           position === "popper" &&
             "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
           className
@@ -124,7 +131,14 @@ function SelectItem({
     >
       <span className="cn-select-item-indicator">
         <SelectPrimitive.ItemIndicator>
-          <IconPlaceholder lucide="CheckIcon" hugeicons="Tick02Icon" remixicon="RiCheckLine" />
+          <IconPlaceholder
+            lucide="CheckIcon"
+            tabler="IconCheck"
+            hugeicons="Tick02Icon"
+            phosphor="CheckIcon"
+            remixicon="RiCheckLine"
+            className="cn-select-item-indicator-icon pointer-events-none"
+          />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -155,7 +169,13 @@ function SelectScrollUpButton({
       className={cn("cn-select-scroll-up-button", className)}
       {...props}
     >
-      <IconPlaceholder lucide="ChevronUpIcon" hugeicons="ArrowUp01Icon" remixicon="RiArrowUpSLine" />
+      <IconPlaceholder
+        lucide="ChevronUpIcon"
+        tabler="IconChevronUp"
+        hugeicons="ArrowUp01Icon"
+        phosphor="CaretUpIcon"
+        remixicon="RiArrowUpSLine"
+      />
     </SelectPrimitive.ScrollUpButton>
   )
 }
@@ -170,7 +190,13 @@ function SelectScrollDownButton({
       className={cn("cn-select-scroll-down-button", className)}
       {...props}
     >
-      <IconPlaceholder lucide="ChevronDownIcon" hugeicons="ArrowDown01Icon" remixicon="RiArrowDownSLine" />
+      <IconPlaceholder
+        lucide="ChevronDownIcon"
+        tabler="IconChevronDown"
+        hugeicons="ArrowDown01Icon"
+        phosphor="CaretDownIcon"
+        remixicon="RiArrowDownSLine"
+      />
     </SelectPrimitive.ScrollDownButton>
   )
 }

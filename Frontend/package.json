@@ -2,7 +2,7 @@
   "name": "boomflow",
   "author": "BoomFlow Team",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "BoomFlow desktop frontend on Tauri",
   "type": "module",
   "scripts": {
@@ -58,13 +58,22 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.48.0",
     "vite": "^8.0.3",
-    "zustand": "^5.0.11"
-  },
-  "dependencies": {
+    "zustand": "^5.0.11",
+    "@base-ui/react": "^1.4.1",
     "@fontsource/figtree": "^5.2.10",
     "@fontsource/inter": "^5.2.8",
     "@fontsource/jetbrains-mono": "^5.2.8",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tabler/icons-react": "^3.41.1",
+    "cmdk": "^1.1.1",
+    "date-fns": "^4.1.0",
+    "embla-carousel-react": "^8.6.0",
     "i18next": "^26.0.8",
-    "react-i18next": "^17.0.6"
+    "input-otp": "^1.4.2",
+    "react-day-picker": "^9.14.0",
+    "react-i18next": "^17.0.6",
+    "react-resizable-panels": "^4.10.0",
+    "recharts": "^3.8.1",
+    "vaul": "^1.1.2"
   }
 }

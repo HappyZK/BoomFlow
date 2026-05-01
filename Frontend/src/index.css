@@ -21,6 +21,7 @@
 @import "./styles/style-maia.css" layer(base);
 @import "./styles/style-mira.css" layer(base);
 @import "./styles/style-luma.css" layer(base);
+@import "./styles/style-sera.css" layer(base);
 
 @custom-variant style-nova (&:where(.style-nova *));
 @custom-variant style-vega (&:where(.style-vega *));
@@ -28,6 +29,7 @@
 @custom-variant style-maia (&:where(.style-maia *));
 @custom-variant style-mira (&:where(.style-mira *));
 @custom-variant style-luma (&:where(.style-luma *));
+@custom-variant style-sera (&:where(.style-sera *));
 
 /* 主题切换按钮新增 */
 ::view-transition-old(root),

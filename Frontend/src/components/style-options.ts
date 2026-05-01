@@ -1,6 +1,6 @@
 import { iconLibraries, type IconLibraryName as ShadcnIconLibraryName } from "shadcn/icons"
 
-export const STYLE_NAMES = ["nova", "vega", "lyra", "maia", "mira", "luma"] as const
+export const STYLE_NAMES = ["nova", "vega", "lyra", "maia", "mira", "luma", "sera"] as const
 export type StyleName = (typeof STYLE_NAMES)[number]
 
 export const FONT_OPTIONS = [
@@ -28,7 +28,7 @@ export type FontName = (typeof FONT_OPTIONS)[number]["value"]
 
 export type IconLibraryName = Extract<
   ShadcnIconLibraryName,
-  "lucide" | "remixicon" | "hugeicons"
+  "lucide" | "remixicon" | "hugeicons" | "tabler" | "phosphor"
 >
 
 export const ICON_LIBRARY_OPTIONS: Array<{
@@ -50,6 +50,16 @@ export const ICON_LIBRARY_OPTIONS: Array<{
     value: "hugeicons",
     label: iconLibraries.hugeicons.title,
     description: "Dense and expressive icon set used by official presets.",
+  },
+  {
+    value: "tabler",
+    label: iconLibraries.tabler.title,
+    description: "Pixel-perfect icons with consistent 24x24 grid.",
+  },
+  {
+    value: "phosphor",
+    label: iconLibraries.phosphor.title,
+    description: "Flexible icon family with six weights.",
   },
 ]
 
@@ -110,6 +120,14 @@ export const PRESETS = [
     style: "mira",
     font: "inter",
     iconLibrary: "hugeicons",
+  },
+  {
+    name: "radix-sera",
+    title: "Sera",
+    description: "Sera / Lucide / Inter",
+    style: "sera",
+    font: "inter",
+    iconLibrary: "lucide",
   },
 ] as const satisfies readonly StylePreset[]
 
