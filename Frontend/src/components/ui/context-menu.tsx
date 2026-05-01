@@ -122,9 +122,7 @@ function ContextMenuSubTrigger({
       {children}
       <IconPlaceholder
         lucide="ChevronRightIcon"
-        tabler="IconChevronRight"
         hugeicons="ArrowRight01Icon"
-        phosphor="CaretRightIcon"
         remixicon="RiArrowRightSLine"
         className="cn-rtl-flip ml-auto"
       />
@@ -172,9 +170,7 @@ function ContextMenuCheckboxItem({
         <ContextMenuPrimitive.ItemIndicator>
           <IconPlaceholder
             lucide="CheckIcon"
-            tabler="IconCheck"
             hugeicons="Tick02Icon"
-            phosphor="CheckIcon"
             remixicon="RiCheckLine"
           />
         </ContextMenuPrimitive.ItemIndicator>
@@ -206,9 +202,7 @@ function ContextMenuRadioItem({
         <ContextMenuPrimitive.ItemIndicator>
           <IconPlaceholder
             lucide="CheckIcon"
-            tabler="IconCheck"
             hugeicons="Tick02Icon"
-            phosphor="CheckIcon"
             remixicon="RiCheckLine"
           />
         </ContextMenuPrimitive.ItemIndicator>

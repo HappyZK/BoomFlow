@@ -181,24 +181,11 @@ Recommended long-term direction:
   - Live link:
     - <https://github.com/shadcn-ui/ui/blob/main/apps/v4/app/%28app%29/create/components/icon-placeholder.tsx>
 
-### Official icon files not currently mirrored locally
+### Icon libraries
 
-Official v4 currently also includes:
+BoomFlow supports three icon libraries: `lucide`, `hugeicons`, `remixicon`.
 
-- `apps/v4/registry/icons/icon-tabler.tsx`
-- `apps/v4/registry/icons/icon-phosphor.tsx`
-- `apps/v4/registry/icons/__tabler__.ts`
-- `apps/v4/registry/icons/__phosphor__.ts`
-
-These matter because official v4 component code now commonly passes icon names for:
-
-- `lucide`
-- `tabler`
-- `hugeicons`
-- `phosphor`
-- `remixicon`
-
-BoomFlow currently only mirrors part of that surface.
+Official v4 also includes `tabler` and `phosphor` support, but BoomFlow has removed them to reduce bundle size and maintenance surface. If upstream components start requiring `tabler` or `phosphor` props, they will need to be stripped or mapped during sync.
 
 ## Style Files: Where the Visual Differences Actually Come From
 
@@ -246,7 +233,7 @@ When updating upstream-aligned files:
 - Prefer syncing from official source first, then apply the smallest possible local patch.
 - Do not treat BoomFlow-only files as part of the official compatibility layer.
 - If a local file under `src/components/ui` has no official source, consider moving it out before further sync work.
-- If an official component starts requiring `tabler` or `phosphor` icon props, update the local icon compatibility layer before syncing more UI files.
+- If an official component starts requiring `tabler` or `phosphor` icon props, strip them during sync (BoomFlow no longer supports those libraries).
 
 ## Quick Notes
 

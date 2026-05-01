@@ -53,9 +53,7 @@ function SelectTrigger({
       <SelectPrimitive.Icon asChild>
         <IconPlaceholder
           lucide="ChevronDownIcon"
-          tabler="IconSelector"
           hugeicons="ArrowDown01Icon"
-          phosphor="CaretDownIcon"
           remixicon="RiArrowDownSLine"
           className="cn-select-trigger-icon pointer-events-none"
         />
@@ -133,9 +131,7 @@ function SelectItem({
         <SelectPrimitive.ItemIndicator>
           <IconPlaceholder
             lucide="CheckIcon"
-            tabler="IconCheck"
             hugeicons="Tick02Icon"
-            phosphor="CheckIcon"
             remixicon="RiCheckLine"
             className="cn-select-item-indicator-icon pointer-events-none"
           />
@@ -171,9 +167,7 @@ function SelectScrollUpButton({
     >
       <IconPlaceholder
         lucide="ChevronUpIcon"
-        tabler="IconChevronUp"
         hugeicons="ArrowUp01Icon"
-        phosphor="CaretUpIcon"
         remixicon="RiArrowUpSLine"
       />
     </SelectPrimitive.ScrollUpButton>
@@ -192,9 +186,7 @@ function SelectScrollDownButton({
     >
       <IconPlaceholder
         lucide="ChevronDownIcon"
-        tabler="IconChevronDown"
         hugeicons="ArrowDown01Icon"
-        phosphor="CaretDownIcon"
         remixicon="RiArrowDownSLine"
       />
     </SelectPrimitive.ScrollDownButton>

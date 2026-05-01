@@ -149,9 +149,7 @@ function Calendar({
             return (
               <IconPlaceholder
                 lucide="ChevronLeftIcon"
-                tabler="IconChevronLeft"
                 hugeicons="ArrowLeftIcon"
-                phosphor="CaretLeftIcon"
                 remixicon="RiArrowLeftSLine"
                 className={cn("cn-rtl-flip size-4", className)}
                 {...props}
@@ -163,9 +161,7 @@ function Calendar({
             return (
               <IconPlaceholder
                 lucide="ChevronRightIcon"
-                tabler="IconChevronRight"
                 hugeicons="ArrowRightIcon"
-                phosphor="CaretRightIcon"
                 remixicon="RiArrowRightSLine"
                 className={cn("cn-rtl-flip size-4", className)}
                 {...props}
@@ -176,9 +172,7 @@ function Calendar({
           return (
             <IconPlaceholder
               lucide="ChevronDownIcon"
-              tabler="IconChevronDown"
               hugeicons="ArrowDownIcon"
-              phosphor="CaretDownIcon"
               remixicon="RiArrowDownSLine"
               className={cn("size-4", className)}
               {...props}

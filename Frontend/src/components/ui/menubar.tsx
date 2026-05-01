@@ -132,9 +132,7 @@ function MenubarCheckboxItem({
         <MenubarPrimitive.ItemIndicator>
           <IconPlaceholder
             lucide="CheckIcon"
-            tabler="IconCheck"
             hugeicons="Tick02Icon"
-            phosphor="CheckIcon"
             remixicon="RiCheckLine"
           />
         </MenubarPrimitive.ItemIndicator>
@@ -166,9 +164,7 @@ function MenubarRadioItem({
         <MenubarPrimitive.ItemIndicator>
           <IconPlaceholder
             lucide="CheckIcon"
-            tabler="IconCheck"
             hugeicons="Tick02Icon"
-            phosphor="CheckIcon"
             remixicon="RiCheckLine"
           />
         </MenubarPrimitive.ItemIndicator>
@@ -248,9 +244,7 @@ function MenubarSubTrigger({
       {children}
       <IconPlaceholder
         lucide="ChevronRightIcon"
-        tabler="IconChevronRight"
         hugeicons="ArrowRight01Icon"
-        phosphor="CaretRightIcon"
         remixicon="RiArrowRightSLine"
         className="cn-rtl-flip ml-auto size-4"
       />

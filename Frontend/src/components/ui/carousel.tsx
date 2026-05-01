@@ -197,9 +197,7 @@ function CarouselPrevious({
     >
       <IconPlaceholder
         lucide="ChevronLeftIcon"
-        tabler="IconChevronLeft"
         hugeicons="ArrowLeft01Icon"
-        phosphor="CaretLeftIcon"
         remixicon="RiArrowLeftSLine"
         className="cn-rtl-flip"
       />
@@ -234,9 +232,7 @@ function CarouselNext({
     >
       <IconPlaceholder
         lucide="ChevronRightIcon"
-        tabler="IconChevronRight"
         hugeicons="ArrowRight01Icon"
-        phosphor="CaretRightIcon"
         remixicon="RiArrowRightSLine"
         className="cn-rtl-flip"
       />

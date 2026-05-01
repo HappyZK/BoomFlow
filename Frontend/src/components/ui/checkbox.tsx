@@ -25,9 +25,7 @@ function Checkbox({
       >
         <IconPlaceholder
           lucide="CheckIcon"
-          tabler="IconCheck"
           hugeicons="Tick02Icon"
-          phosphor="CheckIcon"
           remixicon="RiCheckLine"
         />
       </CheckboxPrimitive.Indicator>

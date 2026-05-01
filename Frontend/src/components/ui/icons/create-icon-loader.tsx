@@ -23,8 +23,6 @@ export function createIconLoader(libraryName: string) {
     lucide: () => import("./__lucide__"),
     hugeicons: () => import("./__hugeicons__"),
     remixicon: () => import("./__remixicon__"),
-    tabler: () => import("./__tabler__"),
-    phosphor: () => import("./__phosphor__"),
   }
 
   return function IconLoader({

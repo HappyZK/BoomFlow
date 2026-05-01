@@ -85,9 +85,7 @@ function BreadcrumbSeparator({
       {children ?? (
         <IconPlaceholder
           lucide="ChevronRightIcon"
-          tabler="IconChevronRight"
           hugeicons="ArrowRight01Icon"
-          phosphor="CaretRightIcon"
           remixicon="RiArrowRightSLine"
           className="cn-rtl-flip"
         />
@@ -113,9 +111,7 @@ function BreadcrumbEllipsis({
     >
       <IconPlaceholder
         lucide="MoreHorizontalIcon"
-        tabler="IconDots"
         hugeicons="MoreHorizontalCircle01Icon"
-        phosphor="DotsThreeIcon"
         remixicon="RiMoreLine"
       />
       <span className="sr-only">More</span>

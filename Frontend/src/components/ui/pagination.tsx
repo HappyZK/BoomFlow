@@ -78,9 +78,7 @@ function PaginationPrevious({
     >
       <IconPlaceholder
         lucide="ChevronLeftIcon"
-        tabler="IconChevronLeft"
         hugeicons="ArrowLeft01Icon"
-        phosphor="CaretLeftIcon"
         remixicon="RiArrowLeftSLine"
         data-icon="inline-start"
         className="cn-rtl-flip"
@@ -107,9 +105,7 @@ function PaginationNext({
       <span className="cn-pagination-next-text hidden sm:block">{text}</span>
       <IconPlaceholder
         lucide="ChevronRightIcon"
-        tabler="IconChevronRight"
         hugeicons="ArrowRight01Icon"
-        phosphor="CaretRightIcon"
         remixicon="RiArrowRightSLine"
         data-icon="inline-end"
         className="cn-rtl-flip"
@@ -134,9 +130,7 @@ function PaginationEllipsis({
     >
       <IconPlaceholder
         lucide="MoreHorizontalIcon"
-        tabler="IconDots"
         hugeicons="MoreHorizontalCircle01Icon"
-        phosphor="DotsThreeIcon"
         remixicon="RiMoreLine"
       />
       <span className="sr-only">More pages</span>

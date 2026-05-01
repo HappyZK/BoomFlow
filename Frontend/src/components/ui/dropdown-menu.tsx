@@ -111,9 +111,7 @@ function DropdownMenuCheckboxItem({
         <DropdownMenuPrimitive.ItemIndicator>
           <IconPlaceholder
             lucide="CheckIcon"
-            tabler="IconCheck"
             hugeicons="Tick02Icon"
-            phosphor="CheckIcon"
             remixicon="RiCheckLine"
           />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -159,9 +157,7 @@ function DropdownMenuRadioItem({
         <DropdownMenuPrimitive.ItemIndicator>
           <IconPlaceholder
             lucide="CheckIcon"
-            tabler="IconCheck"
             hugeicons="Tick02Icon"
-            phosphor="CheckIcon"
             remixicon="RiCheckLine"
           />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -241,9 +237,7 @@ function DropdownMenuSubTrigger({
       {children}
       <IconPlaceholder
         lucide="ChevronRightIcon"
-        tabler="IconChevronRight"
         hugeicons="ArrowRight01Icon"
-        phosphor="CaretRightIcon"
         remixicon="RiArrowRightSLine"
         className="cn-rtl-flip ml-auto"
       />

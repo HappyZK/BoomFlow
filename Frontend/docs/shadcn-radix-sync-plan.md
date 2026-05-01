@@ -255,12 +255,11 @@ Files to touch:
 
 Action:
 
-- Expand `IconPlaceholder` prop support to accept the icon-name keys commonly used by official v4 source:
+- `IconPlaceholder` prop support accepts the icon-name keys used by official v4 source:
   - `lucide`
-  - `tabler`
   - `hugeicons`
-  - `phosphor`
   - `remixicon`
+  - (`tabler` and `phosphor` were removed to reduce bundle size)
 - Strip icon-name props before forwarding SVG props to avoid invalid DOM props.
 - Update local preset definitions so their meaning matches official naming as closely as practical.
 

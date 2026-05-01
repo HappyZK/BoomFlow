@@ -80,9 +80,7 @@ function InputOTPSeparator({ ...props }: React.ComponentProps<"div">) {
     >
       <IconPlaceholder
         lucide="MinusIcon"
-        tabler="IconMinus"
         hugeicons="MinusSignIcon"
-        phosphor="MinusIcon"
         remixicon="RiSubtractLine"
       />
     </div>

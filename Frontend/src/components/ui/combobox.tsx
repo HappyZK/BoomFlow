@@ -33,9 +33,7 @@ function ComboboxTrigger({
       {children}
       <IconPlaceholder
         lucide="ChevronDownIcon"
-        tabler="IconChevronDown"
         hugeicons="ArrowDown01Icon"
-        phosphor="CaretDownIcon"
         remixicon="RiArrowDownSLine"
         className="cn-combobox-trigger-icon pointer-events-none"
       />
@@ -53,9 +51,7 @@ function ComboboxClear({ className, ...props }: ComboboxPrimitive.Clear.Props) {
     >
       <IconPlaceholder
         lucide="XIcon"
-        tabler="IconX"
         hugeicons="Cancel01Icon"
-        phosphor="XIcon"
         remixicon="RiCloseLine"
         className="cn-combobox-clear-icon pointer-events-none"
       />
@@ -170,9 +166,7 @@ function ComboboxItem({
       >
         <IconPlaceholder
           lucide="CheckIcon"
-          tabler="IconCheck"
           hugeicons="Tick02Icon"
-          phosphor="CheckIcon"
           remixicon="RiCheckLine"
           className="cn-combobox-item-indicator-icon pointer-events-none"
         />
@@ -273,9 +267,7 @@ function ComboboxChip({
         >
           <IconPlaceholder
             lucide="XIcon"
-            tabler="IconX"
             hugeicons="Cancel01Icon"
-            phosphor="XIcon"
             remixicon="RiCloseLine"
             className="cn-combobox-chip-indicator-icon pointer-events-none"
           />

@@ -272,9 +272,7 @@ function SidebarTrigger({
     >
       <IconPlaceholder
         lucide="PanelLeftIcon"
-        tabler="IconLayoutSidebar"
         hugeicons="SidebarLeftIcon"
-        phosphor="SidebarIcon"
         remixicon="RiSideBarLine"
         className="cn-rtl-flip"
       />

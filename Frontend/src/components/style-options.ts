@@ -28,7 +28,7 @@ export type FontName = (typeof FONT_OPTIONS)[number]["value"]
 
 export type IconLibraryName = Extract<
   ShadcnIconLibraryName,
-  "lucide" | "remixicon" | "hugeicons" | "tabler" | "phosphor"
+  "lucide" | "remixicon" | "hugeicons"
 >
 
 export const ICON_LIBRARY_OPTIONS: Array<{
@@ -50,16 +50,6 @@ export const ICON_LIBRARY_OPTIONS: Array<{
     value: "hugeicons",
     label: iconLibraries.hugeicons.title,
     description: "Dense and expressive icon set used by official presets.",
-  },
-  {
-    value: "tabler",
-    label: iconLibraries.tabler.title,
-    description: "Pixel-perfect icons with consistent 24x24 grid.",
-  },
-  {
-    value: "phosphor",
-    label: iconLibraries.phosphor.title,
-    description: "Flexible icon family with six weights.",
   },
 ]
 
