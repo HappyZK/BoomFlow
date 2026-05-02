@@ -9,6 +9,8 @@ import { Toaster } from "@/components/ui/sonner";
 import App from "./App";
 import "./index.css";
 
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
 const rootElement = document.getElementById("root");
 if (!rootElement) {
   throw new Error("Root element #root not found.");
