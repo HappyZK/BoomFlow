@@ -7,7 +7,6 @@ import type {
   AddDynShapePayload,
   AutoViaPayload,
   BomDataResult,
-  BomExportPayload,
   BridgeCommandResult,
   CaptureBridgeStatus,
   CaptureOffpageApplyResult,
@@ -88,7 +87,6 @@ export interface BoomFlowApi {
   runInstall: () => Promise<InstallResult>;
   capturePing: () => Promise<BridgeCommandResult>;
   getCaptureBomData: (value?: Record<string, unknown>) => Promise<BomDataResult>;
-  exportCaptureBom: (value: BomExportPayload) => Promise<BridgeCommandResult>;
   captureReannotate: (value: ReannotatePayload) => Promise<ReannotateResult>;
   previewCaptureOffpage: (value: CaptureOffpagePayload) => Promise<CaptureOffpagePreview>;
   applyCaptureOffpage: (value: CaptureOffpagePayload) => Promise<CaptureOffpageApplyResult>;
@@ -138,7 +136,6 @@ const TAURI_COMMANDS: Record<string, string> = {
   runInstall: "run_install",
   capturePing: "capture_ping",
   getCaptureBomData: "get_capture_bom_data",
-  exportCaptureBom: "export_capture_bom",
   captureReannotate: "capture_reannotate",
   previewCaptureOffpage: "preview_capture_offpage",
   applyCaptureOffpage: "apply_capture_offpage",
@@ -172,7 +169,6 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   setCaptureActiveDesign: "payload",
   saveTempSilkBmp: "payload",
   getCaptureBomData: "payload",
-  exportCaptureBom: "payload",
   captureReannotate: "payload",
   previewCaptureOffpage: "payload",
   applyCaptureOffpage: "payload",
@@ -544,7 +540,6 @@ export const boomflowApi: BoomFlowApi = {
   runInstall: bindApiMethod<[], InstallResult>("runInstall"),
   capturePing: bindApiMethod<[], BridgeCommandResult>("capturePing"),
   getCaptureBomData: bindApiMethod<[Record<string, unknown>?], BomDataResult>("getCaptureBomData"),
-  exportCaptureBom: bindApiMethod<[BomExportPayload], BridgeCommandResult>("exportCaptureBom"),
   captureReannotate: bindApiMethod<[ReannotatePayload], ReannotateResult>("captureReannotate"),
   previewCaptureOffpage: bindApiMethod<[CaptureOffpagePayload], CaptureOffpagePreview>("previewCaptureOffpage"),
   applyCaptureOffpage: bindApiMethod<[CaptureOffpagePayload], CaptureOffpageApplyResult>("applyCaptureOffpage"),

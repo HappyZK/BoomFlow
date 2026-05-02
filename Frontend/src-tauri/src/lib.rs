@@ -67,7 +67,6 @@ pub fn run() {
             commands::run_install,
             commands::capture_ping,
             commands::get_capture_bom_data,
-            commands::export_capture_bom,
             commands::capture_reannotate,
             commands::preview_capture_offpage,
             commands::apply_capture_offpage,
@@ -89,7 +88,8 @@ pub fn run() {
             commands::download_component_file,
             commands::place_component,
             commands::search_external,
-            commands::ai_recognize
+            commands::ai_recognize,
+            commands::write_text_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -394,20 +394,6 @@ pub async fn get_capture_bom_data(app: AppHandle, payload: Value) -> CommandResu
 }
 
 #[tauri::command]
-pub async fn export_capture_bom(
-    app: AppHandle,
-    payload: Value,
-) -> CommandResult<crate::models::BridgeCommandResult> {
-    run_blocking_command(move || {
-        if let Some(output_dir) = payload.get("outputDir").and_then(Value::as_str) {
-            system::validate_output_directory(output_dir)?;
-        }
-        bridge::capture_command(&app, "exportBom", payload, 120_000)
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn capture_reannotate(
     app: AppHandle,
     payload: Value,
@@ -1162,4 +1148,28 @@ pub async fn ai_recognize(
         ai_recognizer::recognize_from_image(&settings_state, payload)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn write_text_file(path: String, content: String) -> CommandResult<()> {
+    let dir = Path::new(&path)
+        .parent()
+        .ok_or_else(|| CommandError::new("INVALID_PATH", "Invalid file path.", path.clone()))?;
+    if !dir.exists() {
+        fs::create_dir_all(dir).map_err(|error| {
+            CommandError::new(
+                "WRITE_ERROR",
+                "Failed to create output directory.",
+                error.to_string(),
+            )
+        })?;
+    }
+    fs::write(&path, &content).map_err(|error| {
+        CommandError::new(
+            "WRITE_ERROR",
+            "Failed to write file.",
+            error.to_string(),
+        )
+    })?;
+    Ok(())
 }

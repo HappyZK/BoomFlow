@@ -16,10 +16,7 @@ use winreg::{
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use crate::{
-    error::{CommandError, CommandResult},
-    models::{AutoDetectPayload, AutoDetectResult},
-};
+use crate::models::{AutoDetectPayload, AutoDetectResult};
 
 const DEFAULT_TIMEOUT_MS: u64 = 9000;
 const PROCESS_CACHE_TTL_MS: Duration = Duration::from_secs(3);
@@ -514,16 +511,3 @@ pub fn is_capture_process_running(exe_path_or_default: &str) -> bool {
     value
 }
 
-pub fn validate_output_directory(output_dir: &str) -> CommandResult<()> {
-    if output_dir.trim().is_empty() {
-        return Ok(());
-    }
-    if Path::new(output_dir).is_dir() {
-        return Ok(());
-    }
-    Err(CommandError::new(
-        "INVALID_OUTPUT_DIR",
-        "Output directory does not exist.",
-        output_dir.to_string(),
-    ))
-}

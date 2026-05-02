@@ -3616,10 +3616,6 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
             set resultJson [::BoomFlowCapture::getBomDataResultJson $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
-        "exportBom" {
-            set resultJson "{\"exported\":false,\"message\":\"MVP placeholder. Export will be implemented next.\",\"params\":$paramsJson}"
-            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
-        }
         "reannotate" {
             set resultJson [::BoomFlowCapture::reannotateRefdes $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]

@@ -243,12 +243,25 @@ export interface BomDataResult {
   message?: string;
 }
 
-export interface BomExportPayload {
-  outputDir?: string;
-  format?: "csv" | "xlsx" | "tsv";
-  groupBy?: "value" | "partName" | "footprint";
-  includeProperties?: string[];
+export type ColumnCategory = "fixed" | "property";
+
+export interface ColumnMappingEntry {
+  id: string;
+  columnName: string;
+  category: ColumnCategory;
+  propertyKey: string;
+  prefix?: string;
+  suffix?: string;
 }
+
+export const BOM_FIXED_FIELDS: { key: keyof BomItem; label: string }[] = [
+  { key: "refdes", label: "RefDes" },
+  { key: "value", label: "Value" },
+  { key: "footprint", label: "Footprint" },
+  { key: "partName", label: "Part Name" },
+  { key: "quantity", label: "Quantity" },
+  { key: "schematicPage", label: "Page" },
+];
 
 export interface ReannotateItem {
   refdes: string;
