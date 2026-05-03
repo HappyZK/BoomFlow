@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { DndContext, closestCenter, type DragEndEvent, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { CSS } from "@dnd-kit/utilities";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { invoke } from "@tauri-apps/api/core";
@@ -13,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { toast } from "sonner";
 
 let nextMappingId = 1;
@@ -40,9 +45,23 @@ function getBomItemValue(item: BomItem, mapping: ColumnMappingEntry): string {
   } else {
     raw = item.properties?.[mapping.propertyKey] ?? "";
   }
-  const prefix = mapping.prefix ?? "";
-  const suffix = mapping.suffix ?? "";
-  return raw || prefix || suffix ? `${prefix}${raw}${suffix}` : "-";
+  return raw !== "" ? raw : "-";
+}
+
+function SortableRow({ id, children }: { id: string; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+    position: "relative" as const,
+    zIndex: isDragging ? 1 : undefined,
+  };
+  return (
+    <TableRow ref={setNodeRef} style={style} {...attributes} {...listeners}>
+      {children}
+    </TableRow>
+  );
 }
 
 export function CaptureBomView() {
@@ -129,6 +148,18 @@ export function CaptureBomView() {
     );
   }, []);
 
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+
+  const handleDragEnd = useCallback((event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setColumnMappings((prev) => {
+      const oldIndex = prev.findIndex((m) => m.id === active.id);
+      const newIndex = prev.findIndex((m) => m.id === over.id);
+      return arrayMove(prev, oldIndex, newIndex);
+    });
+  }, []);
+
   const handleLoadBom = useCallback(async () => {
     setLoadingBom(true);
     try {
@@ -196,7 +227,11 @@ export function CaptureBomView() {
       }
 
       const dir = nextOutputDir.replace(/\\/g, "/");
-      const filePath = `${dir}/bom_export.${ext}`;
+      const rawName = bomData?.designName?.trim() || "BOM";
+      const baseName = rawName.split(/[/\\]/).pop() || "BOM";
+      const designName = baseName.replace(/\.[^.]+$/, "").replace(/[/\\:*?"<>|]/g, "_");
+      const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const filePath = `${dir}/${designName}_BOM_${date}.${ext}`;
       await invoke("write_text_file", { path: filePath, content });
       toast.success(t("toastExportCommandSent"), { description: filePath });
     } catch (err) {
@@ -206,7 +241,7 @@ export function CaptureBomView() {
     } finally {
       setExporting(false);
     }
-  }, [format, outputDir, defaultOutputDir, pickDirectory, columnMappings, groupedItems]);
+  }, [format, outputDir, defaultOutputDir, pickDirectory, columnMappings, groupedItems, bomData]);
 
   return (
     <div className="space-y-4">
@@ -281,120 +316,110 @@ export function CaptureBomView() {
 
           {normalizedItems.length > 0 ? (
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-medium">{t("columnMapping")}</Label>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleAddMapping}
-                  disabled={isInteractionLocked}
-                >
-                  <IconPlaceholder lucide="Plus" hugeicons="PlusSignIcon" remixicon="RiAddLine" />
-                </Button>
-              </div>
-
               <div className="overflow-x-auto rounded-lg border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("mapColColumn")}</TableHead>
-                      <TableHead>{t("mapColCategory")}</TableHead>
-                      <TableHead>{t("mapColProperty")}</TableHead>
-                      <TableHead>{t("mapColPrefix")}</TableHead>
-                      <TableHead>{t("mapColSuffix")}</TableHead>
-                      <TableHead className="w-10"></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {columnMappings.map((mapping) => (
-                      <TableRow key={mapping.id}>
-                        <TableCell>
-                          <Input
-                            className="h-7 text-xs"
-                            value={mapping.columnName}
-                            onChange={(e) => handleUpdateMapping(mapping.id, { columnName: e.target.value })}
-                            placeholder={t("columnNamePlaceholder")}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Select
-                            value={mapping.category}
-                            onValueChange={(value) => {
-                              const newCat = value as ColumnCategory;
-                              const firstKey = newCat === "fixed"
-                                ? BOM_FIXED_FIELDS[0].key
-                                : (availablePropertyKeys[0] ?? "");
-                              handleUpdateMapping(mapping.id, { category: newCat, propertyKey: firstKey });
-                            }}
-                          >
-                            <SelectTrigger className="h-7 text-xs w-[110px]">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectGroup>
-                                <SelectItem value="fixed">{t("categoryFixed")}</SelectItem>
-                                <SelectItem value="property">{t("categoryProperty")}</SelectItem>
-                              </SelectGroup>
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell>
-                          <Select
-                            value={mapping.propertyKey}
-                            onValueChange={(value) => handleUpdateMapping(mapping.id, { propertyKey: value })}
-                          >
-                            <SelectTrigger className="h-7 text-xs w-[160px]">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectGroup>
-                                {mapping.category === "fixed"
-                                  ? BOM_FIXED_FIELDS.map((f) => (
-                                      <SelectItem key={f.key} value={f.key}>{f.label}</SelectItem>
-                                    ))
-                                  : availablePropertyKeys.map((key) => (
-                                      <SelectItem key={key} value={key}>{key}</SelectItem>
-                                    ))
-                                }
-                              </SelectGroup>
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell>
-                          <Input
-                            className="h-7 text-xs w-20"
-                            value={mapping.prefix ?? ""}
-                            onChange={(e) => handleUpdateMapping(mapping.id, { prefix: e.target.value })}
-                            placeholder={t("prefixPlaceholder")}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Input
-                            className="h-7 text-xs w-20"
-                            value={mapping.suffix ?? ""}
-                            onChange={(e) => handleUpdateMapping(mapping.id, { suffix: e.target.value })}
-                            placeholder={t("suffixPlaceholder")}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                            onClick={() => handleDeleteMapping(mapping.id)}
-                          >
-                            <IconPlaceholder lucide="X" hugeicons="Cancel01Icon" remixicon="RiCloseLine" />
-                          </Button>
-                        </TableCell>
+                <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-8"></TableHead>
+                        <TableHead>{t("mapColColumn")}</TableHead>
+                        <TableHead>{t("mapColCategory")}</TableHead>
+                        <TableHead>{t("mapColProperty")}</TableHead>
+                        <TableHead className="w-10"></TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <SortableContext items={columnMappings.map((m) => m.id)} strategy={verticalListSortingStrategy}>
+                      <TableBody>
+                        {columnMappings.map((mapping) => (
+                          <SortableRow key={mapping.id} id={mapping.id}>
+                            <TableCell className="cursor-grab text-muted-foreground">
+                              <IconPlaceholder lucide="GripVertical" hugeicons="DragDropIcon" remixicon="RiDraggable" className="size-4" />
+                            </TableCell>
+                            <TableCell>
+                              <Input
+                                className="h-7 text-xs"
+                                value={mapping.columnName}
+                                onChange={(e) => handleUpdateMapping(mapping.id, { columnName: e.target.value })}
+                                placeholder={t("columnNamePlaceholder")}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Select
+                                value={mapping.category}
+                                onValueChange={(value) => {
+                                  const newCat = value as ColumnCategory;
+                                  const firstKey = newCat === "fixed"
+                                    ? BOM_FIXED_FIELDS[0].key
+                                    : (availablePropertyKeys[0] ?? "");
+                                  handleUpdateMapping(mapping.id, { category: newCat, propertyKey: firstKey });
+                                }}
+                              >
+                                <SelectTrigger className="h-7 text-xs w-[110px]">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectGroup>
+                                    <SelectItem value="fixed">{t("categoryFixed")}</SelectItem>
+                                    <SelectItem value="property">{t("categoryProperty")}</SelectItem>
+                                  </SelectGroup>
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                            <TableCell>
+                              <Select
+                                value={mapping.propertyKey}
+                                onValueChange={(value) => handleUpdateMapping(mapping.id, { propertyKey: value })}
+                              >
+                                <SelectTrigger className="h-7 text-xs w-[160px]">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectGroup>
+                                    {mapping.category === "fixed"
+                                      ? BOM_FIXED_FIELDS.map((f) => (
+                                          <SelectItem key={f.key} value={f.key}>{f.label}</SelectItem>
+                                        ))
+                                      : availablePropertyKeys.map((key) => (
+                                          <SelectItem key={key} value={key}>{key}</SelectItem>
+                                        ))
+                                    }
+                                  </SelectGroup>
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                            <TableCell>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                onClick={() => handleDeleteMapping(mapping.id)}
+                              >
+                                <IconPlaceholder lucide="X" hugeicons="Cancel01Icon" remixicon="RiCloseLine" />
+                              </Button>
+                            </TableCell>
+                          </SortableRow>
+                        ))}
+                        <TableRow>
+                          <TableCell colSpan={5}>
+                            <Button
+                              variant="outline"
+                              className="w-full h-7 text-xs text-muted-foreground hover:text-foreground"
+                              onClick={handleAddMapping}
+                              disabled={isInteractionLocked}
+                            >
+                              <IconPlaceholder lucide="Plus" hugeicons="PlusSignIcon" remixicon="RiAddLine" className="size-4" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </SortableContext>
+                  </Table>
+                </DndContext>
               </div>
             </div>
           ) : null}
 
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="overflow-x-auto  border">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -409,11 +434,43 @@ export function CaptureBomView() {
                 {groupedItems.length > 0 ? (
                   groupedItems.map((item, index) => (
                     <TableRow key={`${item.refdes || "item"}-${index}`}>
-                      {columnMappings.map((mapping) => (
-                        <TableCell key={mapping.id} className="whitespace-nowrap">
-                          {getBomItemValue(item, mapping)}
-                        </TableCell>
-                      ))}
+                      {columnMappings.map((mapping) => {
+                        const isRefDes = mapping.category === "fixed" && mapping.propertyKey === "refdes";
+                        const value = getBomItemValue(item, mapping);
+                        return (
+                          <TableCell key={mapping.id} className={isRefDes ? "whitespace-normal min-w-[80px]" : "whitespace-nowrap"}>
+                            {isRefDes && value !== "-" ? (() => {
+                              const allRds = value.split(separator);
+                              const MAX_VISIBLE = 10;
+                              const visible = allRds.slice(0, MAX_VISIBLE);
+                              const remaining = allRds.length - MAX_VISIBLE;
+                              const refdesList = (rds: string[]) =>
+                                rds.map((rd, i, arr) => (
+                                  <span key={i} className="leading-tight">{rd}{i < arr.length - 1 ? separator : ""}</span>
+                                ));
+                              return (
+                                <HoverCard openDelay={200} closeDelay={100}>
+                                  <HoverCardTrigger asChild>
+                                    <div className="flex flex-col gap-0.5 cursor-default">
+                                      {refdesList(visible)}
+                                      {remaining > 0 && (
+                                        <span className="text-muted-foreground text-xs">+{remaining} more</span>
+                                      )}
+                                    </div>
+                                  </HoverCardTrigger>
+                                  <HoverCardContent side="right" align="start" className="w-auto max-h-[400px] overflow-y-auto">
+                                    <div className="flex flex-col gap-0.5">
+                                      {refdesList(allRds)}
+                                    </div>
+                                  </HoverCardContent>
+                                </HoverCard>
+                              );
+                            })() : (
+                              value
+                            )}
+                          </TableCell>
+                        );
+                      })}
                     </TableRow>
                   ))
                 ) : (

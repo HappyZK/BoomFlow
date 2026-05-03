@@ -250,8 +250,6 @@ export interface ColumnMappingEntry {
   columnName: string;
   category: ColumnCategory;
   propertyKey: string;
-  prefix?: string;
-  suffix?: string;
 }
 
 export const BOM_FIXED_FIELDS: { key: keyof BomItem; label: string }[] = [

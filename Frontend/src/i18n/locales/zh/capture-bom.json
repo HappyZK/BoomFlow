@@ -18,7 +18,6 @@
   "toastLoadBomFailed": "加载 BOM 失败。",
   "toastExportCommandSent": "导出命令已发送。",
   "toastExportBomFailed": "导出 BOM 失败。",
-  "columnMapping": "列映射",
   "mapColColumn": "列名",
   "mapColCategory": "类别",
   "mapColProperty": "属性",

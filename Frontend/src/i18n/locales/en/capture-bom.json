@@ -18,7 +18,6 @@
   "toastLoadBomFailed": "Load BOM failed.",
   "toastExportCommandSent": "Export command sent.",
   "toastExportBomFailed": "Export BOM failed.",
-  "columnMapping": "Column Mapping",
   "mapColColumn": "Column",
   "mapColCategory": "Category",
   "mapColProperty": "Property",
