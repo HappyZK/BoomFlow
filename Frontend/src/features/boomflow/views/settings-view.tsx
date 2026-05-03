@@ -84,11 +84,6 @@ const STYLE_OPTIONS: Array<{
       value: "luma",
       label: "Luma",
       description: "Rounded geometry with soft elevation and breathable layouts."
-    },
-    {
-      value: "sera",
-      label: "Sera",
-      description: "Editorial and typographic."
     }
   ];
 

@@ -1,6 +1,6 @@
 import { iconLibraries, type IconLibraryName as ShadcnIconLibraryName } from "shadcn/icons"
 
-export const STYLE_NAMES = ["nova", "vega", "lyra", "maia", "mira", "luma", "sera"] as const
+export const STYLE_NAMES = ["nova", "vega", "lyra", "maia", "mira", "luma"] as const
 export type StyleName = (typeof STYLE_NAMES)[number]
 
 export const FONT_OPTIONS = [
@@ -110,14 +110,6 @@ export const PRESETS = [
     style: "mira",
     font: "inter",
     iconLibrary: "hugeicons",
-  },
-  {
-    name: "radix-sera",
-    title: "Sera",
-    description: "Sera / Lucide / Inter",
-    style: "sera",
-    font: "inter",
-    iconLibrary: "lucide",
   },
 ] as const satisfies readonly StylePreset[]
 

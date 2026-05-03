@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
@@ -43,12 +44,41 @@ export function AppHeader() {
     >
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
         <div className="flex items-center gap-2">
-          <img
-            src={boomFlowLogo}
-            alt="BoomFlow Logo"
-            className="h-6 w-auto select-none dark:invert"
-            draggable={false}
-          />
+          <AnimatePresence mode="popLayout" initial={false}>
+            {currentView === "home" ? (
+              <motion.img
+                key="logo"
+                src={boomFlowLogo}
+                alt="BoomFlow Logo"
+                className="h-6 w-auto select-none dark:invert"
+                draggable={false}
+                initial={{ scale: 0.6, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.6, opacity: 0 }}
+                transition={{ duration: 0.2, ease: [0.2, 0.75, 0.5, 1] }}
+              />
+            ) : (
+              <motion.div
+                key="back"
+                initial={{ scale: 0.6, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.6, opacity: 0 }}
+                transition={{ duration: 0.2, ease: [0.2, 0.75, 0.5, 1] }}
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="bg-muted"
+                  onClick={() => navigate(HOME_ROUTE_PATH)}
+                  disabled={busy}
+                  title={t("backToHome")}
+                >
+                  <IconPlaceholder lucide="ChevronLeft" hugeicons="ArrowLeft01Icon" remixicon="RiArrowLeftSLine" />
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <p className="select-none font-semibold">{appTitle}</p>
         </div>
         <div className="flex items-center gap-2" style={controlsStyle}>

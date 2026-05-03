@@ -100,10 +100,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function goHome(): void {
-    navigate(HOME_ROUTE_PATH);
-  }
-
   return (
     <main className="relative flex h-screen flex-col overflow-hidden bg-background">
       {bridgeAvailable ? (
@@ -120,7 +116,6 @@ export default function App() {
           <AppContent
             currentView={currentView}
             selectedToolId={selectedToolId}
-            goHome={goHome}
           />
         </ErrorBoundary>
       </div>

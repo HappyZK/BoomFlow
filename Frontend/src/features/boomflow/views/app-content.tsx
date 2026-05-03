@@ -1,21 +1,9 @@
-import { useCallback } from "react";
-import { useTranslation } from "react-i18next";
-import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { AnimatePresence, motion } from "motion/react";
 
-import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle
-} from "@/components/ui/item";
 import { cn } from "@/lib/utils";
 import { SKILL_TOOL_ITEMS } from "@/features/boomflow/constants";
 import type { AppView } from "@/features/boomflow/types";
-import { useAppStore } from "@/features/boomflow/store";
 import { GenericToolView } from "@/features/boomflow/views/generic-tool-view";
 import { HomeView } from "@/features/boomflow/views/home-view";
 import { SettingsView } from "@/features/boomflow/views/settings-view";
@@ -34,37 +22,13 @@ import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/li
 interface AppContentProps {
   currentView: AppView;
   selectedToolId: string;
-  goHome: () => void;
 }
 
 export function AppContent({
   currentView,
-  selectedToolId,
-  goHome
+  selectedToolId
 }: AppContentProps) {
-  const { t } = useTranslation(["common", "constants"]);
-  const busy = useAppStore((s) => s.busy);
-
   const selectedTool = SKILL_TOOL_ITEMS.find((tool) => tool.id === selectedToolId) || null;
-  const currentTitle =
-    currentView === "settings"
-      ? t("settings")
-      : currentView === "tool"
-        ? (selectedTool?.titleKey ? t(selectedTool.titleKey) : selectedTool?.title) || t("toolDetail")
-        : t("skillTools");
-  const currentDescription =
-    currentView === "settings"
-      ? t("settingsDesc")
-      : currentView === "tool"
-        ? (selectedTool?.descriptionKey ? t(selectedTool.descriptionKey) : selectedTool?.description) || t("toolDetailDesc")
-        : t("skillToolsDesc");
-
-  const handleBackNavigation = useCallback(() => {
-    if (busy) {
-      return;
-    }
-    goHome();
-  }, [busy, goHome]);
 
   const shouldRenderHome = currentView === "home";
   const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
@@ -151,18 +115,6 @@ export function AppContent({
           >
             <ScrollArea className="h-full">
               <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
-                <Item variant="outline" className="relative z-10">
-                  <ItemContent>
-                    <ItemTitle className="text-base font-semibold">{currentTitle}</ItemTitle>
-                    <ItemDescription>{currentDescription}</ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Button variant="outline" type="button" onClick={handleBackNavigation} disabled={busy}>
-                      <IconPlaceholder lucide="ChevronLeft" hugeicons="ArrowLeft01Icon" remixicon="RiArrowLeftSLine" />
-                      {t("back")}
-                    </Button>
-                  </ItemActions>
-                </Item>
                 {renderToolBody()}
               </div>
             </ScrollArea>
