@@ -50,7 +50,7 @@ export function AppHeader() {
                 key="logo"
                 src={boomFlowLogo}
                 alt="BoomFlow Logo"
-                className="h-6 w-auto select-none dark:invert"
+                className="h-6 w-8 select-none dark:invert"
                 draggable={false}
                 initial={{ scale: 0.6, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -60,6 +60,7 @@ export function AppHeader() {
             ) : (
               <motion.div
                 key="back"
+                style={controlsStyle}
                 initial={{ scale: 0.6, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.6, opacity: 0 }}
