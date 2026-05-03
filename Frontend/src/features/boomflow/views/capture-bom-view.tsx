@@ -13,6 +13,7 @@ import { BOM_FIXED_FIELDS } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -253,59 +254,18 @@ export function CaptureBomView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex gap-2">
             <Button
               type="button"
+              className="flex-1"
               onClick={() => void handleLoadBom()}
               disabled={isInteractionLocked || loadingBom || !bridgeReady}
             >
               {loadingBom ? t("loading") : t("loadBomData")}
             </Button>
-          </div>
-
-          <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto_auto]">
-            <Input
-              value={outputDir}
-              onChange={(event) => setOutputDir(event.target.value)}
-              placeholder={defaultOutputDir || t("outputDirPlaceholder")}
-              disabled={isInteractionLocked || exporting}
-            />
-            <Select
-              value={format}
-              onValueChange={(value) => setFormat(value as "csv" | "xlsx" | "tsv")}
-              disabled={isInteractionLocked || exporting}
-            >
-              <SelectTrigger className="w-[100px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="csv">{t("formatCsv")}</SelectItem>
-                  <SelectItem value="xlsx">{t("formatXlsx")}</SelectItem>
-                  <SelectItem value="tsv">{t("formatTsv")}</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <div className="flex items-center gap-1">
-              <Label className="text-xs text-muted-foreground whitespace-nowrap">{t("separator")}</Label>
-              <Input
-                className="w-14 h-8 text-xs"
-                value={separator}
-                onChange={(e) => setSeparator(e.target.value)}
-                disabled={isInteractionLocked}
-              />
-            </div>
             <Button
               type="button"
-              variant="outline"
-              onClick={() => void handlePickDirectory()}
-              disabled={isInteractionLocked || exporting}
-            >
-              {t("browse")}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
+              className="flex-1"
               onClick={() => void handleExportBom()}
               disabled={isInteractionLocked || exporting}
             >
@@ -314,12 +274,65 @@ export function CaptureBomView() {
             </Button>
           </div>
 
+          <FieldGroup>
+            <Field>
+              <FieldLabel>{t("outputDirLabel")}</FieldLabel>
+              <div className="flex gap-2 flex-1">
+                <Input
+                  value={outputDir}
+                  onChange={(event) => setOutputDir(event.target.value)}
+                  placeholder={defaultOutputDir || t("outputDirPlaceholder")}
+                  disabled={isInteractionLocked || exporting}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => void handlePickDirectory()}
+                  disabled={isInteractionLocked || exporting}
+                >
+                  {t("browse")}
+                </Button>
+              </div>
+            </Field>
+
+            <Field>
+              <FieldLabel>{t("formatLabel")}</FieldLabel>
+              <div className="flex gap-2 items-center flex-1">
+                <Select
+                  value={format}
+                  onValueChange={(value) => setFormat(value as "csv" | "xlsx" | "tsv")}
+                  disabled={isInteractionLocked || exporting}
+                >
+                  <SelectTrigger className="w-[100px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="csv">{t("formatCsv")}</SelectItem>
+                      <SelectItem value="xlsx">{t("formatXlsx")}</SelectItem>
+                      <SelectItem value="tsv">{t("formatTsv")}</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <Label className="text-xs text-muted-foreground whitespace-nowrap">{t("separator")}</Label>
+                <Input
+                  className="w-14 h-8 text-xs"
+                  value={separator}
+                  onChange={(e) => setSeparator(e.target.value)}
+                  disabled={isInteractionLocked}
+                />
+
+              </div>
+            </Field>
+          </FieldGroup>
+
           {normalizedItems.length > 0 ? (
             <div className="space-y-2">
-              <div className="overflow-x-auto rounded-lg border">
+              <div className="overflow-x-auto border style-vega:rounded-lg style-nova:rounded-lg style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl">
                 <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
                   <Table>
-                    <TableHeader>
+                    <TableHeader className="bg-muted">
                       <TableRow>
                         <TableHead className="w-8"></TableHead>
                         <TableHead>{t("mapColColumn")}</TableHead>
@@ -354,7 +367,7 @@ export function CaptureBomView() {
                                   handleUpdateMapping(mapping.id, { category: newCat, propertyKey: firstKey });
                                 }}
                               >
-                                <SelectTrigger className="h-7 text-xs w-[110px]">
+                                <SelectTrigger className="h-7 text-xs">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -370,18 +383,18 @@ export function CaptureBomView() {
                                 value={mapping.propertyKey}
                                 onValueChange={(value) => handleUpdateMapping(mapping.id, { propertyKey: value })}
                               >
-                                <SelectTrigger className="h-7 text-xs w-[160px]">
+                                <SelectTrigger className="h-7 text-xs">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
                                   <SelectGroup>
                                     {mapping.category === "fixed"
                                       ? BOM_FIXED_FIELDS.map((f) => (
-                                          <SelectItem key={f.key} value={f.key}>{f.label}</SelectItem>
-                                        ))
+                                        <SelectItem key={f.key} value={f.key}>{f.label}</SelectItem>
+                                      ))
                                       : availablePropertyKeys.map((key) => (
-                                          <SelectItem key={key} value={key}>{key}</SelectItem>
-                                        ))
+                                        <SelectItem key={key} value={key}>{key}</SelectItem>
+                                      ))
                                     }
                                   </SelectGroup>
                                 </SelectContent>
@@ -419,9 +432,9 @@ export function CaptureBomView() {
             </div>
           ) : null}
 
-          <div className="overflow-x-auto  border">
+          <div className="overflow-x-auto style-vega:rounded-lg style-nova:rounded-lg style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl border">
             <Table>
-              <TableHeader>
+              <TableHeader className="bg-muted">
                 <TableRow>
                   {columnMappings.map((mapping) => (
                     <TableHead key={mapping.id} className="whitespace-nowrap">
