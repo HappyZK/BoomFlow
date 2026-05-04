@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import {
@@ -34,7 +34,6 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
-  FieldSeparator,
   FieldSet
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -44,7 +43,8 @@ import {
   ItemTitle,
   ItemDescription,
 } from "@/components/ui/item";
-import type { ResourceUpdateStatus } from "@/features/boomflow/types";
+import type { DiagnoseCheck, ResourceUpdateStatus } from "@/features/boomflow/types";
+import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
 
 const STYLE_OPTIONS: Array<{
@@ -122,21 +122,17 @@ export function SettingsView() {
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const resourceUpdateStatus = useAppStore((s) => s.resourceUpdateStatus);
   const resourceUpdateBusy = useAppStore((s) => s.resourceUpdateBusy);
+  const [bridgeChecks, setBridgeChecks] = useState<DiagnoseCheck[]>([]);
   const {
-    handleSettingsAutoDetect: autoDetectAllegro,
-    handleSettingsAutoDetectCapture: autoDetectCapture,
-    handleSettingsBrowseExecutable: pickExecutable,
-    handleSettingsBrowseCaptureExecutable: pickCaptureExecutable,
-    handleSettingsSave: saveSettings,
-    handleSettingsDiagnose: runDiagnose,
-    handleSettingsInstall: runInstall,
+    setupBridge,
+    pickDirectory,
     loadResourceUpdateStatus,
     checkForResourceUpdates,
     downloadResourceUpdate,
     applyResourceUpdate
   } = useAppStore.getState();
 
-  const { t, i18n } = useTranslation("settings");
+  const { t, i18n } = useTranslation(["settings", "common"]);
 
   const actionDisabled = busy || !bridgeAvailable;
   const {
@@ -162,6 +158,20 @@ export function SettingsView() {
     void loadResourceUpdateStatus();
   }, [bridgeAvailable, resourceUpdateStatus, loadResourceUpdateStatus]);
 
+  // 刷新桥接诊断状态
+  const refreshBridgeChecks = () => {
+    if (!bridgeAvailable) return;
+    void boomflowApi.diagnose().then((result) => {
+      setBridgeChecks(Array.isArray(result.checks) ? result.checks : []);
+    }).catch(() => { });
+  };
+
+  // 首次启动自动检测并安装桥接
+  useEffect(() => {
+    if (!bridgeAvailable || form.allegroExe || busy) return;
+    void setupBridge().then(() => refreshBridgeChecks());
+  }, [bridgeAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <Field>
       {/* <CardContent> */}
@@ -169,126 +179,96 @@ export function SettingsView() {
       <Accordion
         key={style}
         type="multiple"
-        className="[&_[data-slot=accordion-content]>div]:!h-auto style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2">
+        className="[&_[data-slot=accordion-content]>div]:!h-auto style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2"
+        onValueChange={(value) => {
+          if (value.includes("runtime")) refreshBridgeChecks();
+        }}>
 
-        {/* ── 运行环境 ── */}
+        {/* ── Cadence 连接设置 ── */}
         <AccordionItem value="runtime" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
           <AccordionTrigger className="font-semibold hover:no-underline style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("runtimeBridge")}</AccordionTrigger>
           <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
             <FieldGroup>
               <FieldSet>
-                <FieldDescription>{t("runtimeBridgeDesc")}</FieldDescription>
                 {!bridgeAvailable ? (
                   <FieldDescription className="text-muted-foreground">
                     {t("bridgeUnavailablePreview")}
                   </FieldDescription>
                 ) : null}
 
+                {/* 桥接状态 */}
                 <Field>
-                  <FieldLabel htmlFor="allegroExe">{t("allegroExecutable")}</FieldLabel>
-                  <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-                    <Input
-                      id="allegroExe"
-                      value={form.allegroExe}
-                      onChange={(event) =>
-                        setForm((previous) => ({ ...previous, allegroExe: event.target.value }))
-                      }
-                      placeholder="C:\\Cadence\\SPB_17.4\\tools\\bin\\allegro.exe"
-                      disabled={actionDisabled}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void autoDetectAllegro()}
-                      disabled={actionDisabled}
-                    >
-                      <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
-                      {t("autoDetect")}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void pickExecutable()}
-                      disabled={actionDisabled}
-                    >
-                      <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
-                      {t("browse")}
-                    </Button>
-                  </div>
+                  <FieldLabel>{t("bridgeStatus")}</FieldLabel>
+                  {bridgeChecks.length > 0 ? (
+                    <div className="space-y-1">
+                      {bridgeChecks.map((check) => {
+                        const labelKey = {
+                          allegroExe: "checkAllegroExe",
+                          boomflowMainIl: "checkSkillEntry",
+                          captureExe: "checkCaptureExe",
+                          captureBridgeTcl: "checkCaptureBridgeTcl",
+                        }[check.key];
+                        const statusKey = labelKey
+                          ? `${labelKey}${check.ok ? "Ok" : "Fail"}`
+                          : null;
+                        return (
+                          <div key={check.key} className="flex items-center gap-2 text-sm">
+                            <span
+                              className={`inline-block size-2 rounded-full ${check.ok ? "bg-green-500" : "bg-muted-foreground/40"}`}
+                            />
+                            <span>
+                              {labelKey ? t(labelKey) : check.key}
+                              {statusKey ? ` · ${t(statusKey)}` : ""}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <FieldDescription className="text-muted-foreground">
+                      {t("bridgeNotInstalled")}
+                    </FieldDescription>
+                  )}
                 </Field>
 
+                {/* Cadence 安装路径 */}
                 <Field>
-                  <FieldLabel htmlFor="captureExe">{t("captureExecutable")}</FieldLabel>
-                  <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-                    <Input
-                      id="captureExe"
-                      value={form.captureExe}
-                      onChange={(event) =>
-                        setForm((previous) => ({ ...previous, captureExe: event.target.value }))
-                      }
-                      placeholder="C:\\Cadence\\SPB_17.4\\tools\\capture\\capture.exe"
-                      disabled={actionDisabled}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void autoDetectCapture()}
-                      disabled={actionDisabled}
-                    >
-                      <IconPlaceholder lucide="SearchIcon" hugeicons="Search01Icon" remixicon="RiSearchLine" />
-                      {t("autoDetect")}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void pickCaptureExecutable()}
-                      disabled={actionDisabled}
-                    >
-                      <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
-                      {t("browse")}
-                    </Button>
-                  </div>
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="componentLibraryUrl">{t("componentLibraryServer")}</FieldLabel>
-                  <FieldDescription>
-                    {t("componentLibraryServerDesc")}
-                  </FieldDescription>
-                  <Input
-                    id="componentLibraryUrl"
-                    value={form.componentLibraryUrl}
-                    onChange={(event) =>
-                      setForm((previous) => ({ ...previous, componentLibraryUrl: event.target.value }))
-                    }
-                    placeholder="http://your-server:9091"
-                  />
-                </Field>
-
-                <FieldSeparator />
-
-                <Field>
-                  <FieldLabel>{t("bridgeInstallation")}</FieldLabel>
-                  <FieldDescription>
-                    {t("bridgeInstallationDesc")}
-                  </FieldDescription>
+                  <FieldLabel htmlFor="cadenceRoot">{t("cadenceRoot")}</FieldLabel>
                   <div className="flex gap-2">
-                    <Button type="button" variant="outline" onClick={() => void runInstall()} disabled={actionDisabled}>
-                      {t("installBridge")}
+                    <Input
+                      id="cadenceRoot"
+                      className="flex-1 min-w-0"
+                      value={form.cadenceRoot}
+                      onChange={(event) =>
+                        setForm((previous) => ({ ...previous, cadenceRoot: event.target.value }))
+                      }
+                      placeholder={t("cadenceRootPlaceholder")}
+                      disabled={actionDisabled}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="shrink-0"
+                      onClick={async () => {
+                        const dir = await pickDirectory();
+                        if (dir) setForm((prev) => ({ ...prev, cadenceRoot: dir }));
+                      }}
+                      disabled={actionDisabled}
+                    >
+                      <IconPlaceholder lucide="FolderOpen" hugeicons="FolderOpenIcon" remixicon="RiFolderOpenLine" />
+                      {t("common:browse")}
                     </Button>
                   </div>
+                  <Button
+                    type="button"
+                    className="w-full"
+                    onClick={() => void setupBridge().then(() => refreshBridgeChecks())}
+                    disabled={actionDisabled}
+                  >
+                    <IconPlaceholder lucide="Wrench" hugeicons="Wrench01Icon" remixicon="RiToolsLine" />
+                    {t("fixBridge")}
+                  </Button>
                 </Field>
-
-                <FieldSeparator />
-
-                <div className="flex gap-2">
-                  <Button type="button" variant="outline" onClick={() => void saveSettings()} disabled={actionDisabled}>
-                    {t("save")}
-                  </Button>
-                  <Button type="button" onClick={() => void runDiagnose()} disabled={actionDisabled}>
-                    {t("diagnose")}
-                  </Button>
-                </div>
               </FieldSet>
             </FieldGroup>
           </AccordionContent>

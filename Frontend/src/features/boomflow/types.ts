@@ -11,6 +11,7 @@ export type StatusDotState = "online" | "offline" | "unknown";
 export type AiProvider = "claude" | "openai" | "doubao" | "qwen" | "zhipu" | "custom";
 
 export interface AppFormState {
+  cadenceRoot: string;
   allegroExe: string;
   captureExe: string;
   componentLibraryUrl: string;

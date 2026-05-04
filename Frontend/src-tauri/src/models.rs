@@ -8,6 +8,7 @@ fn default_ai_provider() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsState {
+    pub cadence_root: String,
     pub allegro_exe: String,
     pub capture_exe: String,
     pub component_library_url: String,
@@ -21,6 +22,7 @@ pub struct SettingsState {
 impl Default for SettingsState {
     fn default() -> Self {
         Self {
+            cadence_root: String::new(),
             allegro_exe: String::new(),
             capture_exe: String::new(),
             component_library_url: String::new(),
@@ -35,6 +37,7 @@ impl Default for SettingsState {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
+    pub cadence_root: Option<String>,
     pub allegro_exe: Option<String>,
     pub capture_exe: Option<String>,
     pub component_library_url: Option<String>,
@@ -46,6 +49,9 @@ pub struct SettingsPatch {
 
 impl SettingsState {
     pub fn apply_patch(&mut self, patch: SettingsPatch) {
+        if let Some(value) = patch.cadence_root {
+            self.cadence_root = value.trim().to_string();
+        }
         if let Some(value) = patch.allegro_exe {
             self.allegro_exe = value.trim().to_string();
         }

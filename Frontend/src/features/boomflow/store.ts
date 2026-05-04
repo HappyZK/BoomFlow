@@ -156,6 +156,7 @@ interface AppState {
   handleSettingsSave: () => Promise<void>;
   handleSettingsDiagnose: () => Promise<void>;
   handleSettingsInstall: () => Promise<void>;
+  setupBridge: () => Promise<void>;
 
   // 工具
   toFiniteNumber: (value: unknown, fallback?: number) => number;
@@ -206,7 +207,7 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
     // ── 初始状态 ──
     bridgeAvailable: isNativeBridgeAvailable(),
-    form: { allegroExe: "", captureExe: "", componentLibraryUrl: "", aiProvider: "claude", aiBaseUrl: "", aiApiKey: "", aiModel: "" },
+    form: { cadenceRoot: "", allegroExe: "", captureExe: "", componentLibraryUrl: "", aiProvider: "claude", aiBaseUrl: "", aiApiKey: "", aiModel: "" },
     busy: false,
     alwaysOnTop: false,
     silk: DEFAULT_SILK_STATE,
@@ -252,6 +253,7 @@ export const useAppStore = create<AppState>((set, get) => {
     loadSettings: async () => {
       const settings = await boomflowApi.getSettings();
       const form: AppFormState = {
+        cadenceRoot: settings.cadenceRoot || "",
         allegroExe: settings.allegroExe || "",
         captureExe: settings.captureExe || "",
         componentLibraryUrl: settings.componentLibraryUrl || "",
@@ -266,6 +268,7 @@ export const useAppStore = create<AppState>((set, get) => {
     saveSettings: async () => {
       const { form } = get();
       await boomflowApi.saveSettings({
+        cadenceRoot: form.cadenceRoot.trim(),
         allegroExe: form.allegroExe.trim(),
         captureExe: form.captureExe.trim(),
         componentLibraryUrl: form.componentLibraryUrl.trim(),
@@ -766,6 +769,62 @@ export const useAppStore = create<AppState>((set, get) => {
         return;
       }
       toast.error(i18n.t("store:installFailed"), { description: result.error.message || i18n.t("store:checkProcessLog") });
+    },
+
+    setupBridge: async () => {
+      if (!ensureBridgeOrNotify("Setup bridge")) return;
+      const { form, autoDetectAllegro, autoDetectCapture, appendLog } = get();
+      set({ busy: true });
+      try {
+        // 1. 用 cadenceRoot 作为 preferredPath 自动检测
+        const preferredPath = form.cadenceRoot.trim();
+        const [allegroResult, captureResult] = await Promise.all([
+          autoDetectAllegro({ silent: true, persist: false, preferredPath }),
+          autoDetectCapture({ silent: true, persist: false, preferredPath })
+        ]);
+
+        // 2. 更新 form 中的路径
+        const allegroExe = allegroResult?.found && allegroResult.path ? allegroResult.path : form.allegroExe;
+        const captureExe = captureResult?.found && captureResult.path ? captureResult.path : form.captureExe;
+
+        // 3. 从检测到的路径提取 Cadence 根目录
+        let cadenceRoot = form.cadenceRoot.trim();
+        if (!cadenceRoot && allegroResult?.found && allegroResult.path) {
+          // F:\Cadence\SPB_17.4\tools\bin\allegro.exe → F:\Cadence\SPB_17.4
+          // F:\Cadence\SPB_17.4\allegro.exe → F:\Cadence\SPB_17.4
+          const parts = allegroResult.path.replace(/\\/g, "/").split("/");
+          const toolsIdx = parts.findIndex((p) => p.toLowerCase() === "tools");
+          if (toolsIdx >= 2) {
+            cadenceRoot = parts.slice(0, toolsIdx - 1).join("\\");
+          } else if (parts.length >= 2) {
+            cadenceRoot = parts.slice(0, -1).join("\\");
+          }
+        }
+
+        set((s) => ({ form: { ...s.form, cadenceRoot, allegroExe, captureExe } }));
+
+        if (allegroResult?.found) appendLog(`[setup] Allegro detected: ${allegroResult.path}`);
+        else appendLog("[setup] Allegro not found from cadence root.");
+        if (captureResult?.found) appendLog(`[setup] Capture detected: ${captureResult.path}`);
+        else appendLog("[setup] Capture not found from cadence root.");
+        if (cadenceRoot) appendLog(`[setup] Cadence root: ${cadenceRoot}`);
+
+        // 4. 保存设置
+        await get().saveSettings();
+
+        // 5. 安装桥接
+        const installResult = await boomflowApi.runInstall();
+        const parts = [`Status: ${installResult.status ? String(installResult.status) : "completed"}.`];
+        if (installResult.ilinitPath) parts.push(`Allegro: ${installResult.ilinitPath}`);
+        if (installResult.captureAutoloadPath) parts.push(`Capture: ${installResult.captureAutoloadPath}`);
+        toast.success(i18n.t("store:installCompleted"), { description: parts.join(" ") });
+      } catch (error) {
+        const resolved = resolveError(error, "SETUP_BRIDGE_ERROR");
+        appendLog(`[setup] Bridge setup failed: ${resolved.message}`);
+        toast.error(i18n.t("store:installFailed"), { description: resolved.message });
+      } finally {
+        set({ busy: false });
+      }
     },
 
     // ── 工具 ──

@@ -253,7 +253,6 @@ pub async fn diagnose(app: AppHandle) -> DiagnoseResult {
     let settings = settings::read_settings(&app);
     bridge::emit_log(&app, format!("[build] tauri-{}", app.package_info().version));
 
-    let allegro_probe = bridge::get_bridge_status(&settings);
     let boomflow_main = bridge::get_boomflow_main_path(&app).unwrap_or_default();
 
     let allegro_ok = settings.allegro_exe.to_lowercase().ends_with(".exe")
@@ -262,6 +261,18 @@ pub async fn diagnose(app: AppHandle) -> DiagnoseResult {
       preferred_path: Some(settings.allegro_exe.clone()),
       timeout_ms: None,
     });
+
+    let capture_ok = settings.capture_exe.to_lowercase().ends_with(".exe")
+      && system::is_existing_file(&settings.capture_exe);
+    let suggested_capture = system::discover_capture_executables(&AutoDetectPayload {
+      preferred_path: Some(settings.capture_exe.clone()),
+      timeout_ms: None,
+    });
+
+    let (allegro_bridge_ok, allegro_bridge_msg) =
+      install::check_allegro_bridge_configured(&settings.allegro_exe, &boomflow_main);
+    let (capture_bridge_ok, capture_bridge_msg) =
+      install::check_capture_bridge_configured(&settings.capture_exe);
 
     let checks = vec![
       DiagnoseCheck {
@@ -280,34 +291,27 @@ pub async fn diagnose(app: AppHandle) -> DiagnoseResult {
       },
       DiagnoseCheck {
         key: "boomflowMainIl".to_string(),
-        ok: Path::new(&boomflow_main).is_file(),
-        message: if Path::new(&boomflow_main).is_file() {
-          format!("Found SKILL entry: {}", boomflow_main)
+        ok: allegro_bridge_ok,
+        message: allegro_bridge_msg,
+      },
+      DiagnoseCheck {
+        key: "captureExe".to_string(),
+        ok: capture_ok,
+        message: if capture_ok {
+          format!("Capture executable found: {}", settings.capture_exe)
+        } else if suggested_capture.found {
+          format!(
+            "Capture executable path is invalid or empty. Suggested: {}",
+            suggested_capture.path
+          )
         } else {
-          format!("Missing SKILL entry: {}", boomflow_main)
+          "Capture executable path is empty.".to_string()
         },
       },
       DiagnoseCheck {
-        key: "allegroRunning".to_string(),
-        ok: true,
-        message: if allegro_probe.allegro_running {
-          "Detected running Allegro process.".to_string()
-        } else {
-          "No running Allegro process detected.".to_string()
-        },
-      },
-      DiagnoseCheck {
-        key: "sessionBridge".to_string(),
-        ok: !allegro_probe.allegro_running || allegro_probe.bridge_ready,
-        message: if allegro_probe.allegro_running {
-          if allegro_probe.bridge_ready {
-            "Bridge is online.".to_string()
-          } else {
-            "Bridge is offline. In the open Allegro session, load Cadence/allegro/boomflow_bridge.il first.".to_string()
-          }
-        } else {
-          "Bridge check skipped (Allegro not running).".to_string()
-        },
+        key: "captureBridgeTcl".to_string(),
+        ok: capture_bridge_ok,
+        message: capture_bridge_msg,
       },
     ];
 

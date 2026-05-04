@@ -484,6 +484,50 @@ fn upsert_capture_autoload_script(
     ))
 }
 
+/// 检查 Allegro ilinit 是否已配置加载 boomflow_bridge.il
+pub fn check_allegro_bridge_configured(
+    allegro_exe_path: &str,
+    _boomflow_main_path: &str,
+) -> (bool, String) {
+    let candidates = collect_allegro_ilinit_candidates(allegro_exe_path);
+    let ilinit_path = match candidates.iter().find(|item| Path::new(item).is_file()) {
+        Some(path) => path.clone(),
+        None => return (false, "allegro.ilinit not found".to_string()),
+    };
+
+    let bridge_load_pattern =
+        Regex::new(r"(?i)load\s*\([^)\r\n]*boomflow_bridge\.il[^)\r\n]*\)").expect("valid regex");
+
+    let content = match fs::read_to_string(&ilinit_path) {
+        Ok(text) => text,
+        Err(_) => return (false, format!("Cannot read: {}", ilinit_path)),
+    };
+
+    let has_load = content.lines().any(|line| bridge_load_pattern.is_match(line));
+    (
+        has_load,
+        if has_load {
+            format!("Configured: {}", ilinit_path)
+        } else {
+            format!("Not configured: {}", ilinit_path)
+        },
+    )
+}
+
+/// 检查 Capture autoload 是否已配置
+pub fn check_capture_bridge_configured(capture_exe_path: &str) -> (bool, String) {
+    let candidates = collect_capture_autoload_candidates(capture_exe_path);
+    let autoload_path = candidates
+        .iter()
+        .map(|dir| PathBuf::from(dir).join("boomflow_autoload.tcl"))
+        .find(|path| path.is_file());
+
+    match autoload_path {
+        Some(path) => (true, format!("Configured: {}", path.display())),
+        None => (false, "boomflow_autoload.tcl not found".to_string()),
+    }
+}
+
 pub fn run_install(app: &AppHandle) -> CommandResult<InstallResult> {
     let boomflow_main_path = bridge::get_boomflow_main_path(app)?;
     if !Path::new(&boomflow_main_path).is_file() {
