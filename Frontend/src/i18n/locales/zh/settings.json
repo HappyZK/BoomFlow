@@ -1,5 +1,5 @@
 {
-  "runtimeBridge": "运行环境与桥接",
+  "runtimeBridge": "Cadence 连接设置",
   "runtimeBridgeDesc": "配置 EDA 工具路径并安装 SKILL 桥接以实现 Allegro / Capture 通信。",
   "bridgeUnavailablePreview": "桌面桥接在浏览器预览模式下不可用。",
   "allegroExecutable": "Allegro 可执行文件",
@@ -23,7 +23,7 @@
   "modelDefault": "留空以使用默认模型。",
   "custom": "自定义",
   "language": "语言",
-  "theme": "主题",
+  "theme": "界面设置",
   "preset": "预设",
   "current": "当前",
   "customPreset": "自定义（手动调整）",
@@ -64,5 +64,15 @@
   "readyToApply": "准备应用",
   "applying": "应用中",
   "error": "错误",
-  "unknown": "未知"
+  "unknown": "未知",
+  "about": "关于",
+  "version": "版本",
+  "developer": "开发者",
+  "developerName": "小佬头",
+  "website": "官方网站",
+  "privacyPolicy": "隐私政策",
+  "termsOfService": "服务条款",
+  "contactUs": "联系我们",
+  "feedback": "反馈与建议",
+  "copyright": "版权所有"
 }

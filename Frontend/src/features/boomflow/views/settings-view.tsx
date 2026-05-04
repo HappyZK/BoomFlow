@@ -29,7 +29,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import {
   Field,
   FieldDescription,
@@ -39,15 +38,13 @@ import {
   FieldSet
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Item,
   ItemContent,
   ItemTitle,
   ItemDescription,
 } from "@/components/ui/item";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import type { AppFormState, ResourceUpdateStatus } from "@/features/boomflow/types";
+import type { ResourceUpdateStatus } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
 
 const STYLE_OPTIONS: Array<{
@@ -125,9 +122,6 @@ export function SettingsView() {
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const resourceUpdateStatus = useAppStore((s) => s.resourceUpdateStatus);
   const resourceUpdateBusy = useAppStore((s) => s.resourceUpdateBusy);
-  const logs = useAppStore((s) => s.logs);
-  const clearLogs = useAppStore((s) => s.clearLogs);
-
   const {
     handleSettingsAutoDetect: autoDetectAllegro,
     handleSettingsAutoDetectCapture: autoDetectCapture,
@@ -137,7 +131,6 @@ export function SettingsView() {
     handleSettingsDiagnose: runDiagnose,
     handleSettingsInstall: runInstall,
     loadResourceUpdateStatus,
-    refreshResourceUpdateStatus,
     checkForResourceUpdates,
     downloadResourceUpdate,
     applyResourceUpdate
@@ -180,7 +173,7 @@ export function SettingsView() {
 
         {/* ── 运行环境 ── */}
         <AccordionItem value="runtime" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-          <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("runtimeBridge")}</AccordionTrigger>
+          <AccordionTrigger className="font-semibold hover:no-underline style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("runtimeBridge")}</AccordionTrigger>
           <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
             <FieldGroup>
               <FieldSet>
@@ -301,113 +294,9 @@ export function SettingsView() {
           </AccordionContent>
         </AccordionItem>
 
-        {/* ── AI 识别 ── */}
-        <AccordionItem value="ai" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-          <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("aiRecognition")}</AccordionTrigger>
-          <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
-            <FieldGroup>
-              <FieldSet>
-                <FieldDescription>
-                  {t("aiRecognitionDesc")}
-                </FieldDescription>
-
-                <Field>
-                  <FieldLabel>{t("provider")}</FieldLabel>
-                  <RadioGroup
-                    value={form.aiProvider}
-                    onValueChange={(value) => setForm((prev) => ({ ...prev, aiProvider: value as AppFormState["aiProvider"] }))}
-                    className="grid grid-cols-2 gap-2"
-                  >
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="claude" id="ai-claude" />
-                      <label htmlFor="ai-claude">Claude</label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="openai" id="ai-openai" />
-                      <label htmlFor="ai-openai">OpenAI</label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="doubao" id="ai-doubao" />
-                      <label htmlFor="ai-doubao">豆包 (Doubao)</label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="qwen" id="ai-qwen" />
-                      <label htmlFor="ai-qwen">通义千问</label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="zhipu" id="ai-zhipu" />
-                      <label htmlFor="ai-zhipu">智谱 GLM</label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="custom" id="ai-custom" />
-                      <label htmlFor="ai-custom">{t("custom")}</label>
-                    </div>
-                  </RadioGroup>
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="aiBaseUrl">{t("apiBaseUrl")} {form.aiProvider === "custom" ? "" : t("apiBaseUrlOptional")}</FieldLabel>
-                  <Input
-                    id="aiBaseUrl"
-                    value={form.aiBaseUrl}
-                    onChange={(event) => setForm((prev) => ({ ...prev, aiBaseUrl: event.target.value }))}
-                    placeholder={
-                      {
-                        claude: "https://api.anthropic.com/v1/messages",
-                        openai: "https://api.openai.com/v1/chat/completions",
-                        doubao: "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-                        qwen: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-                        zhipu: "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-                        custom: "https://your-api.com/v1/chat/completions",
-                      }[form.aiProvider] || ""
-                    }
-                    disabled={!bridgeAvailable}
-                  />
-                  <FieldDescription>{form.aiProvider === "custom" ? t("apiBaseUrlRequired") : t("apiBaseUrlDefault")}</FieldDescription>
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="aiApiKey">{t("apiKey")}</FieldLabel>
-                  <Input
-                    id="aiApiKey"
-                    type="password"
-                    value={form.aiApiKey}
-                    onChange={(event) => setForm((prev) => ({ ...prev, aiApiKey: event.target.value }))}
-                    placeholder={
-                      { claude: "sk-ant-...", openai: "sk-...", doubao: "...", qwen: "sk-...", zhipu: "...", custom: "..." }[form.aiProvider] || "..."
-                    }
-                    disabled={!bridgeAvailable}
-                  />
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="aiModel">{t("modelOptional")}</FieldLabel>
-                  <Input
-                    id="aiModel"
-                    value={form.aiModel}
-                    onChange={(event) => setForm((prev) => ({ ...prev, aiModel: event.target.value }))}
-                    placeholder={
-                      {
-                        claude: "claude-sonnet-4-20250514",
-                        openai: "gpt-4o",
-                        doubao: "doubao-1.5-thinking-pro-vision",
-                        qwen: "qwen-vl-max",
-                        zhipu: "glm-4v-flash",
-                        custom: "",
-                      }[form.aiProvider] || ""
-                    }
-                    disabled={!bridgeAvailable}
-                  />
-                  <FieldDescription>{t("modelDefault")}</FieldDescription>
-                </Field>
-              </FieldSet>
-            </FieldGroup>
-          </AccordionContent>
-        </AccordionItem>
-
-        {/* ── 主题 ── */}
+        {/* ── 界面设置 ── */}
         <AccordionItem value="theme" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-          <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("theme")}</AccordionTrigger>
+          <AccordionTrigger className="font-semibold hover:no-underline style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("theme")}</AccordionTrigger>
           <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
             <FieldGroup>
               <Field>
@@ -563,22 +452,15 @@ export function SettingsView() {
 
         {/* ── 应用更新 ── */}
         <AccordionItem value="update" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-          <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("appUpdate")}</AccordionTrigger>
+          <AccordionTrigger className="font-semibold hover:no-underline style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("appUpdate")}</AccordionTrigger>
           <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
             <FieldGroup>
               <FieldSet>
-                <FieldDescription>
-                  {t("appUpdateDesc")}
-                </FieldDescription>
-
                 <Field>
-                  <FieldLabel>{t("status")}</FieldLabel>
                   <FieldDescription>
                     {resolveResourceUpdatePhaseLabel(resourceUpdateStatus, t)}
                     {resourceUpdateStatus?.devMode ? ` · ${t("devBuild")}` : ""}
-                  </FieldDescription>
-                  <FieldDescription className="text-xs">
-                    {resourceUpdateStatus?.message || t("updaterStatusUnavailable")}
+                    {resourceUpdateStatus?.message ? ` · ${resourceUpdateStatus.message}` : ""}
                   </FieldDescription>
                   {resourceUpdateStatus?.lastError ? (
                     <FieldDescription className="text-xs text-destructive">
@@ -587,65 +469,29 @@ export function SettingsView() {
                   ) : null}
                 </Field>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel>{t("currentApp")}</FieldLabel>
-                    <FieldDescription className="text-xs">
-                      {resourceUpdateStatus?.currentVersion || "-"}
-                    </FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>{t("pendingLatest")}</FieldLabel>
-                    <FieldDescription className="text-xs">
-                      {resourceUpdateStatus?.pendingVersion ||
-                        resourceUpdateStatus?.availableVersion ||
-                        "-"}
-                    </FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>{t("feedTemplate")}</FieldLabel>
-                    <FieldDescription className="break-all text-xs">
-                      {resourceUpdateStatus?.feedUrl || "-"}
-                    </FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>{t("downloadProgress")}</FieldLabel>
-                    <FieldDescription className="text-xs">
-                      {resourceUpdateStatus?.phase === "downloading" ||
-                        resourceUpdateStatus?.pendingVersion
-                        ? `${Number(resourceUpdateStatus?.downloadPercent || 0).toFixed(1)}% · ${formatBytes(resourceUpdateStatus?.transferredBytes)} / ${formatBytes(resourceUpdateStatus?.totalBytes)}`
-                        : "-"}
-                    </FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>{t("manifest")}</FieldLabel>
-                    <FieldDescription className="break-all text-xs">
-                      {resourceUpdateStatus?.manifestUrl || "-"}
-                    </FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>{t("baseAppVersion")}</FieldLabel>
-                    <FieldDescription className="text-xs">
-                      {resourceUpdateStatus?.appVersion || "-"}
-                    </FieldDescription>
-                  </Field>
+                <div className="flex items-baseline gap-6 text-sm">
+                  <span>
+                    <span className="text-muted-foreground">{t("currentApp")}:</span>{" "}
+                    {resourceUpdateStatus?.currentVersion || "-"}
+                  </span>
+                  {(resourceUpdateStatus?.pendingVersion || resourceUpdateStatus?.availableVersion) ? (
+                    <span>
+                      <span className="text-muted-foreground">{t("pendingLatest")}:</span>{" "}
+                      {resourceUpdateStatus?.pendingVersion || resourceUpdateStatus?.availableVersion}
+                    </span>
+                  ) : null}
                 </div>
 
-                <FieldDescription className="text-xs">
-                  {t("startup")}: {resourceUpdateStatus?.autoCheckOnStart ? t("autoCheck") : t("manual")} · {t("download")}:{" "}
-                  {resourceUpdateStatus?.autoDownload ? t("auto") : t("manual")} · {t("applyLabel")}:{" "}
-                  {resourceUpdateStatus?.autoApplyOnNextStart ? t("nextLaunch") : t("manual")}
-                </FieldDescription>
+                {resourceUpdateStatus?.phase === "downloading" || resourceUpdateStatus?.pendingVersion ? (
+                  <FieldDescription className="text-xs">
+                    {t("downloadProgress")}: {Number(resourceUpdateStatus?.downloadPercent || 0).toFixed(1)}%
+                    {resourceUpdateStatus?.totalBytes
+                      ? ` · ${formatBytes(resourceUpdateStatus?.transferredBytes)} / ${formatBytes(resourceUpdateStatus?.totalBytes)}`
+                      : ""}
+                  </FieldDescription>
+                ) : null}
 
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => void refreshResourceUpdateStatus()}
-                    disabled={resourceUpdateBusy || !bridgeAvailable}
-                  >
-                    {t("refreshStatus")}
-                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -658,9 +504,7 @@ export function SettingsView() {
                     type="button"
                     variant="outline"
                     onClick={() => void downloadResourceUpdate()}
-                    disabled={
-                      resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload
-                    }
+                    disabled={resourceUpdateBusy || !bridgeAvailable || !resourceUpdateStatus?.canDownload}
                   >
                     {t("downloadUpdate")}
                   </Button>
@@ -677,56 +521,78 @@ export function SettingsView() {
           </AccordionContent>
         </AccordionItem>
 
-        {/* ── 运行日志 ── */}
-        <AccordionItem value="log" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
-          <AccordionTrigger className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("processLog")}</AccordionTrigger>
+        {/* ── 关于 ── */}
+        <AccordionItem value="about" className="style-vega:rounded-lg style-vega:border style-nova:rounded-lg style-nova:border style-lyra:border">
+          <AccordionTrigger className="font-semibold hover:no-underline style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">{t("about")}</AccordionTrigger>
           <AccordionContent className="style-vega:px-4 style-nova:px-2.5 style-lyra:px-2">
             <FieldGroup>
               <FieldSet>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="self-start"
-                  onClick={clearLogs}
-                >
-                  {t("clearLogs")}
-                </Button>
-                <Card className="p-0">
-                  <ScrollArea className="h-64 rounded-md bg-muted/30">
-                    <div className="space-y-1 p-3 font-mono text-xs">
-                      {logs.map((log, index) => (
-                        <div
-                          key={`${log.timestamp}-${index}`}
-                          className="break-all whitespace-pre-wrap"
-                          data-allow-select="true"
-                        >
-                          <span className="text-muted-foreground mr-2">
-                            {new Date(log.timestamp).toLocaleTimeString()}
-                          </span>
-                          <span
-                            className={
-                              log.type === "stderr"
-                                ? "text-destructive"
-                                : log.type === "stdout"
-                                  ? "text-foreground"
-                                  : "text-blue-500"
-                            }
-                          >
-                            {log.message}
-                          </span>
-                        </div>
-                      ))}
-                      {logs.length === 0 ? (
-                        <div className="text-muted-foreground italic">{t("noLogs")}</div>
-                      ) : null}
+                {/* App Info */}
+                <div className="flex items-center gap-4">
+                  <img
+                    src="/boomflow.svg"
+                    alt="BoomFlow"
+                    className="size-16"
+                  />
+                  <div>
+                    <div className="text-lg font-semibold">BoomFlow</div>
+                    <div className="text-muted-foreground text-sm">
+                      {t("version")} {resourceUpdateStatus?.currentVersion || "-"}
                     </div>
-                  </ScrollArea>
-                </Card>
+                  </div>
+                </div>
+
+                {/* Links */}
+                <div className="space-y-1 text-sm">
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-muted-foreground">{t("developer")}</span>
+                    <span>{t("developerName")}</span>
+                  </div>
+                  <a
+                    href="https://flow.boooom.cn"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between py-2 hover:underline"
+                  >
+                    <span className="text-muted-foreground">{t("website")}</span>
+                    <span>flow.boooom.cn</span>
+                  </a>
+                  <a
+                    href="https://flow.boooom.cn/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between py-2 hover:underline"
+                  >
+                    <span className="text-muted-foreground">{t("privacyPolicy")}</span>
+                    <span>›</span>
+                  </a>
+                  <a
+                    href="https://flow.boooom.cn/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between py-2 hover:underline"
+                  >
+                    <span className="text-muted-foreground">{t("termsOfService")}</span>
+                    <span>›</span>
+                  </a>
+                  <a
+                    href="mailto:support@boooom.cn"
+                    className="flex items-center justify-between py-2 hover:underline"
+                  >
+                    <span className="text-muted-foreground">{t("contactUs")}</span>
+                    <span>support@boooom.cn</span>
+                  </a>
+                </div>
+
+                {/* Copyright */}
+                <div className="text-muted-foreground pt-2 text-center text-xs">
+                  © {new Date().getFullYear()} 小佬头. {t("copyright")}.
+                </div>
               </FieldSet>
             </FieldGroup>
           </AccordionContent>
         </AccordionItem>
+
       </Accordion>
       {/* </CardContent> */}
     </Field>

@@ -1,5 +1,5 @@
 {
-  "runtimeBridge": "Runtime & Bridge",
+  "runtimeBridge": "Cadence Connection",
   "runtimeBridgeDesc": "Configure EDA tool paths and install the SKILL bridge for Allegro / Capture communication.",
   "bridgeUnavailablePreview": "Desktop bridge is unavailable in browser preview mode.",
   "allegroExecutable": "Allegro executable",
@@ -23,7 +23,7 @@
   "modelDefault": "Leave empty to use the default model.",
   "custom": "Custom",
   "language": "Language",
-  "theme": "Theme",
+  "theme": "Appearance",
   "preset": "Preset",
   "current": "Current",
   "customPreset": "Custom (manually adjusted)",
@@ -64,5 +64,15 @@
   "readyToApply": "Ready to Apply",
   "applying": "Applying",
   "error": "Error",
-  "unknown": "Unknown"
+  "unknown": "Unknown",
+  "about": "About",
+  "version": "Version",
+  "developer": "Developer",
+  "developerName": "Koko",
+  "website": "Website",
+  "privacyPolicy": "Privacy Policy",
+  "termsOfService": "Terms of Service",
+  "contactUs": "Contact Us",
+  "feedback": "Feedback & Suggestions",
+  "copyright": "All rights reserved"
 }
