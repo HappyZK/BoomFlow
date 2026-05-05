@@ -287,65 +287,14 @@ export interface ReannotateResult extends BridgeCommandResult {
   failures?: { refdes: string; error: string }[];
 }
 
-export type CaptureOffpageMode = "batch" | "smart";
-export type CaptureOffpageScope = "selection" | "page";
-export type CaptureOffpageSide = "left" | "right";
+export type CaptureOffpageDirection = "input" | "output" | "bidirectional";
+export type CaptureOffpageMode = "offpage" | "wire-net";
 
-export interface CaptureOffpagePreviewItem {
-  netName: string;
-  pageName: string;
-  sourceKind: string;
-  objectCount: number;
-  existingOffpageCount: number;
-  matchingPageCount: number;
-  referencePages: string[];
-  targetX: number;
-  targetY: number;
-  connectorSide: CaptureOffpageSide;
-  symbolName: string;
-}
-
-export interface CaptureOffpagePreview {
-  designName: string;
-  activePageName: string;
-  mode: CaptureOffpageMode;
-  scope: CaptureOffpageScope;
-  totalCandidates: number;
-  totalPlacements: number;
-  skippedCount: number;
-  items: CaptureOffpagePreviewItem[];
-  message?: string;
-  libraryPath?: string;
-}
-
-export interface CaptureOffpagePayload {
-  mode: CaptureOffpageMode;
-  scope: CaptureOffpageScope;
-  connectorSide?: CaptureOffpageSide;
-  selectedItems?: Array<{
-    netName: string;
-    pageName: string;
-  }>;
-}
-
-export interface CaptureOffpageApplyFailure {
-  netName: string;
-  pageName: string;
-  error: string;
-}
-
-export interface CaptureOffpageApplyResult {
-  designName: string;
-  activePageName: string;
-  mode: CaptureOffpageMode;
-  scope: CaptureOffpageScope;
+export interface CaptureOffpageResult {
   placedCount: number;
-  skippedCount: number;
   failedCount: number;
-  failures: CaptureOffpageApplyFailure[];
-  items: CaptureOffpagePreviewItem[];
+  failures: Array<{ netName: string; error: string }>;
   message?: string;
-  libraryPath?: string;
 }
 
 export interface PackageInfo {

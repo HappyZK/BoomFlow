@@ -421,126 +421,33 @@ pub async fn capture_reannotate(
 }
 
 #[tauri::command]
-pub async fn preview_capture_offpage(app: AppHandle, payload: Value) -> CommandResult<Value> {
+pub async fn create_capture_offpage(app: AppHandle, payload: Value) -> CommandResult<Value> {
     run_blocking_command(move || {
-        let mode = string_field(&payload, "mode", "batch").to_lowercase();
-        let scope = string_field(&payload, "scope", "selection").to_lowercase();
-        let connector_side = string_field(&payload, "connectorSide", "right").to_lowercase();
-        let normalized_mode = if mode == "smart" { "smart" } else { "batch" };
-        let normalized_scope = if normalized_mode == "batch" {
-            "selection"
-        } else if scope == "page" {
-            "page"
-        } else {
-            "selection"
+        let direction = string_field(&payload, "direction", "input").to_lowercase();
+        let normalized_direction = match direction.as_str() {
+            "output" => "output",
+            "bidirectional" => "bidirectional",
+            _ => "input",
         };
-        let normalized_side = if connector_side == "left" {
-            "left"
-        } else {
-            "right"
-        };
+        let mode = string_field(&payload, "mode", "offpage").to_lowercase();
+        let normalized_mode = if mode == "wire-net" { "wire-net" } else { "offpage" };
 
         let result = bridge::capture_command(
             &app,
-            "previewOffpage",
+            "createOffpage",
             json!({
-              "mode": normalized_mode,
-              "scope": normalized_scope,
-              "connectorSide": normalized_side
+              "direction": normalized_direction,
+              "mode": normalized_mode
             }),
             120_000,
         )?;
 
         Ok(result.result.unwrap_or_else(|| {
             json!({
-              "designName": "",
-              "activePageName": "",
-              "mode": normalized_mode,
-              "scope": normalized_scope,
-              "totalCandidates": 0,
-              "totalPlacements": 0,
-              "skippedCount": 0,
-              "items": [],
-              "message": "Capture bridge returned an empty off-page preview result."
-            })
-        }))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn apply_capture_offpage(app: AppHandle, payload: Value) -> CommandResult<Value> {
-    run_blocking_command(move || {
-        let mode = string_field(&payload, "mode", "batch").to_lowercase();
-        let scope = string_field(&payload, "scope", "selection").to_lowercase();
-        let connector_side = string_field(&payload, "connectorSide", "right").to_lowercase();
-        let selected_items = payload
-            .get("selectedItems")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|item| {
-                let net_name = item
-                    .get("netName")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let page_name = item
-                    .get("pageName")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                if net_name.is_empty() || page_name.is_empty() {
-                    None
-                } else {
-                    Some(json!({
-                      "netName": net_name,
-                      "pageName": page_name
-                    }))
-                }
-            })
-            .collect::<Vec<_>>();
-        let normalized_mode = if mode == "smart" { "smart" } else { "batch" };
-        let normalized_scope = if normalized_mode == "batch" {
-            "selection"
-        } else if scope == "page" {
-            "page"
-        } else {
-            "selection"
-        };
-        let normalized_side = if connector_side == "left" {
-            "left"
-        } else {
-            "right"
-        };
-
-        let result = bridge::capture_command(
-            &app,
-            "applyOffpage",
-            json!({
-              "mode": normalized_mode,
-              "scope": normalized_scope,
-              "connectorSide": normalized_side,
-              "selectedItems": selected_items
-            }),
-            300_000,
-        )?;
-
-        Ok(result.result.unwrap_or_else(|| {
-            json!({
-              "designName": "",
-              "activePageName": "",
-              "mode": normalized_mode,
-              "scope": normalized_scope,
               "placedCount": 0,
-              "skippedCount": 0,
               "failedCount": 0,
               "failures": [],
-              "items": [],
-              "message": "Capture bridge returned an empty off-page apply result."
+              "message": "Capture bridge returned an empty off-page result."
             })
         }))
     })

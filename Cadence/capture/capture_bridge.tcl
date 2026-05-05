@@ -9,6 +9,13 @@ namespace eval ::BoomFlowCapture {
     variable started 0
     variable verbose 0
     variable partPropsCache [dict create]
+    variable scriptDir ""
+    variable scriptPath ""
+    set _scriptPath [info script]
+    if {$_scriptPath ne ""} {
+        set scriptPath [file normalize $_scriptPath]
+        set scriptDir [file dirname $scriptPath]
+    }
 }
 
 proc ::BoomFlowCapture::log {message} {
@@ -2183,6 +2190,11 @@ proc ::BoomFlowCapture::isWireLikeObject {obj} {
 }
 
 proc ::BoomFlowCapture::isPortLikeObject {obj} {
+    # DboPortInst* are component pins, not schematic ports — check first
+    set className [::BoomFlowCapture::getDboClassName $obj]
+    if {[regexp -nocase {^DboPortInst} $className]} {
+        return 0
+    }
     if {[::BoomFlowCapture::objectTypeMatchesAny $obj {
         DboBaseObject_PORT
         DboBaseObject_PORT_INSTANCE
@@ -2191,7 +2203,7 @@ proc ::BoomFlowCapture::isPortLikeObject {obj} {
     }]} {
         return 1
     }
-    return [expr {[regexp -nocase {Port} [::BoomFlowCapture::getDboClassName $obj]] ? 1 : 0}]
+    return [expr {[regexp -nocase {Port} $className] ? 1 : 0}]
 }
 
 proc ::BoomFlowCapture::isOffpageLikeObject {obj} {
@@ -2199,6 +2211,28 @@ proc ::BoomFlowCapture::isOffpageLikeObject {obj} {
         return 1
     }
     return [expr {[regexp -nocase {OffPage} [::BoomFlowCapture::getDboClassName $obj]] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::isPinLikeObject {obj} {
+    if {[::BoomFlowCapture::objectTypeMatchesAny $obj {
+        DboBaseObject_PIN
+        DboBaseObject_PIN_INSTANCE
+        DboBaseObject_PIN_SCALAR
+        DboBaseObject_PIN_BUS
+        DboBaseObject_PART_INST
+        DboBaseObject_CONNECTOR
+    }]} {
+        return 1
+    }
+    set className [::BoomFlowCapture::getDboClassName $obj]
+    if {$className eq ""} {
+        return 0
+    }
+    # DboPortInst* are component pin instances (not schematic ports)
+    if {[regexp -nocase {^DboPortInst} $className]} {
+        return 1
+    }
+    return [expr {[regexp -nocase {(DboPartInstPin|DboPartInst$|DboPin|DboConnector)} $className] ? 1 : 0}]
 }
 
 proc ::BoomFlowCapture::normalizeSelectionObject {obj} {
@@ -2321,6 +2355,9 @@ proc ::BoomFlowCapture::getSourceKindForObject {obj} {
     if {[::BoomFlowCapture::isWireLikeObject $obj]} {
         return "wire"
     }
+    if {[::BoomFlowCapture::isPinLikeObject $obj]} {
+        return "pin"
+    }
     if {[::BoomFlowCapture::isPortLikeObject $obj]} {
         return "port"
     }
@@ -2374,6 +2411,27 @@ proc ::BoomFlowCapture::docToUser {pageObj docValue} {
         return $docValue
     }
     return [expr {double($docValue) / $granularity}]
+}
+
+proc ::BoomFlowCapture::userToDoc {pageObj userValue} {
+    set granularity [::BoomFlowCapture::getPagePhysicalGranularity $pageObj]
+    return [expr {double($userValue) * $granularity}]
+}
+
+proc ::BoomFlowCapture::snapToGrid {value {gridSize 10}} {
+    return [expr {round(double($value) / $gridSize) * $gridSize}]
+}
+
+proc ::BoomFlowCapture::getPageUnitScale {pageObj} {
+    # Returns a scale factor for wire/offset sizing based on page unit.
+    # mm pages need ~3x larger values than inch pages for the same visual size.
+    set granularity [::BoomFlowCapture::getPagePhysicalGranularity $pageObj]
+    if {$granularity > 2.0} {
+        # mm-based page (granularity ~3.937)
+        return 3.0
+    }
+    # inch-based page (granularity ~1.0)
+    return 1.0
 }
 
 proc ::BoomFlowCapture::getObjectBoundsDoc {obj} {
@@ -2467,15 +2525,74 @@ proc ::BoomFlowCapture::getObjectPlacementPointDoc {obj connectorSide} {
     }
 
     set baseObj [::BoomFlowCapture::normalizeSelectionObject $obj]
-    set status [::BoomFlowCapture::newDboState]
-    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetLocation $status] rc location
-    if {$rc == 0 && ![::BoomFlowCapture::isNullLike $location]} {
-        return [list \
-            [DboTclHelper_sGetCPointX $location] \
-            [DboTclHelper_sGetCPointY $location] \
-        ]
+
+    # For pin-like objects, coordinates may be relative to the parent component.
+    # Try to get pin local coords and add parent component's absolute position.
+    if {[::BoomFlowCapture::isPinLikeObject $baseObj]} {
+        # Get pin's local coordinates
+        set pinLocalX ""
+        set pinLocalY ""
+        foreach cmethod {GetHotSpot GetStartPoint GetOrigin GetLocation GetPosition} {
+            set status [::BoomFlowCapture::newDboState]
+            lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj $cmethod $status] rc location
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $location]} {
+                if {[catch {
+                    set cx [DboTclHelper_sGetCPointX $location]
+                    set cy [DboTclHelper_sGetCPointY $location]
+                }] == 0 && !($cx == 0 && $cy == 0)} {
+                    set pinLocalX $cx
+                    set pinLocalY $cy
+                    ::BoomFlowCapture::log "getObjectPlacementPointDoc: pin local via $cmethod = ($cx,$cy)"
+                    break
+                }
+            }
+        }
+
+        # Get parent component's absolute position via GetOwner
+        if {$pinLocalX ne ""} {
+            set parentObj ""
+            lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetOwner [::BoomFlowCapture::newDboState]] rcP ownerObj
+            if {$rcP == 0 && ![::BoomFlowCapture::isNullLike $ownerObj]} {
+                set parentObj $ownerObj
+            }
+            if {$parentObj ne ""} {
+                foreach pmethod {GetOrigin GetLocation GetPosition} {
+                    set statusP [::BoomFlowCapture::newDboState]
+                    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $parentObj $pmethod $statusP] rcP2 pLoc
+                    if {$rcP2 == 0 && ![::BoomFlowCapture::isNullLike $pLoc]} {
+                        if {[catch {
+                            set px [DboTclHelper_sGetCPointX $pLoc]
+                            set py [DboTclHelper_sGetCPointY $pLoc]
+                        }] == 0 && !($px == 0 && $py == 0)} {
+                            set absX [expr {$px + $pinLocalX}]
+                            set absY [expr {$py + $pinLocalY}]
+                            ::BoomFlowCapture::log "getObjectPlacementPointDoc: parent via $pmethod = ($px,$py), pin local = ($pinLocalX,$pinLocalY), abs = ($absX,$absY)"
+                            return [list $absX $absY]
+                        }
+                    }
+                }
+            }
+            # No parent found, return pin coords as-is (might be absolute already)
+            return [list $pinLocalX $pinLocalY]
+        }
     }
 
+    # Non-pin objects: try coordinate methods directly
+    set coordMethods {GetOrigin GetLocation GetPosition GetHotSpot}
+    foreach cmethod $coordMethods {
+        set status [::BoomFlowCapture::newDboState]
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj $cmethod $status] rc location
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $location]} {
+            if {[catch {
+                set cx [DboTclHelper_sGetCPointX $location]
+                set cy [DboTclHelper_sGetCPointY $location]
+            }] == 0 && !($cx == 0 && $cy == 0)} {
+                return [list $cx $cy]
+            }
+        }
+    }
+
+    # Last resort: bounds center
     set bounds [::BoomFlowCapture::getObjectBoundsDoc $baseObj]
     if {$bounds eq ""} {
         return ""
@@ -3132,6 +3249,264 @@ proc ::BoomFlowCapture::buildOffpagePreviewJson {previewData} {
     ]]
 }
 
+proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
+    set direction [::BoomFlowCapture::jsonGetString $paramsJson direction "input"]
+    set mode [::BoomFlowCapture::jsonGetString $paramsJson mode "offpage"]
+
+    set activePageObj [::BoomFlowCapture::getActivePageObject]
+    if {[::BoomFlowCapture::isNullLike $activePageObj]} {
+        return [::BoomFlowCapture::jsonObject [list \
+            "placedCount" 0 \
+            "failedCount" 0 \
+            "failures" "\[\]" \
+            "message" [::BoomFlowCapture::jsonString "No active page found."] \
+        ]]
+    }
+
+    set selectedObjs [::BoomFlowCapture::getSelectedObjectsList]
+    if {[llength $selectedObjs] == 0} {
+        return [::BoomFlowCapture::jsonObject [list \
+            "placedCount" 0 \
+            "failedCount" 0 \
+            "failures" "\[\]" \
+            "message" [::BoomFlowCapture::jsonString "No objects selected. Select pins or wires first."] \
+        ]]
+    }
+
+    # Collect unique net names from selected objects
+    set netSourceMap [dict create]
+    foreach selectedObj $selectedObjs {
+        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+        if {[::BoomFlowCapture::isNullLike $baseObj]} {
+            continue
+        }
+
+        set sourceKind "object"
+        set netName ""
+        if {[::BoomFlowCapture::isWireLikeObject $baseObj]} {
+            set sourceKind "wire"
+            set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+            if {$netName eq ""} {
+                set netName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $baseObj GetNetName]]
+            }
+            if {$netName eq ""} {
+                set netName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $baseObj GetName]]
+            }
+        } elseif {[::BoomFlowCapture::isPinLikeObject $baseObj]} {
+            set sourceKind "pin"
+            foreach method {GetPinName GetName GetNetName GetDisplayName GetReferenceName} {
+                set candidate [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $baseObj $method]]
+                if {$candidate ne ""} {
+                    set netName $candidate
+                    break
+                }
+            }
+            if {$netName eq ""} {
+                set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+            }
+        } elseif {[::BoomFlowCapture::isPortLikeObject $baseObj]} {
+            set sourceKind "port"
+            set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+        } elseif {[::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
+            set sourceKind "offpage"
+            set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+        }
+
+        if {$netName eq ""} {
+            set dbgClass [::BoomFlowCapture::getDboClassName $baseObj]
+            ::BoomFlowCapture::log "createOffpage: skipped object with empty net name (kind=$sourceKind, class=$dbgClass)"
+            continue
+        }
+        if {![dict exists $netSourceMap $netName]} {
+            dict set netSourceMap $netName [dict create object $baseObj sourceKind $sourceKind]
+        }
+    }
+
+    if {[dict size $netSourceMap] == 0} {
+        return [::BoomFlowCapture::jsonObject [list \
+            "placedCount" 0 \
+            "failedCount" 0 \
+            "failures" "\[\]" \
+            "message" [::BoomFlowCapture::jsonString "No named nets found in selection."] \
+        ]]
+    }
+
+    # Map direction to connector side
+    switch -- $direction {
+        "output" { set connectorSide "right" }
+        "bidirectional" { set connectorSide "right" }
+        default { set connectorSide "left" }
+    }
+
+    set placedCount 0
+    set failedCount 0
+    set failureJsonList {}
+
+    if {$mode eq "wire-net"} {
+        # Wire + Net Alias mode — PlaceWire/PlaceNetAlias expect inches
+        # Doc units / 100 = inches (OrCAD convention: 1 inch = 100 doc units)
+        dict for {netName sourceInfo} $netSourceMap {
+            set sourceObject [dict get $sourceInfo object]
+            set placementPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide]
+            if {$placementPointDoc eq ""} {
+                incr failedCount
+                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $netName] \
+                    "error" [::BoomFlowCapture::jsonString "Unable to determine placement coordinates."] \
+                ]]
+                continue
+            }
+            lassign $placementPointDoc srcXDocRaw srcYDocRaw
+            # Snap to grid (10 doc units = 0.1 inch)
+            set srcXDoc [::BoomFlowCapture::snapToGrid $srcXDocRaw 10]
+            set srcYDoc [::BoomFlowCapture::snapToGrid $srcYDocRaw 10]
+            # Convert doc → inches for PlaceWire/PlaceNetAlias
+            set srcX [expr {$srcXDoc / 100.0}]
+            set srcY [expr {$srcYDoc / 100.0}]
+
+            # Pin direction from HotSpot - StartPoint (doc units, direction is unitless)
+            set dirX 0; set dirY 0
+            if {[::BoomFlowCapture::isPinLikeObject $sourceObject]} {
+                set hsX ""; set hsY ""; set spX ""; set spY ""
+                set hsStatus [::BoomFlowCapture::newDboState]
+                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $sourceObject GetHotSpot $hsStatus] hsRc hsLoc
+                if {$hsRc == 0 && ![::BoomFlowCapture::isNullLike $hsLoc]} {
+                    catch {set hsX [DboTclHelper_sGetCPointX $hsLoc]; set hsY [DboTclHelper_sGetCPointY $hsLoc]}
+                }
+                set spStatus [::BoomFlowCapture::newDboState]
+                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $sourceObject GetStartPoint $spStatus] spRc spLoc
+                if {$spRc == 0 && ![::BoomFlowCapture::isNullLike $spLoc]} {
+                    catch {set spX [DboTclHelper_sGetCPointX $spLoc]; set spY [DboTclHelper_sGetCPointY $spLoc]}
+                }
+                if {$hsX ne "" && $spX ne ""} {
+                    set diffX [expr {$hsX - $spX}]
+                    set diffY [expr {$hsY - $spY}]
+                    if {abs($diffX) >= abs($diffY) && $diffX != 0} {
+                        set dirX [expr {$diffX > 0 ? 1 : -1}]
+                    } elseif {$diffY != 0} {
+                        set dirY [expr {$diffY > 0 ? 1 : -1}]
+                    }
+                    ::BoomFlowCapture::log "wire-net: pin direction = ($dirX,$dirY)"
+                }
+            }
+            if {$dirX == 0 && $dirY == 0} {
+                if {$connectorSide eq "left"} { set dirX -1 } else { set dirX 1 }
+            }
+
+            # Wire end — snap to grid
+            set charCount [string length $netName]
+            set endXDoc [::BoomFlowCapture::snapToGrid [expr {$srcXDoc + $dirX * $charCount * 12}] 10]
+            set endYDoc [::BoomFlowCapture::snapToGrid [expr {$srcYDoc + $dirY * $charCount * 12}] 10]
+            set endX [expr {$endXDoc / 100.0}]
+            set endY [expr {$endYDoc / 100.0}]
+
+            ::BoomFlowCapture::log "wire-net: $netName inch=($srcX,$srcY)->($endX,$endY) docLen=[expr {$charCount * 12}]"
+
+            if {[catch {PlaceWire $srcX $srcY $endX $endY} wireResult] != 0} {
+                ::BoomFlowCapture::log "wire-net: PlaceWire FAILED $netName - $wireResult"
+                incr failedCount
+                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $netName] \
+                    "error" [::BoomFlowCapture::jsonString "PlaceWire failed: $wireResult"] \
+                ]]
+                continue
+            }
+
+            # Net alias near pin — snap to grid
+            set aliasXDoc [::BoomFlowCapture::snapToGrid [expr {$srcXDoc + $dirX * 15}] 10]
+            set aliasYDoc [::BoomFlowCapture::snapToGrid [expr {$srcYDoc + $dirY * 15}] 10]
+            set aliasX [expr {$aliasXDoc / 100.0}]
+            set aliasY [expr {$aliasYDoc / 100.0}]
+            if {[catch {PlaceNetAlias $aliasX $aliasY $netName} aliasResult] != 0} {
+                ::BoomFlowCapture::log "wire-net: PlaceNetAlias FAILED $netName - $aliasResult"
+                incr failedCount
+                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $netName] \
+                    "error" [::BoomFlowCapture::jsonString "PlaceNetAlias failed: $aliasResult"] \
+                ]]
+                continue
+            }
+
+            ::BoomFlowCapture::log "wire-net: SUCCESS $netName"
+            incr placedCount
+        }
+    } else {
+        # Offpage connector mode
+        set symbolName [::BoomFlowCapture::chooseOffpageSymbolName $connectorSide]
+        if {$direction eq "bidirectional"} {
+            set symbolName "OFFPAGE-BIDIR"
+        }
+
+        set libraryPath ""
+        variable scriptDir
+        if {$scriptDir ne ""} {
+            set candidatePath [string map {"\\" "/"} [file join $scriptDir "OFF-PAGE.OLB"]]
+            if {[file exists $candidatePath]} {
+                set libraryPath $candidatePath
+            }
+        }
+        if {$libraryPath eq ""} {
+            set libraryPath [::BoomFlowCapture::resolveCapsymLibraryPath]
+        }
+        ::BoomFlowCapture::log "createOffpage: resolved library path = $libraryPath"
+
+        dict for {netName sourceInfo} $netSourceMap {
+            set sourceObject [dict get $sourceInfo object]
+            set targetPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide]
+            if {$targetPointDoc ne ""} {
+                lassign $targetPointDoc targetXDoc targetYDoc
+                set targetX [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetXDoc]]
+                set targetY [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetYDoc]]
+                set hasTargetDoc 1
+            } else {
+                set placement [::BoomFlowCapture::computeOffpagePlacement $activePageObj $sourceObject $connectorSide]
+                lassign $placement targetX targetY
+                set targetXDoc 0.0
+                set targetYDoc 0.0
+                set hasTargetDoc 0
+            }
+
+            ::BoomFlowCapture::log "createOffpage: placing $netName with lib=$libraryPath sym=$symbolName side=$connectorSide at ($targetX,$targetY)"
+
+            if {[catch {
+                ::BoomFlowCapture::placeOffpageConnector \
+                    $activePageObj \
+                    $targetX $targetY \
+                    $libraryPath $symbolName \
+                    $netName $connectorSide \
+                    $hasTargetDoc $targetXDoc $targetYDoc
+            } placeResult] == 0} {
+                ::BoomFlowCapture::log "createOffpage: SUCCESS $netName"
+                incr placedCount
+            } else {
+                ::BoomFlowCapture::log "createOffpage: FAILED $netName - $placeResult"
+                incr failedCount
+                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $netName] \
+                    "error" [::BoomFlowCapture::jsonString $placeResult] \
+                ]]
+            }
+        }
+    }
+
+    # Refresh Capture UI
+    catch {DboTclHelper_sEvalPage $activePageObj}
+    catch {Menu "View::Zoom::Redraw"}
+
+    set modeLabel [expr {$mode eq "wire-net" ? "wire+net" : "offpage"}]
+    set message [format "Created %d %s connector(s) for direction '%s'." $placedCount $modeLabel $direction]
+    if {$failedCount > 0} {
+        set message [format "%s %d failed." $message $failedCount]
+    }
+
+    return [::BoomFlowCapture::jsonObject [list \
+        "placedCount" $placedCount \
+        "failedCount" $failedCount \
+        "failures" [::BoomFlowCapture::jsonArray $failureJsonList] \
+        "message" [::BoomFlowCapture::jsonString $message] \
+    ]]
+}
+
 proc ::BoomFlowCapture::previewOffpageConnectors {paramsJson} {
     return [::BoomFlowCapture::buildOffpagePreviewJson [::BoomFlowCapture::prepareOffpagePreviewData $paramsJson]]
 }
@@ -3149,7 +3524,7 @@ proc ::BoomFlowCapture::placeOffpageConnector {pageObj xUser yUser libraryPath s
     }
 
     set symbolCandidates [list $symbolName]
-    foreach fallbackSymbol {OFFPAGELEFT-L OFFPAGELEFT-R} {
+    foreach fallbackSymbol {OFFPAGELEFT-L OFFPAGELEFT-R OFFPAGE-BIDIR} {
         if {[lsearch -exact $symbolCandidates $fallbackSymbol] < 0} {
             lappend symbolCandidates $fallbackSymbol
         }
@@ -3603,8 +3978,117 @@ proc ::BoomFlowCapture::getOpenDesignsJson {paramsJson} {
     return "{\"designs\":$designsArray}"
 }
 
+proc ::BoomFlowCapture::debugSelectionJson {} {
+    set selectedObjs [::BoomFlowCapture::getSelectedObjectsList]
+    set items {}
+    foreach selectedObj $selectedObjs {
+        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+        set className [::BoomFlowCapture::getDboClassName $baseObj]
+        set rawClass [::BoomFlowCapture::getDboClassName $selectedObj]
+        set kind [::BoomFlowCapture::getSourceKindForObject $baseObj]
+        set isPin [::BoomFlowCapture::isPinLikeObject $baseObj]
+        set isWire [::BoomFlowCapture::isWireLikeObject $baseObj]
+        set isPort [::BoomFlowCapture::isPortLikeObject $baseObj]
+        set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+
+        # Try all possible name methods
+        set names {}
+        foreach method {GetName GetNetName GetDisplayName GetReferenceName GetPinName
+                        GetPartName GetLabel GetText GetProperty GetNumber} {
+            set val [::BoomFlowCapture::tryGetTextByMethod $baseObj $method]
+            if {$val ne ""} {
+                lappend names "$method=$val"
+            }
+        }
+
+        # Try coordinate methods
+        set coordMethods {}
+        set status2 [::BoomFlowCapture::newDboState]
+        foreach cmethod {GetLocation GetOrigin GetPosition GetStartPoint GetEndPoint GetHotSpot GetOffset} {
+            lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj $cmethod $status2] rc loc
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $loc]} {
+                if {[catch {
+                    set cx [DboTclHelper_sGetCPointX $loc]
+                    set cy [DboTclHelper_sGetCPointY $loc]
+                }] == 0} {
+                    lappend coordMethods "$cmethod=($cx,$cy)"
+                } else {
+                    lappend coordMethods "$cmethod=ok(no-xy)"
+                }
+            }
+        }
+
+        # Try to get parent component coordinates (for pin-like objects)
+        set parentCoords ""
+        if {$isPin} {
+            lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetOwner [::BoomFlowCapture::newDboState]] rcP ownerObj
+            if {$rcP == 0 && ![::BoomFlowCapture::isNullLike $ownerObj]} {
+                set parentClass [::BoomFlowCapture::getDboClassName $ownerObj]
+                lappend names "parent.class=$parentClass"
+                foreach pmethod {GetOrigin GetLocation GetPosition GetHotSpot} {
+                    set statusP [::BoomFlowCapture::newDboState]
+                    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $ownerObj $pmethod $statusP] rcP2 pLoc
+                    if {$rcP2 == 0 && ![::BoomFlowCapture::isNullLike $pLoc]} {
+                        if {[catch {
+                            set px [DboTclHelper_sGetCPointX $pLoc]
+                            set py [DboTclHelper_sGetCPointY $pLoc]
+                        }] == 0} {
+                            lappend parentCoords "parent.$pmethod=($px,$py)"
+                        }
+                    }
+                }
+            }
+        }
+
+        # Try to get net via GetNet
+        set status [::BoomFlowCapture::newDboState]
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $baseObj GetNet $status] rc netObj
+        set netInfo ""
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $netObj]} {
+            set netInfo "found"
+            foreach method {GetName GetNetName GetDisplayName} {
+                set val [::BoomFlowCapture::tryGetTextByMethod $netObj $method]
+                if {$val ne ""} {
+                    lappend names "net.$method=$val"
+                }
+            }
+        }
+
+        lappend items [::BoomFlowCapture::jsonObject [list \
+            "rawClass" [::BoomFlowCapture::jsonString $rawClass] \
+            "normalizedClass" [::BoomFlowCapture::jsonString $className] \
+            "kind" [::BoomFlowCapture::jsonString $kind] \
+            "isPin" [expr {$isPin ? "true" : "false"}] \
+            "isWire" [expr {$isWire ? "true" : "false"}] \
+            "isPort" [expr {$isPort ? "true" : "false"}] \
+            "netName" [::BoomFlowCapture::jsonString $netName] \
+            "netFound" [::BoomFlowCapture::jsonString $netInfo] \
+            "names" [::BoomFlowCapture::jsonString [join $names ", "]] \
+            "coords" [::BoomFlowCapture::jsonString [join $coordMethods ", "]] \
+            "parentCoords" [::BoomFlowCapture::jsonString [join $parentCoords ", "]] \
+        ]]
+    }
+    return [::BoomFlowCapture::jsonObject [list \
+        "count" [llength $selectedObjs] \
+        "items" [::BoomFlowCapture::jsonArray $items] \
+    ]]
+}
+
 proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
     switch -exact -- $command {
+        "debugSelection" {
+            set resultJson [::BoomFlowCapture::debugSelectionJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "reload" {
+            variable scriptPath
+            if {$scriptPath ne "" && [file exists $scriptPath]} {
+                ::BoomFlowCapture::stopBridge
+                source $scriptPath
+                return [::BoomFlowCapture::buildOkResponse $id "{\"reloaded\":true,\"path\":\"[::BoomFlowCapture::jsonEscape $scriptPath]\"}"]
+            }
+            return [::BoomFlowCapture::buildErrorResponse $id "RELOAD_FAILED" "Script path not found: $scriptPath"]
+        }
         "ping" {
             set currentPort 0
             if {[info exists ::BoomFlowCapture::bridgePort]} {
@@ -3627,6 +4111,23 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
         "applyOffpage" {
             set resultJson [::BoomFlowCapture::applyOffpageConnectors $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "createOffpage" {
+            if {[catch {set resultJson [::BoomFlowCapture::createOffpageConnectors $paramsJson]} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "CREATE_OFFPAGE_ERROR" $err]
+            }
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "testPlaceWire" {
+            set x1 [::BoomFlowCapture::jsonGetString $paramsJson x1 6.30]
+            set y1 [::BoomFlowCapture::jsonGetString $paramsJson y1 2.10]
+            set x2 [::BoomFlowCapture::jsonGetString $paramsJson x2 6.90]
+            set y2 [::BoomFlowCapture::jsonGetString $paramsJson y2 2.10]
+            ::BoomFlowCapture::log "testPlaceWire: ($x1,$y1)->($x2,$y2)"
+            if {[catch {PlaceWire $x1 $y1 $x2 $y2} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "PLACE_WIRE_ERROR" $err]
+            }
+            return [::BoomFlowCapture::buildOkResponse $id "{\"placed\":true}"]
         }
         "placeFromLibrary" {
             set resultJson [::BoomFlowCapture::placeFromLibrary $paramsJson]
