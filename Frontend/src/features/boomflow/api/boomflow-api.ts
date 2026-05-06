@@ -429,7 +429,7 @@ function bindSubscriptionMethod(methodName: string, tauriEventName?: string) {
 export const boomflowApi: BoomFlowApi = {
   getSettings: bindApiMethod<[], SettingsState>("getSettings", {
     useFallback: true,
-    fallbackValue: { allegroExe: "", captureExe: "", componentLibraryUrl: "", aiProvider: "claude" as const, aiBaseUrl: "", aiApiKey: "", aiModel: "" }
+    fallbackValue: { cadenceRoot: "", allegroExe: "", captureExe: "", componentLibraryUrl: "", aiProvider: "claude" as const, aiBaseUrl: "", aiApiKey: "", aiModel: "" }
   }),
   saveSettings: bindApiMethod<[Partial<SettingsState>], void>("saveSettings"),
   autoDetectAllegro: bindApiMethod<[AutoDetectAllegroOptions], AutoDetectAllegroResult>(
