@@ -66,6 +66,11 @@ python Cadence/capture/debug_bridge.py createOffpage '{"direction":"bidirectiona
 - `direction`：`input` | `output` | `bidirectional`
 - `mode`：`wire-net`（wire + net alias）| `offpage`（Off-Page 连接器）
 
+Off-Page 符号（位于 `OFF-PAGE.OLB`）：
+- `OFFPAGE-IN`：输入方向（→），连接点在左侧
+- `OFFPAGE-OUT`：输出方向（←），连接点在左侧
+- `OFFPAGE-INOUT`：双向（↔），连接点在左侧
+
 ## 关键技术细节
 
 ### Dbo 对象类型识别
@@ -89,5 +94,18 @@ python Cadence/capture/debug_bridge.py createOffpage '{"direction":"bidirectiona
 
 ### Off-Page 模式逻辑
 1. 使用自定义 `OFF-PAGE.OLB` 库（位于脚本同目录）
-2. 符号映射：input→`OFFPAGELEFT-R`, output→`OFFPAGELEFT-L`, bidirectional→`OFFPAGE-BIDIR`
-3. 复用 `placeOffpageConnector` 放置，自动对齐到页面边缘
+2. 符号映射：input→`OFFPAGE-IN`, output→`OFFPAGE-OUT`, bidirectional→`OFFPAGE-INOUT`
+3. 所有符号连接点在左侧，文字在右侧
+4. 复用 `placeOffpageConnector` 放置，自动对齐到引脚
+5. 支持 4 方向引脚检测，自动旋转连接器匹配引脚朝向
+
+### 引脚方向检测与连接器旋转
+- `detectPinDirection` 通过 `HotSpot - StartPoint` 差值判断引脚朝向（left/right/up/down）
+- 基础符号连接点在左侧，需要旋转来匹配其他方向：
+  - 左 (left) → 0°（连接点保持在左侧）
+  - 右 (right) → 180°（连接点移到右侧）
+  - 上 (up) → 270° 顺时针（连接点移到下方）
+  - 下 (down) → 90° 顺时针（连接点移到上方）
+- 旋转围绕 connector 原点（GetLocation）进行，原点不动
+- Pin 连接点偏移通过 bounds 计算：`pinOff = (bMinX - originX, bMinY - originY)`
+- 旋转后偏移变换：CW 90°→(y,-x), 180°→(-x,-y), 270°→(-y,x)

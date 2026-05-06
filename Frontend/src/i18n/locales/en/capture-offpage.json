@@ -13,6 +13,8 @@
   "inputHint": "Signal enters from the left side",
   "outputHint": "Signal exits from the right side",
   "bidirectionalHint": "Bidirectional signal connection",
+  "wireNetAction": "Auto Wire",
+  "wireNetActionHint": "Auto-detect pin direction, place wire and net label",
   "creating": "Creating...",
   "footer": "Select a Pin or Wire, then click a button above to auto-detect the net and place connectors. For chip pins without wires, the pin name will be used.",
   "toastSuccess": "Successfully placed {{count}} connector(s).",

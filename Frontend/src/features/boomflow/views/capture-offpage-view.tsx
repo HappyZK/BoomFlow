@@ -47,7 +47,7 @@ export function CaptureOffpageView() {
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
 
   const [mode, setMode] = useState<CaptureOffpageMode>("offpage");
-  const [creating, setCreating] = useState<CaptureOffpageDirection | null>(null);
+  const [creating, setCreating] = useState<string | null>(null);
 
   const bridgeReady = Boolean(captureBridgeStatus?.bridgeReady);
   const bridgeChecked = captureBridgeStatus !== null;
@@ -81,6 +81,32 @@ export function CaptureOffpageView() {
     [mode, t]
   );
 
+  const handleWireNet = useCallback(async () => {
+    setCreating("wire-net");
+    try {
+      const result: CaptureOffpageResult = await boomflowApi.createCaptureOffpage({ direction: "input", mode: "wire-net" });
+      if (result.failedCount > 0 && result.placedCount > 0) {
+        toast.warning(t("toastPartial", { placed: result.placedCount, failed: result.failedCount }), {
+          description: result.failures?.slice(0, 3).map((f) => `${f.netName}: ${f.error}`).join("; ")
+        });
+      } else if (result.placedCount > 0) {
+        toast.success(result.message || t("toastSuccess", { count: result.placedCount }));
+      } else if (result.failedCount > 0) {
+        toast.error(t("toastFailed"), {
+          description: result.failures?.slice(0, 3).map((f) => `${f.netName}: ${f.error}`).join("; ")
+        });
+      } else {
+        toast.info(result.message || t("toastSuccess", { count: 0 }));
+      }
+    } catch (err) {
+      toast.error(t("toastFailed"), {
+        description: err instanceof Error ? err.message : undefined
+      });
+    } finally {
+      setCreating(null);
+    }
+  }, [t]);
+
   return (
     <div className="space-y-4">
       <Card>
@@ -97,7 +123,7 @@ export function CaptureOffpageView() {
 
           <div className="space-y-2">
             <Tabs value={mode} onValueChange={(v) => setMode(v === "wire-net" ? "wire-net" : "offpage")}>
-              <TabsList variant="line" className="w-full">
+              <TabsList  className="w-full">
                 <TabsTrigger value="offpage">{t("offpageMode")}</TabsTrigger>
                 <TabsTrigger value="wire-net">{t("wireNetMode")}</TabsTrigger>
               </TabsList>
@@ -107,22 +133,36 @@ export function CaptureOffpageView() {
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            {DIRECTIONS.map((dir) => (
-              <Button
-                key={dir.key}
-                type="button"
-                variant="outline"
-                className={`flex h-auto flex-col items-center gap-2 rounded-lg px-4 py-6 text-sm font-medium ${dir.colorClass}`}
-                onClick={() => void handleCreate(dir.key)}
-                disabled={busy || creating !== null || !bridgeReady}
-              >
-                <IconPlaceholder lucide={dir.lucide} hugeicons={dir.hugeicons} remixicon={dir.remixicon} className="size-5" />
-                {creating === dir.key ? t("creating") : t(dir.key)}
-                <span className="text-xs font-normal opacity-70">{t(`${dir.key}Hint`)}</span>
-              </Button>
-            ))}
-          </div>
+          {mode === "wire-net" ? (
+            <Button
+              type="button"
+              variant="outline"
+              className="flex h-auto w-full flex-col items-center gap-2 rounded-lg border-blue-400 bg-blue-50 px-4 py-6 text-sm font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
+              onClick={() => void handleWireNet()}
+              disabled={busy || creating !== null || !bridgeReady}
+            >
+              <IconPlaceholder lucide="Cable" hugeicons="CableIcon" remixicon="RiLink" className="size-5" />
+              {creating === "wire-net" ? t("creating") : t("wireNetAction")}
+              <span className="text-xs font-normal opacity-70">{t("wireNetActionHint")}</span>
+            </Button>
+          ) : (
+            <div className="grid grid-cols-3 gap-3">
+              {DIRECTIONS.map((dir) => (
+                <Button
+                  key={dir.key}
+                  type="button"
+                  variant="outline"
+                  className={`flex h-auto flex-col items-center gap-2 rounded-lg px-4 py-6 text-sm font-medium ${dir.colorClass}`}
+                  onClick={() => void handleCreate(dir.key)}
+                  disabled={busy || creating !== null || !bridgeReady}
+                >
+                  <IconPlaceholder lucide={dir.lucide} hugeicons={dir.hugeicons} remixicon={dir.remixicon} className="size-5" />
+                  {creating === dir.key ? t("creating") : t(dir.key)}
+                  <span className="text-xs font-normal opacity-70">{t(`${dir.key}Hint`)}</span>
+                </Button>
+              ))}
+            </div>
+          )}
 
           <p className="text-xs text-muted-foreground">{t("footer")}</p>
         </CardContent>

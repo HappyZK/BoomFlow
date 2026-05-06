@@ -13,6 +13,8 @@
   "inputHint": "信号从左侧进入页面",
   "outputHint": "信号从右侧离开页面",
   "bidirectionalHint": "双向信号连接",
+  "wireNetAction": "自动连线",
+  "wireNetActionHint": "自动检测引脚方向，画线并添加网络标号",
   "creating": "创建中...",
   "footer": "选中 Pin 或 Wire 后点击上方按钮，自动识别网络并放置连接器。如果选择的是芯片引脚且无连线，将根据引脚名称创建。",
   "toastSuccess": "成功放置 {{count}} 个连接器。",
