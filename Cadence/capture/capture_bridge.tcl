@@ -3594,91 +3594,50 @@ proc ::BoomFlowCapture::placeOffpageConnector {pageObj xUser yUser libraryPath s
         if {[catch {PlaceOffPage $xUser $yUser $libraryPath $symbolCandidate $netName} placeResult] == 0} {
             set placedOffpageObj [::BoomFlowCapture::findPlacedOffpageConnector $pageObj $previousOffpageMap $netName]
             if {![::BoomFlowCapture::isNullLike $placedOffpageObj]} {
-                # Get connector bounds (local, unchanged by rotation)
-                set bounds [::BoomFlowCapture::getObjectBoundsDoc $placedOffpageObj]
-                if {$bounds ne ""} {
-                    lassign $bounds bMinX bMinY bMaxX bMaxY
-                    set halfW [expr {($bMaxX - $bMinX) / 2.0}]
-                    set halfH [expr {($bMaxY - $bMinY) / 2.0}]
-                } else {
-                    set halfW 0.0; set halfH 0.0
+                # OrCAD origin is always top-left corner.
+                # Connection point offset from origin by rotation:
+                #   0°: left center (0, H/2),  90°: bottom center (W/2, H)
+                #   180°: right center (W, H/2),  270°: top center (W/2, 0)
+                set symW 10.0; set symH 20.0
+                if {$symbolName eq "OFFPAGE-INOUT"} {
+                    set symW 20.0; set symH 20.0
+                }
+                switch -- $rotation {
+                    90  { set connOffX [expr {$symW / 2.0}]; set connOffY $symH }
+                    180 { set connOffX $symW;                 set connOffY [expr {$symH / 2.0}] }
+                    270 { set connOffX [expr {$symW / 2.0}]; set connOffY 0.0 }
+                    default { set connOffX 0.0;               set connOffY [expr {$symH / 2.0}] }
                 }
 
-                # Rotate first, then align
-                set rotOk 0
+                # Rotate if needed
+                set rotOk 1
                 if {$rotation != 0} {
                     set rotOk [::BoomFlowCapture::rotateConnector $placedOffpageObj $rotation]
-                } else {
-                    set rotOk 1
                 }
 
-                # After rotation, get connector's actual page position
-                # and re-query bounds to see if they changed
-                set connX ""; set connY ""
-                set basePlaced [::BoomFlowCapture::normalizeSelectionObject $placedOffpageObj]
-                foreach cmethod {GetOrigin GetLocation GetPosition} {
-                    set cstatus [::BoomFlowCapture::newDboState]
-                    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $basePlaced $cmethod $cstatus] cRc cLoc
-                    if {$cRc == 0 && ![::BoomFlowCapture::isNullLike $cLoc]} {
-                        if {[catch {
-                            set cx [DboTclHelper_sGetCPointX $cLoc]
-                            set cy [DboTclHelper_sGetCPointY $cLoc]
-                        }] == 0 && !($cx == 0 && $cy == 0)} {
-                            set connX $cx
-                            set connY $cy
-                            ::BoomFlowCapture::log "placeOffpage: connector $cmethod = ($connX,$connY)"
-                            break
+                # Align: move so connection point overlaps target pin
+                if {$hasTargetDoc && $rotOk} {
+                    set originX ""; set originY ""
+                    set basePlaced [::BoomFlowCapture::normalizeSelectionObject $placedOffpageObj]
+                    foreach cmethod {GetLocation GetOrigin GetPosition} {
+                        set cstatus [::BoomFlowCapture::newDboState]
+                        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $basePlaced $cmethod $cstatus] cRc cLoc
+                        if {$cRc == 0 && ![::BoomFlowCapture::isNullLike $cLoc]} {
+                            if {[catch {
+                                set originX [DboTclHelper_sGetCPointX $cLoc]
+                                set originY [DboTclHelper_sGetCPointY $cLoc]
+                            }] == 0} break
                         }
                     }
-                }
-                # Get pin connection point offset via GetHotSpot (local coords)
-                set pinHotX 0.0; set pinHotY 0.0
-                set basePlaced [::BoomFlowCapture::normalizeSelectionObject $placedOffpageObj]
-                set hsStatus [::BoomFlowCapture::newDboState]
-                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $basePlaced GetHotSpot $hsStatus] hsRc hsLoc
-                if {$hsRc == 0 && ![::BoomFlowCapture::isNullLike $hsLoc]} {
-                    catch {
-                        set pinHotX [expr {double([DboTclHelper_sGetCPointX $hsLoc])}]
-                        set pinHotY [expr {double([DboTclHelper_sGetCPointY $hsLoc])}]
-                    }
-                }
-                ::BoomFlowCapture::log "placeOffpage: GetHotSpot=($pinHotX,$pinHotY) conn=($connX,$connY) bounds=($bMinX,$bMinY,$bMaxX,$bMaxY) target=($targetXDoc,$targetYDoc)"
 
-                # Compute pin page position after rotation.
-                # GetHotSpot gives the pin's LOCAL offset from connector origin.
-                # After CW rotation, transform the offset:
-                #   0°:   (hotX, hotY)
-                #   90°:  (hotY, -hotX)
-                #   180°: (-hotX, -hotY)
-                #   270°: (-hotY, hotX)
-                # Pin page = origin + rotated offset
-                # Delta = target - pin page
-
-                if {$hasTargetDoc && $connX ne ""} {
-                    switch -- $rotation {
-                        90 {
-                            set rotHotX $pinHotY
-                            set rotHotY [expr {-1.0 * $pinHotX}]
-                        }
-                        180 {
-                            set rotHotX [expr {-1.0 * $pinHotX}]
-                            set rotHotY [expr {-1.0 * $pinHotY}]
-                        }
-                        270 {
-                            set rotHotX [expr {-1.0 * $pinHotY}]
-                            set rotHotY $pinHotX
-                        }
-                        default {
-                            set rotHotX $pinHotX
-                            set rotHotY $pinHotY
-                        }
+                    if {$originX ne ""} {
+                        set connPtX [expr {$originX + $connOffX}]
+                        set connPtY [expr {$originY + $connOffY}]
+                        set deltaX [expr {double($targetXDoc) - $connPtX}]
+                        set deltaY [expr {double($targetYDoc) - $connPtY}]
+                        ::BoomFlowCapture::log "placeOffpage: $netName rot=$rotation connPt=($connPtX,$connPtY) target=($targetXDoc,$targetYDoc)"
+                        ::BoomFlowCapture::moveObjectByDocOffset $pageObj $placedOffpageObj $deltaX $deltaY
                     }
-                    set pinPageX [expr {$connX + $rotHotX}]
-                    set pinPageY [expr {$connY + $rotHotY}]
-                    set deltaDocX [expr {double($targetXDoc) - $pinPageX}]
-                    set deltaDocY [expr {double($targetYDoc) - $pinPageY}]
-                    ::BoomFlowCapture::log "placeOffpage: $netName rot=$rotation rotHot=($rotHotX,$rotHotY) pinPage=($pinPageX,$pinPageY) delta=($deltaDocX,$deltaDocY)"
-                    ::BoomFlowCapture::moveObjectByDocOffset $pageObj $placedOffpageObj $deltaDocX $deltaDocY
                 }
             }
             catch {$pageObj MarkModified [::BoomFlowCapture::newDboState]}
@@ -3707,54 +3666,39 @@ proc ::BoomFlowCapture::rotateConnector {offpageObj degrees} {
     for {set r 0} {$r < $numRotations} {incr r} {
         catch {UnSelectAll}
 
-        # Get current bounds for region selection
-        set bounds [::BoomFlowCapture::getObjectBoundsDoc $offpageObj]
-        set selX 0.0; set selY 0.0
-        if {$bounds ne ""} {
-            lassign $bounds bMinX bMinY bMaxX bMaxY
-            set selX [expr {($bMinX + $bMaxX) / 200.0}]
-            set selY [expr {($bMinY + $bMaxY) / 200.0}]
-        }
-
-        # Select the object — try by ID first, fallback to region
+        # Select object by ID, fallback to region
         set selected 0
         set status [::BoomFlowCapture::newDboState]
         lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $offpageObj GetId $status] rc objId
-        ::BoomFlowCapture::log "rotate: GetId rc=$rc objId='$objId'"
         if {$rc == 0 && [string trim "$objId"] ne ""} {
-            if {[catch {SelectObjectById $objId} selErr] == 0} {
-                set selected 1
-                ::BoomFlowCapture::log "rotate: selected by ID=$objId"
-            } else {
-                ::BoomFlowCapture::log "rotate: SelectObjectById failed: $selErr"
+            catch {SelectObjectById $objId} selErr
+            set selected [expr {$selErr eq ""}]
+        }
+        if {!$selected} {
+            set bounds [::BoomFlowCapture::getObjectBoundsDoc $offpageObj]
+            if {$bounds ne ""} {
+                lassign $bounds bMinX bMinY bMaxX bMaxY
+                set selX [expr {($bMinX + $bMaxX) / 200.0}]
+                set selY [expr {($bMinY + $bMaxY) / 200.0}]
+                catch {SelectBlock [expr {$selX - 0.05}] [expr {$selY + 0.05}] \
+                                   [expr {$selX + 0.05}] [expr {$selY - 0.05}] 0}
             }
         }
-        if {!$selected && $bounds ne ""} {
-            set selRc [catch {SelectBlock [expr {$selX - 0.05}] [expr {$selY + 0.05}] \
-                               [expr {$selX + 0.05}] [expr {$selY - 0.05}] 0} selErr2]
-            ::BoomFlowCapture::log "rotate: SelectBlock rc=$selRc err=$selErr2 region=([expr {$selX - 0.05}],[expr {$selY + 0.05}],[expr {$selX + 0.05}],[expr {$selY - 0.05}])"
-        }
 
-        # Try Rotate with no args
+        # Rotate
         set succeeded 0
         if {[llength [info commands Rotate]] > 0} {
-            set rotRc [catch {Rotate} err]
-            ::BoomFlowCapture::log "rotate: Rotate rc=$rotRc err=$err rotation [expr {$r+1}]/$numRotations"
-            if {$rotRc == 0} {
+            if {[catch {Rotate} err] == 0} {
                 set succeeded 1
             }
         }
-
         if {!$succeeded} {
-            ::BoomFlowCapture::log "rotate: failed at rotation [expr {$r+1}]/$numRotations"
+            ::BoomFlowCapture::log "rotate: failed at [expr {$r+1}]/$numRotations for ${degrees}°"
             break
         }
     }
 
     catch {UnSelectAll}
-    if {!$succeeded} {
-        ::BoomFlowCapture::log "rotate: ALL methods failed for ${degrees}°"
-    }
     return $succeeded
 }
 
