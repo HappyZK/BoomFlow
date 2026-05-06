@@ -62,6 +62,15 @@ static ALLEGRO_SESSION_CACHE: LazyLock<Mutex<AllegroSessionCache>> =
 static ALLEGRO_SELECTED_PORT: LazyLock<Mutex<Option<u16>>> = LazyLock::new(|| Mutex::new(None));
 static CAPTURE_SELECTED_DESIGN: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 
+fn strip_extended_path_prefix(path: &std::path::Path) -> std::path::PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix("\\\\?\\") {
+        std::path::PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 pub fn get_boomflow_root(app: &AppHandle) -> CommandResult<std::path::PathBuf> {
     if cfg!(debug_assertions) {
         return Ok(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -76,7 +85,7 @@ pub fn get_boomflow_root(app: &AppHandle) -> CommandResult<std::path::PathBuf> {
             error.to_string(),
         )
     })?;
-    Ok(resource_dir)
+    Ok(strip_extended_path_prefix(&resource_dir))
 }
 
 pub fn get_boomflow_main_path(app: &AppHandle) -> CommandResult<String> {

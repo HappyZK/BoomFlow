@@ -14,7 +14,16 @@ use crate::{
 };
 
 fn normalize_path(input: impl Into<PathBuf>) -> String {
-    input.into().to_string_lossy().to_string()
+    let s = input.into().to_string_lossy().to_string();
+    strip_extended_path_prefix(&s)
+}
+
+fn strip_extended_path_prefix(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix("\\\\?\\") {
+        rest.to_string()
+    } else {
+        path.to_string()
+    }
 }
 
 fn user_home_dir() -> String {

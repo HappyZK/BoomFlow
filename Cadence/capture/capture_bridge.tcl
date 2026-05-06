@@ -14,6 +14,12 @@ namespace eval ::BoomFlowCapture {
     set _scriptPath [info script]
     if {$_scriptPath ne ""} {
         set scriptPath [file normalize $_scriptPath]
+        # Strip Windows extended-length path prefix (//?/ or \\?\)
+        if {[string match "//?/*" $scriptPath]} {
+            set scriptPath [string range $scriptPath 4 end]
+        } elseif {[string match "\\\\?\\*" $scriptPath]} {
+            set scriptPath [string range $scriptPath 4 end]
+        }
         set scriptDir [file dirname $scriptPath]
     }
 }
