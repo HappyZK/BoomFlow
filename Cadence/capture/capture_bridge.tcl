@@ -2626,7 +2626,10 @@ proc ::BoomFlowCapture::computeOffpagePlacement {pageObj obj connectorSide} {
     ]
 }
 
-proc ::BoomFlowCapture::chooseOffpageSymbolName {connectorSide} {
+proc ::BoomFlowCapture::chooseOffpageSymbolName {connectorSide {direction ""}} {
+    if {$direction eq "bidirectional"} {
+        return "OFFPAGE-INOUT"
+    }
     if {$connectorSide eq "left"} {
         return "OFFPAGE-IN"
     }
@@ -2664,28 +2667,18 @@ proc ::BoomFlowCapture::detectPinDirection {pinObj} {
 
 # Returns [symbolName rotationDegrees].
 # Rotation is applied after PlaceOffPage to orient the connector to match pin direction.
-proc ::BoomFlowCapture::chooseOffpageSymbolWithRotation {connectorSide pinDirection} {
-    # All symbols have connection point on LEFT side, text on right.
-    # OFFPAGE-IN:    input arrow (→), connection on left
-    # OFFPAGE-OUT:   output arrow (←), connection on left
-    # OFFPAGE-INOUT: bidirectional (↔), connection on left
-    #
-    # Connection point is on LEFT. When connector is placed at pin position:
-    #   pin left  → connection faces pin directly → 0° (no rotation)
-    #   pin right → connection faces AWAY from pin → 180° to flip it
-    #   pin up    → connection faces right, need it facing down → 270° CW
-    #   pin down  → connection faces right, need it facing up → 90° CW
-
+proc ::BoomFlowCapture::chooseOffpageSymbolWithRotation {connectorSide pinDirection {direction ""}} {
     # Connection point is on LEFT of symbol. PlaceOffPage puts origin at pin.
-    # Connector body extends to the RIGHT of origin (connection at left edge).
-    #   pin left  → connection faces left (toward pin) → 0° OK
-    #   pin right → connection faces left (AWAY from pin) → need 180°
-    # Wait — user says right=0°, left=180°. Re-check:
-    # PlaceOffPage places connector's origin at pin position.
-    # For LEFT-facing pin: connector to the LEFT of IC body, pin is on left edge.
-    #   Connection point (left) faces LEFT toward IC → needs 180° to face the pin wire
-    # For RIGHT-facing pin: connector to the RIGHT of IC body, pin is on right edge.
-    #   Connection point (left) faces LEFT toward pin wire → 0° OK
+    # Rotation orients the connection point to face the pin:
+    #   pin right → connection faces left toward pin → 0° OK
+    #   pin left  → connection faces left AWAY from pin → 180° flip
+    #   pin up    → connection faces right → 90° CW
+    #   pin down  → connection faces right → 270° CW
+    # Bidirectional uses OFFPAGE-INOUT at 0° (symmetric symbol).
+    if {$direction eq "bidirectional"} {
+        return [list [::BoomFlowCapture::chooseOffpageSymbolName $connectorSide $direction] 0]
+    }
+
     set rotation 0
     switch -- $pinDirection {
         "left"  { set rotation 180 }
@@ -2874,83 +2867,6 @@ proc ::BoomFlowCapture::getPinAnchorPointDoc {pinObj} {
     return ""
 }
 
-proc ::BoomFlowCapture::getOffpageAnchorPointDoc {offpageObj connectorSide} {
-    # Use bounds to determine the connection point of the offpage connector.
-    # The connection point is on the opposite side of the arrow:
-    #   left edge → connection at maxX (right side of bounds)
-    #   right edge → connection at minX (left side of bounds)
-    #   up edge → connection at maxY (bottom of bounds)
-    #   down edge → connection at minY (top of bounds)
-    # This works correctly after rotation because bounds reflect the rotated shape.
-    set bounds [::BoomFlowCapture::getObjectBoundsDoc $offpageObj]
-    if {$bounds eq ""} {
-        return ""
-    }
-
-    lassign $bounds minX minY maxX maxY
-    set centerX [expr {($minX + $maxX) / 2.0}]
-    set centerY [expr {($minY + $maxY) / 2.0}]
-    switch -- $connectorSide {
-        "left"   { return [list $maxX $centerY] }
-        "right"  { return [list $minX $centerY] }
-        "up"     { return [list $centerX $maxY] }
-        "down"   { return [list $centerX $minY] }
-        default  { return [list $minX $centerY] }
-    }
-}
-
-proc ::BoomFlowCapture::moveObjectByDocOffset {pageObj obj deltaXDoc deltaYDoc} {
-    if {[expr {abs($deltaXDoc)}] < 0.001 && [expr {abs($deltaYDoc)}] < 0.001} {
-        return 1
-    }
-    if {[llength [info commands SelectObjectById]] == 0 || [llength [info commands Move]] == 0} {
-        return 0
-    }
-
-    set status [::BoomFlowCapture::newDboState]
-    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $obj GetId $status] rc objId
-    if {$rc != 0 || [string trim "$objId"] eq ""} {
-        return 0
-    }
-
-    set deltaXUser [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $deltaXDoc]]
-    set deltaYUser [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $deltaYDoc]]
-
-    catch {UnSelectAll}
-    set moveRc [catch {
-        SelectObjectById $objId
-        Move $deltaXUser $deltaYUser TRUE
-    } moveErr]
-    catch {UnSelectAll}
-    if {$moveRc != 0} {
-        ::BoomFlowCapture::debugLog "moveObjectByDocOffset failed: $moveErr"
-        return 0
-    }
-    return 1
-}
-
-proc ::BoomFlowCapture::alignPlacedOffpageConnector {pageObj offpageObj connectorSide targetXDoc targetYDoc} {
-    set anchorPoint [::BoomFlowCapture::getOffpageAnchorPointDoc $offpageObj $connectorSide]
-    if {$anchorPoint eq ""} {
-        ::BoomFlowCapture::debugLog "alignPlacedOffpageConnector: unable to resolve anchor point"
-        return 0
-    }
-
-    lassign $anchorPoint anchorXDoc anchorYDoc
-    set deltaXDoc [expr {double($targetXDoc) - double($anchorXDoc)}]
-    set deltaYDoc [expr {double($targetYDoc) - double($anchorYDoc)}]
-
-    if {[expr {abs($deltaXDoc)}] < 0.001 && [expr {abs($deltaYDoc)}] < 0.001} {
-        return 1
-    }
-
-    set moved [::BoomFlowCapture::moveObjectByDocOffset $pageObj $offpageObj $deltaXDoc $deltaYDoc]
-    if {$moved} {
-        ::BoomFlowCapture::debugLog "alignPlacedOffpageConnector: moved by doc=($deltaXDoc,$deltaYDoc)"
-    }
-    return $moved
-}
-
 proc ::BoomFlowCapture::collectPageNetSources {pageObj} {
     set sourceMap [dict create]
     foreach wireObj [::BoomFlowCapture::collectPageWires $pageObj] {
@@ -3133,6 +3049,7 @@ proc ::BoomFlowCapture::prepareOffpagePreviewData {paramsJson} {
     set mode [string tolower [::BoomFlowCapture::jsonGetString $paramsJson mode "batch"]]
     set scope [string tolower [::BoomFlowCapture::jsonGetString $paramsJson scope "selection"]]
     set connectorSide [string tolower [::BoomFlowCapture::jsonGetString $paramsJson connectorSide "right"]]
+    set direction [string tolower [::BoomFlowCapture::jsonGetString $paramsJson direction ""]]
 
     if {$mode ne "smart"} {
         set mode "batch"
@@ -3239,7 +3156,7 @@ proc ::BoomFlowCapture::prepareOffpagePreviewData {paramsJson} {
             targetXDoc $targetXDoc \
             targetYDoc $targetYDoc \
             connectorSide $connectorSide \
-            symbolName [::BoomFlowCapture::chooseOffpageSymbolName $connectorSide] \
+            symbolName [::BoomFlowCapture::chooseOffpageSymbolName $connectorSide $direction] \
         ]
     }
 
@@ -3515,10 +3432,7 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
             }
 
             # Always rotate based on pin direction
-            lassign [::BoomFlowCapture::chooseOffpageSymbolWithRotation $connectorSide $pinDirection] symbolName rotation
-            if {$direction eq "bidirectional"} {
-                set symbolName "OFFPAGE-INOUT"
-            }
+            lassign [::BoomFlowCapture::chooseOffpageSymbolWithRotation $connectorSide $pinDirection $direction] symbolName rotation
 
             set targetPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide]
             if {$targetPointDoc ne ""} {
@@ -3691,6 +3605,7 @@ proc ::BoomFlowCapture::applyOffpageConnectors {paramsJson} {
     if {$offpageLibPath eq ""} {
         ::BoomFlowCapture::resolveOffpageLibrary
     }
+    set direction [::BoomFlowCapture::jsonGetString $paramsJson direction [::BoomFlowCapture::jsonGetString $paramsJson connectorSide "right"]]
     set previewData [::BoomFlowCapture::prepareOffpagePreviewData $paramsJson]
     set candidateItems [dict get $previewData items]
     set selectionProvided [::BoomFlowCapture::jsonHasKey $paramsJson selectedItems]
@@ -3754,7 +3669,7 @@ proc ::BoomFlowCapture::applyOffpageConnectors {paramsJson} {
             set pinDirection $connectorSide
         }
         # Always rotate based on pin direction
-        lassign [::BoomFlowCapture::chooseOffpageSymbolWithRotation $connectorSide $pinDirection] symbolName rotation
+        lassign [::BoomFlowCapture::chooseOffpageSymbolWithRotation $connectorSide $pinDirection $direction] symbolName rotation
 
         if {[catch {
             ::BoomFlowCapture::placeOffpageConnector \

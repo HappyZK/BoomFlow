@@ -34,24 +34,27 @@ export function CaptureOffpageView() {
   const bridgeReady = Boolean(captureBridgeStatus?.bridgeReady);
   const bridgeChecked = captureBridgeStatus !== null;
 
+  const showResultToast = useCallback(
+    (result: CaptureOffpageResult) => {
+      const failureDesc = result.failures?.slice(0, 3).map((f) => `${f.netName}: ${f.error}`).join("; ");
+      if (result.failedCount > 0 && result.placedCount > 0) {
+        toast.warning(t("toastPartial", { placed: result.placedCount, failed: result.failedCount }), { description: failureDesc });
+      } else if (result.placedCount > 0) {
+        toast.success(result.message || t("toastSuccess", { count: result.placedCount }));
+      } else if (result.failedCount > 0) {
+        toast.error(t("toastFailed"), { description: failureDesc });
+      } else {
+        toast.info(result.message || t("toastSuccess", { count: 0 }));
+      }
+    },
+    [t]
+  );
+
   const handleCreate = useCallback(
     async (direction: CaptureOffpageDirection) => {
       setCreating(direction);
       try {
-        const result: CaptureOffpageResult = await boomflowApi.createCaptureOffpage({ direction, mode });
-        if (result.failedCount > 0 && result.placedCount > 0) {
-          toast.warning(t("toastPartial", { placed: result.placedCount, failed: result.failedCount }), {
-            description: result.failures?.slice(0, 3).map((f) => `${f.netName}: ${f.error}`).join("; ")
-          });
-        } else if (result.placedCount > 0) {
-          toast.success(result.message || t("toastSuccess", { count: result.placedCount }));
-        } else if (result.failedCount > 0) {
-          toast.error(t("toastFailed"), {
-            description: result.failures?.slice(0, 3).map((f) => `${f.netName}: ${f.error}`).join("; ")
-          });
-        } else {
-          toast.info(result.message || t("toastSuccess", { count: 0 }));
-        }
+        showResultToast(await boomflowApi.createCaptureOffpage({ direction, mode }));
       } catch (err) {
         toast.error(t("toastFailed"), {
           description: err instanceof Error ? err.message : undefined
@@ -60,26 +63,13 @@ export function CaptureOffpageView() {
         setCreating(null);
       }
     },
-    [mode, t]
+    [mode, t, showResultToast]
   );
 
   const handleWireNet = useCallback(async () => {
     setCreating("wire-net");
     try {
-      const result: CaptureOffpageResult = await boomflowApi.createCaptureOffpage({ direction: "input", mode: "wire-net" });
-      if (result.failedCount > 0 && result.placedCount > 0) {
-        toast.warning(t("toastPartial", { placed: result.placedCount, failed: result.failedCount }), {
-          description: result.failures?.slice(0, 3).map((f) => `${f.netName}: ${f.error}`).join("; ")
-        });
-      } else if (result.placedCount > 0) {
-        toast.success(result.message || t("toastSuccess", { count: result.placedCount }));
-      } else if (result.failedCount > 0) {
-        toast.error(t("toastFailed"), {
-          description: result.failures?.slice(0, 3).map((f) => `${f.netName}: ${f.error}`).join("; ")
-        });
-      } else {
-        toast.info(result.message || t("toastSuccess", { count: 0 }));
-      }
+      showResultToast(await boomflowApi.createCaptureOffpage({ direction: "input", mode: "wire-net" }));
     } catch (err) {
       toast.error(t("toastFailed"), {
         description: err instanceof Error ? err.message : undefined
@@ -87,7 +77,7 @@ export function CaptureOffpageView() {
     } finally {
       setCreating(null);
     }
-  }, [t]);
+  }, [t, showResultToast]);
 
   return (
     <div className="space-y-4">

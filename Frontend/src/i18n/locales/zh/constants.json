@@ -41,8 +41,8 @@
       "description": "按原理图页面重新标注位号。"
     },
     "captureOffpage": {
-      "title": "Capture 离页连接",
-      "description": "预览并添加命名网络的离页连接器。"
+      "title": "Capture 跨页连接",
+      "description": "为选中的网络添加 Off-Page 连接器或导线+网络标号。"
     }
   },
   "filters": {

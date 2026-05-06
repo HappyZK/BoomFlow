@@ -155,7 +155,7 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     id: "capture-offpage",
     title: "Capture Off-Page",
     titleKey: "constants:tools.captureOffpage.title",
-    description: "Preview and add off-page connectors for named nets.",
+    description: "Add Off-Page connectors or wire + net labels for selected nets.",
     descriptionKey: "constants:tools.captureOffpage.description",
     tags: ["schematic", "automation"],
     category: "capture",

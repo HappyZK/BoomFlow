@@ -42,7 +42,7 @@
     },
     "captureOffpage": {
       "title": "Capture Off-Page",
-      "description": "Preview and add off-page connectors for named nets."
+      "description": "Add Off-Page connectors or wire + net labels for selected nets."
     }
   },
   "filters": {

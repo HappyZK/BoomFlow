@@ -447,7 +447,7 @@ pub async fn create_capture_offpage(app: AppHandle, payload: Value) -> CommandRe
               "placedCount": 0,
               "failedCount": 0,
               "failures": [],
-              "message": "Capture bridge returned an empty off-page result."
+              "message": "No connectors were created. Check that objects are selected in Capture."
             })
         }))
     })
