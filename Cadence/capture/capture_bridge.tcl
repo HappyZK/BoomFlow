@@ -3581,6 +3581,32 @@ proc ::BoomFlowCapture::previewOffpageConnectors {paramsJson} {
 }
 
 proc ::BoomFlowCapture::placeOffpageConnector {pageObj xUser yUser libraryPath symbolName netName connectorSide hasTargetDoc targetXDoc targetYDoc {rotation 0} {pinDirection ""}} {
+    # OrCAD origin is always top-left corner.
+    # Connection point offset from origin by rotation:
+    #   0°: left center (0, H/2),  90°: bottom center (W/2, H)
+    #   180°: right center (W, H/2),  270°: top center (W/2, 0)
+    set symW 10.0; set symH 20.0
+    if {$symbolName eq "OFFPAGE-INOUT"} {
+        set symW 20.0; set symH 20.0
+    }
+    switch -- $rotation {
+        90  { set connOffX [expr {$symW / 2.0}]; set connOffY $symH }
+        180 { set connOffX $symW;                 set connOffY [expr {$symH / 2.0}] }
+        270 { set connOffX [expr {$symW / 2.0}]; set connOffY 0.0 }
+        default { set connOffX 0.0;               set connOffY [expr {$symH / 2.0}] }
+    }
+
+    # Pre-calculate placement origin so connection point lands on target
+    set placeX $xUser
+    set placeY $yUser
+    if {$hasTargetDoc} {
+        set originXDoc [expr {double($targetXDoc) - $connOffX}]
+        set originYDoc [expr {double($targetYDoc) - $connOffY}]
+        set placeX [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $originXDoc]]
+        set placeY [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $originYDoc]]
+        ::BoomFlowCapture::log "placeOffpage: $netName target=($targetXDoc,$targetYDoc) origin=($originXDoc,$originYDoc) user=($placeX,$placeY)"
+    }
+
     set symbolCandidates [list $symbolName]
     foreach fallbackSymbol {OFFPAGE-IN OFFPAGE-OUT OFFPAGE-INOUT} {
         if {[lsearch -exact $symbolCandidates $fallbackSymbol] < 0} {
@@ -3591,53 +3617,11 @@ proc ::BoomFlowCapture::placeOffpageConnector {pageObj xUser yUser libraryPath s
     set errorMessages {}
     foreach symbolCandidate $symbolCandidates {
         set previousOffpageMap [::BoomFlowCapture::buildObjectMap [::BoomFlowCapture::collectPageOffpages $pageObj]]
-        if {[catch {PlaceOffPage $xUser $yUser $libraryPath $symbolCandidate $netName} placeResult] == 0} {
+        if {[catch {PlaceOffPage $placeX $placeY $libraryPath $symbolCandidate $netName} placeResult] == 0} {
             set placedOffpageObj [::BoomFlowCapture::findPlacedOffpageConnector $pageObj $previousOffpageMap $netName]
             if {![::BoomFlowCapture::isNullLike $placedOffpageObj]} {
-                # OrCAD origin is always top-left corner.
-                # Connection point offset from origin by rotation:
-                #   0°: left center (0, H/2),  90°: bottom center (W/2, H)
-                #   180°: right center (W, H/2),  270°: top center (W/2, 0)
-                set symW 10.0; set symH 20.0
-                if {$symbolName eq "OFFPAGE-INOUT"} {
-                    set symW 20.0; set symH 20.0
-                }
-                switch -- $rotation {
-                    90  { set connOffX [expr {$symW / 2.0}]; set connOffY $symH }
-                    180 { set connOffX $symW;                 set connOffY [expr {$symH / 2.0}] }
-                    270 { set connOffX [expr {$symW / 2.0}]; set connOffY 0.0 }
-                    default { set connOffX 0.0;               set connOffY [expr {$symH / 2.0}] }
-                }
-
-                # Rotate if needed
-                set rotOk 1
                 if {$rotation != 0} {
-                    set rotOk [::BoomFlowCapture::rotateConnector $placedOffpageObj $rotation]
-                }
-
-                # Align: move so connection point overlaps target pin
-                if {$hasTargetDoc && $rotOk} {
-                    set originX ""; set originY ""
-                    set basePlaced [::BoomFlowCapture::normalizeSelectionObject $placedOffpageObj]
-                    foreach cmethod {GetLocation GetOrigin GetPosition} {
-                        set cstatus [::BoomFlowCapture::newDboState]
-                        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $basePlaced $cmethod $cstatus] cRc cLoc
-                        if {$cRc == 0 && ![::BoomFlowCapture::isNullLike $cLoc]} {
-                            if {[catch {
-                                set originX [DboTclHelper_sGetCPointX $cLoc]
-                                set originY [DboTclHelper_sGetCPointY $cLoc]
-                            }] == 0} break
-                        }
-                    }
-
-                    if {$originX ne ""} {
-                        set connPtX [expr {$originX + $connOffX}]
-                        set connPtY [expr {$originY + $connOffY}]
-                        set deltaX [expr {double($targetXDoc) - $connPtX}]
-                        set deltaY [expr {double($targetYDoc) - $connPtY}]
-                        ::BoomFlowCapture::log "placeOffpage: $netName rot=$rotation connPt=($connPtX,$connPtY) target=($targetXDoc,$targetYDoc)"
-                        ::BoomFlowCapture::moveObjectByDocOffset $pageObj $placedOffpageObj $deltaX $deltaY
-                    }
+                    ::BoomFlowCapture::rotateConnector $placedOffpageObj $rotation
                 }
             }
             catch {$pageObj MarkModified [::BoomFlowCapture::newDboState]}
