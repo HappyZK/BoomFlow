@@ -6,6 +6,7 @@ import type { CaptureOffpageDirection, CaptureOffpageMode, CaptureOffpageResult 
 import { useAppStore } from "@/features/boomflow/store";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
@@ -16,29 +17,10 @@ const DIRECTIONS: {
   lucide: string;
   hugeicons: string;
   remixicon: string;
-  colorClass: string;
 }[] = [
-  {
-    key: "input",
-    lucide: "ArrowLeftToLine",
-    hugeicons: "ArrowLeft01Icon",
-    remixicon: "RiArrowLeftLine",
-    colorClass: "border-pink-400 bg-pink-50 text-pink-700 hover:bg-pink-100 dark:bg-pink-950 dark:text-pink-300 dark:hover:bg-pink-900"
-  },
-  {
-    key: "output",
-    lucide: "ArrowRightFromLine",
-    hugeicons: "ArrowRight01Icon",
-    remixicon: "RiArrowRightLine",
-    colorClass: "border-green-400 bg-green-50 text-green-700 hover:bg-green-100 dark:bg-green-950 dark:text-green-300 dark:hover:bg-green-900"
-  },
-  {
-    key: "bidirectional",
-    lucide: "ArrowLeftRight",
-    hugeicons: "ArrowLeftRightIcon",
-    remixicon: "RiArrowLeftRightLine",
-    colorClass: "border-blue-400 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
-  }
+  { key: "input", lucide: "ArrowLeftToLine", hugeicons: "ArrowLeft01Icon", remixicon: "RiArrowLeftLine" },
+  { key: "output", lucide: "ArrowRightFromLine", hugeicons: "ArrowRight01Icon", remixicon: "RiArrowRightLine" },
+  { key: "bidirectional", lucide: "ArrowLeftRight", hugeicons: "ArrowLeftRightIcon", remixicon: "RiArrowLeftRightLine" }
 ];
 
 export function CaptureOffpageView() {
@@ -137,31 +119,29 @@ export function CaptureOffpageView() {
             <Button
               type="button"
               variant="outline"
-              className="flex h-auto w-full flex-col items-center gap-2 rounded-lg border-blue-400 bg-blue-50 px-4 py-6 text-sm font-medium text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300 dark:hover:bg-blue-900"
+              className="flex h-auto w-full flex-col items-center gap-2 px-4 py-6 text-sm font-medium"
               onClick={() => void handleWireNet()}
               disabled={busy || creating !== null || !bridgeReady}
             >
-              <IconPlaceholder lucide="Cable" hugeicons="CableIcon" remixicon="RiLink" className="size-5" />
+              <IconPlaceholder lucide="Cable" hugeicons="ElectricWireIcon" remixicon="RiLink" className="size-5" />
               {creating === "wire-net" ? t("creating") : t("wireNetAction")}
-              <span className="text-xs font-normal opacity-70">{t("wireNetActionHint")}</span>
             </Button>
           ) : (
-            <div className="grid grid-cols-3 gap-3">
+            <ButtonGroup className="w-full">
               {DIRECTIONS.map((dir) => (
                 <Button
                   key={dir.key}
                   type="button"
                   variant="outline"
-                  className={`flex h-auto flex-col items-center gap-2 rounded-lg px-4 py-6 text-sm font-medium ${dir.colorClass}`}
+                  className="flex h-auto flex-1 flex-col items-center gap-2 px-4 py-6 text-sm font-medium"
                   onClick={() => void handleCreate(dir.key)}
                   disabled={busy || creating !== null || !bridgeReady}
                 >
                   <IconPlaceholder lucide={dir.lucide} hugeicons={dir.hugeicons} remixicon={dir.remixicon} className="size-5" />
                   {creating === dir.key ? t("creating") : t(dir.key)}
-                  <span className="text-xs font-normal opacity-70">{t(`${dir.key}Hint`)}</span>
                 </Button>
               ))}
-            </div>
+            </ButtonGroup>
           )}
 
           <p className="text-xs text-muted-foreground">{t("footer")}</p>
