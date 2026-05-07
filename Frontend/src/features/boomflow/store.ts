@@ -39,6 +39,7 @@ import i18n from "@/i18n";
 // ── 默认值 ──
 
 const MAX_LOG_ENTRIES = 500;
+let bridgeStatusRefreshRequestId = 0;
 
 const DEFAULT_SILK_STATE: SilkState = {
   mode: "text",
@@ -394,28 +395,32 @@ export const useAppStore = create<AppState>((set, get) => {
     // ── 桥接状态 ──
     refreshBridgeStatus: async ({ silent = false } = {}) => {
       if (!get().bridgeAvailable) return;
-      try {
-        const [allegroResult, captureResult] = await Promise.allSettled([
-          boomflowApi.getBridgeStatus(),
-          boomflowApi.getCaptureBridgeStatus()
-        ]);
-        const nextState: Partial<AppState> = {};
-        if (allegroResult.status === "fulfilled") {
-          nextState.bridgeStatus = allegroResult.value;
-        } else if (!silent) {
-          logError(resolveError(allegroResult.reason, "BRIDGE_STATUS_ERROR"));
-        }
-        if (captureResult.status === "fulfilled") {
-          nextState.captureBridgeStatus = captureResult.value;
-        } else if (!silent) {
-          logError(resolveError(captureResult.reason, "CAPTURE_BRIDGE_STATUS_ERROR"));
-        }
-        if (Object.keys(nextState).length > 0) {
+      const requestId = ++bridgeStatusRefreshRequestId;
+      const applyIfCurrent = (nextState: Partial<AppState>) => {
+        if (requestId === bridgeStatusRefreshRequestId) {
           set(nextState);
         }
-      } catch (error) {
-        if (!silent) logError(resolveError(error, "BRIDGE_STATUS_ERROR"));
-      }
+      };
+
+      const allegroStatus = boomflowApi
+        .getBridgeStatus()
+        .then((status) => applyIfCurrent({ bridgeStatus: status }))
+        .catch((error) => {
+          if (!silent && requestId === bridgeStatusRefreshRequestId) {
+            logError(resolveError(error, "BRIDGE_STATUS_ERROR"));
+          }
+        });
+
+      const captureStatus = boomflowApi
+        .getCaptureBridgeStatus()
+        .then((status) => applyIfCurrent({ captureBridgeStatus: status }))
+        .catch((error) => {
+          if (!silent && requestId === bridgeStatusRefreshRequestId) {
+            logError(resolveError(error, "CAPTURE_BRIDGE_STATUS_ERROR"));
+          }
+        });
+
+      await Promise.allSettled([allegroStatus, captureStatus]);
     },
 
     // ── 资源更新 ──

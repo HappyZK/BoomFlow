@@ -4,3 +4,6 @@
 **/build/
 **/build-*/
 .playwright-mcp/
+
+# Cadence / Capture temporary lock files
+OFF-PAGE.OLBlck

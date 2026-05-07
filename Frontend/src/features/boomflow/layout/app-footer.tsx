@@ -225,15 +225,22 @@ export function AppFooter() {
     }
 
     let intervalId: number | null = null;
+    let lastInteractiveRefreshAt = 0;
     const refresh = () => {
       void useAppStore.getState().refreshBridgeStatus({ silent: true });
     };
-    const handleFocus = () => {
+    const refreshInteractive = () => {
+      const now = Date.now();
+      if (now - lastInteractiveRefreshAt < 1000) {
+        return;
+      }
+      lastInteractiveRefreshAt = now;
       refresh();
     };
+    const handleFocus = () => refreshInteractive();
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        refresh();
+        refreshInteractive();
       }
     };
 
@@ -244,11 +251,13 @@ export function AppFooter() {
       }, refreshIntervalMs);
     });
     window.addEventListener("focus", handleFocus);
+    window.addEventListener("pointerdown", refreshInteractive, { capture: true });
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("pointerdown", refreshInteractive, { capture: true });
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (intervalId !== null) {
         window.clearInterval(intervalId);

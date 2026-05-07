@@ -31,8 +31,10 @@ const CAPTURE_BRIDGE_SIGNATURE: &str = "boomflow-capture-bridge";
 const CAPTURE_BRIDGE_PORT: u16 = 8330;
 const BRIDGE_PROBE_TIMEOUT_MS: u64 = 250;
 const ALLEGRO_BRIDGE_SCAN_TIMEOUT_MS: u64 = 180;
-const BRIDGE_PROBE_CACHE_TTL: Duration = Duration::from_millis(1500);
+const BRIDGE_PROBE_CACHE_TTL: Duration = Duration::from_millis(600);
 const ALLEGRO_SESSION_CACHE_TTL: Duration = Duration::from_millis(700);
+const CAPTURE_DESIGN_QUERY_TIMEOUT_MS: u64 = 900;
+const CAPTURE_DESIGN_CACHE_TTL: Duration = Duration::from_millis(1200);
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -55,10 +57,18 @@ struct AllegroSessionCache {
     expires_at: Option<Instant>,
 }
 
+#[derive(Debug, Default)]
+struct CaptureDesignCache {
+    value: Option<Vec<CaptureDesignSession>>,
+    expires_at: Option<Instant>,
+}
+
 static CAPTURE_BRIDGE_PROBE_CACHE: LazyLock<Mutex<BridgeProbeCache>> =
     LazyLock::new(|| Mutex::new(BridgeProbeCache::default()));
 static ALLEGRO_SESSION_CACHE: LazyLock<Mutex<AllegroSessionCache>> =
     LazyLock::new(|| Mutex::new(AllegroSessionCache::default()));
+static CAPTURE_DESIGN_CACHE: LazyLock<Mutex<CaptureDesignCache>> =
+    LazyLock::new(|| Mutex::new(CaptureDesignCache::default()));
 static ALLEGRO_SELECTED_PORT: LazyLock<Mutex<Option<u16>>> = LazyLock::new(|| Mutex::new(None));
 static CAPTURE_SELECTED_DESIGN: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 
@@ -445,6 +455,33 @@ fn store_probe(cache: &Mutex<BridgeProbeCache>, value: BridgeProbe) -> BridgePro
     value
 }
 
+fn get_cached_capture_designs() -> Option<Vec<CaptureDesignSession>> {
+    let guard = CAPTURE_DESIGN_CACHE.lock().ok()?;
+    if guard
+        .expires_at
+        .map(|value| value > Instant::now())
+        .unwrap_or(false)
+    {
+        return guard.value.clone();
+    }
+    None
+}
+
+fn store_capture_designs(designs: Vec<CaptureDesignSession>) -> Vec<CaptureDesignSession> {
+    if let Ok(mut guard) = CAPTURE_DESIGN_CACHE.lock() {
+        guard.value = Some(designs.clone());
+        guard.expires_at = Some(Instant::now() + CAPTURE_DESIGN_CACHE_TTL);
+    }
+    designs
+}
+
+fn invalidate_capture_designs_cache() {
+    if let Ok(mut guard) = CAPTURE_DESIGN_CACHE.lock() {
+        guard.value = None;
+        guard.expires_at = None;
+    }
+}
+
 fn probe_bridge(port: u16, signature: &str) -> BridgeProbe {
     let request_id = create_bridge_request_id();
     let response = send_json_line_request(
@@ -625,7 +662,15 @@ fn capture_bridge_raw_command(command: &str, params: Value, timeout_ms: u64) -> 
 }
 
 fn fetch_capture_designs() -> Vec<CaptureDesignSession> {
-    let Ok(result) = capture_bridge_raw_command("getOpenDesigns", json!({}), 5_000) else {
+    if let Some(cached) = get_cached_capture_designs() {
+        return cached;
+    }
+
+    let Ok(result) = capture_bridge_raw_command(
+        "getOpenDesigns",
+        json!({}),
+        CAPTURE_DESIGN_QUERY_TIMEOUT_MS,
+    ) else {
         return Vec::new();
     };
 
@@ -633,7 +678,7 @@ fn fetch_capture_designs() -> Vec<CaptureDesignSession> {
         return Vec::new();
     };
 
-    designs
+    store_capture_designs(designs
         .iter()
         .filter_map(|item| {
             let name = item.get("name")?.as_str()?.to_string();
@@ -645,7 +690,7 @@ fn fetch_capture_designs() -> Vec<CaptureDesignSession> {
                 is_active,
             })
         })
-        .collect()
+        .collect())
 }
 
 pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatus {
@@ -681,6 +726,8 @@ pub fn set_capture_active_design(
     settings: &SettingsState,
     path: Option<String>,
 ) -> CommandResult<CaptureBridgeStatus> {
+    invalidate_capture_designs_cache();
+
     let probe = probe_capture_bridge();
     if !probe.ready {
         return Err(CommandError::new(
