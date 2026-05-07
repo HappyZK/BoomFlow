@@ -6,7 +6,7 @@ BoomFlow Desktop 现在走的是 Tauri 官方 updater，不再把 Electron 时�
 
 - 只做 Windows 桌面包更新
 - 只走 `stable` 渠道
-- 更新地址默认是 `https://flowota.boooom.cn`
+- 更新地址默认是 `https://ota.flow.boooom.cn`
 - 客户端启动后自动检查，后台自动下载
 - 下载完成后由用户在界面里点击 `Apply & Restart`
 
@@ -21,7 +21,7 @@ BoomFlow Desktop 现在走的是 Tauri 官方 updater，不再把 Electron 时�
 这份文档按你现在的目标来写：
 
 - 不做本地 `localhost` OTA 测试
-- 直接对接线上 `https://flowota.boooom.cn`
+- 直接对接线上 `https://ota.flow.boooom.cn`
 - 服务器使用 1Panel 面板做域名、HTTPS 和反向代理
 
 如果你只是想验证客户端是否能收到线上 OTA，这份文档可以直接照着走。
@@ -41,15 +41,15 @@ BoomFlow Desktop 现在走的是 Tauri 官方 updater，不再把 Electron 时�
 
 ## 一句话理解整条 OTA 流程
 
-先安装旧版本桌面程序，再把更高版本签名打包并发布到 `flowota.boooom.cn`，旧版本启动后去查询是否有新版本，后台下载完成后由用户确认安装并重启。
+先安装旧版本桌面程序，再把更高版本签名打包并发布到 `ota.flow.boooom.cn`，旧版本启动后去查询是否有新版本，后台下载完成后由用户确认安装并重启。
 
 ## 1Panel 线上部署后端
 
-如果你的 OTA 后端就部署在 `flowota.boooom.cn` 这台 1Panel 服务器上，推荐用这套方式：
+如果你的 OTA 后端就部署在 `ota.flow.boooom.cn` 这台 1Panel 服务器上，推荐用这套方式：
 
 - Go 后端进程跑在服务器本机，例如 `127.0.0.1:8080`
 - 1Panel 负责域名、HTTPS 证书和反向代理
-- 客户端只访问公网 HTTPS 地址 `https://flowota.boooom.cn`
+- 客户端只访问公网 HTTPS 地址 `https://ota.flow.boooom.cn`
 
 这样最稳，也最接近线上真实环境。
 
@@ -84,8 +84,8 @@ CGO_ENABLED=0 go build -o /opt/boomflow-ota/ota-server ./cmd/ota-server
 
 ```bash
 OTA_HTTP_ADDR=:8080
-OTA_PUBLIC_BASE_URL=https://flowota.boooom.cn
-OTA_DOWNLOAD_BASE_URL=https://flowota.boooom.cn
+OTA_PUBLIC_BASE_URL=https://ota.flow.boooom.cn
+OTA_DOWNLOAD_BASE_URL=https://ota.flow.boooom.cn
 OTA_DATA_DIR=/data/boomflow-ota
 OTA_ADMIN_TOKEN=请替换成你自己的强随机字符串
 ```
@@ -141,8 +141,8 @@ systemctl status boomflow-ota
 
 1. 打开 `网站`
 2. 选择 `网站`
-3. 如果 `flowota.boooom.cn` 还没有站点，就创建一个站点
-4. 域名填写 `flowota.boooom.cn`
+3. 如果 `ota.flow.boooom.cn` 还没有站点，就创建一个站点
+4. 域名填写 `ota.flow.boooom.cn`
 
 ### 5.2 配置反向代理
 
@@ -153,15 +153,15 @@ systemctl status boomflow-ota
 3. 代理地址填 `http://127.0.0.1:8080`
 4. 保存
 
-这样公网请求 `https://flowota.boooom.cn/*` 就会转发到 OTA 后端。
+这样公网请求 `https://ota.flow.boooom.cn/*` 就会转发到 OTA 后端。
 
 ### 5.3 配置 HTTPS 证书
 
-在 1Panel 里给 `flowota.boooom.cn` 配好证书：
+在 1Panel 里给 `ota.flow.boooom.cn` 配好证书：
 
 1. 打开 `网站`
 2. 进入 `证书`
-3. 申请或导入 `flowota.boooom.cn` 的证书
+3. 申请或导入 `ota.flow.boooom.cn` 的证书
 4. 绑定到该站点
 5. 开启 HTTPS
 6. 建议同时开启强制 HTTPS
@@ -173,7 +173,7 @@ systemctl status boomflow-ota
 先不要急着发新版，先确认服务通了：
 
 ```bash
-curl -i https://flowota.boooom.cn/healthz
+curl -i https://ota.flow.boooom.cn/healthz
 ```
 
 正常应看到：
@@ -211,11 +211,11 @@ OTA 测试一定要有一个“已经安装的旧版本”。
 
 ## 2. 指向线上 OTA 地址构建
 
-客户端默认 OTA 地址就是 `https://flowota.boooom.cn`，但为了避免以后切环境时搞混，建议构建时显式传入：
+客户端默认 OTA 地址就是 `https://ota.flow.boooom.cn`，但为了避免以后切环境时搞混，建议构建时显式传入：
 
 ```powershell
 cd e:\Code\BoomSkill\Frontend
-$env:BOOMFLOW_RESOURCE_OTA_BASE_URL='https://flowota.boooom.cn'
+$env:BOOMFLOW_RESOURCE_OTA_BASE_URL='https://ota.flow.boooom.cn'
 npm.cmd install
 npm.cmd run build:desktop:signed
 ```
@@ -229,7 +229,7 @@ npm.cmd run build:desktop:signed
 
 先安装这个旧版本安装包。
 
-## 发布新版本到 flowota.boooom.cn
+## 发布新版本到 ota.flow.boooom.cn
 
 假设你已经安装了 `0.1.0`，现在要发布 `0.1.1`。
 
@@ -245,7 +245,7 @@ npm.cmd run build:desktop:signed
 
 ```powershell
 cd e:\Code\BoomSkill\Frontend
-$env:BOOMFLOW_RESOURCE_OTA_BASE_URL='https://flowota.boooom.cn'
+$env:BOOMFLOW_RESOURCE_OTA_BASE_URL='https://ota.flow.boooom.cn'
 npm.cmd run build:desktop:signed
 ```
 
@@ -255,7 +255,7 @@ npm.cmd run build:desktop:signed
 
 ```powershell
 cd e:\Code\BoomSkill\Frontend
-$env:BOOMFLOW_OTA_SERVER_URL='https://flowota.boooom.cn'
+$env:BOOMFLOW_OTA_SERVER_URL='https://ota.flow.boooom.cn'
 $env:BOOMFLOW_OTA_ADMIN_TOKEN='替换成服务器上的 OTA_ADMIN_TOKEN'
 npm.cmd run publish:desktop-ota -- --channel stable --platform windows --arch x86_64 --notes "BoomFlow Desktop 0.1.1"
 ```
@@ -276,7 +276,7 @@ npm.cmd run publish:desktop-ota -- --channel stable --platform windows --arch x8
 比如服务器已经有 `0.1.1`，你本地装的是 `0.1.0`，那么可以请求：
 
 ```bash
-curl -i https://flowota.boooom.cn/ota/stable/windows/x86_64/0.1.0
+curl -i https://ota.flow.boooom.cn/ota/stable/windows/x86_64/0.1.0
 ```
 
 预期结果：
@@ -287,7 +287,7 @@ curl -i https://flowota.boooom.cn/ota/stable/windows/x86_64/0.1.0
 ### 2. 验证最新版会不会正确返回无更新
 
 ```bash
-curl -i https://flowota.boooom.cn/ota/stable/windows/x86_64/0.1.1
+curl -i https://ota.flow.boooom.cn/ota/stable/windows/x86_64/0.1.1
 ```
 
 预期结果：
@@ -347,7 +347,7 @@ npm.cmd run build:desktop:signed
 优先排查：
 
 - 安装的客户端版本是否确实低于服务器版本
-- 构建旧版本时是否指向了 `https://flowota.boooom.cn`
+- 构建旧版本时是否指向了 `https://ota.flow.boooom.cn`
 - 设置页里 `Feed URL` 是否符合预期
 
 ## 当前仓库支持的环境变量
@@ -399,7 +399,7 @@ BoomFlow Desktop 当前使用 Tauri 官方 updater 执行应用 OTA，更新包�
 1. `BOOMFLOW_TAURI_UPDATER_PUBKEY`：覆盖默认 minisign 公钥，用于公钥轮换或独立环境。
 2. `BOOMFLOW_RESOURCE_OTA_FEED_URL`：完整覆盖 updater feed URL 模板。
 3. `BOOMFLOW_RESOURCE_OTA_BASE_URL`：只覆盖 OTA 基础域名，客户端会拼接 `/ota/stable/{target}/{arch}/{current_version}`。
-4. 未设置环境变量时使用默认线上地址 `https://flowota.boooom.cn`。
+4. 未设置环境变量时使用默认线上地址 `https://ota.flow.boooom.cn`。
 
 历史上的 `RESOURCE_OTA` 命名现在仅作为兼容配置名称使用；实际更新路径是 Tauri app updater，不再执行 Electron 时代的资源热更新。轮换公钥时必须同步完成客户端新包构建、服务端新签名发布和旧版本兼容验证。
 

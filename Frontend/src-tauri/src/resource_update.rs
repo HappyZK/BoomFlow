@@ -14,7 +14,7 @@ use crate::{
     models::ResourceUpdateStatus,
 };
 
-const DEFAULT_OTA_BASE_URL: &str = "https://flowota.boooom.cn";
+const DEFAULT_OTA_BASE_URL: &str = "https://ota.flow.boooom.cn";
 const DEFAULT_OTA_CHANNEL: &str = "stable";
 
 #[derive(Clone)]

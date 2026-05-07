@@ -31,7 +31,7 @@
 开始前请确认:
 
 - 已安装 1Panel，且容器功能可用
-- 域名已经解析到这台服务器，例如 `flowota.example.com`
+- 域名已经解析到这台服务器，例如 `ota.flow.example.com`
 - 服务器的 `80` 和 `443` 端口已放行
 - 你手里有当前仓库里的 `Backend/` 目录内容
 
@@ -61,8 +61,8 @@
 最小可用示例:
 
 ```dotenv
-OTA_PUBLIC_BASE_URL=https://flowota.example.com
-OTA_DOWNLOAD_BASE_URL=https://flowota.example.com
+OTA_PUBLIC_BASE_URL=https://ota.flow.example.com
+OTA_DOWNLOAD_BASE_URL=https://ota.flow.example.com
 OTA_ADMIN_TOKEN=替换成一段足够长的随机字符串
 OTA_BIND_IP=127.0.0.1
 OTA_HOST_PORT=9090
@@ -105,7 +105,7 @@ OTA_MAX_UPLOAD_SIZE=2147483648
 
 ```text
 BoomFlow OTA server listening on :8080
-OTA public base URL: https://flowota.example.com
+OTA public base URL: https://ota.flow.example.com
 ```
 
 如果容器没起来，优先检查:
@@ -124,7 +124,7 @@ OTA public base URL: https://flowota.example.com
 1. 打开 1Panel `网站`
 2. 选择 `创建网站`
 3. 类型选择 `反向代理`
-4. 主域名填写你的 OTA 域名，例如 `flowota.example.com`
+4. 主域名填写你的 OTA 域名，例如 `ota.flow.example.com`
 5. 代理地址填写 `http://127.0.0.1:9090`
 6. 保存
 
@@ -138,7 +138,7 @@ OTA 场景建议直接使用 HTTPS，不要让桌面客户端走明文下载。
 
 1. 打开 1Panel `网站 -> 证书`
 2. 如果还没有 ACME 账户，先创建一个
-3. 为 `flowota.example.com` 申请证书，或者上传现有证书
+3. 为 `ota.flow.example.com` 申请证书，或者上传现有证书
 4. 回到该 OTA 站点的 HTTPS 设置
 5. 选择刚刚申请或上传的证书
 6. `HTTP 选项` 选择自动跳转到 HTTPS
@@ -152,8 +152,8 @@ OTA 场景建议直接使用 HTTPS，不要让桌面客户端走明文下载。
 
 部署完成后，先验证两个地址:
 
-1. `https://flowota.example.com/healthz`
-2. `https://flowota.example.com/admin`
+1. `https://ota.flow.example.com/healthz`
+2. `https://ota.flow.example.com/admin`
 
 预期结果:
 
@@ -172,7 +172,7 @@ OTA 场景建议直接使用 HTTPS，不要让桌面客户端走明文下载。
 打开:
 
 ```text
-https://flowota.example.com/admin
+https://ota.flow.example.com/admin
 ```
 
 第一次使用:
@@ -201,7 +201,7 @@ https://flowota.example.com/admin
 发布后可验证:
 
 ```text
-https://flowota.example.com/ota/stable/windows/x86_64/0.1.0
+https://ota.flow.example.com/ota/stable/windows/x86_64/0.1.0
 ```
 
 如果线上版本比 `0.1.0` 新，会返回 updater JSON；如果已经是最新版，会返回 `204 No Content`。
@@ -222,7 +222,7 @@ https://flowota.example.com/ota/stable/windows/x86_64/0.1.0
 发布后可验证:
 
 ```text
-https://flowota.example.com/ota/stable/resources-win32/x64/latest.yml
+https://ota.flow.example.com/ota/stable/resources-win32/x64/latest.yml
 ```
 
 ## 第 8 步: 升级和备份建议

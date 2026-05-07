@@ -644,7 +644,7 @@ function resolveResourceOtaFeedUrl() {
     return explicitFeedUrl.replace(/\/+$/g, "");
   }
   const baseUrl = String(
-    process.env.BOOMFLOW_RESOURCE_OTA_BASE_URL || "https://flowota.boooom.cn"
+    process.env.BOOMFLOW_RESOURCE_OTA_BASE_URL || "https://ota.flow.boooom.cn"
   ).trim();
   if (!baseUrl) {
     return "";

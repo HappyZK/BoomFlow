@@ -229,7 +229,7 @@ async function main() {
     args.server ||
       process.env.BOOMFLOW_OTA_SERVER_URL ||
       process.env.BOOMFLOW_RESOURCE_OTA_SERVER_URL ||
-      "https://flowota.boooom.cn"
+      "https://ota.flow.boooom.cn"
   );
   const token = trim(
     args.token ||
