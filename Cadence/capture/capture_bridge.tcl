@@ -2674,10 +2674,8 @@ proc ::BoomFlowCapture::chooseOffpageSymbolWithRotation {connectorSide pinDirect
     #   pin left  → connection faces left AWAY from pin → 180° flip
     #   pin up    → connection faces right → 90° CW
     #   pin down  → connection faces right → 270° CW
-    # Bidirectional uses OFFPAGE-INOUT at 0° (symmetric symbol).
-    if {$direction eq "bidirectional"} {
-        return [list [::BoomFlowCapture::chooseOffpageSymbolName $connectorSide $direction] 0]
-    }
+    # OFFPAGE-INOUT also has a left-side connection point at 0 degrees, so it
+    # must rotate with the pin direction instead of staying fixed.
 
     set rotation 0
     switch -- $pinDirection {
@@ -2687,7 +2685,7 @@ proc ::BoomFlowCapture::chooseOffpageSymbolWithRotation {connectorSide pinDirect
         default { set rotation 0 }
     }
 
-    set symbolName [::BoomFlowCapture::chooseOffpageSymbolName $connectorSide]
+    set symbolName [::BoomFlowCapture::chooseOffpageSymbolName $connectorSide $direction]
     return [list $symbolName $rotation]
 }
 
