@@ -2469,7 +2469,7 @@ proc ::BoomFlowCapture::computeWireNetHorizontalLengthDoc {netNames} {
 
 proc ::BoomFlowCapture::computeWireNetPlacementDoc {srcXDoc srcYDoc dirX dirY netName {horizontalLengthOverrideDoc ""}} {
     set labelWidthDoc [::BoomFlowCapture::estimateNetAliasWidthDoc $netName]
-    set pinClearanceDoc 25
+    set pinClearanceDoc 20
     set aliasInsetDoc 10
     set horizontalLengthDoc 100
     set requiredHorizontalDoc [expr {$labelWidthDoc + $pinClearanceDoc + $aliasInsetDoc}]
@@ -2480,7 +2480,7 @@ proc ::BoomFlowCapture::computeWireNetPlacementDoc {srcXDoc srcYDoc dirX dirY ne
         set horizontalLengthDoc $horizontalLengthOverrideDoc
     }
     set horizontalLengthDoc [::BoomFlowCapture::snapToGrid $horizontalLengthDoc 10]
-    set verticalLengthDoc [::BoomFlowCapture::snapToGrid 100 10]
+    set verticalLengthDoc $horizontalLengthDoc
 
     if {$dirX < 0 && $dirY == 0} {
         set endXDoc [::BoomFlowCapture::snapToGrid [expr {$srcXDoc - $horizontalLengthDoc}] 10]
@@ -2496,7 +2496,11 @@ proc ::BoomFlowCapture::computeWireNetPlacementDoc {srcXDoc srcYDoc dirX dirY ne
         set endXDoc $srcXDoc
         set endYDoc [::BoomFlowCapture::snapToGrid [expr {$srcYDoc + $dirY * $verticalLengthDoc}] 10]
         set aliasXDoc $srcXDoc
-        set aliasYDoc [::BoomFlowCapture::snapToGrid [expr {$srcYDoc + $dirY * $pinClearanceDoc}] 10]
+        if {$dirY > 0} {
+            set aliasYDoc [::BoomFlowCapture::snapToGrid [expr {$endYDoc - $pinClearanceDoc}] 10]
+        } else {
+            set aliasYDoc [::BoomFlowCapture::snapToGrid [expr {$srcYDoc + $dirY * $pinClearanceDoc}] 10]
+        }
     } else {
         set endXDoc [::BoomFlowCapture::snapToGrid [expr {$srcXDoc + $horizontalLengthDoc}] 10]
         set endYDoc $srcYDoc
@@ -3548,10 +3552,30 @@ proc ::BoomFlowCapture::captureRotationEnumFromDegrees {degrees} {
         set normalized [expr {$normalized + 360}]
     }
     switch -- $normalized {
-        90 { return 1 }
-        180 { return 2 }
-        270 { return 3 }
-        default { return 0 }
+        90 {
+            if {[info exists ::DboValue_NINETY]} {
+                return $::DboValue_NINETY
+            }
+            return 1
+        }
+        180 {
+            if {[info exists ::DboValue_ONEEIGHTY]} {
+                return $::DboValue_ONEEIGHTY
+            }
+            return 2
+        }
+        270 {
+            if {[info exists ::DboValue_TWOSEVENTY]} {
+                return $::DboValue_TWOSEVENTY
+            }
+            return 3
+        }
+        default {
+            if {[info exists ::DboValue_NOROTATION]} {
+                return $::DboValue_NOROTATION
+            }
+            return 0
+        }
     }
 }
 
@@ -3559,6 +3583,16 @@ proc ::BoomFlowCapture::captureRotationDegreesFromEnum {rotationEnum {fallback "
     set value [string trim "$rotationEnum"]
     if {$value eq ""} {
         return $fallback
+    }
+    foreach {constName degrees} {
+        DboValue_NOROTATION 0
+        DboValue_NINETY 90
+        DboValue_ONEEIGHTY 180
+        DboValue_TWOSEVENTY 270
+    } {
+        if {[info exists ::$constName] && "$value" eq "[set ::$constName]"} {
+            return $degrees
+        }
     }
     if {[catch {set intValue [expr {int($value)}]}] == 0} {
         switch -- $intValue {
@@ -3606,10 +3640,13 @@ proc ::BoomFlowCapture::setDisplayPropRotation {displayPropObj rotationEnum} {
         return 0
     }
 
-    lassign [::BoomFlowCapture::invokeMethod $displayPropObj SetRotation [list $rotationEnum]] rc result
-    if {$rc == 0} {
-        catch {$displayPropObj MarkModified}
-        return 1
+    set status [::BoomFlowCapture::newDboState]
+    foreach args [list [list $status $rotationEnum] [list $rotationEnum $status] [list $rotationEnum]] {
+        lassign [::BoomFlowCapture::invokeMethod $displayPropObj SetRotation $args] rc result
+        if {$rc == 0} {
+            catch {$displayPropObj MarkModified}
+            return 1
+        }
     }
     return 0
 }
@@ -3621,10 +3658,35 @@ proc ::BoomFlowCapture::setDisplayPropLocationDoc {displayPropObj xDoc yDoc} {
     if {[catch {set location [DboTclHelper_sMakeCPoint [expr {int(round(double($xDoc)))}] [expr {int(round(double($yDoc)))}]]}]} {
         return 0
     }
-    lassign [::BoomFlowCapture::invokeMethod $displayPropObj SetLocation [list $location]] rc result
-    if {$rc == 0} {
-        catch {$displayPropObj MarkModified}
-        return 1
+    set status [::BoomFlowCapture::newDboState]
+    foreach args [list [list $status $location] [list $location $status] [list $location]] {
+        lassign [::BoomFlowCapture::invokeMethod $displayPropObj SetLocation $args] rc result
+        if {$rc == 0} {
+            catch {$displayPropObj MarkModified}
+            return 1
+        }
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::setObjectLocationDoc {obj xDoc yDoc} {
+    if {[::BoomFlowCapture::isNullLike $obj]} {
+        return 0
+    }
+    if {[catch {set location [DboTclHelper_sMakeCPoint [expr {int(round(double($xDoc)))}] [expr {int(round(double($yDoc)))}]]}]} {
+        return 0
+    }
+
+    set status [::BoomFlowCapture::newDboState]
+    foreach method {SetLocation SetPosition SetOrigin} {
+        foreach args [list [list $status $location] [list $location $status] [list $location]] {
+            lassign [::BoomFlowCapture::invokeMethod $obj $method $args] rc result
+            if {$rc == 0} {
+                catch {$obj MarkModified [::BoomFlowCapture::newDboState]}
+                catch {$obj MarkModified}
+                return 1
+            }
+        }
     }
     return 0
 }
@@ -4152,6 +4214,435 @@ proc ::BoomFlowCapture::setObjectRotation {obj degrees} {
         return 1
     }
     return 0
+}
+
+proc ::BoomFlowCapture::selectObjectForEditCommand {obj} {
+    if {[::BoomFlowCapture::isNullLike $obj]} {
+        return 0
+    }
+
+    catch {UnSelectAll}
+
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $obj GetId $status] rc objId
+    if {$rc == 0 && [string trim "$objId"] ne ""} {
+        foreach selectCmd [list \
+            [list SelectObjectById $objId] \
+            [list SelectObjectById $objId 1] \
+            [list SelectObjectById $objId true] \
+        ] {
+            if {[catch {uplevel #0 $selectCmd}] == 0} {
+                return 1
+            }
+        }
+    }
+
+    set bounds [::BoomFlowCapture::normalizeBoundsDoc [::BoomFlowCapture::getRawObjectBoundsDoc $obj]]
+    if {$bounds eq ""} {
+        set bounds [::BoomFlowCapture::normalizeBoundsDoc [::BoomFlowCapture::getObjectBoundsDoc $obj]]
+    }
+    if {$bounds eq ""} {
+        return 0
+    }
+
+    lassign $bounds minX minY maxX maxY
+    set padDoc 4.0
+    set left [expr {(double($minX) - $padDoc) / 100.0}]
+    set top [expr {(double($maxY) + $padDoc) / 100.0}]
+    set right [expr {(double($maxX) + $padDoc) / 100.0}]
+    set bottom [expr {(double($minY) - $padDoc) / 100.0}]
+    foreach selectCmd [list \
+        [list SelectBlock $left $top $right $bottom 0] \
+        [list SelectBlock $left $top $right $bottom] \
+    ] {
+        if {[catch {uplevel #0 $selectCmd}] == 0} {
+            return 1
+        }
+    }
+
+    return 0
+}
+
+proc ::BoomFlowCapture::rotateObjectByCommand {obj degrees {debugLabel "object"}} {
+    if {[::BoomFlowCapture::isNullLike $obj]} {
+        return 0
+    }
+
+    set normalized [expr {int($degrees) % 360}]
+    if {$normalized < 0} {
+        set normalized [expr {$normalized + 360}]
+    }
+    if {$normalized == 0} {
+        return 1
+    }
+    if {[lsearch -exact {90 180 270} $normalized] < 0} {
+        ::BoomFlowCapture::log "rotate-command: invalid degrees=$degrees for $debugLabel"
+        return 0
+    }
+
+    if {![::BoomFlowCapture::selectObjectForEditCommand $obj]} {
+        ::BoomFlowCapture::log "rotate-command: failed to select $debugLabel"
+        return 0
+    }
+
+    set originalRotateProps ""
+    set hasRotateProps 0
+    if {[llength [info commands GetOptionBool]] > 0 && [llength [info commands SetOptionBool]] > 0} {
+        if {[catch {set originalRotateProps [GetOptionBool RotateInstPropInContext]}] == 0} {
+            set hasRotateProps 1
+            catch {SetOptionBool RotateInstPropInContext ON}
+        }
+    }
+
+    set numRotations [expr {$normalized / 90}]
+    set succeeded 1
+    for {set r 0} {$r < $numRotations} {incr r} {
+        set rotated 0
+        if {[llength [info commands Rotate]] > 0 && [catch {Rotate} rotateErr] == 0} {
+            set rotated 1
+        } elseif {[catch {Menu "Edit::Rotate::Rotate90"} menuErr] == 0} {
+            set rotated 1
+        }
+        if {!$rotated} {
+            set succeeded 0
+            ::BoomFlowCapture::log "rotate-command: failed at [expr {$r + 1}]/$numRotations for $debugLabel"
+            break
+        }
+    }
+
+    if {$hasRotateProps} {
+        catch {SetOptionBool RotateInstPropInContext $originalRotateProps}
+    }
+    catch {UnSelectAll}
+    return $succeeded
+}
+
+proc ::BoomFlowCapture::setAliasRotation {aliasObj degrees} {
+    if {[::BoomFlowCapture::isNullLike $aliasObj]} {
+        return 0
+    }
+
+    set normalized [expr {int($degrees) % 360}]
+    if {$normalized < 0} {
+        set normalized [expr {$normalized + 360}]
+    }
+    set currentRotation [::BoomFlowCapture::getObjectRotationDegrees $aliasObj ""]
+    if {$currentRotation ne "" && $currentRotation == $normalized} {
+        return 1
+    }
+
+    set rotationEnum [::BoomFlowCapture::captureRotationEnumFromDegrees $normalized]
+    set status [::BoomFlowCapture::newDboState]
+    foreach value [list $rotationEnum $normalized] {
+        foreach args [list [list $status $value] [list $value $status] [list $value]] {
+            lassign [::BoomFlowCapture::invokeMethod $aliasObj SetRotation $args] rc result
+            if {$rc == 0} {
+                catch {$aliasObj MarkModified [::BoomFlowCapture::newDboState]}
+                catch {$aliasObj MarkModified}
+                set verifiedRotation [::BoomFlowCapture::getObjectRotationDegrees $aliasObj ""]
+                ::BoomFlowCapture::log "alias rotation: SetRotation value=$value target=$normalized verify=$verifiedRotation"
+                if {$verifiedRotation eq "" || $verifiedRotation == $normalized} {
+                    return 1
+                }
+            }
+        }
+    }
+
+    set assumedCurrent 0
+    if {[lsearch -exact {0 90 180 270} $currentRotation] >= 0} {
+        set assumedCurrent $currentRotation
+    }
+    set delta [expr {($normalized - $assumedCurrent) % 360}]
+    if {$delta < 0} {
+        set delta [expr {$delta + 360}]
+    }
+    if {$delta != 0 && [::BoomFlowCapture::rotateObjectByCommand $aliasObj $delta "alias"]} {
+        set verifiedRotation [::BoomFlowCapture::getObjectRotationDegrees $aliasObj ""]
+        if {$verifiedRotation eq "" || $verifiedRotation == $normalized} {
+            return 1
+        }
+        ::BoomFlowCapture::log "alias rotation: command rotated but GetRotation=$verifiedRotation expected=$normalized"
+    }
+
+    return 0
+}
+
+proc ::BoomFlowCapture::collectWireAliases {wireObj} {
+    set aliasObjs {}
+    if {[::BoomFlowCapture::isNullLike $wireObj]} {
+        return $aliasObjs
+    }
+
+    set status [::BoomFlowCapture::newDboState]
+    set nullObj NULL
+    set aliasIter ""
+    foreach createArgs [list [list $status] [list]] {
+        lassign [::BoomFlowCapture::invokeMethod $wireObj NewAliasesIter $createArgs] rc iterObj
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+            set aliasIter $iterObj
+            break
+        }
+    }
+    if {[::BoomFlowCapture::isNullLike $aliasIter]} {
+        return $aliasObjs
+    }
+
+    set aliasObj ""
+    foreach nextArgs [list [list $status] [list]] {
+        lassign [::BoomFlowCapture::invokeMethod $aliasIter NextAlias $nextArgs] rc candidate
+        if {$rc == 0} {
+            set aliasObj $candidate
+            break
+        }
+    }
+    while {$aliasObj != $nullObj && ![::BoomFlowCapture::isNullLike $aliasObj]} {
+        ::BoomFlowCapture::appendUniqueObject aliasObjs $aliasObj
+        set aliasObj ""
+        foreach nextArgs [list [list $status] [list]] {
+            lassign [::BoomFlowCapture::invokeMethod $aliasIter NextAlias $nextArgs] rc candidate
+            if {$rc == 0} {
+                set aliasObj $candidate
+                break
+            }
+        }
+        if {$aliasObj eq ""} {
+            break
+        }
+    }
+
+    catch {delete_DboWireAliasesIter $aliasIter}
+    catch {$aliasIter -delete}
+    return $aliasObjs
+}
+
+proc ::BoomFlowCapture::collectPageAliases {pageObj} {
+    set aliasObjs {}
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return $aliasObjs
+    }
+    foreach wireObj [::BoomFlowCapture::collectPageWires $pageObj] {
+        foreach aliasObj [::BoomFlowCapture::collectWireAliases $wireObj] {
+            ::BoomFlowCapture::appendUniqueObject aliasObjs $aliasObj
+        }
+    }
+    return $aliasObjs
+}
+
+proc ::BoomFlowCapture::findPlacedWire {pageObj previousWireMap startXDoc startYDoc endXDoc endYDoc} {
+    set fallbackObj ""
+    foreach wireObj [::BoomFlowCapture::collectPageWires $pageObj] {
+        set wireKey [string trim "$wireObj"]
+        if {$wireKey eq ""} {
+            continue
+        }
+        set endpoints [::BoomFlowCapture::getWireEndpointsDoc $wireObj]
+        if {![::BoomFlowCapture::wireEndpointsSameDoc $endpoints [list $startXDoc $startYDoc $endXDoc $endYDoc] 3.0]} {
+            continue
+        }
+        if {![dict exists $previousWireMap $wireKey]} {
+            return $wireObj
+        }
+        if {$fallbackObj eq ""} {
+            set fallbackObj $wireObj
+        }
+    }
+    return $fallbackObj
+}
+
+proc ::BoomFlowCapture::distanceToAliasDoc {aliasObj xDoc yDoc} {
+    set bounds [::BoomFlowCapture::getRawObjectBoundsDoc $aliasObj]
+    if {$bounds ne ""} {
+        return [::BoomFlowCapture::distanceToBoundsDoc $xDoc $yDoc $bounds]
+    }
+
+    set point [::BoomFlowCapture::tryGetPointDocByMethod $aliasObj GetLocation 1]
+    if {$point eq ""} {
+        return 0
+    }
+    lassign $point pointX pointY
+    set dx [expr {double($pointX) - double($xDoc)}]
+    set dy [expr {double($pointY) - double($yDoc)}]
+    return [expr {sqrt($dx * $dx + $dy * $dy)}]
+}
+
+proc ::BoomFlowCapture::findWireAliasByNameNear {wireObj netName xDoc yDoc} {
+    set normalizedNet [::BoomFlowCapture::normalizeNetName $netName]
+    set bestAlias ""
+    set bestDistance ""
+    foreach aliasObj [::BoomFlowCapture::collectWireAliases $wireObj] {
+        set aliasName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $aliasObj GetName]]
+        if {$normalizedNet ne "" && ![string equal -nocase $aliasName $normalizedNet]} {
+            continue
+        }
+
+        set distance [::BoomFlowCapture::distanceToAliasDoc $aliasObj $xDoc $yDoc]
+        if {$bestDistance eq "" || $distance < $bestDistance} {
+            set bestAlias $aliasObj
+            set bestDistance $distance
+        }
+    }
+    return $bestAlias
+}
+
+proc ::BoomFlowCapture::findPlacedAliasByNameNear {pageObj previousAliasMap netName xDoc yDoc} {
+    set normalizedNet [::BoomFlowCapture::normalizeNetName $netName]
+    set bestNewAlias ""
+    set bestNewDistance ""
+    set bestFallbackAlias ""
+    set bestFallbackDistance ""
+
+    foreach aliasObj [::BoomFlowCapture::collectPageAliases $pageObj] {
+        set aliasName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $aliasObj GetName]]
+        if {$normalizedNet ne "" && ![string equal -nocase $aliasName $normalizedNet]} {
+            continue
+        }
+
+        set distance [::BoomFlowCapture::distanceToAliasDoc $aliasObj $xDoc $yDoc]
+        set aliasKey [string trim "$aliasObj"]
+        if {$aliasKey ne "" && ![dict exists $previousAliasMap $aliasKey]} {
+            if {$bestNewDistance eq "" || $distance < $bestNewDistance} {
+                set bestNewAlias $aliasObj
+                set bestNewDistance $distance
+            }
+        } elseif {$bestFallbackDistance eq "" || $distance < $bestFallbackDistance} {
+            set bestFallbackAlias $aliasObj
+            set bestFallbackDistance $distance
+        }
+    }
+
+    if {![::BoomFlowCapture::isNullLike $bestNewAlias]} {
+        return $bestNewAlias
+    }
+    return $bestFallbackAlias
+}
+
+proc ::BoomFlowCapture::describeWireAliasesForDebug {wireObj} {
+    if {[::BoomFlowCapture::isNullLike $wireObj]} {
+        return ""
+    }
+
+    set chunks {}
+    set index 0
+    set status [::BoomFlowCapture::newDboState]
+    foreach aliasObj [::BoomFlowCapture::collectWireAliases $wireObj] {
+        incr index
+        set aliasName [::BoomFlowCapture::tryGetTextByMethod $aliasObj GetName]
+        set aliasClass [::BoomFlowCapture::getDboClassName $aliasObj]
+        set aliasId ""
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $aliasObj GetId $status] idRc idValue
+        if {$idRc == 0} {
+            set aliasId $idValue
+        }
+
+        set points {}
+        foreach pointMethod {GetLocation GetOrigin GetPosition GetHotSpot GetOffset GetOffsetHotSpot} {
+            set point [::BoomFlowCapture::tryGetPointDocByMethod $aliasObj $pointMethod 1]
+            if {$point ne ""} {
+                lappend points "$pointMethod=$point"
+            }
+        }
+
+        set rotation ""
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $aliasObj GetRotation $status] rotRc rotValue
+        if {$rotRc == 0 && [string trim "$rotValue"] ne ""} {
+            set rotation "rot=$rotValue"
+        }
+
+        set boundsText ""
+        set bounds [::BoomFlowCapture::getRawObjectBoundsDoc $aliasObj]
+        if {$bounds ne ""} {
+            set boundsText "bbox=$bounds"
+        }
+
+        lappend chunks "alias#$index class=$aliasClass id=$aliasId name=$aliasName [join $points {, }] $rotation $boundsText"
+    }
+    return [join $chunks "; "]
+}
+
+proc ::BoomFlowCapture::getWireNetAliasRotationForDirection {dirX dirY} {
+    if {$dirY != 0} {
+        # Match vertical pin names: text bottom faces right for both top/bottom pins.
+        return 90
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::alignWireNetAlias {aliasObj srcXDoc srcYDoc endXDoc endYDoc dirX dirY aliasXDoc aliasYDoc netName} {
+    if {[::BoomFlowCapture::isNullLike $aliasObj]} {
+        return 0
+    }
+
+    set rotation [::BoomFlowCapture::getWireNetAliasRotationForDirection $dirX $dirY]
+    ::BoomFlowCapture::setAliasRotation $aliasObj $rotation
+
+    set targetX $aliasXDoc
+    set targetY $aliasYDoc
+    set clearanceDoc 1.0
+    set pinClearanceDoc 20.0
+    set estimatedWidthDoc [::BoomFlowCapture::estimateNetAliasWidthDoc $netName]
+    set estimatedHeightDoc [expr {[string length [string trim "$netName"]] * 5.0}]
+    if {$estimatedHeightDoc < 25.0} {
+        set estimatedHeightDoc 25.0
+    }
+
+    if {$dirY != 0} {
+        set targetX $srcXDoc
+        if {$dirY > 0} {
+            set targetY [expr {double($endYDoc) - $pinClearanceDoc}]
+        } else {
+            set targetY [expr {double($srcYDoc) + double($dirY) * $pinClearanceDoc}]
+        }
+    } elseif {$dirX < 0} {
+        set targetX [expr {double($endXDoc) + 10.0}]
+        set targetY $srcYDoc
+    } else {
+        set targetX [expr {double($srcXDoc) + $pinClearanceDoc}]
+        set targetY $srcYDoc
+    }
+
+    if {![::BoomFlowCapture::setObjectLocationDoc $aliasObj $targetX $targetY]} {
+        ::BoomFlowCapture::log "wire-net alias align: unable to set location for $netName"
+        return 0
+    }
+
+    set finalBounds [::BoomFlowCapture::normalizeBoundsDoc [::BoomFlowCapture::getRawObjectBoundsDoc $aliasObj]]
+    if {$finalBounds ne ""} {
+        lassign $finalBounds finalMinX finalMinY finalMaxX finalMaxY
+        if {$dirY < 0} {
+            set deltaY [expr {(double($srcYDoc) - $pinClearanceDoc) - double($finalMaxY)}]
+            if {abs($deltaY) >= 0.5} {
+                set targetY [expr {double($targetY) + $deltaY}]
+                ::BoomFlowCapture::setObjectLocationDoc $aliasObj $targetX $targetY
+                set finalBounds [::BoomFlowCapture::normalizeBoundsDoc [::BoomFlowCapture::getRawObjectBoundsDoc $aliasObj]]
+            }
+        } elseif {$dirY > 0} {
+            set deltaY [expr {(double($endYDoc) - $pinClearanceDoc) - double($finalMaxY)}]
+            if {abs($deltaY) >= 0.5} {
+                set targetY [expr {double($targetY) + $deltaY}]
+                ::BoomFlowCapture::setObjectLocationDoc $aliasObj $targetX $targetY
+                set finalBounds [::BoomFlowCapture::normalizeBoundsDoc [::BoomFlowCapture::getRawObjectBoundsDoc $aliasObj]]
+            }
+        } elseif {$dirX < 0} {
+            set deltaX [expr {(double($endXDoc) + 10.0) - double($finalMinX)}]
+            if {abs($deltaX) >= 0.5} {
+                set targetX [expr {double($targetX) + $deltaX}]
+                ::BoomFlowCapture::setObjectLocationDoc $aliasObj $targetX $targetY
+                set finalBounds [::BoomFlowCapture::normalizeBoundsDoc [::BoomFlowCapture::getRawObjectBoundsDoc $aliasObj]]
+            }
+        } else {
+            set deltaX [expr {(double($srcXDoc) + $pinClearanceDoc) - double($finalMinX)}]
+            if {abs($deltaX) >= 0.5} {
+                set targetX [expr {double($targetX) + $deltaX}]
+                ::BoomFlowCapture::setObjectLocationDoc $aliasObj $targetX $targetY
+                set finalBounds [::BoomFlowCapture::normalizeBoundsDoc [::BoomFlowCapture::getRawObjectBoundsDoc $aliasObj]]
+            }
+        }
+    }
+
+    ::BoomFlowCapture::log "wire-net alias align: $netName rot=$rotation loc=($aliasXDoc,$aliasYDoc)->($targetX,$targetY) bbox=$finalBounds estimate=($estimatedWidthDoc,$estimatedHeightDoc)"
+    catch {$aliasObj MarkModified [::BoomFlowCapture::newDboState]}
+    catch {$aliasObj MarkModified}
+    return 1
 }
 
 proc ::BoomFlowCapture::appendOffpagePlaceCandidate {varName libraryPath symbolName mirrorAfter setNameAfter} {
@@ -4977,6 +5468,7 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
 
             ::BoomFlowCapture::log "wire-net: $netName inch=($srcX,$srcY)->($endX,$endY) wireLen=$wireLengthDoc labelWidth=$labelWidthDoc"
 
+            set previousWireMap [::BoomFlowCapture::buildObjectMap [::BoomFlowCapture::collectPageWires $activePageObj]]
             if {[catch {PlaceWire $srcX $srcY $endX $endY} wireResult] != 0} {
                 ::BoomFlowCapture::log "wire-net: PlaceWire FAILED $netName - $wireResult"
                 incr failedCount
@@ -4986,9 +5478,11 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
                 ]]
                 continue
             }
+            set placedWireObj [::BoomFlowCapture::findPlacedWire $activePageObj $previousWireMap $srcXDoc $srcYDoc $endXDoc $endYDoc]
 
             set aliasX [expr {$aliasXDoc / 100.0}]
             set aliasY [expr {$aliasYDoc / 100.0}]
+            set previousAliasMap [::BoomFlowCapture::buildObjectMap [::BoomFlowCapture::collectPageAliases $activePageObj]]
             if {[catch {PlaceNetAlias $aliasX $aliasY $netName} aliasResult] != 0} {
                 ::BoomFlowCapture::log "wire-net: PlaceNetAlias FAILED $netName - $aliasResult"
                 incr failedCount
@@ -4997,6 +5491,27 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
                     "error" [::BoomFlowCapture::jsonString "PlaceNetAlias failed: $aliasResult"] \
                 ]]
                 continue
+            }
+            set aliasObj ""
+            if {[::BoomFlowCapture::isAliasObject $aliasResult]} {
+                set aliasObj $aliasResult
+            }
+            if {[::BoomFlowCapture::isNullLike $aliasObj]} {
+                set aliasObj [::BoomFlowCapture::findPlacedAliasByNameNear $activePageObj $previousAliasMap $netName $aliasXDoc $aliasYDoc]
+            }
+            if {[::BoomFlowCapture::isNullLike $aliasObj] && ![::BoomFlowCapture::isNullLike $placedWireObj]} {
+                set aliasObj [::BoomFlowCapture::findWireAliasByNameNear $placedWireObj $netName $aliasXDoc $aliasYDoc]
+            }
+            if {![::BoomFlowCapture::isNullLike $aliasObj]} {
+                ::BoomFlowCapture::alignWireNetAlias \
+                    $aliasObj \
+                    $srcXDoc $srcYDoc \
+                    $endXDoc $endYDoc \
+                    $dirX $dirY \
+                    $aliasXDoc $aliasYDoc \
+                    $netName
+            } else {
+                ::BoomFlowCapture::log "wire-net: alias object not found for $netName after PlaceNetAlias"
             }
 
             ::BoomFlowCapture::log "wire-net: SUCCESS $netName"
@@ -5721,7 +6236,8 @@ proc ::BoomFlowCapture::debugSelectionJson {} {
                 set endHits [::BoomFlowCapture::debugWireEndpointHitsDoc $activePageObj $baseObj $endX $endY]
                 set chosenLeft [::BoomFlowCapture::getWirePlacementPointDoc $baseObj "left" $activePageObj]
                 set chosenRight [::BoomFlowCapture::getWirePlacementPointDoc $baseObj "right" $activePageObj]
-                set wireDebug "endpoints=$endpoints; startScore=$startScore; endScore=$endScore; leftChoice=$chosenLeft; rightChoice=$chosenRight; startHits={$startHits}; endHits={$endHits}"
+                set aliasDebug [::BoomFlowCapture::describeWireAliasesForDebug $baseObj]
+                set wireDebug "endpoints=$endpoints; startScore=$startScore; endScore=$endScore; leftChoice=$chosenLeft; rightChoice=$chosenRight; startHits={$startHits}; endHits={$endHits}; aliases={$aliasDebug}"
             }
         }
 
