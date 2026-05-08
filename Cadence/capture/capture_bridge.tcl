@@ -4,14 +4,32 @@
 # This starts a TCP server (default 8330).
 
 namespace eval ::BoomFlowCapture {
-    variable bridgePort 8330
-    variable bridgeServer ""
-    variable started 0
-    variable verbose 0
-    variable partPropsCache [dict create]
-    variable scriptDir ""
-    variable scriptPath ""
-    variable offpageLibPath ""
+    variable bridgePort
+    if {![info exists bridgePort]} { set bridgePort 8330 }
+    variable bridgeServer
+    if {![info exists bridgeServer]} { set bridgeServer "" }
+    variable bridgeMode
+    if {![info exists bridgeMode]} { set bridgeMode "" }
+    variable routerPipe
+    if {![info exists routerPipe]} { set routerPipe "" }
+    variable routerReadyPort
+    if {![info exists routerReadyPort]} { set routerReadyPort 0 }
+    variable routerStartDone
+    if {![info exists routerStartDone]} { set routerStartDone 0 }
+    variable bridgeInstanceId
+    if {![info exists bridgeInstanceId]} { set bridgeInstanceId "" }
+    variable started
+    if {![info exists started]} { set started 0 }
+    variable verbose
+    if {![info exists verbose]} { set verbose 0 }
+    variable partPropsCache
+    if {![info exists partPropsCache]} { set partPropsCache [dict create] }
+    variable scriptDir
+    if {![info exists scriptDir]} { set scriptDir "" }
+    variable scriptPath
+    if {![info exists scriptPath]} { set scriptPath "" }
+    variable offpageLibPath
+    if {![info exists offpageLibPath]} { set offpageLibPath "" }
     set _scriptPath [info script]
     if {$_scriptPath ne ""} {
         set scriptPath [file normalize $_scriptPath]
@@ -56,6 +74,27 @@ proc ::BoomFlowCapture::getTempDir {} {
 
 proc ::BoomFlowCapture::getBridgeDir {} {
     return [file join [::BoomFlowCapture::getTempDir] "boomflow_capture_bridge"]
+}
+
+proc ::BoomFlowCapture::getRouterScriptPath {} {
+    variable scriptDir
+
+    if {$scriptDir eq ""} {
+        return ""
+    }
+    return [file join $scriptDir "capture_router_server.js"]
+}
+
+proc ::BoomFlowCapture::getBridgeInstanceId {} {
+    variable bridgeInstanceId
+
+    if {$bridgeInstanceId eq ""} {
+        set stamp [clock milliseconds]
+        set pid "unknown"
+        catch {set pid [pid]}
+        set bridgeInstanceId "capture-$pid-$stamp"
+    }
+    return $bridgeInstanceId
 }
 
 proc ::BoomFlowCapture::buildOkResponse {id resultJson} {
@@ -5845,11 +5884,80 @@ proc ::BoomFlowCapture::parseRequest {line} {
     if {[regexp {"command"[ \t\r\n]*:[ \t\r\n]*"([^"]+)"} $line _ commandMatch]} {
         set command $commandMatch
     }
-    if {[regexp {"params"[ \t\r\n]*:[ \t\r\n]*(\{.*\})[ \t\r\n]*$} $line _ paramsMatch]} {
-        set paramsJson $paramsMatch
+    set paramsKey "\"params\""
+    set paramsPos [string first $paramsKey $line]
+    if {$paramsPos >= 0} {
+        set colonPos [string first ":" $line [expr {$paramsPos + [string length $paramsKey]}]]
+        if {$colonPos >= 0} {
+            set firstBrace [string first "\173" $line [expr {$colonPos + 1}]]
+            if {$firstBrace >= 0} {
+                set depth 0
+                set inString 0
+                set escaped 0
+                set lastBrace -1
+                for {set idx $firstBrace} {$idx < [string length $line]} {incr idx} {
+                    set ch [string index $line $idx]
+                    if {$escaped} {
+                        set escaped 0
+                        continue
+                    }
+                    if {$ch eq "\\"} {
+                        set escaped 1
+                        continue
+                    }
+                    if {$ch eq "\""} {
+                        set inString [expr {!$inString}]
+                        continue
+                    }
+                    if {$inString} {
+                        continue
+                    }
+                    scan $ch %c chCode
+                    if {$chCode == 123} {
+                        incr depth
+                    } elseif {$chCode == 125} {
+                        incr depth -1
+                        if {$depth == 0} {
+                            set lastBrace $idx
+                            break
+                        }
+                    }
+                }
+                if {$lastBrace >= $firstBrace} {
+                    set paramsJson [string range $line $firstBrace $lastBrace]
+                }
+            }
+        }
     }
 
     return [dict create id $id command $command paramsJson $paramsJson]
+}
+
+proc ::BoomFlowCapture::parseRouterRequestLine {line} {
+    set text [string trim $line]
+    set prefix "REQUEST:"
+    if {![string match "${prefix}*" $text]} {
+        return ""
+    }
+
+    set rest [string range $text [string length $prefix] end]
+    set splitAt [string first ":" $rest]
+    if {$splitAt < 0} {
+        return ""
+    }
+
+    set requestId [string range $rest 0 [expr {$splitAt - 1}]]
+    set payloadJson [string range $rest [expr {$splitAt + 1}] end]
+    if {$requestId eq "" || $payloadJson eq ""} {
+        return ""
+    }
+
+    set parsed [::BoomFlowCapture::parseRequest $payloadJson]
+    if {[dict get $parsed id] eq ""} {
+        dict set parsed id $requestId
+    }
+    dict set parsed routerRequestId $requestId
+    return $parsed
 }
 
 # ── Place component from library ──
@@ -6453,6 +6561,52 @@ proc ::BoomFlowCapture::handleClient {sock} {
     catch {puts $sock $response; flush $sock}
 }
 
+proc ::BoomFlowCapture::handleRouterReadable {} {
+    variable routerPipe
+
+    if {$routerPipe eq ""} {
+        return
+    }
+
+    if {[eof $routerPipe]} {
+        ::BoomFlowCapture::log "router pipe closed"
+        ::BoomFlowCapture::stopBridge
+        return
+    }
+
+    set readLen [gets $routerPipe line]
+    if {$readLen < 0} {
+        return
+    }
+
+    set request [::BoomFlowCapture::parseRouterRequestLine $line]
+    if {$request eq ""} {
+        ::BoomFlowCapture::debugLog "router ignored line: $line"
+        return
+    }
+
+    set routerRequestId [dict get $request routerRequestId]
+    set id [dict get $request id]
+    set command [dict get $request command]
+    set paramsJson [dict get $request paramsJson]
+
+    if {$id eq ""} {
+        set response [::BoomFlowCapture::buildErrorResponse "unknown" "INVALID_REQUEST" "Missing request id"]
+    } elseif {$command eq ""} {
+        set response [::BoomFlowCapture::buildErrorResponse $id "INVALID_REQUEST" "Missing command"]
+    } else {
+        set rc [catch {
+            set response [::BoomFlowCapture::dispatchCommand $id $command $paramsJson]
+        } err]
+        if {$rc != 0} {
+            set response [::BoomFlowCapture::buildErrorResponse $id "CAPTURE_COMMAND_ERROR" $err]
+        }
+    }
+
+    set response [string map [list "\n" "" "\r" ""] $response]
+    catch {puts $routerPipe "RESPONSE:$routerRequestId:$response"; flush $routerPipe}
+}
+
 proc ::BoomFlowCapture::acceptClient {sock addr port} {
     variable clientAuth
 
@@ -6473,12 +6627,24 @@ proc ::BoomFlowCapture::acceptClient {sock addr port} {
 
 proc ::BoomFlowCapture::stopBridge {} {
     variable bridgeServer
+    variable routerPipe
+    variable routerReadyPort
+    variable routerStartDone
+    variable bridgeMode
     variable started
 
     if {$bridgeServer ne ""} {
         catch {close $bridgeServer}
         set bridgeServer ""
     }
+    if {$routerPipe ne ""} {
+        catch {fileevent $routerPipe readable ""}
+        catch {close $routerPipe}
+        set routerPipe ""
+    }
+    set routerReadyPort 0
+    set routerStartDone 0
+    set bridgeMode ""
     set started 0
     ::BoomFlowCapture::log "stopped"
 }
@@ -6486,6 +6652,10 @@ proc ::BoomFlowCapture::stopBridge {} {
 proc ::BoomFlowCapture::startBridge {{port 8330}} {
     variable bridgePort
     variable bridgeServer
+    variable bridgeMode
+    variable routerPipe
+    variable routerReadyPort
+    variable routerStartDone
     variable started
 
     if {$started} {
@@ -6494,16 +6664,65 @@ proc ::BoomFlowCapture::startBridge {{port 8330}} {
     }
 
     set bridgePort $port
+    set routerScript [::BoomFlowCapture::getRouterScriptPath]
+    if {$routerScript ne "" && [file exists $routerScript]} {
+        set instanceId [::BoomFlowCapture::getBridgeInstanceId]
+        set nodeCmd [list | node $routerScript --port $bridgePort --instance-id $instanceId]
+        set routerRc [catch {open $nodeCmd r+} pipeOrError]
+        if {$routerRc == 0} {
+            set routerPipe $pipeOrError
+            fconfigure $routerPipe -buffering line -translation lf -encoding utf-8 -blocking 0
+            set deadline [expr {[clock milliseconds] + 2500}]
+            set startupError ""
+            while {[clock milliseconds] < $deadline} {
+                if {[eof $routerPipe]} {
+                    set startupError "router process exited"
+                    break
+                }
+                set readLen [gets $routerPipe line]
+                if {$readLen >= 0} {
+                    set line [string trim $line]
+                    if {[regexp {^READY:([0-9]+)$} $line _ readyPort]} {
+                        set routerReadyPort $readyPort
+                        set routerStartDone 1
+                        break
+                    }
+                    ::BoomFlowCapture::debugLog "router startup: $line"
+                }
+                catch {update}
+                after 50
+            }
+
+            if {$routerStartDone} {
+                fileevent $routerPipe readable [list ::BoomFlowCapture::handleRouterReadable]
+                set bridgeMode "router"
+                set started 1
+                ::BoomFlowCapture::resolveOffpageLibrary
+                ::BoomFlowCapture::log "started router on port $routerReadyPort"
+                return $routerReadyPort
+            }
+
+            catch {close $routerPipe}
+            set routerPipe ""
+            ::BoomFlowCapture::log "router start failed: [expr {$startupError ne "" ? $startupError : "timeout waiting for READY"}]"
+        } else {
+            ::BoomFlowCapture::log "router start failed: $pipeOrError"
+        }
+    } else {
+        ::BoomFlowCapture::log "router script not found; using legacy Tcl socket"
+    }
+
     set rc [catch {socket -server ::BoomFlowCapture::acceptClient $bridgePort} serverOrError]
     if {$rc != 0} {
         return -code error "failed to listen on port $bridgePort: $serverOrError"
     }
     set bridgeServer $serverOrError
+    set bridgeMode "legacy"
     set started 1
 
     ::BoomFlowCapture::resolveOffpageLibrary
 
-    ::BoomFlowCapture::log "started on port $bridgePort"
+    ::BoomFlowCapture::log "started legacy socket on port $bridgePort"
     return $bridgePort
 }
 

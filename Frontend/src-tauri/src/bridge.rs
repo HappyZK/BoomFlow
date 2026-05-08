@@ -47,6 +47,7 @@ pub struct BridgeProbe {
     pub reason: String,
     pub mode: String,
     pub detail: String,
+    pub busy: bool,
 }
 
 #[derive(Debug, Default)]
@@ -553,6 +554,7 @@ fn probe_bridge(port: u16, signature: &str) -> BridgeProbe {
             reason: reason.to_string(),
             mode: "unknown".to_string(),
             detail: error.detail,
+            busy: false,
         };
     };
 
@@ -562,6 +564,7 @@ fn probe_bridge(port: u16, signature: &str) -> BridgeProbe {
             reason: "unexpected".to_string(),
             mode: "unknown".to_string(),
             detail: format!("127.0.0.1:{} responded with unexpected probe id.", port),
+            busy: false,
         };
     }
 
@@ -575,9 +578,11 @@ fn probe_bridge(port: u16, signature: &str) -> BridgeProbe {
                 .and_then(Value::as_str)
                 .unwrap_or("Unknown bridge probe error.")
                 .to_string(),
+            busy: false,
         };
     }
 
+    let result = response.get("result").cloned().unwrap_or(Value::Null);
     let returned_signature = response
         .get("result")
         .map(extract_bridge_signature)
@@ -596,14 +601,25 @@ fn probe_bridge(port: u16, signature: &str) -> BridgeProbe {
                     returned_signature
                 }
             ),
+            busy: false,
         };
     }
+
+    let mode = result
+        .get("mode")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("tcp")
+        .to_string();
+    let busy = result.get("busy").and_then(Value::as_bool).unwrap_or(false);
 
     BridgeProbe {
         ready: true,
         reason: "ok".to_string(),
-        mode: "tcp".to_string(),
+        mode,
         detail: String::new(),
+        busy,
     }
 }
 
@@ -676,7 +692,8 @@ fn capture_bridge_raw_command(command: &str, params: Value, timeout_ms: u64) -> 
         json!({
           "id": request_id,
           "command": command,
-          "params": params
+          "params": params,
+          "timeout": timeout_ms
         }),
         timeout_ms,
     )?;
@@ -777,8 +794,12 @@ pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatu
     CaptureBridgeStatus {
         bridge_ready: probe.ready,
         capture_running,
-        mode: if probe.ready { "tcp" } else { "unknown" }.to_string(),
-        busy: false,
+        mode: if probe.ready {
+            probe.mode
+        } else {
+            "unknown".to_string()
+        },
+        busy: probe.busy,
         designs,
         selected_design,
     }
@@ -899,7 +920,8 @@ pub fn capture_command(
         json!({
           "id": request_id,
           "command": command,
-          "params": params
+          "params": params,
+          "timeout": timeout_ms
         }),
         timeout_ms,
     )?;

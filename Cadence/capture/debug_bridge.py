@@ -12,7 +12,8 @@ HMAC_KEY = b"boomflow-bridge-hmac-v1-9f3a7c2e8d1b"
 
 def send_command(command, params=None):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(10)
+    timeout = 300 if command not in ("ping", "status") else 10
+    sock.settimeout(timeout)
     sock.connect(("127.0.0.1", PORT))
 
     # Read challenge
@@ -31,6 +32,7 @@ def send_command(command, params=None):
         "id": request_id,
         "command": command,
         "params": params or {},
+        "timeout": timeout * 1000,
         "hmac": mac
     })
     print(f"[send] {payload}")
