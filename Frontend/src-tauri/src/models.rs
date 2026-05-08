@@ -197,6 +197,7 @@ pub struct CaptureBridgeStatus {
     pub bridge_ready: bool,
     pub capture_running: bool,
     pub mode: String,
+    pub busy: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub designs: Vec<CaptureDesignSession>,
     #[serde(skip_serializing_if = "Option::is_none")]

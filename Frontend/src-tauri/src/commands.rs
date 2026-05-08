@@ -354,6 +354,7 @@ pub async fn get_capture_bridge_status(app: AppHandle) -> CaptureBridgeStatus {
         bridge_ready: false,
         capture_running: false,
         mode: "unknown".to_string(),
+        busy: false,
         designs: Vec::new(),
         selected_design: None,
     })
@@ -391,7 +392,7 @@ pub async fn capture_ping(app: AppHandle) -> CommandResult<crate::models::Bridge
 #[tauri::command]
 pub async fn get_capture_bom_data(app: AppHandle, payload: Value) -> CommandResult<Value> {
     run_blocking_command(move || {
-        let result = bridge::capture_command(&app, "getBomData", payload, 45_000)?;
+        let result = bridge::capture_command(&app, "getBomData", payload, 300_000)?;
         Ok(result.result.unwrap_or_else(unsupported_capture_bom))
     })
     .await
@@ -439,7 +440,7 @@ pub async fn create_capture_offpage(app: AppHandle, payload: Value) -> CommandRe
               "direction": normalized_direction,
               "mode": normalized_mode
             }),
-            120_000,
+            300_000,
         )?;
 
         Ok(result.result.unwrap_or_else(|| {

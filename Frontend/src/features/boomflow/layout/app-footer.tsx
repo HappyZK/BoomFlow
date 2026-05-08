@@ -40,8 +40,9 @@ function resolveRefreshIntervalMs(
   const captureRunning = Boolean(captureBridgeStatus.captureRunning);
   const allegroBridgeReady = Boolean(bridgeStatus.bridgeReady);
   const captureBridgeReady = Boolean(captureBridgeStatus.bridgeReady);
+  const captureBusy = Boolean(captureBridgeStatus.busy);
 
-  if ((allegroRunning && !allegroBridgeReady) || (captureRunning && !captureBridgeReady)) {
+  if ((allegroRunning && !allegroBridgeReady) || (captureRunning && !captureBridgeReady && !captureBusy)) {
     return BRIDGE_STATUS_REFRESH_FAST_MS;
   }
 
@@ -118,6 +119,9 @@ function resolveCaptureConnectionBadge(
   }
 
   if (status.bridgeReady) {
+    if (status.busy) {
+      return { label: t("busy"), status: "online" };
+    }
     if ((status.designs?.length ?? 0) > 1 && !status.selectedDesign) {
       return { label: t("selectDesign"), status: "online" };
     }

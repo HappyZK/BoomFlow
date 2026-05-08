@@ -2,7 +2,10 @@ use std::{
     io::{BufRead, BufReader, Write},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
     path::PathBuf,
-    sync::{LazyLock, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        LazyLock, Mutex,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -35,6 +38,7 @@ const BRIDGE_PROBE_CACHE_TTL: Duration = Duration::from_millis(600);
 const ALLEGRO_SESSION_CACHE_TTL: Duration = Duration::from_millis(700);
 const CAPTURE_DESIGN_QUERY_TIMEOUT_MS: u64 = 900;
 const CAPTURE_DESIGN_CACHE_TTL: Duration = Duration::from_millis(1200);
+const CAPTURE_RECENT_ACTIVITY_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -71,6 +75,45 @@ static CAPTURE_DESIGN_CACHE: LazyLock<Mutex<CaptureDesignCache>> =
     LazyLock::new(|| Mutex::new(CaptureDesignCache::default()));
 static ALLEGRO_SELECTED_PORT: LazyLock<Mutex<Option<u16>>> = LazyLock::new(|| Mutex::new(None));
 static CAPTURE_SELECTED_DESIGN: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+static CAPTURE_ACTIVE_COMMANDS: AtomicUsize = AtomicUsize::new(0);
+static CAPTURE_LAST_COMMAND_ACTIVITY: LazyLock<Mutex<Option<Instant>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+struct CaptureCommandActivity;
+
+impl CaptureCommandActivity {
+    fn begin() -> Self {
+        CAPTURE_ACTIVE_COMMANDS.fetch_add(1, Ordering::SeqCst);
+        mark_capture_command_activity();
+        Self
+    }
+}
+
+impl Drop for CaptureCommandActivity {
+    fn drop(&mut self) {
+        CAPTURE_ACTIVE_COMMANDS.fetch_sub(1, Ordering::SeqCst);
+        mark_capture_command_activity();
+    }
+}
+
+fn mark_capture_command_activity() {
+    if let Ok(mut guard) = CAPTURE_LAST_COMMAND_ACTIVITY.lock() {
+        *guard = Some(Instant::now());
+    }
+}
+
+fn is_capture_command_active() -> bool {
+    if CAPTURE_ACTIVE_COMMANDS.load(Ordering::SeqCst) > 0 {
+        return true;
+    }
+
+    CAPTURE_LAST_COMMAND_ACTIVITY
+        .lock()
+        .ok()
+        .and_then(|guard| *guard)
+        .map(|last_activity| last_activity.elapsed() < CAPTURE_RECENT_ACTIVITY_GRACE)
+        .unwrap_or(false)
+}
 
 fn strip_extended_path_prefix(path: &std::path::Path) -> std::path::PathBuf {
     let s = path.to_string_lossy();
@@ -694,6 +737,24 @@ fn fetch_capture_designs() -> Vec<CaptureDesignSession> {
 }
 
 pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatus {
+    let capture_busy = is_capture_command_active();
+    if capture_busy {
+        let designs = get_cached_capture_designs().unwrap_or_default();
+        let selected_design = if designs.is_empty() {
+            current_selected_capture_design()
+        } else {
+            resolve_selected_capture_design(&designs)
+        };
+        return CaptureBridgeStatus {
+            bridge_ready: true,
+            capture_running: true,
+            mode: "busy".to_string(),
+            busy: true,
+            designs,
+            selected_design,
+        };
+    }
+
     let probe = probe_capture_bridge();
     let capture_running = if probe.ready {
         true
@@ -717,6 +778,7 @@ pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatu
         bridge_ready: probe.ready,
         capture_running,
         mode: if probe.ready { "tcp" } else { "unknown" }.to_string(),
+        busy: false,
         designs,
         selected_design,
     }
@@ -831,6 +893,7 @@ pub fn capture_command(
         app,
         format!("[capture-bridge] Sending request: {request_id}"),
     );
+    let _activity = CaptureCommandActivity::begin();
     let response = send_json_line_request(
         CAPTURE_BRIDGE_PORT,
         json!({

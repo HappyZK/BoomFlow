@@ -54,6 +54,7 @@ export interface CaptureBridgeStatus {
   bridgeReady?: boolean;
   captureRunning?: boolean;
   mode?: string;
+  busy?: boolean;
   designs?: CaptureDesignSession[];
   selectedDesign?: string | null;
 }
