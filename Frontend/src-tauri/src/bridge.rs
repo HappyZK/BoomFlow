@@ -451,6 +451,30 @@ fn current_selected_capture_design() -> Option<String> {
         .and_then(|guard| guard.clone())
 }
 
+fn apply_selected_capture_design_to_params(params: Value) -> Value {
+    let Some(selected_design) = current_selected_capture_design() else {
+        return params;
+    };
+    if selected_design.trim().is_empty() {
+        return params;
+    }
+
+    let mut object = match params {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    let has_design_path = object
+        .get("designPath")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .is_some();
+    if !has_design_path {
+        object.insert("designPath".to_string(), Value::String(selected_design));
+    }
+    Value::Object(object)
+}
+
 fn store_selected_capture_design(path: Option<String>) {
     if let Ok(mut guard) = CAPTURE_SELECTED_DESIGN.lock() {
         *guard = path;
@@ -957,6 +981,20 @@ pub fn capture_command(
             .to_string(),
         result: response.get("result").cloned(),
     })
+}
+
+pub fn capture_command_with_selected_design(
+    app: &AppHandle,
+    command: &str,
+    params: Value,
+    timeout_ms: u64,
+) -> CommandResult<BridgeCommandResult> {
+    capture_command(
+        app,
+        command,
+        apply_selected_capture_design_to_params(params),
+        timeout_ms,
+    )
 }
 
 pub fn to_skill_path(input_path: &str) -> String {

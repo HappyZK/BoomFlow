@@ -392,7 +392,12 @@ pub async fn capture_ping(app: AppHandle) -> CommandResult<crate::models::Bridge
 #[tauri::command]
 pub async fn get_capture_bom_data(app: AppHandle, payload: Value) -> CommandResult<Value> {
     run_blocking_command(move || {
-        let result = bridge::capture_command(&app, "getBomData", payload, 300_000)?;
+        let result = bridge::capture_command_with_selected_design(
+            &app,
+            "getBomData",
+            payload,
+            300_000,
+        )?;
         Ok(result.result.unwrap_or_else(unsupported_capture_bom))
     })
     .await

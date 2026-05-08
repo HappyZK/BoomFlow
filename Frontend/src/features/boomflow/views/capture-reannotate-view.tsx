@@ -202,7 +202,9 @@ export function CaptureReannotateView() {
   const handleLoad = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await boomflowApi.getCaptureBomData({});
+      const result = await boomflowApi.getCaptureBomData({
+        designPath: captureBridgeStatus?.selectedDesign ?? ""
+      });
       const normalized: BomDataResult = {
         designName: String(result?.designName || ""),
         totalParts: Number(result?.totalParts || 0),
@@ -235,7 +237,7 @@ export function CaptureReannotateView() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [captureBridgeStatus?.selectedDesign, t]);
 
   const handleApply = useCallback(async () => {
     if (!preview.length) return;

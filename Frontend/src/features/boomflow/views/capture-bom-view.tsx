@@ -164,7 +164,9 @@ export function CaptureBomView() {
   const handleLoadBom = useCallback(async () => {
     setLoadingBom(true);
     try {
-      const result = await boomflowApi.getCaptureBomData({});
+      const result = await boomflowApi.getCaptureBomData({
+        designPath: captureBridgeStatus?.selectedDesign ?? ""
+      });
       const normalized: BomDataResult = {
         designName: String(result?.designName || ""),
         totalParts: Number(result?.totalParts || 0),
@@ -187,7 +189,7 @@ export function CaptureBomView() {
     } finally {
       setLoadingBom(false);
     }
-  }, []);
+  }, [captureBridgeStatus?.selectedDesign, t]);
 
   const handlePickDirectory = useCallback(async () => {
     const selected = await pickDirectory();
