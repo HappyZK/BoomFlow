@@ -214,14 +214,11 @@ function getTauriCommand(methodName: string): string | undefined {
 }
 
 function callTauriCommand<T>(methodName: keyof BoomFlowApi, command: string, args: unknown[]): Promise<T> {
-  if (args.length === 0) {
-    return invoke<T>(command);
-  }
   const argumentKey = TAURI_ARGUMENT_KEYS[methodName];
   if (!argumentKey) {
     return invoke<T>(command);
   }
-  return invoke<T>(command, { [argumentKey]: args[0] });
+  return invoke<T>(command, { [argumentKey]: args[0] ?? {} });
 }
 
 function normalizeApiError(error: unknown, fallbackCode: string): ApiError {
