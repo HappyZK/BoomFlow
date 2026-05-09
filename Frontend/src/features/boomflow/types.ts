@@ -351,31 +351,6 @@ export interface CapturePartAnnotationResult {
   message?: string;
 }
 
-export type CapturePropertyDisplayScope = "selected" | "page" | "design";
-export type CapturePropertyDisplayAction = "show" | "hide";
-export type CapturePropertyHideMode = "hide" | "delete";
-
-export interface CapturePropertyDisplayPayload {
-  scope: CapturePropertyDisplayScope;
-  action: CapturePropertyDisplayAction;
-  properties: string[];
-  displayType?: number;
-  hideMode?: CapturePropertyHideMode;
-}
-
-export interface CapturePropertyDisplayResult {
-  scope: CapturePropertyDisplayScope;
-  action: CapturePropertyDisplayAction;
-  processedPartCount: number;
-  operationCount: number;
-  changedCount: number;
-  skippedCount: number;
-  failedCount: number;
-  properties: string[];
-  failures: Array<{ refdes: string; property: string; error: string }>;
-  message?: string;
-}
-
 export interface PackageInfo {
   id: string;
   name: string;

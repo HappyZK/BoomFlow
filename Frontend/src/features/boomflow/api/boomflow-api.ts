@@ -15,8 +15,6 @@ import type {
   CaptureOffpageResult,
   CapturePartAnnotationPayload,
   CapturePartAnnotationResult,
-  CapturePropertyDisplayPayload,
-  CapturePropertyDisplayResult,
   CreatePadPayload,
   CreatePadResult,
   ApiError,
@@ -94,7 +92,6 @@ export interface BoomFlowApi {
   getCaptureBomData: (value?: Record<string, unknown>) => Promise<BomDataResult>;
   runCaptureNetAudit: (value?: { includeCsvText?: boolean }) => Promise<CaptureNetAuditResult>;
   annotateCaptureParts: (value: CapturePartAnnotationPayload) => Promise<CapturePartAnnotationResult>;
-  setCapturePropertyDisplay: (value: CapturePropertyDisplayPayload) => Promise<CapturePropertyDisplayResult>;
   captureReannotate: (value: ReannotatePayload) => Promise<ReannotateResult>;
   createCaptureOffpage: (value: { direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }) => Promise<CaptureOffpageResult>;
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
@@ -145,7 +142,6 @@ const TAURI_COMMANDS: Record<string, string> = {
   getCaptureBomData: "get_capture_bom_data",
   runCaptureNetAudit: "run_capture_net_audit",
   annotateCaptureParts: "annotate_capture_parts",
-  setCapturePropertyDisplay: "set_capture_property_display",
   captureReannotate: "capture_reannotate",
   createCaptureOffpage: "create_capture_offpage",
   placeSilk: "place_silk",
@@ -180,7 +176,6 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   getCaptureBomData: "payload",
   runCaptureNetAudit: "payload",
   annotateCaptureParts: "payload",
-  setCapturePropertyDisplay: "payload",
   captureReannotate: "payload",
   createCaptureOffpage: "payload",
   placeSilk: "payload",
@@ -550,7 +545,6 @@ export const boomflowApi: BoomFlowApi = {
   getCaptureBomData: bindApiMethod<[Record<string, unknown>?], BomDataResult>("getCaptureBomData"),
   runCaptureNetAudit: bindApiMethod<[{ includeCsvText?: boolean }?], CaptureNetAuditResult>("runCaptureNetAudit"),
   annotateCaptureParts: bindApiMethod<[CapturePartAnnotationPayload], CapturePartAnnotationResult>("annotateCaptureParts"),
-  setCapturePropertyDisplay: bindApiMethod<[CapturePropertyDisplayPayload], CapturePropertyDisplayResult>("setCapturePropertyDisplay"),
   captureReannotate: bindApiMethod<[ReannotatePayload], ReannotateResult>("captureReannotate"),
   createCaptureOffpage: bindApiMethod<[{ direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }], CaptureOffpageResult>("createCaptureOffpage"),
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),

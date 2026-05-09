@@ -1533,49 +1533,6 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
-  "capture:property-display",
-  invokeResult(async (_event, payload = {}) => {
-    const scope = String(payload?.scope || "selected").trim().toLowerCase();
-    const normalizedScope = scope === "page" || scope === "design" ? scope : "selected";
-    const action = String(payload?.action || "show").trim().toLowerCase();
-    const normalizedAction = action === "hide" ? "hide" : "show";
-    const hideMode = String(payload?.hideMode || "hide").trim().toLowerCase();
-    const normalizedHideMode = hideMode === "delete" ? "delete" : "hide";
-    const properties = Array.isArray(payload?.properties)
-      ? payload.properties.map((item) => String(item || "").trim()).filter(Boolean)
-      : [];
-    const displayTypeRaw = Number(payload?.displayType ?? 2);
-    const displayType = Number.isFinite(displayTypeRaw)
-      ? Math.max(0, Math.min(3, Math.trunc(displayTypeRaw)))
-      : 2;
-    const bridgeResult = await runViaCaptureBridge({
-      command: "setDisplayPropVisibility",
-      params: {
-        scope: normalizedScope,
-        action: normalizedAction,
-        properties: properties.length ? properties : ["Value"],
-        displayType,
-        hideMode: normalizedHideMode
-      }
-    }, { timeoutMs: 300000 });
-    return bridgeResult && typeof bridgeResult.result === "object"
-      ? bridgeResult.result
-      : {
-          scope: normalizedScope,
-          action: normalizedAction,
-          processedPartCount: 0,
-          operationCount: 0,
-          changedCount: 0,
-          skippedCount: 0,
-          failedCount: 0,
-          properties: [],
-          failures: [],
-          message: "Capture bridge returned an empty property display result."
-        };
-  }, "CAPTURE_PROPERTY_DISPLAY_FAILED")
-);
-
-ipcMain.handle(
   "capture:export-bom",
   invokeResult(async (_event, payload = {}) => {
     const params = payload && typeof payload === "object" ? payload : {};

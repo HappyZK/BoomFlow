@@ -17,7 +17,6 @@ import { CaptureBomView } from "@/features/boomflow/views/capture-bom-view";
 import { CaptureNetAuditView } from "@/features/boomflow/views/capture-net-audit-view";
 import { CaptureOffpageView } from "@/features/boomflow/views/capture-offpage-view";
 import { CapturePartAnnotationView } from "@/features/boomflow/views/capture-part-annotation-view";
-import { CapturePropertyDisplayView } from "@/features/boomflow/views/capture-property-display-view";
 import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannotate-view";
 import { ComponentLibraryView } from "@/features/boomflow/views/component-library-view";
 import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/library-creator-view";
@@ -75,10 +74,6 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "capture-part-annotation") {
       return <CapturePartAnnotationView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "capture-property-display") {
-      return <CapturePropertyDisplayView />;
     }
 
     if (currentView === "tool" && selectedToolId === "component-library") {
