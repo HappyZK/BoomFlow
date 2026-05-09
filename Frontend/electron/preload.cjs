@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld("boomflowApi", {
   capturePing: () => invokeChecked("capture:ping"),
   getCaptureBomData: (payload) => invokeChecked("capture:get-bom-data", payload || {}),
   runCaptureNetAudit: (payload) => invokeChecked("capture:net-audit", payload || {}),
+  annotateCaptureParts: (payload) => invokeChecked("capture:annotate-parts", payload || {}),
   exportCaptureBom: (payload) => invokeChecked("capture:export-bom", payload || {}),
   captureReannotate: (payload) => invokeChecked("capture:reannotate", payload || {}),
   previewCaptureOffpage: (payload) => invokeChecked("capture:preview-offpage", payload || {}),

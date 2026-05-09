@@ -68,6 +68,7 @@ pub fn run() {
             commands::capture_ping,
             commands::get_capture_bom_data,
             commands::run_capture_net_audit,
+            commands::annotate_capture_parts,
             commands::capture_reannotate,
             commands::create_capture_offpage,
             commands::place_silk,

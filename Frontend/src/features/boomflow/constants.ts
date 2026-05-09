@@ -168,6 +168,14 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     tags: ["schematic", "management"],
     category: "capture",
     icon: { lucide: "ListChecks", hugeicons: "Task01Icon", remixicon: "RiListCheck3" }
+  },
+  {
+    id: "capture-part-annotation",
+    title: "Capture DNP / NC",
+    description: "Mark selected parts as DNP or NC with BOM properties and display props.",
+    tags: ["schematic", "automation"],
+    category: "capture",
+    icon: { lucide: "BadgeMinus", hugeicons: "UnavailableIcon", remixicon: "RiProhibitedLine" }
   }
 ];
 

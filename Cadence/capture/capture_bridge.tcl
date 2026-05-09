@@ -5688,6 +5688,314 @@ proc ::BoomFlowCapture::runNetNameAudit {paramsJson} {
     return [::BoomFlowCapture::jsonObject $resultPairs]
 }
 
+proc ::BoomFlowCapture::setObjectColorSafe {obj color} {
+    if {[::BoomFlowCapture::isNullLike $obj]} {
+        return 0
+    }
+    set status [::BoomFlowCapture::newDboState]
+    foreach args [list [list $color] [list $status $color] [list $color $status]] {
+        lassign [::BoomFlowCapture::invokeMethod $obj SetColor $args] rc result
+        if {$rc == 0} {
+            catch {$obj MarkModified [::BoomFlowCapture::newDboState]}
+            catch {$obj MarkModified}
+            return 1
+        }
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::setDisplayPropColorSafe {displayPropObj color} {
+    if {[::BoomFlowCapture::isNullLike $displayPropObj]} {
+        return 0
+    }
+    set changed 0
+    foreach args [list [list $color] [list [::BoomFlowCapture::newDboState] $color] [list $color [::BoomFlowCapture::newDboState]]] {
+        lassign [::BoomFlowCapture::invokeMethod $displayPropObj SetColor $args] rc result
+        if {$rc == 0} {
+            set changed 1
+            break
+        }
+    }
+    return $changed
+}
+
+proc ::BoomFlowCapture::setDisplayPropTypeSafe {displayPropObj displayType} {
+    if {[::BoomFlowCapture::isNullLike $displayPropObj]} {
+        return 0
+    }
+    set status [::BoomFlowCapture::newDboState]
+    foreach args [list [list $displayType] [list $status $displayType] [list $displayType $status]] {
+        lassign [::BoomFlowCapture::invokeMethod $displayPropObj SetDisplayType $args] rc result
+        if {$rc == 0} {
+            return 1
+        }
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::createPartDisplayProp {partObj propName {color 0}} {
+    set status [::BoomFlowCapture::newDboState]
+    set propNameCStr [::BoomFlowCapture::makeCString $propName]
+
+    foreach args [list [list $propNameCStr $status] [list $status $propNameCStr] [list $propNameCStr]] {
+        lassign [::BoomFlowCapture::invokeMethod $partObj AddDisplayProp $args] rc displayPropObj
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $displayPropObj]} {
+            return $displayPropObj
+        }
+    }
+
+    set point ""
+    catch {set point [DboTclHelper_sMakeCPoint 10 40]}
+    set logFont ""
+    catch {set logFont [DboTclHelper_sMakeLOGFONT]}
+    if {$point ne "" && $logFont ne ""} {
+        foreach args [list \
+            [list $status $propNameCStr $point 0 $logFont $color] \
+            [list $propNameCStr $point 0 $logFont $color $status] \
+        ] {
+            lassign [::BoomFlowCapture::invokeMethod $partObj NewDisplayProp $args] rc displayPropObj
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $displayPropObj]} {
+                return $displayPropObj
+            }
+        }
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::ensurePartDisplayProp {partObj propName {displayType 1} {color 0}} {
+    set displayPropObj [::BoomFlowCapture::getObjectDisplayPropByName $partObj $propName]
+    if {[::BoomFlowCapture::isNullLike $displayPropObj]} {
+        set displayPropObj [::BoomFlowCapture::createPartDisplayProp $partObj $propName $color]
+    }
+    if {[::BoomFlowCapture::isNullLike $displayPropObj]} {
+        return 0
+    }
+    ::BoomFlowCapture::setDisplayPropTypeSafe $displayPropObj $displayType
+    ::BoomFlowCapture::setDisplayPropColorSafe $displayPropObj $color
+    catch {$partObj MarkModified [::BoomFlowCapture::newDboState]}
+    catch {$partObj MarkModified}
+    return 1
+}
+
+proc ::BoomFlowCapture::hidePartDisplayProp {partObj propName} {
+    set displayPropObj [::BoomFlowCapture::getObjectDisplayPropByName $partObj $propName]
+    if {[::BoomFlowCapture::isNullLike $displayPropObj]} {
+        return 0
+    }
+    set hidden [::BoomFlowCapture::setDisplayPropTypeSafe $displayPropObj 0]
+    catch {$partObj MarkModified [::BoomFlowCapture::newDboState]}
+    catch {$partObj MarkModified}
+    return $hidden
+}
+
+proc ::BoomFlowCapture::collectSelectedPartInstances {} {
+    set partObjs {}
+    foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
+        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+        if {[::BoomFlowCapture::isNullLike $baseObj]} {
+            continue
+        }
+        if {[::BoomFlowCapture::isPartInstanceLikeObject $baseObj]} {
+            ::BoomFlowCapture::appendUniqueObject partObjs $baseObj
+            continue
+        }
+        set ownerObj [::BoomFlowCapture::getOwnerObject $baseObj]
+        if {![::BoomFlowCapture::isNullLike $ownerObj] && [::BoomFlowCapture::isPartInstanceLikeObject $ownerObj]} {
+            ::BoomFlowCapture::appendUniqueObject partObjs $ownerObj
+        }
+    }
+    return $partObjs
+}
+
+proc ::BoomFlowCapture::valueWithPrefix {value prefix} {
+    if {$prefix eq "" || [string first $prefix $value] == 0} {
+        return $value
+    }
+    return "${prefix}${value}"
+}
+
+proc ::BoomFlowCapture::valueWithoutPrefix {value prefix} {
+    if {$prefix eq ""} {
+        return $value
+    }
+    if {[string first $prefix $value] == 0} {
+        return [string range $value [string length $prefix] end]
+    }
+    return $value
+}
+
+proc ::BoomFlowCapture::isPartMarkedByProperty {partObj propName propValue valuePrefix} {
+    set currentProp [::BoomFlowCapture::tryGetPropertyValue $partObj [list $propName [string toupper $propName] [string tolower $propName]]]
+    if {$propValue ne "" && [string equal -nocase $currentProp $propValue]} {
+        return 1
+    }
+    set currentValue [::BoomFlowCapture::tryGetPropertyValue $partObj {Value VALUE}]
+    if {$valuePrefix ne "" && [string first $valuePrefix $currentValue] == 0} {
+        return 1
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::annotatePartMarker {partObj markerConfig action} {
+    set propName [dict get $markerConfig propName]
+    set propValue [dict get $markerConfig propValue]
+    set valuePrefix [dict get $markerConfig valuePrefix]
+    set greyColor [dict get $markerConfig greyColor]
+    set normalColor [dict get $markerConfig normalColor]
+    set updateValue [dict get $markerConfig updateValue]
+    set showDisplayProp [dict get $markerConfig showDisplayProp]
+    set greyPart [dict get $markerConfig greyPart]
+
+    set refdes [::BoomFlowCapture::resolvePartRefdes $partObj]
+    if {$refdes eq ""} {
+        set refdes [::BoomFlowCapture::tryGetObjectName $partObj]
+    }
+    if {$refdes eq ""} {
+        set refdes [string trim "$partObj"]
+    }
+
+    set effectiveAction $action
+    if {$effectiveAction eq "toggle"} {
+        if {[::BoomFlowCapture::isPartMarkedByProperty $partObj $propName $propValue $valuePrefix]} {
+            set effectiveAction "clear"
+        } else {
+            set effectiveAction "mark"
+        }
+    }
+
+    set changed 0
+    if {$effectiveAction eq "clear"} {
+        if {[::BoomFlowCapture::trySetPropertyValue $partObj $propName ""]} {
+            incr changed
+        }
+        if {$updateValue} {
+            set currentValue [::BoomFlowCapture::tryGetPropertyValue $partObj {Value VALUE}]
+            set newValue [::BoomFlowCapture::valueWithoutPrefix $currentValue $valuePrefix]
+            if {$newValue ne $currentValue && [::BoomFlowCapture::trySetPropertyValue $partObj "Value" $newValue]} {
+                incr changed
+            }
+        }
+        ::BoomFlowCapture::hidePartDisplayProp $partObj $propName
+        if {$greyPart} {
+            ::BoomFlowCapture::setObjectColorSafe $partObj $normalColor
+            set valueProp [::BoomFlowCapture::getObjectDisplayPropByName $partObj "Value"]
+            ::BoomFlowCapture::setDisplayPropColorSafe $valueProp $normalColor
+        }
+        return [dict create ok 1 refdes $refdes action $effectiveAction changedCount $changed]
+    }
+
+    if {![::BoomFlowCapture::trySetPropertyValue $partObj $propName $propValue]} {
+        return [dict create ok 0 refdes $refdes action $effectiveAction error "Failed to set $propName=$propValue."]
+    }
+    incr changed
+
+    if {$updateValue} {
+        set currentValue [::BoomFlowCapture::tryGetPropertyValue $partObj {Value VALUE}]
+        set newValue [::BoomFlowCapture::valueWithPrefix $currentValue $valuePrefix]
+        if {$newValue ne $currentValue && [::BoomFlowCapture::trySetPropertyValue $partObj "Value" $newValue]} {
+            incr changed
+        }
+    }
+
+    if {$greyPart} {
+        ::BoomFlowCapture::setObjectColorSafe $partObj $greyColor
+        set valueProp [::BoomFlowCapture::getObjectDisplayPropByName $partObj "Value"]
+        ::BoomFlowCapture::setDisplayPropColorSafe $valueProp $greyColor
+    }
+    if {$showDisplayProp} {
+        ::BoomFlowCapture::ensurePartDisplayProp $partObj $propName 1 $greyColor
+    }
+
+    return [dict create ok 1 refdes $refdes action $effectiveAction changedCount $changed]
+}
+
+proc ::BoomFlowCapture::annotateSelectedPartsJson {paramsJson} {
+    set marker [string tolower [::BoomFlowCapture::jsonGetString $paramsJson marker "dnp"]]
+    set action [string tolower [::BoomFlowCapture::jsonGetString $paramsJson action "toggle"]]
+    if {$action ni {mark clear toggle}} {
+        set action "toggle"
+    }
+
+    if {$marker eq "nc" || $marker eq "ncc"} {
+        set propName [::BoomFlowCapture::jsonGetString $paramsJson propName "NCC"]
+        set propValue [::BoomFlowCapture::jsonGetString $paramsJson propValue "NC"]
+        set valuePrefix [::BoomFlowCapture::jsonGetString $paramsJson valuePrefix "NC "]
+    } else {
+        set marker "dnp"
+        set propName [::BoomFlowCapture::jsonGetString $paramsJson propName "DNP"]
+        set propValue [::BoomFlowCapture::jsonGetString $paramsJson propValue "YES"]
+        set valuePrefix [::BoomFlowCapture::jsonGetString $paramsJson valuePrefix "*"]
+    }
+
+    set markerConfig [dict create \
+        propName $propName \
+        propValue $propValue \
+        valuePrefix $valuePrefix \
+        greyColor [::BoomFlowCapture::jsonGetString $paramsJson greyColor 45] \
+        normalColor [::BoomFlowCapture::jsonGetString $paramsJson normalColor 0] \
+        updateValue [::BoomFlowCapture::jsonGetBoolean $paramsJson updateValue 1] \
+        showDisplayProp [::BoomFlowCapture::jsonGetBoolean $paramsJson showDisplayProp 1] \
+        greyPart [::BoomFlowCapture::jsonGetBoolean $paramsJson greyPart 1] \
+    ]
+
+    set partObjs [::BoomFlowCapture::collectSelectedPartInstances]
+    if {[llength $partObjs] == 0} {
+        return [::BoomFlowCapture::jsonObject [list \
+            "processedCount" 0 \
+            "successCount" 0 \
+            "failedCount" 0 \
+            "markedCount" 0 \
+            "clearedCount" 0 \
+            "failures" "\[\]" \
+            "message" [::BoomFlowCapture::jsonString "No selected part instances found."] \
+        ]]
+    }
+
+    set successCount 0
+    set failedCount 0
+    set markedCount 0
+    set clearedCount 0
+    set failureJsonList {}
+    foreach partObj $partObjs {
+        if {[catch {set result [::BoomFlowCapture::annotatePartMarker $partObj $markerConfig $action]} err]} {
+            incr failedCount
+            lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                "refdes" [::BoomFlowCapture::jsonString [::BoomFlowCapture::tryGetObjectName $partObj]] \
+                "error" [::BoomFlowCapture::jsonString $err] \
+            ]]
+            continue
+        }
+        if {[dict get $result ok]} {
+            incr successCount
+            if {[dict get $result action] eq "clear"} {
+                incr clearedCount
+            } else {
+                incr markedCount
+            }
+        } else {
+            incr failedCount
+            lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                "refdes" [::BoomFlowCapture::jsonString [dict get $result refdes]] \
+                "error" [::BoomFlowCapture::jsonString [dict get $result error]] \
+            ]]
+        }
+    }
+
+    catch {DboTclHelper_sEvalPage [::BoomFlowCapture::getActivePageObject]}
+    catch {Menu "View::Zoom::Redraw"}
+
+    set message [format "%s annotation complete: %d marked, %d cleared, %d failed." [string toupper $marker] $markedCount $clearedCount $failedCount]
+    return [::BoomFlowCapture::jsonObject [list \
+        "processedCount" [llength $partObjs] \
+        "successCount" $successCount \
+        "failedCount" $failedCount \
+        "markedCount" $markedCount \
+        "clearedCount" $clearedCount \
+        "failures" [::BoomFlowCapture::jsonArray $failureJsonList] \
+        "message" [::BoomFlowCapture::jsonString $message] \
+    ]]
+}
+
 proc ::BoomFlowCapture::registerPinNetSource {varName pinObj {extraMeta ""} {requireUnconnected 1} {logSkipped 1}} {
     upvar 1 $varName sourceMap
     if {$requireUnconnected && ![::BoomFlowCapture::isPinUnconnected $pinObj]} {
@@ -7234,6 +7542,10 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
         }
         "netNameAudit" {
             set resultJson [::BoomFlowCapture::runNetNameAudit $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "annotateSelectedParts" {
+            set resultJson [::BoomFlowCapture::annotateSelectedPartsJson $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         "previewOffpage" {

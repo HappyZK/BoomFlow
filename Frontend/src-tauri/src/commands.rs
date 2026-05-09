@@ -437,6 +437,47 @@ pub async fn run_capture_net_audit(app: AppHandle, payload: Value) -> CommandRes
 }
 
 #[tauri::command]
+pub async fn annotate_capture_parts(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let marker = string_field(&payload, "marker", "dnp").to_lowercase();
+        let normalized_marker = if marker == "nc" || marker == "ncc" { "nc" } else { "dnp" };
+        let action = string_field(&payload, "action", "toggle").to_lowercase();
+        let normalized_action = match action.as_str() {
+            "mark" => "mark",
+            "clear" => "clear",
+            _ => "toggle",
+        };
+        let default_prefix = if normalized_marker == "nc" { "NC " } else { "*" };
+        let value_prefix = string_field(&payload, "valuePrefix", default_prefix);
+        let result = bridge::capture_command(
+            &app,
+            "annotateSelectedParts",
+            json!({
+              "marker": normalized_marker,
+              "action": normalized_action,
+              "valuePrefix": value_prefix,
+              "updateValue": payload.get("updateValue").and_then(Value::as_bool).unwrap_or(true),
+              "showDisplayProp": payload.get("showDisplayProp").and_then(Value::as_bool).unwrap_or(true),
+              "greyPart": payload.get("greyPart").and_then(Value::as_bool).unwrap_or(true)
+            }),
+            300_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "processedCount": 0,
+              "successCount": 0,
+              "failedCount": 0,
+              "markedCount": 0,
+              "clearedCount": 0,
+              "failures": [],
+              "message": "Capture bridge returned an empty annotation result."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn capture_reannotate(
     app: AppHandle,
     payload: Value,

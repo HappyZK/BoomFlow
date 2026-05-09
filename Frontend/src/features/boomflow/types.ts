@@ -329,6 +329,28 @@ export interface CaptureNetAuditResult {
   errorDetail?: string;
 }
 
+export type CapturePartAnnotationMarker = "dnp" | "nc";
+export type CapturePartAnnotationAction = "mark" | "clear" | "toggle";
+
+export interface CapturePartAnnotationPayload {
+  marker: CapturePartAnnotationMarker;
+  action: CapturePartAnnotationAction;
+  valuePrefix?: string;
+  updateValue?: boolean;
+  showDisplayProp?: boolean;
+  greyPart?: boolean;
+}
+
+export interface CapturePartAnnotationResult {
+  processedCount: number;
+  successCount: number;
+  failedCount: number;
+  markedCount: number;
+  clearedCount: number;
+  failures: Array<{ refdes: string; error: string }>;
+  message?: string;
+}
+
 export interface PackageInfo {
   id: string;
   name: string;

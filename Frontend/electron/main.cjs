@@ -1501,6 +1501,38 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  "capture:annotate-parts",
+  invokeResult(async (_event, payload = {}) => {
+    const marker = String(payload?.marker || "dnp").trim().toLowerCase();
+    const normalizedMarker = marker === "nc" || marker === "ncc" ? "nc" : "dnp";
+    const action = String(payload?.action || "toggle").trim().toLowerCase();
+    const normalizedAction = action === "mark" || action === "clear" ? action : "toggle";
+    const bridgeResult = await runViaCaptureBridge({
+      command: "annotateSelectedParts",
+      params: {
+        marker: normalizedMarker,
+        action: normalizedAction,
+        valuePrefix: String(payload?.valuePrefix ?? (normalizedMarker === "nc" ? "NC " : "*")),
+        updateValue: payload?.updateValue !== false,
+        showDisplayProp: payload?.showDisplayProp !== false,
+        greyPart: payload?.greyPart !== false
+      }
+    }, { timeoutMs: 300000 });
+    return bridgeResult && typeof bridgeResult.result === "object"
+      ? bridgeResult.result
+      : {
+          processedCount: 0,
+          successCount: 0,
+          failedCount: 0,
+          markedCount: 0,
+          clearedCount: 0,
+          failures: [],
+          message: "Capture bridge returned an empty annotation result."
+        };
+  }, "CAPTURE_ANNOTATE_PARTS_FAILED")
+);
+
+ipcMain.handle(
   "capture:export-bom",
   invokeResult(async (_event, payload = {}) => {
     const params = payload && typeof payload === "object" ? payload : {};
