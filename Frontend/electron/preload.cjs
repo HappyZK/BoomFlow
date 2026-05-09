@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld("boomflowApi", {
   runInstall: () => invokeChecked("allegro:install"),
   capturePing: () => invokeChecked("capture:ping"),
   getCaptureBomData: (payload) => invokeChecked("capture:get-bom-data", payload || {}),
+  runCaptureNetAudit: (payload) => invokeChecked("capture:net-audit", payload || {}),
   exportCaptureBom: (payload) => invokeChecked("capture:export-bom", payload || {}),
   captureReannotate: (payload) => invokeChecked("capture:reannotate", payload || {}),
   previewCaptureOffpage: (payload) => invokeChecked("capture:preview-offpage", payload || {}),
