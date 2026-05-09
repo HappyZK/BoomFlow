@@ -478,6 +478,69 @@ pub async fn annotate_capture_parts(app: AppHandle, payload: Value) -> CommandRe
 }
 
 #[tauri::command]
+pub async fn set_capture_property_display(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let scope = string_field(&payload, "scope", "selected").to_lowercase();
+        let normalized_scope = match scope.as_str() {
+            "page" => "page",
+            "design" => "design",
+            _ => "selected",
+        };
+        let action = string_field(&payload, "action", "show").to_lowercase();
+        let normalized_action = if action == "hide" { "hide" } else { "show" };
+        let hide_mode = string_field(&payload, "hideMode", "hide").to_lowercase();
+        let normalized_hide_mode = if hide_mode == "delete" { "delete" } else { "hide" };
+        let properties = payload
+            .get("properties")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|value| value.as_str().map(str::trim).map(str::to_string))
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>();
+        let properties = if properties.is_empty() {
+            vec!["Value".to_string()]
+        } else {
+            properties
+        };
+        let display_type = payload
+            .get("displayType")
+            .and_then(Value::as_i64)
+            .unwrap_or(2)
+            .clamp(0, 3);
+
+        let result = bridge::capture_command(
+            &app,
+            "setDisplayPropVisibility",
+            json!({
+              "scope": normalized_scope,
+              "action": normalized_action,
+              "properties": properties,
+              "displayType": display_type,
+              "hideMode": normalized_hide_mode
+            }),
+            300_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "scope": normalized_scope,
+              "action": normalized_action,
+              "processedPartCount": 0,
+              "operationCount": 0,
+              "changedCount": 0,
+              "skippedCount": 0,
+              "failedCount": 0,
+              "properties": [],
+              "failures": [],
+              "message": "Capture bridge returned an empty property display result."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn capture_reannotate(
     app: AppHandle,
     payload: Value,

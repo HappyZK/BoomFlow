@@ -2158,6 +2158,23 @@ proc ::BoomFlowCapture::jsonGetBoolean {jsonText key {defaultValue 0}} {
     return $defaultValue
 }
 
+proc ::BoomFlowCapture::jsonGetStringArray {jsonText key defaultValues} {
+    if {![regexp [format {"%s"[ \t\r\n]*:[ \t\r\n]*\[([^\]]*)\]} $key] $jsonText _ body]} {
+        return $defaultValues
+    }
+    set values {}
+    set remaining $body
+    while {[regexp {"([^"]*)"} $remaining match value]} {
+        lappend values [string trim "$value"]
+        set matchPos [string first $match $remaining]
+        set remaining [string range $remaining [expr {$matchPos + [string length $match]}] end]
+    }
+    if {[llength $values] == 0} {
+        return $defaultValues
+    }
+    return $values
+}
+
 proc ::BoomFlowCapture::jsonHasKey {jsonText key} {
     return [expr {[regexp [format {"%s"[ \t\r\n]*:} $key] $jsonText] ? 1 : 0}]
 }
@@ -5788,6 +5805,23 @@ proc ::BoomFlowCapture::hidePartDisplayProp {partObj propName} {
     return $hidden
 }
 
+proc ::BoomFlowCapture::deletePartDisplayProp {partObj propName} {
+    set displayPropObj [::BoomFlowCapture::getObjectDisplayPropByName $partObj $propName]
+    if {[::BoomFlowCapture::isNullLike $displayPropObj]} {
+        return 0
+    }
+    set status [::BoomFlowCapture::newDboState]
+    foreach args [list [list $displayPropObj] [list $displayPropObj $status] [list $status $displayPropObj]] {
+        lassign [::BoomFlowCapture::invokeMethod $partObj DeleteDisplayProp $args] rc result
+        if {$rc == 0} {
+            catch {$partObj MarkModified [::BoomFlowCapture::newDboState]}
+            catch {$partObj MarkModified}
+            return 1
+        }
+    }
+    return 0
+}
+
 proc ::BoomFlowCapture::collectSelectedPartInstances {} {
     set partObjs {}
     foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
@@ -5991,6 +6025,189 @@ proc ::BoomFlowCapture::annotateSelectedPartsJson {paramsJson} {
         "failedCount" $failedCount \
         "markedCount" $markedCount \
         "clearedCount" $clearedCount \
+        "failures" [::BoomFlowCapture::jsonArray $failureJsonList] \
+        "message" [::BoomFlowCapture::jsonString $message] \
+    ]]
+}
+
+proc ::BoomFlowCapture::collectDesignPartInstances {designObj status} {
+    set allPartObjs {}
+    set schematicObjs [::BoomFlowCapture::collectDesignSchematicObjects $designObj $status "prop-display-schematics"]
+    set schematicObjs [::BoomFlowCapture::filterSchematicsToRoot $designObj $schematicObjs $status "prop-display"]
+
+    if {[llength $schematicObjs] == 0} {
+        set designPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
+            $designObj \
+            $status \
+            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
+            {NextPage NextSheet NextView Next} \
+            "prop-display-design-pages" \
+        ]
+        foreach pageObj $designPageObjs {
+            foreach partObj [::BoomFlowCapture::getPartObjectsFromPage $pageObj $status "prop-display-design-page-parts"] {
+                ::BoomFlowCapture::appendUniqueObject allPartObjs $partObj
+            }
+        }
+    }
+
+    if {[llength $schematicObjs] == 0} {
+        foreach method {GetRootSchematic GetSchematic} {
+            lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
+                lappend schematicObjs $candidate
+                break
+            }
+        }
+    }
+
+    foreach schematicObj $schematicObjs {
+        foreach partObj [::BoomFlowCapture::getPartObjectsFromContainer $schematicObj $status "prop-display-schematic-parts" 0] {
+            ::BoomFlowCapture::appendUniqueObject allPartObjs $partObj
+        }
+        set pageObjs [::BoomFlowCapture::collectSchematicPageObjects $schematicObj $status "prop-display-pages"]
+        foreach pageObj $pageObjs {
+            foreach partObj [::BoomFlowCapture::getPartObjectsFromPage $pageObj $status "prop-display-page-parts"] {
+                ::BoomFlowCapture::appendUniqueObject allPartObjs $partObj
+            }
+        }
+    }
+
+    if {[llength $allPartObjs] == 0 && [llength $schematicObjs] == 0} {
+        set designPartObjs [::BoomFlowCapture::getPartObjectsFromContainer $designObj $status "prop-display-design-parts"]
+        set expandedPartObjs [::BoomFlowCapture::expandDefinitionPartsToInstances $designPartObjs $status "prop-display-expand"]
+        foreach partObj $expandedPartObjs {
+            ::BoomFlowCapture::appendUniqueObject allPartObjs $partObj
+        }
+    }
+    return $allPartObjs
+}
+
+proc ::BoomFlowCapture::collectPartInstancesForPropertyScope {scope} {
+    if {$scope eq "selected"} {
+        return [::BoomFlowCapture::collectSelectedPartInstances]
+    }
+    if {$scope eq "page"} {
+        set pageObj [::BoomFlowCapture::getActivePageObject]
+        if {[::BoomFlowCapture::isNullLike $pageObj]} {
+            return {}
+        }
+        return [::BoomFlowCapture::getPartObjectsFromPage $pageObj [::BoomFlowCapture::newDboState] "prop-display-active-page-parts"]
+    }
+
+    lassign [::BoomFlowCapture::resolveActiveDesignForCommand] designObj status
+    return [::BoomFlowCapture::collectDesignPartInstances $designObj $status]
+}
+
+proc ::BoomFlowCapture::applyDisplayActionToPartProperty {partObj propName action displayType hideMode} {
+    if {$action eq "show"} {
+        set propValue [::BoomFlowCapture::tryGetPropertyValue $partObj [list $propName [string toupper $propName] [string tolower $propName]]]
+        if {$propValue eq "" && ![string equal -nocase $propName "Value"]} {
+            return [dict create changed 0 skipped 1 failed 0 error ""]
+        }
+        if {[::BoomFlowCapture::ensurePartDisplayProp $partObj $propName $displayType 0]} {
+            return [dict create changed 1 skipped 0 failed 0 error ""]
+        }
+        return [dict create changed 0 skipped 0 failed 1 error "Failed to create or show DisplayProp."]
+    }
+
+    set displayPropObj [::BoomFlowCapture::getObjectDisplayPropByName $partObj $propName]
+    if {[::BoomFlowCapture::isNullLike $displayPropObj]} {
+        return [dict create changed 0 skipped 1 failed 0 error ""]
+    }
+    if {$hideMode eq "delete"} {
+        if {[::BoomFlowCapture::deletePartDisplayProp $partObj $propName]} {
+            return [dict create changed 1 skipped 0 failed 0 error ""]
+        }
+        return [dict create changed 0 skipped 0 failed 1 error "Failed to delete DisplayProp."]
+    }
+    if {[::BoomFlowCapture::hidePartDisplayProp $partObj $propName]} {
+        return [dict create changed 1 skipped 0 failed 0 error ""]
+    }
+    return [dict create changed 0 skipped 0 failed 1 error "Failed to hide DisplayProp."]
+}
+
+proc ::BoomFlowCapture::setDisplayPropVisibilityJson {paramsJson} {
+    set scope [string tolower [::BoomFlowCapture::jsonGetString $paramsJson scope "selected"]]
+    if {$scope ni {selected page design}} {
+        set scope "selected"
+    }
+    set action [string tolower [::BoomFlowCapture::jsonGetString $paramsJson action "show"]]
+    if {$action ne "hide"} {
+        set action "show"
+    }
+    set hideMode [string tolower [::BoomFlowCapture::jsonGetString $paramsJson hideMode "hide"]]
+    if {$hideMode ne "delete"} {
+        set hideMode "hide"
+    }
+    set displayTypeText [::BoomFlowCapture::jsonGetString $paramsJson displayType 2]
+    if {[catch {set displayType [expr {int($displayTypeText)}]}] != 0 || $displayType < 0 || $displayType > 3} {
+        set displayType 2
+    }
+    set properties [::BoomFlowCapture::jsonGetStringArray $paramsJson properties {Value}]
+    set normalizedProperties {}
+    foreach propName $properties {
+        set trimmed [string trim "$propName"]
+        if {$trimmed ne ""} {
+            ::BoomFlowCapture::appendUniqueValue normalizedProperties $trimmed
+        }
+    }
+    if {[llength $normalizedProperties] == 0} {
+        set normalizedProperties {Value}
+    }
+
+    set partObjs [::BoomFlowCapture::collectPartInstancesForPropertyScope $scope]
+    set changedCount 0
+    set skippedCount 0
+    set failedCount 0
+    set operationCount 0
+    set failureJsonList {}
+
+    foreach partObj $partObjs {
+        set refdes [::BoomFlowCapture::resolvePartRefdes $partObj]
+        if {$refdes eq ""} {
+            set refdes [::BoomFlowCapture::tryGetObjectName $partObj]
+        }
+        foreach propName $normalizedProperties {
+            incr operationCount
+            if {[catch {set result [::BoomFlowCapture::applyDisplayActionToPartProperty $partObj $propName $action $displayType $hideMode]} err]} {
+                incr failedCount
+                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                    "refdes" [::BoomFlowCapture::jsonString $refdes] \
+                    "property" [::BoomFlowCapture::jsonString $propName] \
+                    "error" [::BoomFlowCapture::jsonString $err] \
+                ]]
+                continue
+            }
+            incr changedCount [dict get $result changed]
+            incr skippedCount [dict get $result skipped]
+            incr failedCount [dict get $result failed]
+            if {[dict get $result failed]} {
+                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
+                    "refdes" [::BoomFlowCapture::jsonString $refdes] \
+                    "property" [::BoomFlowCapture::jsonString $propName] \
+                    "error" [::BoomFlowCapture::jsonString [dict get $result error]] \
+                ]]
+            }
+        }
+    }
+
+    catch {DboTclHelper_sEvalPage [::BoomFlowCapture::getActivePageObject]}
+    catch {Menu "View::Zoom::Redraw"}
+
+    set propertyJsonList {}
+    foreach propName $normalizedProperties {
+        lappend propertyJsonList [::BoomFlowCapture::jsonString $propName]
+    }
+    set message [format "Property display %s complete: %d part(s), %d changed, %d skipped, %d failed." $action [llength $partObjs] $changedCount $skippedCount $failedCount]
+    return [::BoomFlowCapture::jsonObject [list \
+        "scope" [::BoomFlowCapture::jsonString $scope] \
+        "action" [::BoomFlowCapture::jsonString $action] \
+        "processedPartCount" [llength $partObjs] \
+        "operationCount" $operationCount \
+        "changedCount" $changedCount \
+        "skippedCount" $skippedCount \
+        "failedCount" $failedCount \
+        "properties" [::BoomFlowCapture::jsonArray $propertyJsonList] \
         "failures" [::BoomFlowCapture::jsonArray $failureJsonList] \
         "message" [::BoomFlowCapture::jsonString $message] \
     ]]
@@ -7546,6 +7763,10 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
         }
         "annotateSelectedParts" {
             set resultJson [::BoomFlowCapture::annotateSelectedPartsJson $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "setDisplayPropVisibility" {
+            set resultJson [::BoomFlowCapture::setDisplayPropVisibilityJson $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         "previewOffpage" {

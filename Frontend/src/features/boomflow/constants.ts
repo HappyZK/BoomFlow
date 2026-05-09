@@ -176,6 +176,14 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     tags: ["schematic", "automation"],
     category: "capture",
     icon: { lucide: "BadgeMinus", hugeicons: "UnavailableIcon", remixicon: "RiProhibitedLine" }
+  },
+  {
+    id: "capture-property-display",
+    title: "Capture Property Display",
+    description: "Batch show or hide component display properties by scope.",
+    tags: ["schematic", "management"],
+    category: "capture",
+    icon: { lucide: "Eye", hugeicons: "ViewIcon", remixicon: "RiEyeLine" }
   }
 ];
 
