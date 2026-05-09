@@ -2146,6 +2146,18 @@ proc ::BoomFlowCapture::jsonGetString {jsonText key {defaultValue ""}} {
     return $defaultValue
 }
 
+proc ::BoomFlowCapture::jsonGetBoolean {jsonText key {defaultValue 0}} {
+    if {[regexp [format {"%s"[ \t\r\n]*:[ \t\r\n]*(true|false|1|0)} $key] $jsonText _ value]} {
+        set lowered [string tolower [string trim "$value"]]
+        return [expr {$lowered eq "true" || $lowered eq "1"}]
+    }
+    if {[regexp [format {"%s"[ \t\r\n]*:[ \t\r\n]*"(true|false|1|0)"} $key] $jsonText _ value]} {
+        set lowered [string tolower [string trim "$value"]]
+        return [expr {$lowered eq "true" || $lowered eq "1"}]
+    }
+    return $defaultValue
+}
+
 proc ::BoomFlowCapture::jsonHasKey {jsonText key} {
     return [expr {[regexp [format {"%s"[ \t\r\n]*:} $key] $jsonText] ? 1 : 0}]
 }
@@ -2279,6 +2291,30 @@ proc ::BoomFlowCapture::isPinLikeObject {obj} {
         return 1
     }
     return [expr {[regexp -nocase {(DboPartInstPin|DboPartInst$|DboPin|DboConnector)} $className] ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::isPartInstanceLikeObject {obj} {
+    set className [::BoomFlowCapture::getDboClassName $obj]
+    if {$className ne "" && [regexp -nocase {(Pin|PortInst|Connector)} $className]} {
+        return 0
+    }
+    if {[::BoomFlowCapture::objectTypeMatchesAny $obj {DboBaseObject_PART_INST}]} {
+        return 1
+    }
+    set objectType [::BoomFlowCapture::getObjectTypeValue $obj]
+    if {[catch {expr {$objectType == 13}} isPartType] == 0 && $isPartType} {
+        return 1
+    }
+    if {$className eq ""} {
+        return 0
+    }
+    if {[regexp -nocase {^Dbo(PartInst|PlacedInst|CompInst|HierBlockInst)$} $className]} {
+        return 1
+    }
+    if {[regexp -nocase {PartInst(Occ)?$} $className]} {
+        return 1
+    }
+    return 0
 }
 
 proc ::BoomFlowCapture::normalizeSelectionObject {obj} {
@@ -2441,22 +2477,45 @@ proc ::BoomFlowCapture::appendUniqueValue {varName value} {
     }
 }
 
-proc ::BoomFlowCapture::registerNetSource {varName obj netName sourceKind} {
+proc ::BoomFlowCapture::registerNetSource {varName obj netName sourceKind {sourceKey ""}} {
     upvar 1 $varName sourceMap
     if {$netName eq ""} {
         return
     }
-    if {[dict exists $sourceMap $netName]} {
-        set sourceInfo [dict get $sourceMap $netName]
+    if {$sourceKey eq ""} {
+        set sourceKey $netName
+    }
+    if {[dict exists $sourceMap $sourceKey]} {
+        set sourceInfo [dict get $sourceMap $sourceKey]
         dict set sourceInfo objectCount [expr {[dict get $sourceInfo objectCount] + 1}]
-        dict set sourceMap $netName $sourceInfo
+        dict set sourceMap $sourceKey $sourceInfo
         return
     }
-    dict set sourceMap $netName [dict create \
+    dict set sourceMap $sourceKey [dict create \
+        netName $netName \
         object $obj \
         sourceKind $sourceKind \
         objectCount 1 \
     ]
+}
+
+proc ::BoomFlowCapture::registerNetSourceWithMeta {varName obj netName sourceKind meta {sourceKey ""}} {
+    upvar 1 $varName sourceMap
+    ::BoomFlowCapture::registerNetSource sourceMap $obj $netName $sourceKind $sourceKey
+    if {$sourceKey eq ""} {
+        set sourceKey $netName
+    }
+    if {![dict exists $sourceMap $sourceKey]} {
+        return
+    }
+    if {[llength $meta] == 0} {
+        return
+    }
+    set sourceInfo [dict get $sourceMap $sourceKey]
+    dict for {key value} $meta {
+        dict set sourceInfo $key $value
+    }
+    dict set sourceMap $sourceKey $sourceInfo
 }
 
 proc ::BoomFlowCapture::getPagePhysicalGranularity {pageObj} {
@@ -2560,6 +2619,19 @@ proc ::BoomFlowCapture::getPageUnitScale {pageObj} {
     }
     # inch-based page (granularity ~1.0)
     return 1.0
+}
+
+proc ::BoomFlowCapture::isMetricPage {pageObj} {
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return 0
+    }
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $pageObj GetIsMetric [::BoomFlowCapture::newDboState]] rc isMetric
+    if {$rc == 0 && [string trim "$isMetric"] ne ""} {
+        set metricText [string tolower [string trim "$isMetric"]]
+        return [expr {$metricText eq "true" || $metricText eq "1"}]
+    }
+    set granularity [::BoomFlowCapture::getPagePhysicalGranularity $pageObj]
+    return [expr {$granularity > 2.0 ? 1 : 0}]
 }
 
 proc ::BoomFlowCapture::getObjectBoundsDoc {obj} {
@@ -2850,6 +2922,155 @@ proc ::BoomFlowCapture::getPinDirectionFromPointMethodsDoc {pinObj {fallback ""}
         }
     }
     return $fallback
+}
+
+proc ::BoomFlowCapture::getPinHotSpotPointDoc {pinObj} {
+    set point [::BoomFlowCapture::tryGetPointDocByMethod $pinObj GetOffsetHotSpot]
+    if {$point ne ""} {
+        return $point
+    }
+    set point [::BoomFlowCapture::tryGetPointDocByMethod $pinObj GetHotSpot]
+    if {$point ne ""} {
+        return $point
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::getPinWireObject {pinObj} {
+    if {[::BoomFlowCapture::isNullLike $pinObj]} {
+        return ""
+    }
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethod $pinObj GetWire [list $status]] rc wireObj
+    if {$rc == 0 && ![::BoomFlowCapture::isNullLike $wireObj]} {
+        return $wireObj
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::isPinUnconnected {pinObj} {
+    return [expr {[::BoomFlowCapture::getPinWireObject $pinObj] eq ""}]
+}
+
+proc ::BoomFlowCapture::getPinNetAliasName {pinObj} {
+    foreach method {GetPinName GetName GetNetName GetDisplayName GetReferenceName} {
+        set candidate [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $pinObj $method]]
+        if {$candidate ne ""} {
+            return $candidate
+        }
+    }
+    return [::BoomFlowCapture::getObjectNetName $pinObj]
+}
+
+proc ::BoomFlowCapture::getPinNumberValue {pinObj} {
+    set value [::BoomFlowCapture::tryGetTextByMethod $pinObj GetPinNumber]
+    if {$value ne ""} {
+        return $value
+    }
+    foreach propName {PinNumber PIN_NUMBER PINNUMBER {Pin Number} {PIN NUMBER}} {
+        set value [::BoomFlowCapture::tryGetPropertyValue $pinObj [list $propName]]
+        if {$value ne ""} {
+            return $value
+        }
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::collectPinsFromPartInstance {partObj {limit 1200}} {
+    set pins {}
+    if {[::BoomFlowCapture::isNullLike $partObj]} {
+        return $pins
+    }
+
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethod $partObj NewPinsIter [list $status]] createRc iterObj
+    if {$createRc != 0 || [::BoomFlowCapture::isNullLike $iterObj]} {
+        return $pins
+    }
+
+    set iterCount 0
+    while {$iterCount < $limit} {
+        lassign [::BoomFlowCapture::invokeMethod $iterObj NextPin [list $status]] nextRc pinObj
+        if {$nextRc != 0 || [::BoomFlowCapture::isNullLike $pinObj]} {
+            break
+        }
+        incr iterCount
+        ::BoomFlowCapture::appendUniqueObject pins $pinObj
+    }
+
+    catch {delete_DboPartInstPinsIter $iterObj}
+    return $pins
+}
+
+proc ::BoomFlowCapture::getNaturalNumberFromText {text} {
+    set value [string trim "$text"]
+    if {[regexp {([0-9]+)$} $value _ number]} {
+        return [expr {int($number)}]
+    }
+    if {[regexp {([0-9]+)} $value _ number]} {
+        return [expr {int($number)}]
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::getSourcePinNumberSortValue {sourceInfo} {
+    if {[dict exists $sourceInfo pinNumber] && [dict get $sourceInfo pinNumber] ne ""} {
+        return [::BoomFlowCapture::getNaturalNumberFromText [dict get $sourceInfo pinNumber]]
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::getSourceInfoNetName {sourceKey sourceInfo} {
+    if {[dict exists $sourceInfo netName] && [dict get $sourceInfo netName] ne ""} {
+        return [dict get $sourceInfo netName]
+    }
+    return $sourceKey
+}
+
+proc ::BoomFlowCapture::compareSourceEntries {first second} {
+    lassign $first firstKey firstInfo
+    lassign $second secondKey secondInfo
+    set firstPinNumber [::BoomFlowCapture::getSourcePinNumberSortValue $firstInfo]
+    set secondPinNumber [::BoomFlowCapture::getSourcePinNumberSortValue $secondInfo]
+
+    if {$firstPinNumber eq "" || $secondPinNumber eq ""} {
+        return 0
+    }
+    if {$firstPinNumber < $secondPinNumber} {
+        return -1
+    }
+    if {$firstPinNumber > $secondPinNumber} {
+        return 1
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::getSortedSourceEntries {sourceMap} {
+    set entries {}
+    set sortableEntries {}
+    set sortablePositions {}
+    set index 0
+    dict for {sourceKey sourceInfo} $sourceMap {
+        set entry [list $sourceKey $sourceInfo]
+        lappend entries $entry
+        if {[::BoomFlowCapture::getSourcePinNumberSortValue $sourceInfo] ne ""} {
+            lappend sortableEntries $entry
+            lappend sortablePositions $index
+        }
+        incr index
+    }
+    if {[llength $sortableEntries] < 2} {
+        return $entries
+    }
+
+    set sortedEntries [lsort -command ::BoomFlowCapture::compareSourceEntries $sortableEntries]
+    set result $entries
+    set sortedIndex 0
+    foreach position $sortablePositions {
+        lset result $position [lindex $sortedEntries $sortedIndex]
+        incr sortedIndex
+    }
+    return $result
 }
 
 proc ::BoomFlowCapture::directionVectorFromName {directionName} {
@@ -3362,10 +3583,15 @@ proc ::BoomFlowCapture::getPinPlacementInfoDoc {pinObj connectorSide} {
 
     set pinPoint ""
     set pinBounds [::BoomFlowCapture::getObjectBoundsDoc $baseObj]
+    set offsetHotSpotPoint [::BoomFlowCapture::getPinHotSpotPointDoc $baseObj]
+    if {$offsetHotSpotPoint ne "" && ($parentBounds eq "" || [::BoomFlowCapture::pointInExpandedBoundsDoc {*}$offsetHotSpotPoint $parentBounds 120.0])} {
+        set pinPoint $offsetHotSpotPoint
+        ::BoomFlowCapture::log "pin point: using hot spot $pinPoint bounds=$parentBounds"
+    }
 
     set parentPoint [::BoomFlowCapture::getFirstPointDocByMethods $parentObj {GetOrigin GetLocation GetPosition GetHotSpot}]
 
-    if {$parentPoint ne ""} {
+    if {$pinPoint eq "" && $parentPoint ne ""} {
         lassign $parentPoint parentX parentY
         foreach method {GetOffsetHotSpot GetOffsetStartPoint GetHotSpot GetStartPoint GetOrigin GetLocation GetPosition} {
             set localPoint [::BoomFlowCapture::tryGetPointDocByMethod $baseObj $method]
@@ -4999,20 +5225,190 @@ proc ::BoomFlowCapture::collectPageNetSources {pageObj} {
     return $sourceMap
 }
 
+proc ::BoomFlowCapture::registerPinNetSource {varName pinObj {extraMeta ""} {requireUnconnected 1} {logSkipped 1}} {
+    upvar 1 $varName sourceMap
+    if {$requireUnconnected && ![::BoomFlowCapture::isPinUnconnected $pinObj]} {
+        if {$logSkipped} {
+            ::BoomFlowCapture::log "pin source: skipped connected pin [::BoomFlowCapture::tryGetObjectName $pinObj]"
+        }
+        return [dict create \
+            addedCount 0 \
+            skippedConnectedCount 1 \
+            skippedUnnamedCount 0 \
+        ]
+    }
+
+    set netName [::BoomFlowCapture::getPinNetAliasName $pinObj]
+    if {$netName eq ""} {
+        if {$logSkipped} {
+            ::BoomFlowCapture::log "pin source: skipped unnamed pin [::BoomFlowCapture::tryGetObjectName $pinObj]"
+        }
+        return [dict create \
+            addedCount 0 \
+            skippedConnectedCount 0 \
+            skippedUnnamedCount 1 \
+        ]
+    }
+
+    set meta [dict create pinNumber [::BoomFlowCapture::getPinNumberValue $pinObj]]
+    if {[llength $extraMeta] > 0} {
+        dict for {key value} $extraMeta {
+            dict set meta $key $value
+        }
+    }
+
+    set sourceKey "pin:[string trim "$pinObj"]"
+    ::BoomFlowCapture::registerNetSourceWithMeta sourceMap $pinObj $netName "pin" $meta $sourceKey
+    return [dict create \
+        addedCount 1 \
+        skippedConnectedCount 0 \
+        skippedUnnamedCount 0 \
+    ]
+}
+
+proc ::BoomFlowCapture::collectUnconnectedPinNetSourcesFromPart {varName partObj} {
+    upvar 1 $varName sourceMap
+    set addedCount 0
+    set skippedConnectedCount 0
+    set skippedUnnamedCount 0
+    set pinCount 0
+
+    foreach pinObj [::BoomFlowCapture::collectPinsFromPartInstance $partObj] {
+        incr pinCount
+        set pinStats [::BoomFlowCapture::registerPinNetSource sourceMap $pinObj [dict create \
+            expandedFromPart 1 \
+            partObject $partObj \
+        ] 1 0]
+        incr addedCount [dict get $pinStats addedCount]
+        incr skippedConnectedCount [dict get $pinStats skippedConnectedCount]
+        incr skippedUnnamedCount [dict get $pinStats skippedUnnamedCount]
+    }
+
+    ::BoomFlowCapture::log "wire-net: expanded part pins added=$addedCount connected=$skippedConnectedCount unnamed=$skippedUnnamedCount"
+    return [dict create \
+        addedCount $addedCount \
+        pinCount $pinCount \
+        skippedConnectedCount $skippedConnectedCount \
+        skippedUnnamedCount $skippedUnnamedCount \
+    ]
+}
+
 proc ::BoomFlowCapture::collectSelectedNetSources {} {
     set sourceMap [dict create]
     foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
-        set sourceKind [::BoomFlowCapture::getSourceKindForObject $selectedObj]
+        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+        set sourceKind [::BoomFlowCapture::getSourceKindForObject $baseObj]
         if {$sourceKind ni {wire port}} {
             continue
         }
-        set netName [::BoomFlowCapture::getObjectNetName $selectedObj]
+        set netName [::BoomFlowCapture::getObjectNetName $baseObj]
         if {$netName eq ""} {
             continue
         }
-        ::BoomFlowCapture::registerNetSource sourceMap $selectedObj $netName $sourceKind
+        ::BoomFlowCapture::registerNetSource sourceMap $baseObj $netName $sourceKind
     }
     return $sourceMap
+}
+
+proc ::BoomFlowCapture::buildPlacementFailureJson {netName errorText} {
+    return [::BoomFlowCapture::jsonObject [list \
+        "netName" [::BoomFlowCapture::jsonString $netName] \
+        "error" [::BoomFlowCapture::jsonString $errorText] \
+    ]]
+}
+
+proc ::BoomFlowCapture::collectNetNamesFromSourceEntries {sourceEntries} {
+    set netNames {}
+    foreach sourceEntry $sourceEntries {
+        lassign $sourceEntry sourceKey sourceInfo
+        lappend netNames [::BoomFlowCapture::getSourceInfoNetName $sourceKey $sourceInfo]
+    }
+    return $netNames
+}
+
+proc ::BoomFlowCapture::placeWireNetSourceEntry {activePageObj sourceEntry connectorSide batchWireLengthDoc} {
+    lassign $sourceEntry sourceKey sourceInfo
+    set netName [::BoomFlowCapture::getSourceInfoNetName $sourceKey $sourceInfo]
+    set sourceObject [dict get $sourceInfo object]
+
+    set placementPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide $activePageObj]
+    if {$placementPointDoc eq ""} {
+        return [dict create \
+            placedCount 0 \
+            failedCount 1 \
+            failureJson [::BoomFlowCapture::buildPlacementFailureJson $netName "Unable to determine placement coordinates."] \
+        ]
+    }
+
+    lassign $placementPointDoc srcXDocRaw srcYDocRaw
+    set srcXDoc [::BoomFlowCapture::snapToGrid $srcXDocRaw 10]
+    set srcYDoc [::BoomFlowCapture::snapToGrid $srcYDocRaw 10]
+    set srcX [expr {$srcXDoc / 100.0}]
+    set srcY [expr {$srcYDoc / 100.0}]
+
+    set physicalDirection [::BoomFlowCapture::getSourcePlacementDirectionDoc $activePageObj $sourceObject $connectorSide]
+    lassign [::BoomFlowCapture::directionVectorFromName $physicalDirection] dirX dirY
+    if {$dirX == 0 && $dirY == 0} {
+        if {$connectorSide eq "left"} { set dirX -1 } else { set dirX 1 }
+    }
+    ::BoomFlowCapture::log "wire-net: physical direction=$physicalDirection vector=($dirX,$dirY)"
+
+    lassign [::BoomFlowCapture::computeWireNetPlacementDoc \
+        $srcXDoc $srcYDoc $dirX $dirY $netName $batchWireLengthDoc] \
+        endXDoc endYDoc aliasXDoc aliasYDoc wireLengthDoc labelWidthDoc
+
+    set endX [expr {$endXDoc / 100.0}]
+    set endY [expr {$endYDoc / 100.0}]
+
+    ::BoomFlowCapture::log "wire-net: $netName inch=($srcX,$srcY)->($endX,$endY) wireLen=$wireLengthDoc labelWidth=$labelWidthDoc"
+
+    set previousWireMap [::BoomFlowCapture::buildObjectMap [::BoomFlowCapture::collectPageWires $activePageObj]]
+    if {[catch {PlaceWire $srcX $srcY $endX $endY} wireResult] != 0} {
+        ::BoomFlowCapture::log "wire-net: PlaceWire FAILED $netName - $wireResult"
+        return [dict create \
+            placedCount 0 \
+            failedCount 1 \
+            failureJson [::BoomFlowCapture::buildPlacementFailureJson $netName "PlaceWire failed: $wireResult"] \
+        ]
+    }
+    set placedWireObj [::BoomFlowCapture::findPlacedWire $activePageObj $previousWireMap $srcXDoc $srcYDoc $endXDoc $endYDoc]
+
+    set aliasX [expr {$aliasXDoc / 100.0}]
+    set aliasY [expr {$aliasYDoc / 100.0}]
+    set previousAliasMap [::BoomFlowCapture::buildObjectMap [::BoomFlowCapture::collectPageAliases $activePageObj]]
+    if {[catch {PlaceNetAlias $aliasX $aliasY $netName} aliasResult] != 0} {
+        ::BoomFlowCapture::log "wire-net: PlaceNetAlias FAILED $netName - $aliasResult"
+        return [dict create \
+            placedCount 0 \
+            failedCount 1 \
+            failureJson [::BoomFlowCapture::buildPlacementFailureJson $netName "PlaceNetAlias failed: $aliasResult"] \
+        ]
+    }
+
+    set aliasObj ""
+    if {[::BoomFlowCapture::isAliasObject $aliasResult]} {
+        set aliasObj $aliasResult
+    }
+    if {[::BoomFlowCapture::isNullLike $aliasObj]} {
+        set aliasObj [::BoomFlowCapture::findPlacedAliasByNameNear $activePageObj $previousAliasMap $netName $aliasXDoc $aliasYDoc]
+    }
+    if {[::BoomFlowCapture::isNullLike $aliasObj] && ![::BoomFlowCapture::isNullLike $placedWireObj]} {
+        set aliasObj [::BoomFlowCapture::findWireAliasByNameNear $placedWireObj $netName $aliasXDoc $aliasYDoc]
+    }
+    if {![::BoomFlowCapture::isNullLike $aliasObj]} {
+        ::BoomFlowCapture::alignWireNetAlias \
+            $aliasObj \
+            $srcXDoc $srcYDoc \
+            $endXDoc $endYDoc \
+            $dirX $dirY \
+            $aliasXDoc $aliasYDoc \
+            $netName
+    } else {
+        ::BoomFlowCapture::log "wire-net: alias object not found for $netName after PlaceNetAlias"
+    }
+
+    ::BoomFlowCapture::log "wire-net: SUCCESS $netName"
+    return [dict create placedCount 1 failedCount 0 failureJson ""]
 }
 
 proc ::BoomFlowCapture::collectPageExistingOffpageCounts {pageObj} {
@@ -5351,6 +5747,7 @@ proc ::BoomFlowCapture::buildOffpagePreviewJson {previewData} {
 proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
     set direction [::BoomFlowCapture::jsonGetString $paramsJson direction "input"]
     set mode [::BoomFlowCapture::jsonGetString $paramsJson mode "offpage"]
+    set expandPartPins [::BoomFlowCapture::jsonGetBoolean $paramsJson expandPartPins [expr {$mode eq "wire-net"}]]
 
     set activePageObj [::BoomFlowCapture::getActivePageObject]
     if {[::BoomFlowCapture::isNullLike $activePageObj]} {
@@ -5368,13 +5765,17 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
             "placedCount" 0 \
             "failedCount" 0 \
             "failures" "\[\]" \
-            "message" [::BoomFlowCapture::jsonString "No objects selected. Select pins or wires first."] \
+            "message" [::BoomFlowCapture::jsonString "No objects selected. Select pins, wires, ports, or parts first."] \
         ]]
     }
 
     # Collect unique net names from selected objects
     set netSourceMap [dict create]
     set skippedOffpageCount 0
+    set expandedPartPinCount 0
+    set expandedPartCount 0
+    set skippedConnectedPinCount 0
+    set skippedUnnamedPinCount 0
     foreach selectedObj $selectedObjs {
         set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
         if {[::BoomFlowCapture::isNullLike $baseObj]} {
@@ -5383,7 +5784,14 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
 
         set sourceKind "object"
         set netName ""
-        if {[::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
+        if {$expandPartPins && [::BoomFlowCapture::isPartInstanceLikeObject $baseObj]} {
+            set expandStats [::BoomFlowCapture::collectUnconnectedPinNetSourcesFromPart netSourceMap $baseObj]
+            incr expandedPartCount
+            incr expandedPartPinCount [dict get $expandStats addedCount]
+            incr skippedConnectedPinCount [dict get $expandStats skippedConnectedCount]
+            incr skippedUnnamedPinCount [dict get $expandStats skippedUnnamedCount]
+            continue
+        } elseif {[::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
             set sourceKind "offpage"
             if {$mode ne "wire-net"} {
                 incr skippedOffpageCount
@@ -5409,17 +5817,10 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
                 }
             }
         } elseif {[::BoomFlowCapture::isPinLikeObject $baseObj]} {
-            set sourceKind "pin"
-            foreach method {GetPinName GetName GetNetName GetDisplayName GetReferenceName} {
-                set candidate [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $baseObj $method]]
-                if {$candidate ne ""} {
-                    set netName $candidate
-                    break
-                }
-            }
-            if {$netName eq ""} {
-                set netName [::BoomFlowCapture::getObjectNetName $baseObj]
-            }
+            set pinStats [::BoomFlowCapture::registerPinNetSource netSourceMap $baseObj [dict create selectedPin 1] [expr {$mode eq "wire-net"}]]
+            incr skippedConnectedPinCount [dict get $pinStats skippedConnectedCount]
+            incr skippedUnnamedPinCount [dict get $pinStats skippedUnnamedCount]
+            continue
         } elseif {[::BoomFlowCapture::isPortLikeObject $baseObj]} {
             set sourceKind "port"
             set netName [::BoomFlowCapture::getObjectNetName $baseObj]
@@ -5430,9 +5831,7 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
             ::BoomFlowCapture::log "createOffpage: skipped object with empty net name (kind=$sourceKind, class=$dbgClass)"
             continue
         }
-        if {![dict exists $netSourceMap $netName]} {
-            dict set netSourceMap $netName [dict create object $baseObj sourceKind $sourceKind]
-        }
+        ::BoomFlowCapture::registerNetSource netSourceMap $baseObj $netName $sourceKind
     }
 
     if {[dict size $netSourceMap] == 0} {
@@ -5442,6 +5841,14 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
                 "failedCount" 0 \
                 "failures" "\[\]" \
                 "message" [::BoomFlowCapture::jsonString "Selected off-page connector(s) were ignored. Select pins, wires, or ports to create off-page connectors."] \
+            ]]
+        }
+        if {$mode eq "wire-net" && ($expandedPartCount > 0 || $skippedConnectedPinCount > 0)} {
+            return [::BoomFlowCapture::jsonObject [list \
+                "placedCount" 0 \
+                "failedCount" 0 \
+                "failures" "\[\]" \
+                "message" [::BoomFlowCapture::jsonString "No unconnected named pins were found. Connected pins are skipped in Wire + Net Alias mode."] \
             ]]
         }
         return [::BoomFlowCapture::jsonObject [list \
@@ -5462,99 +5869,30 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
     set placedCount 0
     set failedCount 0
     set failureJsonList {}
+    set sortedSourceEntries [::BoomFlowCapture::getSortedSourceEntries $netSourceMap]
 
     if {$mode eq "wire-net"} {
-        # Wire + Net Alias mode — PlaceWire/PlaceNetAlias expect inches
-        # Doc units / 100 = inches (OrCAD convention: 1 inch = 100 doc units)
-        set batchNetNames {}
-        dict for {netName sourceInfo} $netSourceMap {
-            lappend batchNetNames $netName
+        if {[::BoomFlowCapture::isMetricPage $activePageObj]} {
+            return [::BoomFlowCapture::jsonObject [list \
+                "placedCount" 0 \
+                "failedCount" 0 \
+                "failures" "\[\]" \
+                "message" [::BoomFlowCapture::jsonString "Wire + Net Alias mode is disabled on metric pages because PlaceWire/PlaceNetAlias use inch coordinates."] \
+            ]]
         }
+
+        # Wire + Net Alias mode - PlaceWire/PlaceNetAlias expect inches
+        # Doc units / 100 = inches (OrCAD convention: 1 inch = 100 doc units)
+        set batchNetNames [::BoomFlowCapture::collectNetNamesFromSourceEntries $sortedSourceEntries]
         set batchWireLengthDoc [::BoomFlowCapture::computeWireNetHorizontalLengthDoc $batchNetNames]
         ::BoomFlowCapture::log "wire-net: batch horizontal length=$batchWireLengthDoc nets=[llength $batchNetNames]"
-        dict for {netName sourceInfo} $netSourceMap {
-            set sourceObject [dict get $sourceInfo object]
-            set placementPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide $activePageObj]
-            if {$placementPointDoc eq ""} {
-                incr failedCount
-                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
-                    "netName" [::BoomFlowCapture::jsonString $netName] \
-                    "error" [::BoomFlowCapture::jsonString "Unable to determine placement coordinates."] \
-                ]]
-                continue
+        foreach sourceEntry $sortedSourceEntries {
+            set placeStats [::BoomFlowCapture::placeWireNetSourceEntry $activePageObj $sourceEntry $connectorSide $batchWireLengthDoc]
+            incr placedCount [dict get $placeStats placedCount]
+            incr failedCount [dict get $placeStats failedCount]
+            if {[dict get $placeStats failureJson] ne ""} {
+                lappend failureJsonList [dict get $placeStats failureJson]
             }
-            lassign $placementPointDoc srcXDocRaw srcYDocRaw
-            # Snap to grid (10 doc units = 0.1 inch)
-            set srcXDoc [::BoomFlowCapture::snapToGrid $srcXDocRaw 10]
-            set srcYDoc [::BoomFlowCapture::snapToGrid $srcYDocRaw 10]
-            # Convert doc → inches for PlaceWire/PlaceNetAlias
-            set srcX [expr {$srcXDoc / 100.0}]
-            set srcY [expr {$srcYDoc / 100.0}]
-
-            set physicalDirection [::BoomFlowCapture::getSourcePlacementDirectionDoc $activePageObj $sourceObject $connectorSide]
-            lassign [::BoomFlowCapture::directionVectorFromName $physicalDirection] dirX dirY
-            if {$dirX == 0 && $dirY == 0} {
-                if {$connectorSide eq "left"} { set dirX -1 } else { set dirX 1 }
-            }
-            ::BoomFlowCapture::log "wire-net: physical direction=$physicalDirection vector=($dirX,$dirY)"
-
-            lassign [::BoomFlowCapture::computeWireNetPlacementDoc \
-                $srcXDoc $srcYDoc $dirX $dirY $netName $batchWireLengthDoc] \
-                endXDoc endYDoc aliasXDoc aliasYDoc wireLengthDoc labelWidthDoc
-
-            set endX [expr {$endXDoc / 100.0}]
-            set endY [expr {$endYDoc / 100.0}]
-
-            ::BoomFlowCapture::log "wire-net: $netName inch=($srcX,$srcY)->($endX,$endY) wireLen=$wireLengthDoc labelWidth=$labelWidthDoc"
-
-            set previousWireMap [::BoomFlowCapture::buildObjectMap [::BoomFlowCapture::collectPageWires $activePageObj]]
-            if {[catch {PlaceWire $srcX $srcY $endX $endY} wireResult] != 0} {
-                ::BoomFlowCapture::log "wire-net: PlaceWire FAILED $netName - $wireResult"
-                incr failedCount
-                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
-                    "netName" [::BoomFlowCapture::jsonString $netName] \
-                    "error" [::BoomFlowCapture::jsonString "PlaceWire failed: $wireResult"] \
-                ]]
-                continue
-            }
-            set placedWireObj [::BoomFlowCapture::findPlacedWire $activePageObj $previousWireMap $srcXDoc $srcYDoc $endXDoc $endYDoc]
-
-            set aliasX [expr {$aliasXDoc / 100.0}]
-            set aliasY [expr {$aliasYDoc / 100.0}]
-            set previousAliasMap [::BoomFlowCapture::buildObjectMap [::BoomFlowCapture::collectPageAliases $activePageObj]]
-            if {[catch {PlaceNetAlias $aliasX $aliasY $netName} aliasResult] != 0} {
-                ::BoomFlowCapture::log "wire-net: PlaceNetAlias FAILED $netName - $aliasResult"
-                incr failedCount
-                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
-                    "netName" [::BoomFlowCapture::jsonString $netName] \
-                    "error" [::BoomFlowCapture::jsonString "PlaceNetAlias failed: $aliasResult"] \
-                ]]
-                continue
-            }
-            set aliasObj ""
-            if {[::BoomFlowCapture::isAliasObject $aliasResult]} {
-                set aliasObj $aliasResult
-            }
-            if {[::BoomFlowCapture::isNullLike $aliasObj]} {
-                set aliasObj [::BoomFlowCapture::findPlacedAliasByNameNear $activePageObj $previousAliasMap $netName $aliasXDoc $aliasYDoc]
-            }
-            if {[::BoomFlowCapture::isNullLike $aliasObj] && ![::BoomFlowCapture::isNullLike $placedWireObj]} {
-                set aliasObj [::BoomFlowCapture::findWireAliasByNameNear $placedWireObj $netName $aliasXDoc $aliasYDoc]
-            }
-            if {![::BoomFlowCapture::isNullLike $aliasObj]} {
-                ::BoomFlowCapture::alignWireNetAlias \
-                    $aliasObj \
-                    $srcXDoc $srcYDoc \
-                    $endXDoc $endYDoc \
-                    $dirX $dirY \
-                    $aliasXDoc $aliasYDoc \
-                    $netName
-            } else {
-                ::BoomFlowCapture::log "wire-net: alias object not found for $netName after PlaceNetAlias"
-            }
-
-            ::BoomFlowCapture::log "wire-net: SUCCESS $netName"
-            incr placedCount
         }
     } else {
         # Offpage connector mode
@@ -5565,7 +5903,9 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
         set libraryPath $offpageLibPath
         ::BoomFlowCapture::log "createOffpage: using library = $libraryPath"
 
-        dict for {netName sourceInfo} $netSourceMap {
+        foreach sourceEntry $sortedSourceEntries {
+            lassign $sourceEntry sourceKey sourceInfo
+            set netName [::BoomFlowCapture::getSourceInfoNetName $sourceKey $sourceInfo]
             set sourceObject [dict get $sourceInfo object]
 
             # Physical direction controls where the connector touches the selected source.
@@ -5605,10 +5945,7 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
             } else {
                 ::BoomFlowCapture::log "createOffpage: FAILED $netName - $placeResult"
                 incr failedCount
-                lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
-                    "netName" [::BoomFlowCapture::jsonString $netName] \
-                    "error" [::BoomFlowCapture::jsonString $placeResult] \
-                ]]
+                lappend failureJsonList [::BoomFlowCapture::buildPlacementFailureJson $netName $placeResult]
             }
         }
     }
@@ -5619,6 +5956,15 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
 
     set modeLabel [expr {$mode eq "wire-net" ? "wire+net" : "offpage"}]
     set message [format "Created %d %s connector(s) for direction '%s'." $placedCount $modeLabel $direction]
+    if {$mode eq "wire-net" && $expandedPartPinCount > 0} {
+        set message [format "%s Expanded %d unconnected pin(s)." $message $expandedPartPinCount]
+    }
+    if {$mode eq "wire-net" && $skippedConnectedPinCount > 0} {
+        set message [format "%s Skipped %d connected pin(s)." $message $skippedConnectedPinCount]
+    }
+    if {$mode eq "wire-net" && $skippedUnnamedPinCount > 0} {
+        set message [format "%s Skipped %d unnamed pin(s)." $message $skippedUnnamedPinCount]
+    }
     if {$failedCount > 0} {
         set message [format "%s %d failed." $message $failedCount]
     }

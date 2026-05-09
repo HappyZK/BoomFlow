@@ -68,3 +68,12 @@ python Cadence/capture/debug_bridge.py createOffpage '{"direction":"bidirectiona
 
 - `direction`: `input` | `output` | `bidirectional`
 - `mode`: `wire-net` | `offpage`
+
+`wire-net` mode:
+
+- selecting wires, ports, or pins keeps the existing behavior
+- selecting a part expands its unconnected pins and creates short wires + net aliases from pin names
+- selected pins and part-expanded pins share the same wire + net alias placement path
+- selected pins are sorted by pin number when available; pins without pin number keep the original placement order
+- connected pins are skipped via `GetWire`
+- metric pages are rejected because `PlaceWire` / `PlaceNetAlias` use inch coordinates
