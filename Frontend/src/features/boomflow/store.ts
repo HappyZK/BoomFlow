@@ -15,7 +15,6 @@ import type {
   AutoDetectAllegroResult,
   BridgeStatus,
   CaptureBridgeStatus,
-  DiagnoseCheck,
   InstallResult,
   LogEntry,
   LogType,
@@ -134,12 +133,7 @@ interface AppState {
   // Allegro 操作
   runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
 
-  // Settings 页面专用 handler（含 toast 反馈）
-  handleSettingsBrowseExecutable: () => Promise<void>;
-  handleSettingsAutoDetect: () => Promise<void>;
-  handleSettingsSave: () => Promise<void>;
-  handleSettingsDiagnose: () => Promise<void>;
-  handleSettingsInstall: () => Promise<void>;
+  // Settings 页面操作
   setupBridge: () => Promise<InstallResult | null>;
 
   // 工具
@@ -518,84 +512,6 @@ export const useAppStore = create<AppState>((set, get) => {
 
     // ── Allegro 操作 ──
     runToolAction: runAction,
-
-    // ── Settings 页面 handler ──
-    handleSettingsBrowseExecutable: async () => {
-      if (!ensureBridgeOrNotify("Executable picker")) return;
-      try {
-        const selected = await get().pickExecutable();
-        if (selected) toast.success(i18n.t("store:executableSelected"), { description: selected });
-        else toast.info(i18n.t("store:executableSelectionCancelled"));
-      } catch (error) {
-        const resolved = resolveError(error, "PICK_EXECUTABLE_ERROR");
-        logError(resolved);
-        toast.error(i18n.t("store:failedOpenPicker"), { description: resolved.message });
-      }
-    },
-    handleSettingsAutoDetect: async () => {
-      if (!ensureBridgeOrNotify("Auto detect")) return;
-      const result = await get().autoDetectAllegro({ silent: false, persist: true });
-      if (result?.found && result.path) {
-        toast.success(i18n.t("store:allegroDetected"), { description: result.path });
-      } else if (result?.found === false) {
-        toast.warning(i18n.t("store:noAllegroDetected"));
-      } else {
-        toast.error(i18n.t("store:autoDetectFailed"));
-      }
-    },
-    handleSettingsSave: async () => {
-      if (!ensureBridgeOrNotify("Save settings")) return;
-      try {
-        await get().saveSettings();
-        toast.success(i18n.t("store:settingsSaved"));
-      } catch (error) {
-        const resolved = resolveError(error, "SAVE_SETTINGS_ERROR");
-        logError(resolved);
-        toast.error(i18n.t("store:failedSaveSettings"), { description: resolved.message });
-      }
-    },
-    handleSettingsDiagnose: async () => {
-      if (!ensureBridgeOrNotify("Diagnose")) return;
-      const { appendLog } = get();
-      set({ busy: true });
-      try {
-        await get().saveSettings();
-        const diagResult = await boomflowApi.diagnose();
-        const checks: DiagnoseCheck[] = Array.isArray(diagResult.checks) ? diagResult.checks : [];
-        const failedChecks = checks.filter((item) => !item.ok);
-        if (diagResult.ok) {
-          appendLog("[diagnose] All checks passed.");
-          toast.success(i18n.t("store:diagnosePassed"));
-        } else {
-          if (!failedChecks.length) appendLog("[diagnose] Completed with warnings.");
-          failedChecks.forEach((item) => appendLog(`[diagnose-fail] ${item.key}: ${item.message}`));
-          toast.warning(i18n.t("store:diagnoseWarnings"), {
-            description: failedChecks.length > 0
-              ? `${i18n.t("store:checksFailed", { count: failedChecks.length })} ${i18n.t("store:seeProcessLog")}`
-              : i18n.t("store:seeProcessLog")
-          });
-        }
-      } catch (error) {
-        const resolved = resolveError(error, "DIAGNOSE_ERROR");
-        logError(resolved);
-        toast.error(i18n.t("store:diagnoseFailed"), { description: resolved.message });
-      } finally {
-        set({ busy: false });
-      }
-    },
-    handleSettingsInstall: async () => {
-      if (!ensureBridgeOrNotify("Install")) return;
-      const result = await runAction<InstallResult>(() => boomflowApi.runInstall());
-      if (result.ok) {
-        const info = result.data ?? {};
-        const parts = [`Status: ${info.status ? String(info.status) : "completed"}.`];
-        if (info.ilinitPath) parts.push(`Allegro: ${info.ilinitPath}`);
-        if (info.captureAutoloadPath) parts.push(`Capture: ${info.captureAutoloadPath}`);
-        toast.success(i18n.t("store:installCompleted"), { description: parts.join(" ") });
-        return;
-      }
-      toast.error(i18n.t("store:installFailed"), { description: result.error.message || i18n.t("store:checkProcessLog") });
-    },
 
     setupBridge: async () => {
       if (!ensureBridgeOrNotify("Setup bridge")) return null;

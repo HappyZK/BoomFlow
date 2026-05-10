@@ -2,21 +2,5 @@
   "bridgeUnavailable": "Bridge unavailable",
   "bridgeUnavailableDesc": "Run this UI inside the BoomFlow desktop app.",
   "checkAllegroAndLogs": "Check Allegro state and logs, then retry.",
-  "bridgeNotAvailable": "Bridge not available.",
-  "executableSelected": "Executable selected.",
-  "executableSelectionCancelled": "Executable selection cancelled.",
-  "failedOpenPicker": "Failed to open executable picker.",
-  "allegroDetected": "Allegro executable detected.",
-  "noAllegroDetected": "No Allegro executable detected.",
-  "autoDetectFailed": "Auto detect failed. Check Process Log for details.",
-  "settingsSaved": "Settings saved.",
-  "failedSaveSettings": "Failed to save settings.",
-  "diagnosePassed": "Diagnose passed.",
-  "diagnoseWarnings": "Diagnose completed with warnings.",
-  "diagnoseFailed": "Diagnose failed.",
-  "checksFailed": "{{count}} checks failed. See Process Log for details.",
-  "seeProcessLog": "See Process Log for details.",
-  "installCompleted": "Install completed.",
-  "installFailed": "Install failed.",
-  "checkProcessLog": "Check Process Log for details."
+  "bridgeNotAvailable": "Bridge not available."
 }

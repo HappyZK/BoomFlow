@@ -2,21 +2,5 @@
   "bridgeUnavailable": "桥接不可用",
   "bridgeUnavailableDesc": "请在 BoomFlow 桌面应用中运行此界面。",
   "checkAllegroAndLogs": "请检查 Allegro 状态和日志，然后重试。",
-  "bridgeNotAvailable": "桥接不可用。",
-  "executableSelected": "可执行文件已选择。",
-  "executableSelectionCancelled": "可执行文件选择已取消。",
-  "failedOpenPicker": "打开可执行文件选择器失败。",
-  "allegroDetected": "已检测到 Allegro 可执行文件。",
-  "noAllegroDetected": "未检测到 Allegro 可执行文件。",
-  "autoDetectFailed": "自动检测失败。请查看运行日志了解详情。",
-  "settingsSaved": "设置已保存。",
-  "failedSaveSettings": "保存设置失败。",
-  "diagnosePassed": "诊断通过。",
-  "diagnoseWarnings": "诊断完成，存在警告。",
-  "diagnoseFailed": "诊断失败。",
-  "checksFailed": "{{count}} 项检查失败。请查看运行日志了解详情。",
-  "seeProcessLog": "请查看运行日志了解详情。",
-  "installCompleted": "安装完成。",
-  "installFailed": "安装失败。",
-  "checkProcessLog": "请查看运行日志了解详情。"
+  "bridgeNotAvailable": "桥接不可用。"
 }
