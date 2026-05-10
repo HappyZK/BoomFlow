@@ -251,7 +251,7 @@ export const HomeView = memo(function HomeView() {
                             <ItemActions>
                               {isMaintenanceTool ? (
                                 <Badge variant="secondary">
-                                  维护中
+                                  {t("maintenanceBadge")}
                                 </Badge>
                               ) : null}
                               <IconPlaceholder className="size-4" lucide="SearchIcon" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
