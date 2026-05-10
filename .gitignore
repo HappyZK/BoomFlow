@@ -7,3 +7,6 @@
 
 # Cadence / Capture temporary lock files
 OFF-PAGE.OLBlck
+
+# Generated protected Cadence resources for desktop packaging
+Frontend/src-tauri/generated/
