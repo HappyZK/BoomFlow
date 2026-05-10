@@ -1,6 +1,7 @@
 import { memo, useMemo, useRef, useState, useEffect, useCallback, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Badge } from "@/components/ui/badge";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
@@ -28,6 +29,8 @@ import {
   TabsList,
   TabsTrigger
 } from "@/components/ui/tabs";
+
+const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape"]);
 
 /*
 Temporarily disabled home tag filters. Original imports kept here for quick restore:
@@ -95,8 +98,8 @@ export const HomeView = memo(function HomeView() {
   */
 
   const handleToolLinkClick = useCallback(
-    (event: MouseEvent<HTMLAnchorElement>) => {
-      if (!isInteractionLocked) {
+    (event: MouseEvent<HTMLAnchorElement>, toolId: SkillToolItem["id"]) => {
+      if (!isInteractionLocked && !MAINTENANCE_TOOL_IDS.has(toolId)) {
         return;
       }
       event.preventDefault();
@@ -209,39 +212,55 @@ export const HomeView = memo(function HomeView() {
             <TabsContent key={cat} value={cat}>
               <ItemGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {tools.length ? (
-                  tools.map((tool) => (
-                    <div key={tool.id} className="h-full w-full" role="listitem">
-                      <Item variant="outline" asChild>
-                        <Link
-                          to={buildToolRoutePath(tool.id)}
-                          className={isInteractionLocked ? "cursor-not-allowed opacity-60" : undefined}
-                          onClick={handleToolLinkClick}
-                          aria-disabled={isInteractionLocked}
-                          tabIndex={isInteractionLocked ? -1 : undefined}
-                        >
-                          <ItemMedia
-                            variant="icon"
+                  tools.map((tool) => {
+                    const isMaintenanceTool = MAINTENANCE_TOOL_IDS.has(tool.id);
+                    const isToolDisabled = isInteractionLocked || isMaintenanceTool;
+
+                    return (
+                      <div key={tool.id} className="h-full w-full" role="listitem">
+                        <Item variant="outline" asChild>
+                          <Link
+                            to={buildToolRoutePath(tool.id)}
+                            className={
+                              isInteractionLocked
+                                ? "cursor-not-allowed opacity-60"
+                                : isMaintenanceTool
+                                  ? "cursor-not-allowed"
+                                  : undefined
+                            }
+                            onClick={(event) => handleToolLinkClick(event, tool.id)}
+                            aria-disabled={isToolDisabled}
+                            tabIndex={isToolDisabled ? -1 : undefined}
                           >
-                            <IconPlaceholder
-                              {...tool.icon}
-                              aria-hidden="true"
-                            />
-                          </ItemMedia>
-                          <ItemContent>
-                            <ItemTitle className="line-clamp-1">
-                              {tool.titleKey ? t(tool.titleKey) : tool.title}
-                            </ItemTitle>
-                            <ItemDescription className="line-clamp-1">
-                              {tool.descriptionKey ? t(tool.descriptionKey) : tool.description}
-                            </ItemDescription>
-                          </ItemContent>
-                          <ItemActions>
-                            <IconPlaceholder className="size-4" lucide="SearchIcon" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
-                          </ItemActions>
-                        </Link>
-                      </Item>
-                    </div>
-                  ))
+                            <ItemMedia
+                              variant="icon"
+                            >
+                              <IconPlaceholder
+                                {...tool.icon}
+                                aria-hidden="true"
+                              />
+                            </ItemMedia>
+                            <ItemContent>
+                              <ItemTitle className="line-clamp-1">
+                                {tool.titleKey ? t(tool.titleKey) : tool.title}
+                              </ItemTitle>
+                              <ItemDescription className="line-clamp-1">
+                                {tool.descriptionKey ? t(tool.descriptionKey) : tool.description}
+                              </ItemDescription>
+                            </ItemContent>
+                            <ItemActions>
+                              {isMaintenanceTool ? (
+                                <Badge variant="secondary">
+                                  维护中
+                                </Badge>
+                              ) : null}
+                              <IconPlaceholder className="size-4" lucide="SearchIcon" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
+                            </ItemActions>
+                          </Link>
+                        </Item>
+                      </div>
+                    );
+                  })
                 ) : (
                   <div className="col-span-full py-8 text-center text-muted-foreground">
                     <p className="text-lg font-semibold">{t("noToolsFound")}</p>
