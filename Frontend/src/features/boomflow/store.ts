@@ -140,7 +140,7 @@ interface AppState {
   handleSettingsSave: () => Promise<void>;
   handleSettingsDiagnose: () => Promise<void>;
   handleSettingsInstall: () => Promise<void>;
-  setupBridge: () => Promise<void>;
+  setupBridge: () => Promise<InstallResult | null>;
 
   // 工具
   toFiniteNumber: (value: unknown, fallback?: number) => number;
@@ -598,7 +598,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     setupBridge: async () => {
-      if (!ensureBridgeOrNotify("Setup bridge")) return;
+      if (!ensureBridgeOrNotify("Setup bridge")) return null;
       const { form, autoDetectAllegro, autoDetectCapture, appendLog } = get();
       set({ busy: true });
       try {
@@ -640,14 +640,11 @@ export const useAppStore = create<AppState>((set, get) => {
 
         // 5. 安装桥接
         const installResult = await boomflowApi.runInstall();
-        const parts = [`Status: ${installResult.status ? String(installResult.status) : "completed"}.`];
-        if (installResult.ilinitPath) parts.push(`Allegro: ${installResult.ilinitPath}`);
-        if (installResult.captureAutoloadPath) parts.push(`Capture: ${installResult.captureAutoloadPath}`);
-        toast.success(i18n.t("store:installCompleted"), { description: parts.join(" ") });
+        return installResult;
       } catch (error) {
         const resolved = resolveError(error, "SETUP_BRIDGE_ERROR");
         appendLog(`[setup] Bridge setup failed: ${resolved.message}`);
-        toast.error(i18n.t("store:installFailed"), { description: resolved.message });
+        throw resolved;
       } finally {
         set({ busy: false });
       }

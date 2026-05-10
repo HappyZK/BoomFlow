@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import {
   Select,
@@ -43,9 +44,10 @@ import {
   ItemTitle,
   ItemDescription,
 } from "@/components/ui/item";
-import type { DiagnoseCheck, ResourceUpdateStatus } from "@/features/boomflow/types";
+import type { DiagnoseCheck, InstallResult, ResourceUpdateStatus } from "@/features/boomflow/types";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
+import { resolveError } from "@/features/boomflow/utils";
 
 const STYLE_OPTIONS: Array<{
   value: StyleName;
@@ -115,6 +117,13 @@ function resolveResourceUpdatePhaseLabel(status: ResourceUpdateStatus | null, t:
   }
 }
 
+function formatInstallResult(result: InstallResult, t: (key: string) => string): string {
+  const parts = [`${t("installStatus")}: ${result.status ? String(result.status) : t("installStatusCompleted")}.`];
+  if (result.ilinitPath) parts.push(`Allegro: ${result.ilinitPath}`);
+  if (result.captureAutoloadPath) parts.push(`Capture: ${result.captureAutoloadPath}`);
+  return parts.join(" ");
+}
+
 export function SettingsView() {
   const form = useAppStore((s) => s.form);
   const setForm = useAppStore((s) => s.setForm);
@@ -165,11 +174,28 @@ export function SettingsView() {
       setBridgeChecks(Array.isArray(result.checks) ? result.checks : []);
     }).catch(() => { });
   };
+  const handleSetupBridge = async () => {
+    try {
+      const result = await setupBridge();
+      if (result) {
+        toast.success(t("installCompleted"), {
+          description: formatInstallResult(result, t)
+        });
+      }
+    } catch (error) {
+      const resolved = resolveError(error, "SETUP_BRIDGE_ERROR");
+      toast.error(t("installFailed"), {
+        description: resolved.message || t("checkProcessLog")
+      });
+    } finally {
+      refreshBridgeChecks();
+    }
+  };
 
   // 首次启动自动检测并安装桥接
   useEffect(() => {
     if (!bridgeAvailable || form.allegroExe || busy) return;
-    void setupBridge().then(() => refreshBridgeChecks());
+    void handleSetupBridge();
   }, [bridgeAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -262,7 +288,7 @@ export function SettingsView() {
                   <Button
                     type="button"
                     className="w-full"
-                    onClick={() => void setupBridge().then(() => refreshBridgeChecks())}
+                    onClick={() => void handleSetupBridge()}
                     disabled={actionDisabled}
                   >
                     <IconPlaceholder lucide="Wrench" hugeicons="Wrench01Icon" remixicon="RiToolsLine" />
