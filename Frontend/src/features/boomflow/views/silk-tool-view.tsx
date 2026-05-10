@@ -32,12 +32,15 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { useBmpPreview } from "@/features/boomflow/hooks/use-bmp-preview";
 import type { SilkState } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
+import { useSilkToolStore } from "@/features/boomflow/stores/silk-tool-store";
 import {
   buildMonochromeBmpFromText,
   formatFontStyleFromToggles,
-  normalizeFontStyleToggles
+  normalizeFontStyleToggles,
+  toFiniteNumber
 } from "@/features/boomflow/utils";
 
 const HEIGHT_STEP_MM = 0.1;
@@ -47,23 +50,24 @@ const HEIGHT_INPUT_CLASS_NAME =
 
 export function SilkToolView() {
   const { t } = useTranslation("silk-tool");
-  const silk = useAppStore((s) => s.silk);
-  const setSilk = useAppStore((s) => s.setSilk);
+  const silk = useSilkToolStore((s) => s.silk);
+  const setSilk = useSilkToolStore((s) => s.setSilk);
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const bmpPreviewSrc = useAppStore((s) => s.bmpPreviewSrc);
-  const bmpPreviewHint = useAppStore((s) => s.bmpPreviewHint);
-  const bmpPreviewError = useAppStore((s) => s.bmpPreviewError);
-  const setBmpPreviewError = useAppStore((s) => s.setBmpPreviewError);
-  const fontFamilyOptions = useAppStore((s) => s.fontFamilyOptions);
-  const fontFamilyOptionsLoaded = useAppStore((s) => s.fontFamilyOptionsLoaded);
-  const layerClassOptions = useAppStore((s) => s.layerClassOptions);
-  const layerSubclassOptions = useAppStore((s) => s.layerSubclassOptions);
-  const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
+  const fontFamilyOptions = useSilkToolStore((s) => s.fontFamilyOptions);
+  const fontFamilyOptionsLoaded = useSilkToolStore((s) => s.fontFamilyOptionsLoaded);
+  const layerClassOptions = useSilkToolStore((s) => s.layerClassOptions);
+  const layerSubclassOptions = useSilkToolStore((s) => s.layerSubclassOptions);
   const appendLog = useAppStore((s) => s.appendLog);
   const runToolAction = useAppStore((s) => s.runToolAction);
+  const {
+    bmpPreviewSrc,
+    bmpPreviewHint,
+    bmpPreviewError,
+    setBmpPreviewError
+  } = useBmpPreview(silk);
 
-  const { pickBmp, loadSystemFontFamilies } = useAppStore.getState();
+  const { pickBmp, loadSystemFontFamilies } = useSilkToolStore.getState();
 
   const resolveFontFamilyStyle = (fontName: string): string => {
     const safe = String(fontName || "")

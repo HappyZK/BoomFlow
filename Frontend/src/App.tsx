@@ -4,7 +4,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { OtaUpdateDialog } from "@/features/boomflow/components/ota-update-dialog";
-import { useBmpPreview } from "@/features/boomflow/hooks/use-bmp-preview";
 import { AppFooter } from "@/features/boomflow/layout/app-footer";
 import { AppHeader } from "@/features/boomflow/layout/app-header";
 import {
@@ -20,7 +19,6 @@ export default function App() {
   const navigate = useNavigate();
 
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const silk = useAppStore((s) => s.silk);
   const resourceUpdateStatus = useAppStore((s) => s.resourceUpdateStatus);
 
   const {
@@ -29,20 +27,6 @@ export default function App() {
     appendLog,
     applyResourceUpdate
   } = useAppStore.getState();
-
-  const {
-    bmpPreviewSrc,
-    bmpPreviewHint,
-    bmpPreviewError,
-    revokeObjectUrl: revokePreviewUrl
-  } = useBmpPreview(silk);
-
-  useEffect(() => {
-    const { setBmpPreviewSrc, setBmpPreviewHint, setBmpPreviewError } = useAppStore.getState();
-    setBmpPreviewSrc(bmpPreviewSrc);
-    setBmpPreviewHint(bmpPreviewHint);
-    setBmpPreviewError(bmpPreviewError);
-  }, [bmpPreviewSrc, bmpPreviewHint, bmpPreviewError]);
 
   const routeState = useMemo(
     () => resolveAppRouteState(location.pathname),
@@ -93,7 +77,6 @@ export default function App() {
     void bootstrap();
 
     return () => {
-      revokePreviewUrl();
       if (disposeLog) disposeLog();
       if (disposeResourceUpdate) disposeResourceUpdate();
     };

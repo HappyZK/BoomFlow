@@ -4,11 +4,6 @@ import {
   boomflowApi,
   isNativeBridgeAvailable
 } from "@/features/boomflow/api/boomflow-api";
-import {
-  DEFAULT_FONT_FAMILY_OPTIONS,
-  LAYER_CLASS_OPTIONS,
-  LAYER_SUBCLASS_OPTIONS
-} from "@/features/boomflow/constants";
 import type {
   ActionResult,
   AppFormState,
@@ -19,11 +14,9 @@ import type {
   LogEntry,
   LogType,
   ResolvedError,
-  ResourceUpdateStatus,
-  SilkState
+  ResourceUpdateStatus
 } from "@/features/boomflow/types";
 import {
-  mergeFontFamilyOptions,
   resolveError,
   toFiniteNumber
 } from "@/features/boomflow/utils";
@@ -33,21 +26,6 @@ import i18n from "@/i18n";
 
 const MAX_LOG_ENTRIES = 500;
 let bridgeStatusRefreshRequestId = 0;
-
-const DEFAULT_SILK_STATE: SilkState = {
-  mode: "text",
-  text: "BoomFlow",
-  bmpPath: "",
-  font: "Arial",
-  style: "Regular",
-  layerClass: "BOARD GEOMETRY",
-  layerSubclass: "DIMENSION",
-  picSizeMm: 3,
-  placeMode: "pick",
-  xMm: 0,
-  yMm: 0,
-  neg: false
-};
 
 // ── Store 类型 ──
 
@@ -64,24 +42,6 @@ interface AppState {
 
   // 窗口状态
   alwaysOnTop: boolean;
-
-  // Silk 放置状态
-  silk: SilkState;
-  setSilk: (updater: SilkState | ((prev: SilkState) => SilkState)) => void;
-
-  // BMP 预览 (由外部 hook 写入)
-  bmpPreviewSrc: string;
-  bmpPreviewHint: string;
-  bmpPreviewError: string;
-  setBmpPreviewSrc: (v: string) => void;
-  setBmpPreviewHint: (v: string) => void;
-  setBmpPreviewError: (v: string) => void;
-
-  // 字体与层选项
-  fontFamilyOptions: string[];
-  fontFamilyOptionsLoaded: boolean;
-  layerClassOptions: string[];
-  layerSubclassOptions: string[];
 
   // 日志
   logs: LogEntry[];
@@ -100,7 +60,6 @@ interface AppState {
   loadSettings: () => Promise<AppFormState>;
   saveSettings: () => Promise<void>;
   loadWindowState: () => Promise<void>;
-  loadSystemFontFamilies: () => Promise<void>;
   closeWindow: () => Promise<void>;
   minimizeWindow: () => Promise<void>;
   toggleAlwaysOnTop: () => Promise<void>;
@@ -112,7 +71,6 @@ interface AppState {
   // 文件选择
   pickExecutable: () => Promise<string | null>;
   pickCaptureExecutable: () => Promise<string | null>;
-  pickBmp: () => Promise<string | null>;
   pickDirectory: () => Promise<string | null>;
 
   // 桥接状态刷新
@@ -188,14 +146,6 @@ export const useAppStore = create<AppState>((set, get) => {
     form: { cadenceRoot: "", allegroExe: "", captureExe: "", componentLibraryUrl: "", aiProvider: "claude", aiBaseUrl: "", aiApiKey: "", aiModel: "" },
     busy: false,
     alwaysOnTop: false,
-    silk: DEFAULT_SILK_STATE,
-    bmpPreviewSrc: "",
-    bmpPreviewHint: "",
-    bmpPreviewError: "",
-    fontFamilyOptions: DEFAULT_FONT_FAMILY_OPTIONS,
-    fontFamilyOptionsLoaded: false,
-    layerClassOptions: LAYER_CLASS_OPTIONS,
-    layerSubclassOptions: LAYER_SUBCLASS_OPTIONS,
     logs: [],
     bridgeStatus: null,
     captureBridgeStatus: null,
@@ -207,13 +157,6 @@ export const useAppStore = create<AppState>((set, get) => {
       set((s) => ({
         form: typeof updater === "function" ? updater(s.form) : updater
       })),
-    setSilk: (updater) =>
-      set((s) => ({
-        silk: typeof updater === "function" ? updater(s.silk) : updater
-      })),
-    setBmpPreviewSrc: (v) => set({ bmpPreviewSrc: v }),
-    setBmpPreviewHint: (v) => set({ bmpPreviewHint: v }),
-    setBmpPreviewError: (v) => set({ bmpPreviewError: v }),
     setBridgeStatus: (s) => set({ bridgeStatus: s }),
     setCaptureBridgeStatus: (s) => set({ captureBridgeStatus: s }),
     setResourceUpdateStatus: (s) => set({ resourceUpdateStatus: s }),
@@ -260,26 +203,6 @@ export const useAppStore = create<AppState>((set, get) => {
       const state = await boomflowApi.getWindowState();
       set({ alwaysOnTop: Boolean(state.alwaysOnTop) });
     },
-    loadSystemFontFamilies: async () => {
-      if (get().fontFamilyOptionsLoaded) {
-        return;
-      }
-      const { appendLog } = get();
-      try {
-        const result = await boomflowApi.getSystemFontFamilies();
-        set({
-          fontFamilyOptions: mergeFontFamilyOptions(result.fonts),
-          fontFamilyOptionsLoaded: true
-        });
-      } catch {
-        appendLog("[warn] Cannot read system fonts. Fallback to default font list.");
-        set({
-          fontFamilyOptions: mergeFontFamilyOptions(),
-          fontFamilyOptionsLoaded: true
-        });
-      }
-    },
-
     // ── 窗口操作 ──
     closeWindow: async () => {
       if (!get().bridgeAvailable) return;
@@ -358,11 +281,6 @@ export const useAppStore = create<AppState>((set, get) => {
     pickCaptureExecutable: async () => {
       const selected = await boomflowApi.pickExecutable();
       if (selected) set((s) => ({ form: { ...s.form, captureExe: selected } }));
-      return selected;
-    },
-    pickBmp: async () => {
-      const selected = await boomflowApi.pickBmp();
-      if (selected) set((s) => ({ silk: { ...s.silk, bmpPath: selected } }));
       return selected;
     },
     pickDirectory: async () => {
