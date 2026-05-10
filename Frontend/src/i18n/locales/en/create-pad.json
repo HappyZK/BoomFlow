@@ -22,7 +22,13 @@
   "soldermaskExpansionUnit": "Soldermask Expansion ({{unit}})",
   "preview": "Preview",
   "savePad": "Save Pad",
+  "creatingPad": "Creating pad...",
+  "padAlreadyExists": "Pad file already exists.",
+  "useAnotherPadName": "Use another pad name or output directory.",
+  "padCreated": "Pad created successfully.",
+  "createPadFailed": "Create pad failed.",
   "bridgeNotAvailable": "Bridge not available. Please ensure Allegro is running.",
+  "checkAllegroAndLogs": "Check Allegro state and logs, then retry.",
   "pleaseEnterPadName": "Please enter a pad name.",
   "widthHeightMustBePositive": "Width and height must be greater than 0.",
   "holeDiameterMustBePositive": "Hole diameter must be greater than 0."

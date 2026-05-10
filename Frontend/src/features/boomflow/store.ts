@@ -15,8 +15,6 @@ import type {
   AutoDetectAllegroResult,
   BridgeStatus,
   CaptureBridgeStatus,
-  CreatePadPayload,
-  CreatePadResult,
   DiagnoseCheck,
   InstallResult,
   LogEntry,
@@ -138,7 +136,6 @@ interface AppState {
   // Allegro 操作
   runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
   runPlaceSilk: () => Promise<void>;
-  runCreatePad: (params: CreatePadPayload) => Promise<void>;
   getSymbolList: () => Promise<string[]>;
   exportSymbols: (symbols: string[], outputDir: string) => Promise<void>;
   getInstalledPackages: () => Promise<PackageInfo[]>;
@@ -578,25 +575,6 @@ export const useAppStore = create<AppState>((set, get) => {
       if (result.ok) { toast.success(i18n.t("store:silkPlaced")); return; }
       if (result.error.code === "SILK_PLACE_CANCELLED") { toast.warning(i18n.t("store:silkCancelled")); return; }
       toast.error(i18n.t("store:silkFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
-    },
-
-    runCreatePad: async (params) => {
-      if (!ensureBridgeOrNotify("Create pad")) return;
-      toast.info(i18n.t("store:creatingPad"));
-      const result = await runAction<CreatePadResult>(() => boomflowApi.createPad(params));
-      if (result.ok) {
-        if (result.data.alreadyExists) {
-          toast.warning(i18n.t("store:padAlreadyExists"), { description: result.data.filePath || i18n.t("store:useAnotherPadName") });
-          return;
-        }
-        toast.success(i18n.t("store:padCreated"));
-        return;
-      }
-      if (result.error.code === "CREATE_PAD_ALREADY_EXISTS") {
-        toast.warning(i18n.t("store:padAlreadyExists"), { description: result.error.detail || i18n.t("store:useAnotherPadName") });
-        return;
-      }
-      toast.error(i18n.t("store:createPadFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
     },
 
     getSymbolList: async () => {

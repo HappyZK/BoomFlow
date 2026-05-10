@@ -22,7 +22,13 @@
   "soldermaskExpansionUnit": "阻焊扩展 ({{unit}})",
   "preview": "预览",
   "savePad": "保存焊盘",
+  "creatingPad": "正在创建焊盘...",
+  "padAlreadyExists": "焊盘文件已存在。",
+  "useAnotherPadName": "请使用其他焊盘名称或输出目录。",
+  "padCreated": "焊盘创建成功。",
+  "createPadFailed": "创建焊盘失败。",
   "bridgeNotAvailable": "桥接不可用。请确保 Allegro 正在运行。",
+  "checkAllegroAndLogs": "请检查 Allegro 状态和日志，然后重试。",
   "pleaseEnterPadName": "请输入焊盘名称。",
   "widthHeightMustBePositive": "宽度和高度必须大于 0。",
   "holeDiameterMustBePositive": "孔直径必须大于 0。"

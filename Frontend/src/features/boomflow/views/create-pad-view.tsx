@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
+import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function CreatePadView() {
@@ -16,7 +17,8 @@ export function CreatePadView() {
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
-  const { runCreatePad, pickDirectory } = useAppStore.getState();
+  const pickDirectory = useAppStore((s) => s.pickDirectory);
+  const runToolAction = useAppStore((s) => s.runToolAction);
 
   const [padType, setPadType] = useState<"smd" | "hole" | "via">("smd");
   const [padShape, setPadShape] = useState<"rectangle" | "circle" | "oblong">("rectangle");
@@ -97,12 +99,18 @@ export function CreatePadView() {
       return;
     }
 
+    if (!bridgeAvailable) {
+      toast.error(t("bridgeNotAvailable"));
+      return;
+    }
+
     const outputDir = await pickDirectory();
     if (!outputDir) {
       return;
     }
 
-    await runCreatePad({
+    toast.info(t("creatingPad"));
+    const result = await runToolAction(() => boomflowApi.createPad({
       padType,
       padShape,
       holeShape: padType !== "smd" ? holeShape : undefined,
@@ -114,8 +122,24 @@ export function CreatePadView() {
       holeDiameter1: padType !== "smd" ? d1 : undefined,
       holeDiameter2: padType !== "smd" && holeShape !== "circle" ? d2 : undefined,
       soldermaskExpansion: soldermask
+    }));
+    if (result.ok) {
+      if (result.data.alreadyExists) {
+        toast.warning(t("padAlreadyExists"), { description: result.data.filePath || t("useAnotherPadName") });
+        return;
+      }
+      toast.success(t("padCreated"));
+      return;
+    }
+    if (result.error.code === "CREATE_PAD_ALREADY_EXISTS") {
+      toast.warning(t("padAlreadyExists"), { description: result.error.detail || t("useAnotherPadName") });
+      return;
+    }
+    toast.error(t("createPadFailed"), {
+      description: result.error.message || t("checkAllegroAndLogs")
     });
   }, [
+    bridgeAvailable,
     resolvedPadName,
     padType,
     padShape,
@@ -128,7 +152,8 @@ export function CreatePadView() {
     soldermaskExpansion,
     toFiniteNumber,
     pickDirectory,
-    runCreatePad
+    runToolAction,
+    t
   ]);
 
   return (
