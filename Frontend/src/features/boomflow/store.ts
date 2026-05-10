@@ -19,7 +19,6 @@ import type {
   InstallResult,
   LogEntry,
   LogType,
-  PackageInfo,
   ResolvedError,
   ResourceUpdateStatus,
   SilkState
@@ -134,10 +133,6 @@ interface AppState {
 
   // Allegro 操作
   runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
-  getInstalledPackages: () => Promise<PackageInfo[]>;
-  installPackage: (packageId: string) => Promise<void>;
-  uninstallPackage: (packageId: string) => Promise<void>;
-  updatePackage: (packageId: string) => Promise<void>;
 
   // Settings 页面专用 handler（含 toast 反馈）
   handleSettingsBrowseExecutable: () => Promise<void>;
@@ -529,43 +524,6 @@ export const useAppStore = create<AppState>((set, get) => {
 
     // ── Allegro 操作 ──
     runToolAction: runAction,
-
-    getInstalledPackages: async () => {
-      if (!get().bridgeAvailable) { toast.error(i18n.t("store:bridgeNotAvailable")); return []; }
-      try {
-        const packages = await boomflowApi.getInstalledPackages();
-        return Array.isArray(packages) ? packages : [];
-      } catch (error) {
-        const resolved = resolveError(error, "GET_PACKAGES_ERROR");
-        logError(resolved);
-        toast.error(i18n.t("store:failedGetPackageList"), { description: resolved.message });
-        return [];
-      }
-    },
-
-    installPackage: async (packageId) => {
-      if (!ensureBridgeOrNotify("Install package")) return;
-      toast.info(i18n.t("store:installingPackage"));
-      const result = await runAction<void>(async () => { await boomflowApi.installPackage({ packageId }); });
-      if (result.ok) { toast.success(i18n.t("store:packageInstalled")); return; }
-      toast.error(i18n.t("store:installPackageFailed"), { description: result.error.message || i18n.t("store:checkLogsForDetails") });
-    },
-
-    uninstallPackage: async (packageId) => {
-      if (!ensureBridgeOrNotify("Uninstall package")) return;
-      toast.info(i18n.t("store:uninstallingPackage"));
-      const result = await runAction<void>(async () => { await boomflowApi.uninstallPackage({ packageId }); });
-      if (result.ok) { toast.success(i18n.t("store:packageUninstalled")); return; }
-      toast.error(i18n.t("store:uninstallPackageFailed"), { description: result.error.message || i18n.t("store:checkLogsForDetails") });
-    },
-
-    updatePackage: async (packageId) => {
-      if (!ensureBridgeOrNotify("Update package")) return;
-      toast.info(i18n.t("store:updatingPackage"));
-      const result = await runAction<void>(async () => { await boomflowApi.updatePackage({ packageId }); });
-      if (result.ok) { toast.success(i18n.t("store:packageUpdated")); return; }
-      toast.error(i18n.t("store:updatePackageFailed"), { description: result.error.message || i18n.t("store:checkLogsForDetails") });
-    },
 
     // ── Settings 页面 handler ──
     handleSettingsBrowseExecutable: async () => {
