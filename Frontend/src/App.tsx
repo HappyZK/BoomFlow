@@ -11,6 +11,7 @@ import {
   resolveAppRouteState
 } from "@/features/boomflow/router";
 import { useAppStore } from "@/features/boomflow/store";
+import { useResourceUpdateStore } from "@/features/boomflow/stores/resource-update-store";
 import { resolveError } from "@/features/boomflow/utils";
 import { AppContent } from "@/features/boomflow/views/app-content";
 
@@ -19,13 +20,13 @@ export default function App() {
   const navigate = useNavigate();
 
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const resourceUpdateStatus = useAppStore((s) => s.resourceUpdateStatus);
+  const resourceUpdateStatus = useResourceUpdateStore((s) => s.resourceUpdateStatus);
+  const applyResourceUpdate = useResourceUpdateStore((s) => s.applyResourceUpdate);
 
   const {
     loadSettings,
     loadWindowState,
-    appendLog,
-    applyResourceUpdate
+    appendLog
   } = useAppStore.getState();
 
   const routeState = useMemo(
@@ -50,7 +51,7 @@ export default function App() {
         useAppStore.getState().appendLog(String(line));
       });
       disposeResourceUpdate = api.onResourceUpdateStatus((status: unknown) => {
-        useAppStore
+        useResourceUpdateStore
           .getState()
           .setResourceUpdateStatus(
             status as import("@/features/boomflow/types").ResourceUpdateStatus

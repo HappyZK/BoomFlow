@@ -13,8 +13,7 @@ import type {
   InstallResult,
   LogEntry,
   LogType,
-  ResolvedError,
-  ResourceUpdateStatus
+  ResolvedError
 } from "@/features/boomflow/types";
 import {
   resolveError
@@ -51,10 +50,6 @@ interface AppState {
   bridgeStatus: BridgeStatus | null;
   captureBridgeStatus: CaptureBridgeStatus | null;
 
-  // 资源更新
-  resourceUpdateStatus: ResourceUpdateStatus | null;
-  resourceUpdateBusy: boolean;
-
   // ── Actions ──
   loadSettings: () => Promise<AppFormState>;
   saveSettings: () => Promise<void>;
@@ -78,14 +73,6 @@ interface AppState {
   setCaptureActiveDesign: (path: string | null) => Promise<void>;
   setBridgeStatus: (s: BridgeStatus | null) => void;
   setCaptureBridgeStatus: (s: CaptureBridgeStatus | null) => void;
-
-  // 资源更新
-  loadResourceUpdateStatus: () => Promise<void>;
-  refreshResourceUpdateStatus: () => Promise<void>;
-  checkForResourceUpdates: () => Promise<void>;
-  downloadResourceUpdate: () => Promise<void>;
-  applyResourceUpdate: () => Promise<void>;
-  setResourceUpdateStatus: (s: ResourceUpdateStatus) => void;
 
   // Allegro 操作
   runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
@@ -146,8 +133,6 @@ export const useAppStore = create<AppState>((set, get) => {
     logs: [],
     bridgeStatus: null,
     captureBridgeStatus: null,
-    resourceUpdateStatus: null,
-    resourceUpdateBusy: false,
 
     // ── Setters ──
     setForm: (updater) =>
@@ -156,7 +141,6 @@ export const useAppStore = create<AppState>((set, get) => {
       })),
     setBridgeStatus: (s) => set({ bridgeStatus: s }),
     setCaptureBridgeStatus: (s) => set({ captureBridgeStatus: s }),
-    setResourceUpdateStatus: (s) => set({ resourceUpdateStatus: s }),
 
     // ── 日志 ──
     appendLog: (message, type = "system") =>
@@ -375,53 +359,6 @@ export const useAppStore = create<AppState>((set, get) => {
         const resolved = resolveError(error, "CAPTURE_BRIDGE_STATUS_ERROR");
         logError(resolved);
         throw resolved;
-      }
-    },
-
-    loadResourceUpdateStatus: async () => {
-      if (!get().bridgeAvailable) return;
-      try {
-        const status = await boomflowApi.getResourceUpdateStatus();
-        set({ resourceUpdateStatus: status });
-      } catch (error) {
-        logError(resolveError(error, "RESOURCE_UPDATE_STATUS_ERROR"));
-      }
-    },
-    refreshResourceUpdateStatus: async () => {
-      if (!ensureBridgeOrNotify("App update status")) return;
-      await get().loadResourceUpdateStatus();
-    },
-    checkForResourceUpdates: async () => {
-      if (!ensureBridgeOrNotify("Check for updates")) return;
-      set({ resourceUpdateBusy: true });
-      try {
-        await boomflowApi.checkForResourceUpdates();
-      } catch (error) {
-        logError(resolveError(error, "RESOURCE_UPDATE_CHECK_ERROR"));
-      } finally {
-        set({ resourceUpdateBusy: false });
-      }
-    },
-    downloadResourceUpdate: async () => {
-      if (!ensureBridgeOrNotify("Download update")) return;
-      set({ resourceUpdateBusy: true });
-      try {
-        await boomflowApi.downloadResourceUpdate();
-      } catch (error) {
-        logError(resolveError(error, "RESOURCE_UPDATE_DOWNLOAD_ERROR"));
-      } finally {
-        set({ resourceUpdateBusy: false });
-      }
-    },
-    applyResourceUpdate: async () => {
-      if (!ensureBridgeOrNotify("Apply update")) return;
-      set({ resourceUpdateBusy: true });
-      try {
-        await boomflowApi.applyResourceUpdate();
-      } catch (error) {
-        logError(resolveError(error, "RESOURCE_UPDATE_APPLY_ERROR"));
-      } finally {
-        set({ resourceUpdateBusy: false });
       }
     },
 

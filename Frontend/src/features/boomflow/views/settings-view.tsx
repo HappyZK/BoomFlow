@@ -47,6 +47,7 @@ import {
 import type { DiagnoseCheck, InstallResult, ResourceUpdateStatus } from "@/features/boomflow/types";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
+import { useResourceUpdateStore } from "@/features/boomflow/stores/resource-update-store";
 import { resolveError } from "@/features/boomflow/utils";
 
 const STYLE_OPTIONS: Array<{
@@ -129,16 +130,16 @@ export function SettingsView() {
   const setForm = useAppStore((s) => s.setForm);
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const resourceUpdateStatus = useAppStore((s) => s.resourceUpdateStatus);
-  const resourceUpdateBusy = useAppStore((s) => s.resourceUpdateBusy);
+  const resourceUpdateStatus = useResourceUpdateStore((s) => s.resourceUpdateStatus);
+  const resourceUpdateBusy = useResourceUpdateStore((s) => s.resourceUpdateBusy);
+  const loadResourceUpdateStatus = useResourceUpdateStore((s) => s.loadResourceUpdateStatus);
+  const checkForResourceUpdates = useResourceUpdateStore((s) => s.checkForResourceUpdates);
+  const downloadResourceUpdate = useResourceUpdateStore((s) => s.downloadResourceUpdate);
+  const applyResourceUpdate = useResourceUpdateStore((s) => s.applyResourceUpdate);
   const [bridgeChecks, setBridgeChecks] = useState<DiagnoseCheck[]>([]);
   const {
     setupBridge,
-    pickDirectory,
-    loadResourceUpdateStatus,
-    checkForResourceUpdates,
-    downloadResourceUpdate,
-    applyResourceUpdate
+    pickDirectory
   } = useAppStore.getState();
 
   const { t, i18n } = useTranslation(["settings", "common"]);
