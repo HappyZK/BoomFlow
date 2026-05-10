@@ -193,6 +193,10 @@ fn get_boomflow_tool_path(app: &AppHandle, tool: &str) -> CommandResult<PathBuf>
     ])
 }
 
+fn build_tool_load_expression(load_path: &str) -> String {
+    format!("boomflow_load_skill_file({})", load_path)
+}
+
 fn create_bridge_request_id() -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1267,12 +1271,13 @@ pub fn execute_allegro_command(
     let final_expression = if let Some(tool) = tool_file {
         let load_path =
             to_skill_path_literal(&get_boomflow_tool_path(app, tool)?.to_string_lossy());
+        let load_expr = build_tool_load_expression(&load_path);
         if tool == "auto_via" {
-            format!("progn(load({}) {})", load_path, built_expr)
+            format!("progn({} {})", load_expr, built_expr)
         } else {
             format!(
-                "progn(unless(getd('{}) load({})) {})",
-                load_guard_function, load_path, built_expr
+                "progn(unless(getd('{}) {}) {})",
+                load_guard_function, load_expr, built_expr
             )
         }
     } else if load_main {
@@ -1299,13 +1304,14 @@ pub fn execute_allegro_expression(
     let final_expression = if let Some(tool) = tool_file {
         let load_path =
             to_skill_path_literal(&get_boomflow_tool_path(app, tool)?.to_string_lossy());
+        let load_expr = build_tool_load_expression(&load_path);
         let guard = load_guard_function.unwrap_or("boomflow_bridge_init");
         if tool == "auto_via" {
-            format!("progn(load({}) {})", load_path, expression)
+            format!("progn({} {})", load_expr, expression)
         } else {
             format!(
-                "progn(unless(getd('{}) load({})) {})",
-                guard, load_path, expression
+                "progn(unless(getd('{}) {}) {})",
+                guard, load_expr, expression
             )
         }
     } else if load_main {

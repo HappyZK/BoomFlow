@@ -104,6 +104,10 @@ function buildSkillCallExpression(funcName, params = []) {
   return `${normalized}(${args.join(" ")})`;
 }
 
+function buildToolLoadExpression(loadPath) {
+  return `boomflow_load_skill_file(${loadPath})`;
+}
+
 function normalizeKeyword(value) {
   return String(value || "")
     .trim()
@@ -479,15 +483,18 @@ async function executeSkillRequest(payload = {}) {
 
     if (toolFilePath && shouldReloadToolFile) {
       const loadPath = toSkillPathLiteral(toolFilePath);
-      bridgeExpr = `progn(load(${loadPath}) ${bridgeExpr})`;
+      bridgeExpr = `progn(${buildToolLoadExpression(loadPath)} ${bridgeExpr})`;
     } else if (toolFilePath || shouldLoadMain) {
       const loadPath = toolFilePath
         ? toSkillPathLiteral(toolFilePath)
         : toSkillPathLiteral(ilPath);
+      const loadExpr = toolFilePath
+        ? buildToolLoadExpression(loadPath)
+        : `load(${loadPath})`;
       bridgeExpr =
         `progn(` +
         `unless(getd('${loadGuardFunction}) ` +
-        `load(${loadPath})) ` +
+        `${loadExpr}) ` +
         `${bridgeExpr})`;
     }
 
