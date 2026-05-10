@@ -11,7 +11,6 @@ import {
 } from "@/features/boomflow/constants";
 import type {
   ActionResult,
-  AddDynShapePayload,
   AppFormState,
   AutoDetectAllegroResult,
   BridgeStatus,
@@ -139,7 +138,6 @@ interface AppState {
   // Allegro 操作
   runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
   runPlaceSilk: () => Promise<void>;
-  runAddDynShape: (params: AddDynShapePayload) => Promise<void>;
   runCreatePad: (params: CreatePadPayload) => Promise<void>;
   getSymbolList: () => Promise<string[]>;
   exportSymbols: (symbols: string[], outputDir: string) => Promise<void>;
@@ -580,14 +578,6 @@ export const useAppStore = create<AppState>((set, get) => {
       if (result.ok) { toast.success(i18n.t("store:silkPlaced")); return; }
       if (result.error.code === "SILK_PLACE_CANCELLED") { toast.warning(i18n.t("store:silkCancelled")); return; }
       toast.error(i18n.t("store:silkFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
-    },
-
-    runAddDynShape: async (params) => {
-      if (!ensureBridgeOrNotify("Add dynamic shape")) return;
-      toast.info(i18n.t("store:addingDynamicShape"));
-      const result = await runAction<void>(async () => { await boomflowApi.addDynShape(params); });
-      if (result.ok) { toast.success(i18n.t("store:dynamicShapeAdded")); return; }
-      toast.error(i18n.t("store:addDynShapeFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
     },
 
     runCreatePad: async (params) => {

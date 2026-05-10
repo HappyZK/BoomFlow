@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function AddDynShapeView() {
@@ -15,7 +16,7 @@ export function AddDynShapeView() {
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
-  const { runAddDynShape } = useAppStore.getState();
+  const runToolAction = useAppStore((s) => s.runToolAction);
 
   const [netName, setNetName] = useState("GND");
   const [layer, setLayer] = useState("TOP");
@@ -44,7 +45,13 @@ export function AddDynShapeView() {
       return;
     }
 
-    await runAddDynShape({
+    if (!bridgeAvailable) {
+      toast.error(t("bridgeNotAvailable"));
+      return;
+    }
+
+    toast.info(t("addingDynamicShape"));
+    const result = await runToolAction(() => boomflowApi.addDynShape({
       netName: netName.trim(),
       layer,
       shapeType,
@@ -53,8 +60,16 @@ export function AddDynShapeView() {
       thermalReliefGap: thermalGap,
       fillType,
       priority: priorityNum
+    }));
+    if (result.ok) {
+      toast.success(t("dynamicShapeAdded"));
+      return;
+    }
+    toast.error(t("addDynShapeFailed"), {
+      description: result.error.message || t("checkAllegroAndLogs")
     });
   }, [
+    bridgeAvailable,
     netName,
     layer,
     shapeType,
@@ -64,7 +79,8 @@ export function AddDynShapeView() {
     fillType,
     priority,
     toFiniteNumber,
-    runAddDynShape
+    runToolAction,
+    t
   ]);
 
   return (
