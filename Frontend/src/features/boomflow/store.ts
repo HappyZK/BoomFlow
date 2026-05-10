@@ -17,8 +17,7 @@ import type {
   ResourceUpdateStatus
 } from "@/features/boomflow/types";
 import {
-  resolveError,
-  toFiniteNumber
+  resolveError
 } from "@/features/boomflow/utils";
 import i18n from "@/i18n";
 
@@ -94,8 +93,6 @@ interface AppState {
   // Settings 页面操作
   setupBridge: () => Promise<InstallResult | null>;
 
-  // 工具
-  toFiniteNumber: (value: unknown, fallback?: number) => number;
 }
 
 // ── 辅助 ──
@@ -482,9 +479,6 @@ export const useAppStore = create<AppState>((set, get) => {
       } finally {
         set({ busy: false });
       }
-    },
-
-    // ── 工具 ──
-    toFiniteNumber
+    }
   };
 });

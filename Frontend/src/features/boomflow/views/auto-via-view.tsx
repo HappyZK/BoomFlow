@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
 import type { ResolvedError } from "@/features/boomflow/types";
+import { toFiniteNumber } from "@/features/boomflow/utils";
 
 function resolveAutoViaErrorDescription(error: ResolvedError, t: (key: string, options?: Record<string, string>) => string): string {
   const detail = String(error.detail || "").trim();
@@ -39,7 +40,6 @@ export function AutoViaView() {
   const { t } = useTranslation("auto-via");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
   const runToolAction = useAppStore((s) => s.runToolAction);
 
   const [netName, setNetName] = useState("GND");
@@ -89,7 +89,7 @@ export function AutoViaView() {
     toast.error(t("autoViaFailed"), {
       description: resolveAutoViaErrorDescription(result.error, t)
     });
-  }, [bridgeAvailable, netName, viaType, spacingMils, gridMils, layers, toFiniteNumber, runToolAction, t]);
+  }, [bridgeAvailable, netName, viaType, spacingMils, gridMils, layers, runToolAction, t]);
 
   return (
     <div className="space-y-4">

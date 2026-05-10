@@ -10,12 +10,12 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
+import { toFiniteNumber } from "@/features/boomflow/utils";
 
 export function AddDynShapeView() {
   const { t } = useTranslation("add-dyn-shape");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
   const runToolAction = useAppStore((s) => s.runToolAction);
 
   const [netName, setNetName] = useState("GND");
@@ -78,7 +78,6 @@ export function AddDynShapeView() {
     thermalReliefGap,
     fillType,
     priority,
-    toFiniteNumber,
     runToolAction,
     t
   ]);

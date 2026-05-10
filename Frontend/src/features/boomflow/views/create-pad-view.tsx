@@ -11,12 +11,12 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
+import { toFiniteNumber } from "@/features/boomflow/utils";
 
 export function CreatePadView() {
   const { t } = useTranslation("create-pad");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
   const pickDirectory = useAppStore((s) => s.pickDirectory);
   const runToolAction = useAppStore((s) => s.runToolAction);
 
@@ -45,7 +45,7 @@ export function CreatePadView() {
       return `${prefix}${shapeSuffix}${Math.round(w)}`;
     }
     return `${prefix}${shapeSuffix}${Math.round(w)}_${Math.round(h)}`;
-  }, [padType, padShape, width, height, toFiniteNumber]);
+  }, [padType, padShape, width, height]);
 
   const resolvedPadName = isCustomPadName ? padName : suggestedPadName;
 
@@ -70,7 +70,7 @@ export function CreatePadView() {
     setHoleDiameter2(convert(holeDiameter2));
     setSoldermaskExpansion(convert(soldermaskExpansion));
     setUnit(newUnit);
-  }, [unit, width, height, holeDiameter1, holeDiameter2, soldermaskExpansion, toFiniteNumber]);
+  }, [unit, width, height, holeDiameter1, holeDiameter2, soldermaskExpansion]);
 
   const handlePreview = useCallback(() => {
     setShowPreview((value) => !value);
@@ -150,7 +150,6 @@ export function CreatePadView() {
     holeDiameter1,
     holeDiameter2,
     soldermaskExpansion,
-    toFiniteNumber,
     pickDirectory,
     runToolAction,
     t
