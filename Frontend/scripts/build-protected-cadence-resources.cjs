@@ -5,6 +5,7 @@ const { spawn } = require("child_process");
 
 const CADENCE_RESOURCE_STAGE = path.join("src-tauri", "generated", "protected-cadence");
 const PROTECTED_TAURI_CONFIG = path.join("src-tauri", "generated", "tauri.protected-resources.json");
+const PROTECTED_BUILD_CONFIG_FILE = "protected-build.config.json";
 const ALLEGRO_SKILL_PASSWORD_ENV = "BOOMFLOW_ALLEGRO_SKILL_PASSWORD";
 const CAPTURE_TCL_COMPILER_ENV = "BOOMFLOW_TCL_COMPILER";
 const ALLOW_PLAIN_CAPTURE_ENV = "BOOMFLOW_ALLOW_PLAIN_CAPTURE_BRIDGE";
@@ -18,6 +19,28 @@ const CAPTURE_NATIVE_DLL = "boomflow_capture_native.dll";
 
 function trim(value) {
   return String(value || "").trim();
+}
+
+function readJsonFileIfExists(filePath) {
+  if (!fs.existsSync(filePath)) {
+    return {};
+  }
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (error) {
+    throw new Error(`Cannot parse protected build config: ${filePath}\n${error.message}`);
+  }
+}
+
+function resolveAllegroSkillPassword(projectRoot) {
+  const envPassword = trim(process.env[ALLEGRO_SKILL_PASSWORD_ENV]);
+  if (envPassword) {
+    return envPassword;
+  }
+
+  const configPath = path.join(projectRoot, PROTECTED_BUILD_CONFIG_FILE);
+  const config = readJsonFileIfExists(configPath);
+  return trim(config.allegroSkillPassword);
 }
 
 function toPosixPath(value) {
@@ -384,11 +407,11 @@ async function buildProtectedCadenceResources(projectRoot) {
   const sourceCadenceRoot = path.join(repoRoot, "Cadence");
   const stageRoot = path.join(projectRoot, CADENCE_RESOURCE_STAGE);
   const stageCadenceRoot = path.join(stageRoot, "Cadence");
-  const password = trim(process.env[ALLEGRO_SKILL_PASSWORD_ENV]);
+  const password = resolveAllegroSkillPassword(projectRoot);
 
   if (!password) {
     throw new Error(
-      `Missing ${ALLEGRO_SKILL_PASSWORD_ENV}. Set it before running the signed desktop build.`
+      `Missing Allegro SKILL encryption password. Set ${ALLEGRO_SKILL_PASSWORD_ENV} or protected-build.config.json/allegroSkillPassword before running the signed desktop build.`
     );
   }
   if (!fs.existsSync(sourceCadenceRoot)) {
@@ -523,6 +546,7 @@ async function buildProtectedCadenceResources(projectRoot) {
 module.exports = {
   CADENCE_RESOURCE_STAGE,
   PROTECTED_TAURI_CONFIG,
+  PROTECTED_BUILD_CONFIG_FILE,
   ALLEGRO_SKILL_PASSWORD_ENV,
   CAPTURE_TCL_COMPILER_ENV,
   ALLOW_PLAIN_CAPTURE_ENV,
