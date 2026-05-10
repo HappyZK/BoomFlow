@@ -30,7 +30,7 @@ import {
   TabsTrigger
 } from "@/components/ui/tabs";
 
-const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape"]);
+const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape", "library-creator"]);
 
 /*
 Temporarily disabled home tag filters. Original imports kept here for quick restore:
