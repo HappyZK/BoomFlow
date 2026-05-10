@@ -17,5 +17,8 @@
   "notRunning": "未运行",
   "selectSession": "选择会话",
   "selectDsnFile": "选择 DSN 文件",
-  "selectAllegroSession": "选择 Allegro 会话"
+  "selectAllegroSession": "选择 Allegro 会话",
+  "failedSelectAllegroSession": "选择 Allegro 会话失败。",
+  "failedSelectCaptureDesign": "选择 Capture 设计失败。",
+  "checkBridgeStateAndRetry": "请检查桥接状态后重试。"
 }

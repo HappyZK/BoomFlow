@@ -17,5 +17,8 @@
   "notRunning": "Not Running",
   "selectSession": "Select Session",
   "selectDsnFile": "Select DSN file",
-  "selectAllegroSession": "Select Allegro session"
+  "selectAllegroSession": "Select Allegro session",
+  "failedSelectAllegroSession": "Failed to select Allegro session.",
+  "failedSelectCaptureDesign": "Failed to select Capture design.",
+  "checkBridgeStateAndRetry": "Check bridge state and retry."
 }

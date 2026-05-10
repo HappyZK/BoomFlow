@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -27,6 +28,7 @@ import type {
   StatusDotState
 } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
+import { resolveError } from "@/features/boomflow/utils";
 
 function resolveRefreshIntervalMs(
   bridgeStatus: BridgeStatus | null,
@@ -290,6 +292,26 @@ export function AppFooter() {
     : [];
   const selectedCaptureDesign = captureBridgeStatus?.selectedDesign ?? null;
   const showCaptureDesignPicker = captureDesigns.length > 1;
+  const handleSelectCaptureDesign = async (path: string) => {
+    try {
+      await setCaptureActiveDesign(path);
+    } catch (error) {
+      const resolved = resolveError(error, "CAPTURE_BRIDGE_STATUS_ERROR");
+      toast.error(t("failedSelectCaptureDesign"), {
+        description: resolved.message || t("checkBridgeStateAndRetry")
+      });
+    }
+  };
+  const handleSelectAllegroSession = async (value: string) => {
+    try {
+      await setAllegroBridgeTargetPort(Number(value));
+    } catch (error) {
+      const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
+      toast.error(t("failedSelectAllegroSession"), {
+        description: resolved.message || t("checkBridgeStateAndRetry")
+      });
+    }
+  };
 
   return (
     <footer>
@@ -311,7 +333,7 @@ export function AppFooter() {
               <RadioGroup
                 className="gap-2"
                 value={selectedCaptureDesign ?? undefined}
-                onValueChange={(value) => void setCaptureActiveDesign(value)}
+                onValueChange={(value) => void handleSelectCaptureDesign(value)}
               >
                 {captureDesigns.map((design: CaptureDesignSession) => {
                   const radioId = `capture-design-${design.path}`;
@@ -365,7 +387,7 @@ export function AppFooter() {
               <RadioGroup
                 className="gap-2"
                 value={selectedAllegroPort ? String(selectedAllegroPort) : undefined}
-                onValueChange={(value) => void setAllegroBridgeTargetPort(Number(value))}
+                onValueChange={(value) => void handleSelectAllegroSession(value)}
               >
                 {allegroSessions.map((session: AllegroBridgeSession) => {
                   const radioId = `allegro-session-${session.port}`;

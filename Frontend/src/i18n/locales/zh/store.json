@@ -1,9 +1,6 @@
 {
   "bridgeUnavailable": "桥接不可用",
   "bridgeUnavailableDesc": "请在 BoomFlow 桌面应用中运行此界面。",
-  "failedSelectAllegroSession": "选择 Allegro 会话失败。",
-  "checkBridgeStateAndRetry": "请检查桥接状态后重试。",
-  "failedSelectCaptureDesign": "选择 Capture 设计失败。",
   "checkAllegroAndLogs": "请检查 Allegro 状态和日志，然后重试。",
   "bridgeNotAvailable": "桥接不可用。",
   "executableSelected": "可执行文件已选择。",

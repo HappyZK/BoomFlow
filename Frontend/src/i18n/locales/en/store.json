@@ -1,9 +1,6 @@
 {
   "bridgeUnavailable": "Bridge unavailable",
   "bridgeUnavailableDesc": "Run this UI inside the BoomFlow desktop app.",
-  "failedSelectAllegroSession": "Failed to select Allegro session.",
-  "checkBridgeStateAndRetry": "Check bridge state and retry.",
-  "failedSelectCaptureDesign": "Failed to select Capture design.",
   "checkAllegroAndLogs": "Check Allegro state and logs, then retry.",
   "bridgeNotAvailable": "Bridge not available.",
   "executableSelected": "Executable selected.",

@@ -436,9 +436,7 @@ export const useAppStore = create<AppState>((set, get) => {
         }
         const resolved = resolveError(error, "BRIDGE_STATUS_ERROR");
         logError(resolved);
-        toast.error(i18n.t("store:failedSelectAllegroSession"), {
-          description: resolved.message || i18n.t("store:checkBridgeStateAndRetry")
-        });
+        throw resolved;
       }
     },
 
@@ -469,9 +467,7 @@ export const useAppStore = create<AppState>((set, get) => {
         }
         const resolved = resolveError(error, "CAPTURE_BRIDGE_STATUS_ERROR");
         logError(resolved);
-        toast.error(i18n.t("store:failedSelectCaptureDesign"), {
-          description: resolved.message || i18n.t("store:checkBridgeStateAndRetry")
-        });
+        throw resolved;
       }
     },
 
