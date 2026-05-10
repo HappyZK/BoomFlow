@@ -16,6 +16,7 @@ import enExportSymbol from "./locales/en/export-symbol.json";
 import enCaptureBom from "./locales/en/capture-bom.json";
 import enCaptureOffpage from "./locales/en/capture-offpage.json";
 import enCaptureReannotate from "./locales/en/capture-reannotate.json";
+import enCapturePartAnnotation from "./locales/en/capture-part-annotation.json";
 import enComponentLibrary from "./locales/en/component-library.json";
 import enLibraryCreator from "./locales/en/library-creator.json";
 import enOta from "./locales/en/ota.json";
@@ -36,6 +37,7 @@ import zhExportSymbol from "./locales/zh/export-symbol.json";
 import zhCaptureBom from "./locales/zh/capture-bom.json";
 import zhCaptureOffpage from "./locales/zh/capture-offpage.json";
 import zhCaptureReannotate from "./locales/zh/capture-reannotate.json";
+import zhCapturePartAnnotation from "./locales/zh/capture-part-annotation.json";
 import zhComponentLibrary from "./locales/zh/component-library.json";
 import zhLibraryCreator from "./locales/zh/library-creator.json";
 import zhOta from "./locales/zh/ota.json";
@@ -72,6 +74,7 @@ i18n.use(initReactI18next).init({
       "capture-bom": enCaptureBom,
       "capture-offpage": enCaptureOffpage,
       "capture-reannotate": enCaptureReannotate,
+      "capture-part-annotation": enCapturePartAnnotation,
       "component-library": enComponentLibrary,
       "library-creator": enLibraryCreator,
       ota: enOta,
@@ -93,6 +96,7 @@ i18n.use(initReactI18next).init({
       "capture-bom": zhCaptureBom,
       "capture-offpage": zhCaptureOffpage,
       "capture-reannotate": zhCaptureReannotate,
+      "capture-part-annotation": zhCapturePartAnnotation,
       "component-library": zhComponentLibrary,
       "library-creator": zhLibraryCreator,
       ota: zhOta,

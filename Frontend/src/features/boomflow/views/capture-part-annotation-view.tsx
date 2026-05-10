@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -27,6 +28,12 @@ interface MarkerPanelProps {
   onRun: (marker: CapturePartAnnotationMarker, action: CapturePartAnnotationAction) => void;
 }
 
+const ACTION_LABEL_KEYS: Record<CapturePartAnnotationAction, string> = {
+  mark: "markAction",
+  clear: "clearAction",
+  toggle: "toggleAction"
+};
+
 function MarkerPanel({
   marker,
   title,
@@ -37,6 +44,7 @@ function MarkerPanel({
   onPrefixChange,
   onRun
 }: MarkerPanelProps) {
+  const { t } = useTranslation("capture-part-annotation");
   return (
     <Card>
       <CardHeader>
@@ -45,7 +53,7 @@ function MarkerPanel({
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid gap-2">
-          <Label htmlFor={`${marker}-prefix`}>Value prefix</Label>
+          <Label htmlFor={`${marker}-prefix`}>{t("valuePrefix")}</Label>
           <Input
             id={`${marker}-prefix`}
             value={prefix}
@@ -65,7 +73,7 @@ function MarkerPanel({
                 disabled={disabled}
                 onClick={() => onRun(marker, action)}
               >
-                {runningKey === key ? "Running..." : action}
+                {runningKey === key ? t("running") : t(ACTION_LABEL_KEYS[action])}
               </Button>
             );
           })}
@@ -76,6 +84,7 @@ function MarkerPanel({
 }
 
 export function CapturePartAnnotationView() {
+  const { t } = useTranslation("capture-part-annotation");
   const busy = useAppStore((s) => s.busy);
   const captureBridgeStatus = useAppStore((s) => s.captureBridgeStatus);
   const [dnpPrefix, setDnpPrefix] = useState("*");
@@ -105,14 +114,14 @@ export function CapturePartAnnotationView() {
         });
         setLastResult(result);
         if (result.failedCount > 0 && result.successCount > 0) {
-          toast.warning(result.message || "Annotation partially completed");
+          toast.warning(result.message || t("toastPartial"));
         } else if (result.failedCount > 0) {
-          toast.error(result.message || "Annotation failed");
+          toast.error(result.message || t("toastFailed"));
         } else {
-          toast.success(result.message || "Annotation completed");
+          toast.success(result.message || t("toastSuccess"));
         }
       } catch (error) {
-        toast.error("Annotation failed", {
+        toast.error(t("toastError"), {
           description: error instanceof Error ? error.message : undefined
         });
       } finally {
@@ -126,27 +135,27 @@ export function CapturePartAnnotationView() {
     <div className="space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Capture DNP / NC</CardTitle>
-          <CardDescription>Apply BOM properties, Value prefixes, display props, and grey styling to selected parts.</CardDescription>
+          <CardTitle>{t("title")}</CardTitle>
+          <CardDescription>{t("description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {bridgeChecked && !bridgeReady ? (
             <Alert variant="destructive">
-              <AlertDescription>Capture bridge is not connected.</AlertDescription>
+              <AlertDescription>{t("bridgeNotConnected")}</AlertDescription>
             </Alert>
           ) : null}
 
           <div className="grid gap-3 md:grid-cols-3">
             <div className="flex items-center justify-between rounded-md border px-3 py-2">
-              <Label htmlFor="update-value">Value prefix</Label>
+              <Label htmlFor="update-value">{t("valuePrefixSwitch")}</Label>
               <Switch id="update-value" checked={updateValue} onCheckedChange={setUpdateValue} disabled={disabled} />
             </div>
             <div className="flex items-center justify-between rounded-md border px-3 py-2">
-              <Label htmlFor="display-prop">Display prop</Label>
+              <Label htmlFor="display-prop">{t("displayProp")}</Label>
               <Switch id="display-prop" checked={showDisplayProp} onCheckedChange={setShowDisplayProp} disabled={disabled} />
             </div>
             <div className="flex items-center justify-between rounded-md border px-3 py-2">
-              <Label htmlFor="grey-part">Grey part</Label>
+              <Label htmlFor="grey-part">{t("greyPart")}</Label>
               <Switch id="grey-part" checked={greyPart} onCheckedChange={setGreyPart} disabled={disabled} />
             </div>
           </div>
@@ -156,8 +165,8 @@ export function CapturePartAnnotationView() {
       <div className="grid gap-4 md:grid-cols-2">
         <MarkerPanel
           marker="dnp"
-          title="DNP"
-          propText="DNP=YES"
+          title={t("dnpTitle")}
+          propText={t("dnpPropText")}
           prefix={dnpPrefix}
           disabled={disabled}
           runningKey={runningKey}
@@ -166,8 +175,8 @@ export function CapturePartAnnotationView() {
         />
         <MarkerPanel
           marker="nc"
-          title="NCC / NC"
-          propText="NCC=NC"
+          title={t("ncTitle")}
+          propText={t("ncPropText")}
           prefix={ncPrefix}
           disabled={disabled}
           runningKey={runningKey}
@@ -179,24 +188,24 @@ export function CapturePartAnnotationView() {
       {lastResult ? (
         <Card>
           <CardHeader>
-            <CardTitle>Last Result</CardTitle>
+            <CardTitle>{t("lastResult")}</CardTitle>
             <CardDescription>{lastResult.message}</CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <div className="rounded-md border bg-muted/20 px-3 py-2">
-              <div className="text-xs text-muted-foreground">Processed</div>
+              <div className="text-xs text-muted-foreground">{t("processed")}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{lastResult.processedCount}</div>
             </div>
             <div className="rounded-md border bg-muted/20 px-3 py-2">
-              <div className="text-xs text-muted-foreground">Marked</div>
+              <div className="text-xs text-muted-foreground">{t("marked")}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{lastResult.markedCount}</div>
             </div>
             <div className="rounded-md border bg-muted/20 px-3 py-2">
-              <div className="text-xs text-muted-foreground">Cleared</div>
+              <div className="text-xs text-muted-foreground">{t("cleared")}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{lastResult.clearedCount}</div>
             </div>
             <div className="rounded-md border bg-muted/20 px-3 py-2">
-              <div className="text-xs text-muted-foreground">Failed</div>
+              <div className="text-xs text-muted-foreground">{t("failed")}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{lastResult.failedCount}</div>
             </div>
           </CardContent>

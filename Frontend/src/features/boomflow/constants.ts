@@ -164,7 +164,9 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "capture-part-annotation",
     title: "Capture DNP / NC",
+    titleKey: "constants:tools.capturePartAnnotation.title",
     description: "Mark selected parts as DNP or NC with BOM properties and display props.",
+    descriptionKey: "constants:tools.capturePartAnnotation.description",
     tags: ["schematic", "automation"],
     category: "capture",
     icon: { lucide: "BadgeMinus", hugeicons: "UnavailableIcon", remixicon: "RiProhibitedLine" }

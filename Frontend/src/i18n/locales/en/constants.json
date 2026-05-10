@@ -43,6 +43,10 @@
     "captureOffpage": {
       "title": "Capture Off-Page",
       "description": "Add Off-Page connectors or wire + net labels for selected nets."
+    },
+    "capturePartAnnotation": {
+      "title": "Capture DNP / NC",
+      "description": "Mark selected parts as DNP or NC with BOM properties and display props."
     }
   },
   "filters": {
