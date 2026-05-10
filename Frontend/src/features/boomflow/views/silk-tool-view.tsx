@@ -30,9 +30,12 @@ import {
   TabsTrigger
 } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { toast } from "sonner";
+import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import type { SilkState } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
 import {
+  buildMonochromeBmpFromText,
   formatFontStyleFromToggles,
   normalizeFontStyleToggles
 } from "@/features/boomflow/utils";
@@ -57,8 +60,10 @@ export function SilkToolView() {
   const layerClassOptions = useAppStore((s) => s.layerClassOptions);
   const layerSubclassOptions = useAppStore((s) => s.layerSubclassOptions);
   const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
+  const appendLog = useAppStore((s) => s.appendLog);
+  const runToolAction = useAppStore((s) => s.runToolAction);
 
-  const { pickBmp, runPlaceSilk, loadSystemFontFamilies } = useAppStore.getState();
+  const { pickBmp, loadSystemFontFamilies } = useAppStore.getState();
 
   const resolveFontFamilyStyle = (fontName: string): string => {
     const safe = String(fontName || "")
@@ -118,6 +123,71 @@ export function SilkToolView() {
     },
     [setSilk, toFiniteNumber]
   );
+
+  const handlePlaceSilk = useCallback(async () => {
+    if (!bridgeAvailable) {
+      toast.error(t("bridgeRequired"));
+      return;
+    }
+    if (silk.mode === "bmp" && !String(silk.bmpPath || "").trim()) {
+      appendLog("[warn] BMP path is empty.");
+      toast.error(t("bmpPathEmpty"));
+      return;
+    }
+    if (silk.mode === "text" && !String(silk.text || "").trim()) {
+      appendLog("[warn] Silk text is empty.");
+      toast.error(t("silkTextEmpty"));
+      return;
+    }
+
+    toast.info(t("switchToAllegro"), {
+      description: silk.placeMode === "pick" ? t("leftClickCanvas") : t("autoPlaceXY")
+    });
+    const result = await runToolAction(async () => {
+      let mode: SilkState["mode"] = silk.mode;
+      let bmpPath = silk.bmpPath;
+      let cleanupBmp = false;
+      if (silk.mode === "text") {
+        const bytes = buildMonochromeBmpFromText({
+          text: silk.text,
+          font: silk.font,
+          style: silk.style,
+          sizeMm: silk.picSizeMm
+        });
+        const saved = await boomflowApi.saveTempSilkBmp({ bytes });
+        bmpPath = saved.path;
+        mode = "bmp";
+        cleanupBmp = true;
+        appendLog(`[silk] Generated temp BMP in renderer: ${bmpPath}`);
+      }
+      await boomflowApi.placeSilk({
+        mode,
+        bmpPath,
+        cleanupBmp,
+        text: silk.text,
+        font: silk.font,
+        style: silk.style,
+        layerClass: silk.layerClass,
+        layerSubclass: silk.layerSubclass,
+        picSizeMm: silk.picSizeMm,
+        placeMode: silk.placeMode,
+        xMm: silk.xMm,
+        yMm: silk.yMm,
+        neg: silk.neg
+      });
+    });
+    if (result.ok) {
+      toast.success(t("silkPlaced"));
+      return;
+    }
+    if (result.error.code === "SILK_PLACE_CANCELLED") {
+      toast.warning(t("silkCancelled"));
+      return;
+    }
+    toast.error(t("silkFailed"), {
+      description: result.error.message || t("checkAllegroAndLogs")
+    });
+  }, [appendLog, bridgeAvailable, runToolAction, silk, t]);
 
   const renderPreviewField = () => (
     <Field>
@@ -334,7 +404,7 @@ export function SilkToolView() {
       {renderLayerFields()}
       {renderPlaceModeField(idPrefix)}
       {renderCoordinateFields(idPrefix)}
-      <Button size="lg" type="button" onClick={() => void runPlaceSilk()} disabled={isActionLocked}>
+      <Button size="lg" type="button" onClick={() => void handlePlaceSilk()} disabled={isActionLocked}>
         {t("placeSilk")}
       </Button>
     </>

@@ -25,7 +25,6 @@ import type {
   SilkState
 } from "@/features/boomflow/types";
 import {
-  buildMonochromeBmpFromText,
   mergeFontFamilyOptions,
   resolveError,
   toFiniteNumber
@@ -135,7 +134,6 @@ interface AppState {
 
   // Allegro 操作
   runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
-  runPlaceSilk: () => Promise<void>;
   getInstalledPackages: () => Promise<PackageInfo[]>;
   installPackage: (packageId: string) => Promise<void>;
   uninstallPackage: (packageId: string) => Promise<void>;
@@ -531,49 +529,6 @@ export const useAppStore = create<AppState>((set, get) => {
 
     // ── Allegro 操作 ──
     runToolAction: runAction,
-
-    runPlaceSilk: async () => {
-      const { silk, appendLog } = get();
-      if (!ensureBridgeOrNotify("Place silk")) return;
-      if (silk.mode === "bmp" && !String(silk.bmpPath || "").trim()) {
-        appendLog("[warn] BMP path is empty.");
-        toast.error(i18n.t("store:bmpPathEmpty"));
-        return;
-      }
-      if (silk.mode === "text" && !String(silk.text || "").trim()) {
-        appendLog("[warn] Silk text is empty.");
-        toast.error(i18n.t("store:silkTextEmpty"));
-        return;
-      }
-      toast.info(i18n.t("store:switchToAllegro"), {
-        description: silk.placeMode === "pick"
-          ? i18n.t("store:leftClickCanvas")
-          : i18n.t("store:autoPlaceXY")
-      });
-      const result = await runAction<void>(async () => {
-        let mode: SilkState["mode"] = silk.mode;
-        let bmpPath = silk.bmpPath;
-        let cleanupBmp = false;
-        if (silk.mode === "text") {
-          const bytes = buildMonochromeBmpFromText({ text: silk.text, font: silk.font, style: silk.style, sizeMm: silk.picSizeMm });
-          const saved = await boomflowApi.saveTempSilkBmp({ bytes });
-          bmpPath = saved.path;
-          mode = "bmp";
-          cleanupBmp = true;
-          appendLog(`[silk] Generated temp BMP in renderer: ${bmpPath}`);
-        }
-        await boomflowApi.placeSilk({
-          mode, bmpPath, cleanupBmp,
-          text: silk.text, font: silk.font, style: silk.style,
-          layerClass: silk.layerClass, layerSubclass: silk.layerSubclass,
-          picSizeMm: silk.picSizeMm, placeMode: silk.placeMode,
-          xMm: silk.xMm, yMm: silk.yMm, neg: silk.neg
-        });
-      });
-      if (result.ok) { toast.success(i18n.t("store:silkPlaced")); return; }
-      if (result.error.code === "SILK_PLACE_CANCELLED") { toast.warning(i18n.t("store:silkCancelled")); return; }
-      toast.error(i18n.t("store:silkFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
-    },
 
     getInstalledPackages: async () => {
       if (!get().bridgeAvailable) { toast.error(i18n.t("store:bridgeNotAvailable")); return []; }
