@@ -5,7 +5,6 @@ import {
   isNativeBridgeAvailable
 } from "@/features/boomflow/api/boomflow-api";
 import type {
-  ActionResult,
   AppFormState,
   AutoDetectAllegroResult,
   BridgeStatus,
@@ -37,6 +36,7 @@ interface AppState {
 
   // 忙碌状态
   busy: boolean;
+  setBusy: (busy: boolean) => void;
 
   // 窗口状态
   alwaysOnTop: boolean;
@@ -74,9 +74,6 @@ interface AppState {
   setBridgeStatus: (s: BridgeStatus | null) => void;
   setCaptureBridgeStatus: (s: CaptureBridgeStatus | null) => void;
 
-  // Allegro 操作
-  runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
-
   // Settings 页面操作
   setupBridge: () => Promise<InstallResult | null>;
 
@@ -109,21 +106,6 @@ export const useAppStore = create<AppState>((set, get) => {
     return false;
   }
 
-  async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
-    set({ busy: true });
-    try {
-      await get().saveSettings();
-      const data = await fn();
-      return { ok: true, data };
-    } catch (error) {
-      const resolved = resolveError(error, "UNHANDLED_ERROR");
-      logError(resolved);
-      return { ok: false, error: resolved };
-    } finally {
-      set({ busy: false });
-    }
-  }
-
   return {
     // ── 初始状态 ──
     bridgeAvailable: isNativeBridgeAvailable(),
@@ -139,6 +121,7 @@ export const useAppStore = create<AppState>((set, get) => {
       set((s) => ({
         form: typeof updater === "function" ? updater(s.form) : updater
       })),
+    setBusy: (busy) => set({ busy }),
     setBridgeStatus: (s) => set({ bridgeStatus: s }),
     setCaptureBridgeStatus: (s) => set({ captureBridgeStatus: s }),
 
@@ -361,9 +344,6 @@ export const useAppStore = create<AppState>((set, get) => {
         throw resolved;
       }
     },
-
-    // ── Allegro 操作 ──
-    runToolAction: runAction,
 
     setupBridge: async () => {
       if (!ensureBridgeOrNotify("Setup bridge")) return null;

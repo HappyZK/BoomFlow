@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { useToolAction } from "@/features/boomflow/hooks/use-tool-action";
 import { useAppStore } from "@/features/boomflow/store";
 import { toFiniteNumber } from "@/features/boomflow/utils";
 
@@ -16,7 +17,7 @@ export function AddDynShapeView() {
   const { t } = useTranslation("add-dyn-shape");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const runToolAction = useAppStore((s) => s.runToolAction);
+  const runToolAction = useToolAction();
 
   const [netName, setNetName] = useState("GND");
   const [layer, setLayer] = useState("TOP");

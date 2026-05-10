@@ -33,6 +33,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useBmpPreview } from "@/features/boomflow/hooks/use-bmp-preview";
+import { useToolAction } from "@/features/boomflow/hooks/use-tool-action";
 import type { SilkState } from "@/features/boomflow/types";
 import { useAppStore } from "@/features/boomflow/store";
 import { useSilkToolStore } from "@/features/boomflow/stores/silk-tool-store";
@@ -59,7 +60,7 @@ export function SilkToolView() {
   const layerClassOptions = useSilkToolStore((s) => s.layerClassOptions);
   const layerSubclassOptions = useSilkToolStore((s) => s.layerSubclassOptions);
   const appendLog = useAppStore((s) => s.appendLog);
-  const runToolAction = useAppStore((s) => s.runToolAction);
+  const runToolAction = useToolAction();
   const {
     bmpPreviewSrc,
     bmpPreviewHint,

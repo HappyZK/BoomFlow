@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { useToolAction } from "@/features/boomflow/hooks/use-tool-action";
 import { useAppStore } from "@/features/boomflow/store";
 import { toFiniteNumber } from "@/features/boomflow/utils";
 
@@ -18,7 +19,7 @@ export function CreatePadView() {
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const pickDirectory = useAppStore((s) => s.pickDirectory);
-  const runToolAction = useAppStore((s) => s.runToolAction);
+  const runToolAction = useToolAction();
 
   const [padType, setPadType] = useState<"smd" | "hole" | "via">("smd");
   const [padShape, setPadShape] = useState<"rectangle" | "circle" | "oblong">("rectangle");

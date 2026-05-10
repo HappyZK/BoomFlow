@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { useToolAction } from "@/features/boomflow/hooks/use-tool-action";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function ExportSymbolView() {
@@ -15,7 +16,7 @@ export function ExportSymbolView() {
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const pickDirectory = useAppStore((s) => s.pickDirectory);
-  const runToolAction = useAppStore((s) => s.runToolAction);
+  const runToolAction = useToolAction();
 
   const [symbols, setSymbols] = useState<string[]>([]);
   const [selectedSymbols, setSelectedSymbols] = useState<Set<string>>(new Set());
