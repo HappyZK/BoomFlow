@@ -136,9 +136,7 @@ interface AppState {
 
   // Settings 页面专用 handler（含 toast 反馈）
   handleSettingsBrowseExecutable: () => Promise<void>;
-  handleSettingsBrowseCaptureExecutable: () => Promise<void>;
   handleSettingsAutoDetect: () => Promise<void>;
-  handleSettingsAutoDetectCapture: () => Promise<void>;
   handleSettingsSave: () => Promise<void>;
   handleSettingsDiagnose: () => Promise<void>;
   handleSettingsInstall: () => Promise<void>;
@@ -534,18 +532,6 @@ export const useAppStore = create<AppState>((set, get) => {
         toast.error(i18n.t("store:failedOpenPicker"), { description: resolved.message });
       }
     },
-    handleSettingsBrowseCaptureExecutable: async () => {
-      if (!ensureBridgeOrNotify("Capture executable picker")) return;
-      try {
-        const selected = await get().pickCaptureExecutable();
-        if (selected) toast.success(i18n.t("store:captureExeSelected"), { description: selected });
-        else toast.info(i18n.t("store:captureExeCancelled"));
-      } catch (error) {
-        const resolved = resolveError(error, "PICK_CAPTURE_EXECUTABLE_ERROR");
-        logError(resolved);
-        toast.error(i18n.t("store:failedOpenCapturePicker"), { description: resolved.message });
-      }
-    },
     handleSettingsAutoDetect: async () => {
       if (!ensureBridgeOrNotify("Auto detect")) return;
       const result = await get().autoDetectAllegro({ silent: false, persist: true });
@@ -555,17 +541,6 @@ export const useAppStore = create<AppState>((set, get) => {
         toast.warning(i18n.t("store:noAllegroDetected"));
       } else {
         toast.error(i18n.t("store:autoDetectFailed"));
-      }
-    },
-    handleSettingsAutoDetectCapture: async () => {
-      if (!ensureBridgeOrNotify("Auto detect Capture")) return;
-      const result = await get().autoDetectCapture({ silent: false, persist: true });
-      if (result?.found && result.path) {
-        toast.success(i18n.t("store:captureDetected"), { description: result.path });
-      } else if (result?.found === false) {
-        toast.warning(i18n.t("store:noCaptureDetected"));
-      } else {
-        toast.error(i18n.t("store:captureAutoDetectFailed"));
       }
     },
     handleSettingsSave: async () => {
