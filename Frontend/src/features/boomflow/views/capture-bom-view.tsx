@@ -247,39 +247,39 @@ export function CaptureBomView() {
   }, [format, outputDir, defaultOutputDir, pickDirectory, columnMappings, groupedItems, bomData]);
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader>
+    <div className="w-full min-w-0 max-w-full space-y-4">
+      <Card className="w-full min-w-0 max-w-full">
+        <CardHeader className="min-w-0">
           <CardTitle>{t("title")}</CardTitle>
-          <CardDescription>
+          <CardDescription className="break-words">
             {t("description")}
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex gap-2">
+        <CardContent className="w-full min-w-0 max-w-full space-y-4">
+          <div className="flex min-w-0 gap-2">
             <Button
               type="button"
-              className="flex-1"
+              className="min-w-0 flex-1 basis-0 shrink overflow-hidden"
               onClick={() => void handleLoadBom()}
               disabled={isInteractionLocked || loadingBom || !bridgeReady}
             >
-              {loadingBom ? t("loading") : t("loadBomData")}
+              <span className="truncate">{loadingBom ? t("loading") : t("loadBomData")}</span>
             </Button>
             <Button
               type="button"
-              className="flex-1"
+              className="min-w-0 flex-1 basis-0 shrink overflow-hidden"
               onClick={() => void handleExportBom()}
               disabled={isInteractionLocked || exporting}
             >
               <IconPlaceholder lucide="Download" hugeicons="Download01Icon" remixicon="RiDownloadLine" />
-              {exporting ? t("exporting") : t("exportBom")}
+              <span className="truncate">{exporting ? t("exporting") : t("exportBom")}</span>
             </Button>
           </div>
 
-          <FieldGroup>
-            <Field>
+          <FieldGroup className="min-w-0">
+            <Field className="min-w-0">
               <FieldLabel>{t("outputDirLabel")}</FieldLabel>
-              <div className="flex gap-2 flex-1">
+              <div className="flex min-w-0 flex-1 gap-2">
                 <Input
                   value={outputDir}
                   onChange={(event) => setOutputDir(event.target.value)}
@@ -298,9 +298,9 @@ export function CaptureBomView() {
               </div>
             </Field>
 
-            <Field>
+            <Field className="min-w-0">
               <FieldLabel>{t("formatLabel")}</FieldLabel>
-              <div className="flex gap-2 items-center flex-1">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <Select
                   value={format}
                   onValueChange={(value) => setFormat(value as "csv" | "xlsx" | "tsv")}
@@ -330,10 +330,10 @@ export function CaptureBomView() {
           </FieldGroup>
 
           {normalizedItems.length > 0 ? (
-            <div className="space-y-2">
-              <div className="overflow-x-auto border style-vega:rounded-lg style-nova:rounded-lg style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl">
+            <div className="min-w-0 space-y-2">
+              <div className="w-full max-w-full overflow-x-auto border [contain:inline-size] style-vega:rounded-lg style-nova:rounded-lg style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl">
                 <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
-                  <Table>
+                  <Table className="min-w-[400px]">
                     <TableHeader className="bg-muted">
                       <TableRow>
                         <TableHead className="w-8"></TableHead>
@@ -434,9 +434,10 @@ export function CaptureBomView() {
             </div>
           ) : null}
 
-          <div className="overflow-x-auto style-vega:rounded-lg style-nova:rounded-lg style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl border">
-            <Table>
-              <TableHeader className="bg-muted">
+          <div className="w-full min-w-0 max-w-full overflow-hidden border [contain:inline-size] style-vega:rounded-lg style-nova:rounded-lg style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl">
+            <div className="max-h-[min(520px,55vh)] w-full max-w-full overflow-auto">
+              <table data-slot="table" className="cn-table w-max min-w-full">
+              <TableHeader className="sticky top-0 z-10 bg-muted">
                 <TableRow>
                   {columnMappings.map((mapping) => (
                     <TableHead key={mapping.id} className="whitespace-nowrap">
@@ -496,7 +497,8 @@ export function CaptureBomView() {
                   </TableRow>
                 )}
               </TableBody>
-            </Table>
+              </table>
+            </div>
           </div>
 
           {bomData?.message && normalizedItems.length > 0 ? (
