@@ -10,7 +10,6 @@ const {
   syncDesktopVersion
 } = require("./desktop-version.cjs");
 const {
-  ALLOW_PLAIN_CAPTURE_ENV,
   buildProtectedCadenceResources
 } = require("./build-protected-cadence-resources.cjs");
 
@@ -98,11 +97,6 @@ async function main() {
   }
 
   const privateKey = resolvePrivateKey(projectRoot);
-  if (/^(1|true|yes)$/i.test(trim(process.env[ALLOW_PLAIN_CAPTURE_ENV]))) {
-    throw new Error(
-      `${ALLOW_PLAIN_CAPTURE_ENV} is only for local resource-build debugging and cannot be used with build:desktop:signed.`
-    );
-  }
   const protectedResources = await buildProtectedCadenceResources(projectRoot);
   const tauriArgs = [
     "tauri",
