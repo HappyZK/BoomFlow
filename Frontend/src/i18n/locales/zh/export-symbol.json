@@ -14,6 +14,8 @@
   "noSymbolsFound": "当前设计中未找到符号。",
   "failedToLoadSymbols": "加载符号失败。",
   "pleaseSelectSymbol": "请至少选择一个符号进行导出。",
+  "exportingSymbols": "正在导出 {{count}} 个符号...",
   "exportedSymbols": "已导出 {{count}} 个符号。",
-  "failedToExportSymbols": "导出符号失败。"
+  "failedToExportSymbols": "导出符号失败。",
+  "checkAllegroAndLogs": "请检查 Allegro 状态和日志，然后重试。"
 }

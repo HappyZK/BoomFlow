@@ -136,8 +136,6 @@ interface AppState {
   // Allegro 操作
   runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
   runPlaceSilk: () => Promise<void>;
-  getSymbolList: () => Promise<string[]>;
-  exportSymbols: (symbols: string[], outputDir: string) => Promise<void>;
   getInstalledPackages: () => Promise<PackageInfo[]>;
   installPackage: (packageId: string) => Promise<void>;
   uninstallPackage: (packageId: string) => Promise<void>;
@@ -575,28 +573,6 @@ export const useAppStore = create<AppState>((set, get) => {
       if (result.ok) { toast.success(i18n.t("store:silkPlaced")); return; }
       if (result.error.code === "SILK_PLACE_CANCELLED") { toast.warning(i18n.t("store:silkCancelled")); return; }
       toast.error(i18n.t("store:silkFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
-    },
-
-    getSymbolList: async () => {
-      if (!get().bridgeAvailable) { toast.error(i18n.t("store:bridgeNotAvailable")); return []; }
-      try {
-        const symbols = await boomflowApi.getSymbolList();
-        return Array.isArray(symbols) ? symbols : [];
-      } catch (error) {
-        const resolved = resolveError(error, "GET_SYMBOL_LIST_ERROR");
-        logError(resolved);
-        toast.error(i18n.t("store:failedGetSymbolList"), { description: resolved.message });
-        return [];
-      }
-    },
-
-    exportSymbols: async (symbols, outputDir) => {
-      if (!ensureBridgeOrNotify("Export symbols")) return;
-      if (!symbols.length) { toast.error(i18n.t("store:noSymbolsSelected")); return; }
-      toast.info(i18n.t("store:exportingSymbols", { count: symbols.length }));
-      const result = await runAction<void>(async () => { await boomflowApi.exportSymbols({ symbols, outputDir }); });
-      if (result.ok) { toast.success(i18n.t("store:symbolsExported")); return; }
-      toast.error(i18n.t("store:exportSymbolsFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
     },
 
     getInstalledPackages: async () => {

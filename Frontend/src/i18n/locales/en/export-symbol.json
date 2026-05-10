@@ -14,6 +14,8 @@
   "noSymbolsFound": "No symbols found in the current design.",
   "failedToLoadSymbols": "Failed to load symbols.",
   "pleaseSelectSymbol": "Please select at least one symbol to export.",
+  "exportingSymbols": "Exporting {{count}} symbol(s)...",
   "exportedSymbols": "Exported {{count}} symbol(s).",
-  "failedToExportSymbols": "Failed to export symbols."
+  "failedToExportSymbols": "Failed to export symbols.",
+  "checkAllegroAndLogs": "Check Allegro state and logs, then retry."
 }

@@ -7,13 +7,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
+import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
 
 export function ExportSymbolView() {
   const { t } = useTranslation("export-symbol");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
-  const { getSymbolList, exportSymbols, pickDirectory } = useAppStore.getState();
+  const pickDirectory = useAppStore((s) => s.pickDirectory);
+  const runToolAction = useAppStore((s) => s.runToolAction);
 
   const [symbols, setSymbols] = useState<string[]>([]);
   const [selectedSymbols, setSelectedSymbols] = useState<Set<string>>(new Set());
@@ -26,27 +28,26 @@ export function ExportSymbolView() {
 
   const loadSymbols = useCallback(async () => {
     if (loadingRef.current) return;
+    if (!bridgeAvailable) {
+      toast.error(t("bridgeNotAvailable"));
+      return;
+    }
     loadingRef.current = true;
     setLoading(true);
-    try {
-      const symbolList = await getSymbolList();
-      if (!mountedRef.current) return;
+    const result = await runToolAction(() => boomflowApi.getSymbolList());
+    if (!mountedRef.current) return;
+    if (result.ok) {
+      const symbolList = Array.isArray(result.data) ? result.data : [];
       setSymbols(symbolList);
-      if (symbolList.length === 0) {
-        toast.warning(t("noSymbolsFound"));
-      }
-    } catch (err) {
-      if (!mountedRef.current) return;
+      if (symbolList.length === 0) toast.warning(t("noSymbolsFound"));
+    } else {
       toast.error(t("failedToLoadSymbols"), {
-        description: err instanceof Error ? err.message : undefined
+        description: result.error.message
       });
-    } finally {
-      loadingRef.current = false;
-      if (mountedRef.current) {
-        setLoading(false);
-      }
     }
-  }, [getSymbolList]);
+    loadingRef.current = false;
+    setLoading(false);
+  }, [bridgeAvailable, runToolAction, t]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -81,28 +82,33 @@ export function ExportSymbolView() {
       return;
     }
 
+    if (!bridgeAvailable) {
+      toast.error(t("bridgeNotAvailable"));
+      return;
+    }
+
     const outputDir = await pickDirectory();
     if (!outputDir) {
       return;
     }
 
+    toast.info(t("exportingSymbols", { count: selectedSymbols.size }));
     setLoading(true);
-
-    try {
-      await exportSymbols(Array.from(selectedSymbols), outputDir);
-      if (!mountedRef.current) return;
+    const result = await runToolAction(() => boomflowApi.exportSymbols({
+      symbols: Array.from(selectedSymbols),
+      outputDir
+    }));
+    if (mountedRef.current) {
+      if (result.ok) {
       toast.success(t("exportedSymbols", { count: selectedSymbols.size }), { description: outputDir });
-    } catch (err) {
-      if (!mountedRef.current) return;
+      } else {
       toast.error(t("failedToExportSymbols"), {
-        description: err instanceof Error ? err.message : undefined
+          description: result.error.message || t("checkAllegroAndLogs")
       });
-    } finally {
-      if (mountedRef.current) {
-        setLoading(false);
       }
+      setLoading(false);
     }
-  }, [selectedSymbols, pickDirectory, exportSymbols]);
+  }, [bridgeAvailable, selectedSymbols, pickDirectory, runToolAction, t]);
 
   return (
     <div className="space-y-4">
