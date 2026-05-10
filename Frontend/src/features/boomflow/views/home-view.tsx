@@ -248,6 +248,23 @@ export const HomeView = memo(function HomeView() {
                     <p className="text-sm">{t("tryAdjustingSearch")}</p>
                   </div>
                 )}
+                {!normalizedHomeSearchKeyword ? (
+                  <div className="h-full w-full" role="listitem">
+                    <Item variant="outline">
+                      <ItemMedia variant="icon">
+                        <IconPlaceholder className="text-muted-foreground" lucide="EllipsisIcon" hugeicons="MoreHorizontalIcon" remixicon="RiMoreLine" aria-hidden="true" />
+                      </ItemMedia>
+                      <ItemContent>
+                        <ItemTitle className="text-muted-foreground">
+                          {t("moreComingSoon")}
+                        </ItemTitle>
+                        <ItemDescription className="line-clamp-1">
+                          {t("moreComingSoonDesc")}
+                        </ItemDescription>
+                      </ItemContent>
+                    </Item>
+                  </div>
+                ) : null}
               </ItemGroup>
             </TabsContent>
           );
