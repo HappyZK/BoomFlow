@@ -14,7 +14,6 @@ import { AutoViaView } from "@/features/boomflow/views/auto-via-view";
 import { AddDynShapeView } from "@/features/boomflow/views/add-dyn-shape-view";
 import { CreatePadView } from "@/features/boomflow/views/create-pad-view";
 import { CaptureBomView } from "@/features/boomflow/views/capture-bom-view";
-import { CaptureNetAuditView } from "@/features/boomflow/views/capture-net-audit-view";
 import { CaptureOffpageView } from "@/features/boomflow/views/capture-offpage-view";
 import { CapturePartAnnotationView } from "@/features/boomflow/views/capture-part-annotation-view";
 import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannotate-view";
@@ -66,10 +65,6 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "capture-bom") {
       return <CaptureBomView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "capture-net-audit") {
-      return <CaptureNetAuditView />;
     }
 
     if (currentView === "tool" && selectedToolId === "capture-part-annotation") {

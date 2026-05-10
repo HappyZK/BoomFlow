@@ -9,7 +9,6 @@ import type {
   BomDataResult,
   BridgeCommandResult,
   CaptureBridgeStatus,
-  CaptureNetAuditResult,
   CaptureOffpageDirection,
   CaptureOffpageMode,
   CaptureOffpageResult,
@@ -90,7 +89,6 @@ export interface BoomFlowApi {
   runInstall: () => Promise<InstallResult>;
   capturePing: () => Promise<BridgeCommandResult>;
   getCaptureBomData: (value?: Record<string, unknown>) => Promise<BomDataResult>;
-  runCaptureNetAudit: (value?: { includeCsvText?: boolean }) => Promise<CaptureNetAuditResult>;
   annotateCaptureParts: (value: CapturePartAnnotationPayload) => Promise<CapturePartAnnotationResult>;
   captureReannotate: (value: ReannotatePayload) => Promise<ReannotateResult>;
   createCaptureOffpage: (value: { direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }) => Promise<CaptureOffpageResult>;
@@ -140,7 +138,6 @@ const TAURI_COMMANDS: Record<string, string> = {
   runInstall: "run_install",
   capturePing: "capture_ping",
   getCaptureBomData: "get_capture_bom_data",
-  runCaptureNetAudit: "run_capture_net_audit",
   annotateCaptureParts: "annotate_capture_parts",
   captureReannotate: "capture_reannotate",
   createCaptureOffpage: "create_capture_offpage",
@@ -174,7 +171,6 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   setCaptureActiveDesign: "payload",
   saveTempSilkBmp: "payload",
   getCaptureBomData: "payload",
-  runCaptureNetAudit: "payload",
   annotateCaptureParts: "payload",
   captureReannotate: "payload",
   createCaptureOffpage: "payload",
@@ -543,7 +539,6 @@ export const boomflowApi: BoomFlowApi = {
   runInstall: bindApiMethod<[], InstallResult>("runInstall"),
   capturePing: bindApiMethod<[], BridgeCommandResult>("capturePing"),
   getCaptureBomData: bindApiMethod<[Record<string, unknown>?], BomDataResult>("getCaptureBomData"),
-  runCaptureNetAudit: bindApiMethod<[{ includeCsvText?: boolean }?], CaptureNetAuditResult>("runCaptureNetAudit"),
   annotateCaptureParts: bindApiMethod<[CapturePartAnnotationPayload], CapturePartAnnotationResult>("annotateCaptureParts"),
   captureReannotate: bindApiMethod<[ReannotatePayload], ReannotateResult>("captureReannotate"),
   createCaptureOffpage: bindApiMethod<[{ direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }], CaptureOffpageResult>("createCaptureOffpage"),

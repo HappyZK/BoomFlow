@@ -162,14 +162,6 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "Workflow", hugeicons: "WorkflowCircle01Icon", remixicon: "RiNodeTree" }
   },
   {
-    id: "capture-net-audit",
-    title: "Capture Net Audit",
-    description: "Scan net names for suspicious variants and single-connection nets.",
-    tags: ["schematic", "management"],
-    category: "capture",
-    icon: { lucide: "ListChecks", hugeicons: "Task01Icon", remixicon: "RiListCheck3" }
-  },
-  {
     id: "capture-part-annotation",
     title: "Capture DNP / NC",
     description: "Mark selected parts as DNP or NC with BOM properties and display props.",
