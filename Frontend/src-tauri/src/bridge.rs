@@ -75,7 +75,8 @@ static ALLEGRO_SESSION_CACHE: LazyLock<Mutex<AllegroSessionCache>> =
 static CAPTURE_DESIGN_CACHE: LazyLock<Mutex<CaptureDesignCache>> =
     LazyLock::new(|| Mutex::new(CaptureDesignCache::default()));
 static ALLEGRO_SELECTED_PORT: LazyLock<Mutex<Option<u16>>> = LazyLock::new(|| Mutex::new(None));
-static CAPTURE_SELECTED_DESIGN: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+static CAPTURE_SELECTED_DESIGN: LazyLock<Mutex<Option<String>>> =
+    LazyLock::new(|| Mutex::new(None));
 static CAPTURE_ACTIVE_COMMANDS: AtomicUsize = AtomicUsize::new(0);
 static CAPTURE_LAST_COMMAND_ACTIVITY: LazyLock<Mutex<Option<Instant>>> =
     LazyLock::new(|| Mutex::new(None));
@@ -149,6 +150,47 @@ pub fn get_boomflow_main_path(app: &AppHandle) -> CommandResult<String> {
         .join("boomflow_bridge.il")
         .to_string_lossy()
         .to_string())
+}
+
+fn resolve_existing_resource_path(candidates: &[PathBuf]) -> CommandResult<PathBuf> {
+    candidates
+        .iter()
+        .find(|candidate| candidate.is_file())
+        .cloned()
+        .or_else(|| candidates.first().cloned())
+        .ok_or_else(|| {
+            CommandError::new(
+                "RESOURCE_PATH_INVALID",
+                "No resource path candidates were provided.",
+                String::new(),
+            )
+        })
+}
+
+pub fn get_boomflow_capture_bridge_path(app: &AppHandle) -> CommandResult<String> {
+    let root = get_boomflow_root(app)?;
+    Ok(resolve_existing_resource_path(&[
+        root.join("Cadence")
+            .join("capture")
+            .join("capture_bridge.tbc"),
+        root.join("Cadence")
+            .join("capture")
+            .join("capture_bridge.tcl"),
+    ])?
+    .to_string_lossy()
+    .to_string())
+}
+
+fn get_boomflow_tool_path(app: &AppHandle, tool: &str) -> CommandResult<PathBuf> {
+    let tool_dir = get_boomflow_root(app)?
+        .join("Cadence")
+        .join("allegro")
+        .join("tools");
+    resolve_existing_resource_path(&[
+        tool_dir.join(format!("{tool}.ile")),
+        tool_dir.join(format!("{tool}.eil")),
+        tool_dir.join(format!("{tool}.il")),
+    ])
 }
 
 fn create_bridge_request_id() -> String {
@@ -709,7 +751,11 @@ pub fn set_allegro_target_port(
     Ok(get_bridge_status(settings))
 }
 
-fn capture_bridge_raw_command(command: &str, params: Value, timeout_ms: u64) -> CommandResult<Value> {
+fn capture_bridge_raw_command(
+    command: &str,
+    params: Value,
+    timeout_ms: u64,
+) -> CommandResult<Value> {
     let request_id = create_bridge_request_id();
     let response = send_json_line_request(
         CAPTURE_BRIDGE_PORT,
@@ -750,11 +796,9 @@ fn fetch_capture_designs() -> Vec<CaptureDesignSession> {
         return cached;
     }
 
-    let Ok(result) = capture_bridge_raw_command(
-        "getOpenDesigns",
-        json!({}),
-        CAPTURE_DESIGN_QUERY_TIMEOUT_MS,
-    ) else {
+    let Ok(result) =
+        capture_bridge_raw_command("getOpenDesigns", json!({}), CAPTURE_DESIGN_QUERY_TIMEOUT_MS)
+    else {
         return Vec::new();
     };
 
@@ -762,19 +806,24 @@ fn fetch_capture_designs() -> Vec<CaptureDesignSession> {
         return Vec::new();
     };
 
-    store_capture_designs(designs
-        .iter()
-        .filter_map(|item| {
-            let name = item.get("name")?.as_str()?.to_string();
-            let path = item.get("path")?.as_str()?.to_string();
-            let is_active = item.get("isActive").and_then(Value::as_bool).unwrap_or(false);
-            Some(CaptureDesignSession {
-                name,
-                path,
-                is_active,
+    store_capture_designs(
+        designs
+            .iter()
+            .filter_map(|item| {
+                let name = item.get("name")?.as_str()?.to_string();
+                let path = item.get("path")?.as_str()?.to_string();
+                let is_active = item
+                    .get("isActive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                Some(CaptureDesignSession {
+                    name,
+                    path,
+                    is_active,
+                })
             })
-        })
-        .collect())
+            .collect(),
+    )
 }
 
 pub fn get_capture_bridge_status(settings: &SettingsState) -> CaptureBridgeStatus {
@@ -879,7 +928,7 @@ fn resolve_allegro_target_port(status: &BridgeStatus) -> CommandResult<u16> {
             .iter()
             .map(|session| session.port.to_string())
             .collect::<Vec<_>>()
-        .join(", "),
+            .join(", "),
     ))
 }
 
@@ -924,7 +973,7 @@ pub fn capture_command(
             "OrCAD Capture bridge is offline.",
             if probe.detail.is_empty() {
                 format!(
-          "Please load capture_bridge.tcl in OrCAD Capture Command Window (127.0.0.1:{}).",
+          "Please load the BoomFlow Capture bridge in OrCAD Capture Command Window (127.0.0.1:{}).",
           CAPTURE_BRIDGE_PORT
         )
             } else {
@@ -1216,14 +1265,8 @@ pub fn execute_allegro_command(
     })?;
     let load_guard_function = command.trim();
     let final_expression = if let Some(tool) = tool_file {
-        let load_path = to_skill_path_literal(
-            &PathBuf::from(get_boomflow_root(app)?)
-                .join("Cadence")
-                .join("allegro")
-                .join("tools")
-                .join(format!("{tool}.il"))
-                .to_string_lossy(),
-        );
+        let load_path =
+            to_skill_path_literal(&get_boomflow_tool_path(app, tool)?.to_string_lossy());
         if tool == "auto_via" {
             format!("progn(load({}) {})", load_path, built_expr)
         } else {
@@ -1254,14 +1297,8 @@ pub fn execute_allegro_expression(
     timeout_ms: u64,
 ) -> CommandResult<BridgeCommandResult> {
     let final_expression = if let Some(tool) = tool_file {
-        let load_path = to_skill_path_literal(
-            &PathBuf::from(get_boomflow_root(app)?)
-                .join("Cadence")
-                .join("allegro")
-                .join("tools")
-                .join(format!("{tool}.il"))
-                .to_string_lossy(),
-        );
+        let load_path =
+            to_skill_path_literal(&get_boomflow_tool_path(app, tool)?.to_string_lossy());
         let guard = load_guard_function.unwrap_or("boomflow_bridge_init");
         if tool == "auto_via" {
             format!("progn(load({}) {})", load_path, expression)

@@ -87,14 +87,36 @@ let((toolsDir)
 	)
 )
 )
+procedure( boomflow_load_skill_file(filePath)
+let((encryptedPath password)
+	unless(filePath
+		return(nil)
+	)
+	when(isFile(filePath)
+		return(load(filePath))
+	)
+	encryptedPath = rexReplace("\\.il$" filePath ".ile" 0)
+	when(encryptedPath && isFile(encryptedPath)
+		when(boundp('boomflow_skill_password)
+			password = boomflow_skill_password
+		)
+		if(password && password != "" then
+			return(load(encryptedPath password))
+		else
+			return(load(encryptedPath))
+		)
+	)
+	nil
+)
+)
 procedure( boomflow_call_runtime(funcName)
 prog((ret toolFile)
 	boomflow_ensure_runtime_loaded()
 	; 懒加载：函数未定义时，查找并加载对应工具文件
 	unless(getd(concat(funcName))
 		toolFile = boomflow_tool_file_path(funcName)
-		when(toolFile && isFile(toolFile)
-			load(toolFile)
+		when(toolFile
+			boomflow_load_skill_file(toolFile)
 		)
 	)
 	ret = errset(evalstring(sprintf(nil "%s()" funcName)) t)
