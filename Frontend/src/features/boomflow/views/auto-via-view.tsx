@@ -8,14 +8,39 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { useAppStore } from "@/features/boomflow/store";
+import type { ResolvedError } from "@/features/boomflow/types";
+
+function resolveAutoViaErrorDescription(error: ResolvedError, t: (key: string, options?: Record<string, string>) => string): string {
+  const detail = String(error.detail || "").trim();
+  const fallback = error.message || t("checkAllegroAndLogs");
+  if (!detail) return fallback;
+
+  const netMatch = detail.match(/^Net "(.+)" does not exist in the current design\.$/i);
+  if (netMatch) return t("errorNetMissing", { netName: netMatch[1] });
+
+  const viaMatch = detail.match(/^Selected via "(.+)" has no valid bounding box\.$/i);
+  if (viaMatch) return t("errorViaInvalid", { viaName: viaMatch[1] });
+
+  const normalized = detail.toLowerCase();
+  if (normalized.includes("no design is open")) return t("errorNoDesign");
+  if (normalized.includes("initialization failed")) return t("errorInitFailed");
+  if (normalized.includes("no via definition is available")) return t("errorNoViaDefinition");
+  if (normalized.includes("no valid route keepin shape found")) return t("errorKeepinMissing");
+  if (normalized.includes("invalid spacing or grid value")) return t("errorInvalidSpacing");
+  if (normalized.includes("no candidate via locations were found inside route keepin")) return t("errorNoCandidates");
+  if (normalized.includes("no vias were created")) return t("errorNoViasCreated");
+  if (normalized.includes("execution failed in allegro")) return t("errorExecutionFailed");
+  return fallback;
+}
 
 export function AutoViaView() {
   const { t } = useTranslation("auto-via");
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const toFiniteNumber = useAppStore((s) => s.toFiniteNumber);
-  const { runAutoVia } = useAppStore.getState();
+  const runToolAction = useAppStore((s) => s.runToolAction);
 
   const [netName, setNetName] = useState("GND");
   const [viaType, setViaType] = useState("VIA");
@@ -44,14 +69,27 @@ export function AutoViaView() {
       return;
     }
 
-    await runAutoVia({
+    if (!bridgeAvailable) {
+      toast.error(t("bridgeNotAvailable"));
+      return;
+    }
+
+    toast.info(t("runningAutoVia"));
+    const result = await runToolAction(() => boomflowApi.autoVia({
       netName: netName.trim(),
       viaType,
       spacingMils: spacing,
       gridMils: grid,
       layers
+    }));
+    if (result.ok) {
+      toast.success(t("autoViaCompleted"));
+      return;
+    }
+    toast.error(t("autoViaFailed"), {
+      description: resolveAutoViaErrorDescription(result.error, t)
     });
-  }, [netName, viaType, spacingMils, gridMils, layers, toFiniteNumber, runAutoVia]);
+  }, [bridgeAvailable, netName, viaType, spacingMils, gridMils, layers, toFiniteNumber, runToolAction, t]);
 
   return (
     <div className="space-y-4">

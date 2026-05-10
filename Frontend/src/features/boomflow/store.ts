@@ -14,7 +14,6 @@ import type {
   AddDynShapePayload,
   AppFormState,
   AutoDetectAllegroResult,
-  AutoViaPayload,
   BridgeStatus,
   CaptureBridgeStatus,
   CreatePadPayload,
@@ -40,29 +39,6 @@ import i18n from "@/i18n";
 
 const MAX_LOG_ENTRIES = 500;
 let bridgeStatusRefreshRequestId = 0;
-
-function resolveAutoViaErrorDescription(error: ResolvedError): string {
-  const detail = String(error.detail || "").trim();
-  const fallback = error.message || i18n.t("store:checkAllegroAndLogs");
-  if (!detail) return fallback;
-
-  const netMatch = detail.match(/^Net "(.+)" does not exist in the current design\.$/i);
-  if (netMatch) return i18n.t("store:autoViaErrorNetMissing", { netName: netMatch[1] });
-
-  const viaMatch = detail.match(/^Selected via "(.+)" has no valid bounding box\.$/i);
-  if (viaMatch) return i18n.t("store:autoViaErrorViaInvalid", { viaName: viaMatch[1] });
-
-  const normalized = detail.toLowerCase();
-  if (normalized.includes("no design is open")) return i18n.t("store:autoViaErrorNoDesign");
-  if (normalized.includes("initialization failed")) return i18n.t("store:autoViaErrorInitFailed");
-  if (normalized.includes("no via definition is available")) return i18n.t("store:autoViaErrorNoViaDefinition");
-  if (normalized.includes("no valid route keepin shape found")) return i18n.t("store:autoViaErrorKeepinMissing");
-  if (normalized.includes("invalid spacing or grid value")) return i18n.t("store:autoViaErrorInvalidSpacing");
-  if (normalized.includes("no candidate via locations were found inside route keepin")) return i18n.t("store:autoViaErrorNoCandidates");
-  if (normalized.includes("no vias were created")) return i18n.t("store:autoViaErrorNoViasCreated");
-  if (normalized.includes("execution failed in allegro")) return i18n.t("store:autoViaErrorExecutionFailed");
-  return fallback;
-}
 
 const DEFAULT_SILK_STATE: SilkState = {
   mode: "text",
@@ -161,8 +137,8 @@ interface AppState {
   setResourceUpdateStatus: (s: ResourceUpdateStatus) => void;
 
   // Allegro 操作
+  runToolAction: <T>(fn: () => Promise<T>) => Promise<ActionResult<T>>;
   runPlaceSilk: () => Promise<void>;
-  runAutoVia: (params: AutoViaPayload) => Promise<void>;
   runAddDynShape: (params: AddDynShapePayload) => Promise<void>;
   runCreatePad: (params: CreatePadPayload) => Promise<void>;
   getSymbolList: () => Promise<string[]>;
@@ -561,6 +537,8 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     // ── Allegro 操作 ──
+    runToolAction: runAction,
+
     runPlaceSilk: async () => {
       const { silk, appendLog } = get();
       if (!ensureBridgeOrNotify("Place silk")) return;
@@ -602,14 +580,6 @@ export const useAppStore = create<AppState>((set, get) => {
       if (result.ok) { toast.success(i18n.t("store:silkPlaced")); return; }
       if (result.error.code === "SILK_PLACE_CANCELLED") { toast.warning(i18n.t("store:silkCancelled")); return; }
       toast.error(i18n.t("store:silkFailed"), { description: result.error.message || i18n.t("store:checkAllegroAndLogs") });
-    },
-
-    runAutoVia: async (params) => {
-      if (!ensureBridgeOrNotify("Auto via")) return;
-      toast.info(i18n.t("store:runningAutoVia"));
-      const result = await runAction<void>(async () => { await boomflowApi.autoVia(params); });
-      if (result.ok) { toast.success(i18n.t("store:autoViaCompleted")); return; }
-      toast.error(i18n.t("store:autoViaFailed"), { description: resolveAutoViaErrorDescription(result.error) });
     },
 
     runAddDynShape: async (params) => {
