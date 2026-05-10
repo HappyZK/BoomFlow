@@ -10,3 +10,6 @@ OFF-PAGE.OLBlck
 
 # Generated protected Cadence resources for desktop packaging
 Frontend/src-tauri/generated/
+
+# Native build output
+Native/**/target/
