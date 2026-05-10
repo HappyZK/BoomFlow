@@ -87,50 +87,51 @@ let((toolsDir)
 	)
 )
 )
+procedure( boomflow_load_encrypted_skill_file(filePath)
+let((password)
+	when(boundp('boomflow_skill_password)
+		password = boomflow_skill_password
+	)
+	if(password && password != "" then
+		load(filePath password)
+	else
+		load(filePath)
+	)
+)
+)
 procedure( boomflow_load_skill_file(filePath)
-let((encryptedPath password lowerPath)
-	unless(filePath
-		return(nil)
-	)
-	lowerPath = lowerCase(filePath)
-	when(or(rexMatchp("\\.ile$" lowerPath) rexMatchp("\\.eil$" lowerPath))
-		when(isFile(filePath)
-			when(boundp('boomflow_skill_password)
-				password = boomflow_skill_password
+let((encryptedPath lowerPath ret loaded)
+	ret = nil
+	loaded = nil
+	when(filePath
+		lowerPath = lowerCase(filePath)
+		if(or(rexMatchp("\\.ile$" lowerPath) rexMatchp("\\.eil$" lowerPath)) then
+			when(isFile(filePath)
+				ret = boomflow_load_encrypted_skill_file(filePath)
+				loaded = t
 			)
-			if(password && password != "" then
-				return(load(filePath password))
-			else
-				return(load(filePath))
+		else
+			when(isFile(filePath)
+				ret = load(filePath)
+				loaded = t
+			)
+			unless(loaded
+				encryptedPath = rexReplace("\\.il$" filePath ".ile" 0)
+				when(encryptedPath && isFile(encryptedPath)
+					ret = boomflow_load_encrypted_skill_file(encryptedPath)
+					loaded = t
+				)
+			)
+			unless(loaded
+				encryptedPath = rexReplace("\\.il$" filePath ".eil" 0)
+				when(encryptedPath && isFile(encryptedPath)
+					ret = boomflow_load_encrypted_skill_file(encryptedPath)
+					loaded = t
+				)
 			)
 		)
 	)
-	when(isFile(filePath)
-		return(load(filePath))
-	)
-	encryptedPath = rexReplace("\\.il$" filePath ".ile" 0)
-	when(encryptedPath && isFile(encryptedPath)
-		when(boundp('boomflow_skill_password)
-			password = boomflow_skill_password
-		)
-		if(password && password != "" then
-			return(load(encryptedPath password))
-		else
-			return(load(encryptedPath))
-		)
-	)
-	encryptedPath = rexReplace("\\.il$" filePath ".eil" 0)
-	when(encryptedPath && isFile(encryptedPath)
-		when(boundp('boomflow_skill_password)
-			password = boomflow_skill_password
-		)
-		if(password && password != "" then
-			return(load(encryptedPath password))
-		else
-			return(load(encryptedPath))
-		)
-	)
-	nil
+	ret
 )
 )
 procedure( boomflow_call_runtime(funcName)
