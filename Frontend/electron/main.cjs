@@ -1791,6 +1791,14 @@ ipcMain.handle(
     ) {
       throw appError("AUTO_VIA_RESULT_INVALID", "Auto via execution failed in Allegro.");
     }
+    const autoViaResultText = normalizeSkillResultText(execResult?.result);
+    if (autoViaResultText.toUpperCase().startsWith("AUTO_VIA_FAILED:")) {
+      throw appError(
+        "AUTO_VIA_RESULT_INVALID",
+        "Auto via execution failed in Allegro.",
+        autoViaResultText.slice("AUTO_VIA_FAILED:".length).trim()
+      );
+    }
 
     return execResult;
   }, "AUTO_VIA_FAILED")

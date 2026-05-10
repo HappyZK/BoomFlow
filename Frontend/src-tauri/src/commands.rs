@@ -564,6 +564,18 @@ pub async fn auto_via(
                 String::new(),
             ));
         }
+        let result_text = result
+            .result
+            .as_ref()
+            .map(bridge::normalize_skill_result_text)
+            .unwrap_or_default();
+        if result_text.to_uppercase().starts_with("AUTO_VIA_FAILED:") {
+            return Err(CommandError::new(
+                "AUTO_VIA_RESULT_INVALID",
+                "Auto via execution failed in Allegro.",
+                result_text["AUTO_VIA_FAILED:".len()..].trim().to_string(),
+            ));
+        }
         Ok(result)
     })
     .await

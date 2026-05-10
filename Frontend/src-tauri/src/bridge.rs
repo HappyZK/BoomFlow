@@ -1215,19 +1215,25 @@ pub fn execute_allegro_command(
         )
     })?;
     let load_guard_function = command.trim();
-    let final_expression = if load_main || tool_file.is_some() {
-        let load_path = if let Some(tool) = tool_file {
-            to_skill_path_literal(
-                &PathBuf::from(get_boomflow_root(app)?)
-                    .join("Cadence")
-                    .join("allegro")
-                    .join("tools")
-                    .join(format!("{tool}.il"))
-                    .to_string_lossy(),
-            )
+    let final_expression = if let Some(tool) = tool_file {
+        let load_path = to_skill_path_literal(
+            &PathBuf::from(get_boomflow_root(app)?)
+                .join("Cadence")
+                .join("allegro")
+                .join("tools")
+                .join(format!("{tool}.il"))
+                .to_string_lossy(),
+        );
+        if tool == "auto_via" {
+            format!("progn(load({}) {})", load_path, built_expr)
         } else {
-            to_skill_path_literal(&get_boomflow_main_path(app)?)
-        };
+            format!(
+                "progn(unless(getd('{}) load({})) {})",
+                load_guard_function, load_path, built_expr
+            )
+        }
+    } else if load_main {
+        let load_path = to_skill_path_literal(&get_boomflow_main_path(app)?);
         format!(
             "progn(unless(getd('{}) load({})) {})",
             load_guard_function, load_path, built_expr
@@ -1247,20 +1253,27 @@ pub fn execute_allegro_expression(
     load_main: bool,
     timeout_ms: u64,
 ) -> CommandResult<BridgeCommandResult> {
-    let final_expression = if load_main || tool_file.is_some() {
+    let final_expression = if let Some(tool) = tool_file {
+        let load_path = to_skill_path_literal(
+            &PathBuf::from(get_boomflow_root(app)?)
+                .join("Cadence")
+                .join("allegro")
+                .join("tools")
+                .join(format!("{tool}.il"))
+                .to_string_lossy(),
+        );
         let guard = load_guard_function.unwrap_or("boomflow_bridge_init");
-        let load_path = if let Some(tool) = tool_file {
-            to_skill_path_literal(
-                &PathBuf::from(get_boomflow_root(app)?)
-                    .join("Cadence")
-                    .join("allegro")
-                    .join("tools")
-                    .join(format!("{tool}.il"))
-                    .to_string_lossy(),
-            )
+        if tool == "auto_via" {
+            format!("progn(load({}) {})", load_path, expression)
         } else {
-            to_skill_path_literal(&get_boomflow_main_path(app)?)
-        };
+            format!(
+                "progn(unless(getd('{}) load({})) {})",
+                guard, load_path, expression
+            )
+        }
+    } else if load_main {
+        let guard = load_guard_function.unwrap_or("boomflow_bridge_init");
+        let load_path = to_skill_path_literal(&get_boomflow_main_path(app)?);
         format!(
             "progn(unless(getd('{}) load({})) {})",
             guard, load_path, expression

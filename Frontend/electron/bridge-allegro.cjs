@@ -366,6 +366,7 @@ async function executeSkillRequest(payload = {}) {
   const target = String(payload.target || "command").trim().toLowerCase();
   const shouldLoadMain = Boolean(payload.loadMain);
   const toolFile = String(payload.toolFile || "").trim();
+  const shouldReloadToolFile = Boolean(payload.reloadToolFile) || toolFile === "auto_via";
   const timeoutMs = Math.max(
     1000,
     toFiniteNumber(
@@ -476,7 +477,10 @@ async function executeSkillRequest(payload = {}) {
       );
     }
 
-    if (toolFilePath || shouldLoadMain) {
+    if (toolFilePath && shouldReloadToolFile) {
+      const loadPath = toSkillPathLiteral(toolFilePath);
+      bridgeExpr = `progn(load(${loadPath}) ${bridgeExpr})`;
+    } else if (toolFilePath || shouldLoadMain) {
       const loadPath = toolFilePath
         ? toSkillPathLiteral(toolFilePath)
         : toSkillPathLiteral(ilPath);
