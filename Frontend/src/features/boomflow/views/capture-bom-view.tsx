@@ -49,6 +49,18 @@ function getBomItemValue(item: BomItem, mapping: ColumnMappingEntry): string {
   return raw !== "" ? raw : "-";
 }
 
+function extractAvailablePropertyKeys(items: BomItem[]): string[] {
+  const dynamicKeys = new Set<string>();
+  for (const item of items) {
+    if (item.properties) {
+      for (const key of Object.keys(item.properties)) {
+        dynamicKeys.add(key);
+      }
+    }
+  }
+  return Array.from(dynamicKeys).sort();
+}
+
 function SortableRow({ id, children }: { id: string; children: React.ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const style: React.CSSProperties = {
@@ -81,6 +93,7 @@ export function CaptureBomView() {
   const [outputDir, setOutputDir] = useState("");
   const [format, setFormat] = useState<"csv" | "xlsx" | "tsv">("csv");
   const [bomData, setBomData] = useState<BomDataResult | null>(null);
+  const [availablePropertyKeys, setAvailablePropertyKeys] = useState<string[]>([]);
   const [columnMappings, setColumnMappings] = useState<ColumnMappingEntry[]>(DEFAULT_COLUMN_MAPPINGS);
   const [separator, setSeparator] = useState(",");
 
@@ -119,18 +132,6 @@ export function CaptureBomView() {
     }
     return result;
   }, [normalizedItems, separator, columnMappings]);
-
-  const availablePropertyKeys = useMemo(() => {
-    const dynamicKeys = new Set<string>();
-    for (const item of normalizedItems) {
-      if (item.properties) {
-        for (const key of Object.keys(item.properties)) {
-          dynamicKeys.add(key);
-        }
-      }
-    }
-    return Array.from(dynamicKeys).sort();
-  }, [normalizedItems]);
 
   const handleAddMapping = useCallback(() => {
     setColumnMappings((prev) => [
@@ -174,6 +175,7 @@ export function CaptureBomView() {
         message: typeof result?.message === "string" ? result.message : undefined
       };
       setBomData(normalized);
+      setAvailablePropertyKeys(extractAvailablePropertyKeys(normalized.items));
       const partCount = normalized.totalParts || normalized.items.length;
       if (partCount > 0) {
         toast.success(
@@ -372,7 +374,7 @@ export function CaptureBomView() {
                                 <SelectTrigger className="h-7 text-xs">
                                   <SelectValue />
                                 </SelectTrigger>
-                                <SelectContent>
+                                <SelectContent position="popper">
                                   <SelectGroup>
                                     <SelectItem value="fixed">{t("categoryFixed")}</SelectItem>
                                     <SelectItem value="property">{t("categoryProperty")}</SelectItem>
@@ -388,7 +390,7 @@ export function CaptureBomView() {
                                 <SelectTrigger className="h-7 text-xs">
                                   <SelectValue />
                                 </SelectTrigger>
-                                <SelectContent>
+                                <SelectContent position="popper">
                                   <SelectGroup>
                                     {mapping.category === "fixed"
                                       ? BOM_FIXED_FIELDS.map((f) => (
