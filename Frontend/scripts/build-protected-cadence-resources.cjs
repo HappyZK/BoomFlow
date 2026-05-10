@@ -11,6 +11,8 @@ const CAPTURE_TCL_COMPILER_ENV = "BOOMFLOW_TCL_COMPILER";
 const ALLOW_PLAIN_CAPTURE_ENV = "BOOMFLOW_ALLOW_PLAIN_CAPTURE_BRIDGE";
 const REQUIRE_CAPTURE_TBC_ENV = "BOOMFLOW_REQUIRE_CAPTURE_TBC";
 const ALLEGRO_SKILL_INTERPRETER_ENV = "BOOMFLOW_CNSKILL";
+const CARGO_ENV = "BOOMFLOW_CARGO";
+const REQUIRE_CAPTURE_NATIVE_ENV = "BOOMFLOW_REQUIRE_CAPTURE_NATIVE";
 const ALLEGRO_MAIN_FILE = "boomflow_bridge.il";
 const ALLEGRO_ENCRYPTED_EXTENSION = ".ile";
 const CAPTURE_MAIN_FILE = "capture_bridge.tcl";
@@ -152,6 +154,27 @@ function findOnPath(commandName) {
       }
     }
   }
+  return "";
+}
+
+function resolveCargo() {
+  const configured = trim(process.env[CARGO_ENV]);
+  if (configured) {
+    if (!fs.existsSync(configured)) {
+      throw new Error(`${CARGO_ENV} does not exist: ${configured}`);
+    }
+    return configured;
+  }
+
+  const pathCandidate = findOnPath("cargo.exe") || findOnPath("cargo");
+  if (pathCandidate) return pathCandidate;
+
+  const home = process.env.USERPROFILE || process.env.HOME || "";
+  const userCargo = home ? path.join(home, ".cargo", "bin", process.platform === "win32" ? "cargo.exe" : "cargo") : "";
+  if (userCargo && fs.existsSync(userCargo)) {
+    return userCargo;
+  }
+
   return "";
 }
 
@@ -341,6 +364,22 @@ async function buildCaptureNativeExtension(repoRoot, projectRoot) {
     return "";
   }
 
+  const cargoPath = resolveCargo();
+  const requireNative = /^(1|true|yes)$/i.test(trim(process.env[REQUIRE_CAPTURE_NATIVE_ENV]));
+  if (!cargoPath) {
+    const message = [
+      "  [warn] Cargo was not found; Capture native DLL will not be built.",
+      `         Install Rust or set ${CARGO_ENV}=path\\to\\cargo.exe to enable the DLL smoke test.`,
+      `         Set ${REQUIRE_CAPTURE_NATIVE_ENV}=1 to make missing native DLL support a hard error.`,
+      ""
+    ].join("\n");
+    if (requireNative) {
+      throw new Error(message);
+    }
+    process.stderr.write(message);
+    return "";
+  }
+
   const env = { ...process.env };
   const cadenceTclRoot = trim(process.env.BOOMFLOW_CADENCE_TCL_ROOT) || findCadenceTclRoot(repoRoot);
   if (cadenceTclRoot) {
@@ -348,7 +387,7 @@ async function buildCaptureNativeExtension(repoRoot, projectRoot) {
     env.PATH = `${path.join(cadenceTclRoot, "bin")}${path.delimiter}${env.PATH || ""}`;
   }
 
-  await run("cargo", ["build", "--release"], {
+  await run(cargoPath, ["build", "--release"], {
     cwd: nativeRoot,
     env
   });
@@ -552,6 +591,8 @@ module.exports = {
   ALLOW_PLAIN_CAPTURE_ENV,
   REQUIRE_CAPTURE_TBC_ENV,
   ALLEGRO_SKILL_INTERPRETER_ENV,
+  CARGO_ENV,
+  REQUIRE_CAPTURE_NATIVE_ENV,
   buildProtectedCadenceResources
 };
 
