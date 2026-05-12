@@ -172,9 +172,6 @@ pub fn get_boomflow_capture_bridge_path(app: &AppHandle) -> CommandResult<String
     Ok(resolve_existing_resource_path(&[
         root.join("Cadence")
             .join("capture")
-            .join("capture_bridge.tbc"),
-        root.join("Cadence")
-            .join("capture")
             .join("capture_bridge.tcl"),
     ])?
     .to_string_lossy()
