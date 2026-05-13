@@ -61,121 +61,37 @@ let((ok name)
 )
 )
 
-procedure( boomflow_tool_file_path(funcName)
-let((toolsDir)
-	toolsDir = strcat(boomflow_global->InstallPath "/Cadence/allegro/tools/")
-	cond(
-		(member(funcName '("boomflow_calculator_main"))
-			strcat(toolsDir "calculator.il"))
-		(member(funcName '("boomflow_Export_Symbol" "boomflow_GetSymbolList" "boomflow_ExportSymbols"))
-			strcat(toolsDir "export_symbol.il"))
-		(member(funcName '("boomflow_create_pad" "boomflow_CreatePad"))
-			strcat(toolsDir "create_pad.il"))
-		(member(funcName '("boomflow_AutoVia" "boomflow_AutoVia_Run"))
-			strcat(toolsDir "auto_via.il"))
-		(member(funcName '("boomflow_AddDynShape" "boomflow_AddDynShape_Run"))
-			strcat(toolsDir "add_dyn_shape.il"))
-		(member(funcName '("boomflow_CutClines_Lines_Shapes" "boomflow_Cline_Cross"))
-			strcat(toolsDir "cut_link.il"))
-		(member(funcName '("boomflow_Logo" "boomflow_Logo_BridgePlace" "boomflow_Logo_ApplyBmp" "boomflow_Logo_ApplyText" "boomflow_Silk_PlaceBmp" "boomflow_Silk_PlaceText"))
-			strcat(toolsDir "silk.il"))
-		(member(funcName '("boomflow_CreateFootprint"))
-			strcat(toolsDir "create_library.il"))
-		(member(funcName '("boomflow_GetInstalledPackages" "boomflow_InstallPackage" "boomflow_UninstallPackage" "boomflow_UpdatePackage"))
-			strcat(toolsDir "package_manager.il"))
-		(t nil)
+procedure( boomflow_about_show()
+let((form)
+	form = boomflow_about_createform()
+	when(form
+		axlFormDisplay(form)
 	)
 )
 )
-procedure( boomflow_load_encrypted_skill_file(filePath)
-let((password)
-	when(boundp('boomflow_skill_password)
-		password = boomflow_skill_password
-	)
-	if(password && password != "" then
-		load(filePath password)
-	else
-		load(filePath)
-	)
-)
-)
-procedure( boomflow_load_skill_file(filePath)
-let((encryptedPath lowerPath ret loaded)
-	ret = nil
-	loaded = nil
-	when(filePath
-		lowerPath = lowerCase(filePath)
-		if(or(rexMatchp("\\.ile$" lowerPath) rexMatchp("\\.eil$" lowerPath)) then
-			when(isFile(filePath)
-				ret = boomflow_load_encrypted_skill_file(filePath)
-				loaded = t
-			)
-		else
-			when(isFile(filePath)
-				ret = load(filePath)
-				loaded = t
-			)
-			unless(loaded
-				encryptedPath = rexReplace("\\.il$" filePath ".ile" 0)
-				when(encryptedPath && isFile(encryptedPath)
-					ret = boomflow_load_encrypted_skill_file(encryptedPath)
-					loaded = t
-				)
-			)
-			unless(loaded
-				encryptedPath = rexReplace("\\.il$" filePath ".eil" 0)
-				when(encryptedPath && isFile(encryptedPath)
-					ret = boomflow_load_encrypted_skill_file(encryptedPath)
-					loaded = t
-				)
+
+procedure( boomflow_about_createform()
+let((file form)
+	file = strcat(boomflow_global->InstallPath "/Cadence/allegro/form/boomflow_about.form")
+	form = nil
+	when(boomflow_form_file_exists(file "about")
+		when(boundp('boomflow_about_form)
+			when(axlIsFormType(eval('boomflow_about_form))
+				axlFormClose(eval('boomflow_about_form))
 			)
 		)
+		form = axlFormCreate('boomflow_about_form file nil 'boomflow_about_CB t)
 	)
-	ret
+	form
 )
 )
-procedure( boomflow_call_runtime(funcName)
-prog((ret toolFile)
-	boomflow_ensure_runtime_loaded()
-	; 懒加载：函数未定义时，查找并加载对应工具文件
-	unless(getd(concat(funcName))
-		toolFile = boomflow_tool_file_path(funcName)
-		when(toolFile
-			boomflow_load_skill_file(toolFile)
-		)
-	)
-	ret = errset(evalstring(sprintf(nil "%s()" funcName)) t)
-	if(ret then
-		car(ret)
-	else
-		nil
+
+procedure( boomflow_about_CB(form)
+	when(form->curField == "close"
+		axlFormClose(form)
 	)
 )
-)
-procedure( boomflow_menu_cut_clines_lines_shapes()
-	boomflow_call_runtime("boomflow_CutClines_Lines_Shapes")
-)
-procedure( boomflow_menu_link_cline()
-	boomflow_call_runtime("boomflow_Cline_Cross")
-)
-procedure( boomflow_menu_create_pad()
-	boomflow_call_runtime("boomflow_create_pad")
-)
-procedure( boomflow_menu_auto_via()
-	boomflow_call_runtime("boomflow_AutoVia")
-)
-procedure( boomflow_menu_add_dyn_shape()
-	boomflow_call_runtime("boomflow_AddDynShape")
-)
-procedure( boomflow_menu_logo()
-	boomflow_call_runtime("boomflow_Logo")
-)
-procedure( boomflow_menu_calculator()
-	boomflow_call_runtime("boomflow_calculator_main")
-)
-procedure( boomflow_menu_export_symbols()
-	boomflow_call_runtime("boomflow_Export_Symbol")
-)
+
 procedure( boomflow_menu_load(@optional window timerId_lj elapsedTime)
 prog((port menuexit menuList tt menuListch chlist file line offset)
 	file = axlTempFile()
@@ -183,7 +99,7 @@ prog((port menuexit menuList tt menuListch chlist file line offset)
 	port = infile(file)
 	menuexit = nil
 	while(gets(line port)
-		when(rexMatchp("https://github.com/whh5118/BoomFlow+" line)
+		when(rexMatchp("\\[Tool About\\]" line)
 			menuexit = t
 		)
 	)
@@ -199,22 +115,7 @@ prog((port menuexit menuList tt menuListch chlist file line offset)
 			("[Working Directory]" "filemgr")
 			("[Clean Directory]" "skill boomflow_Clean")
 			(separator)
-			(popup "Cut/Link")
-			   ("Cut Clines/Lines/Shapes" "skill boomflow_menu_cut_clines_lines_shapes")
-			   ("Link Cline" "skill boomflow_menu_link_cline")
-			(end)
-			(popup "Create")
-			   ("Pad" "skill boomflow_menu_create_pad")
-			   ("Gnd Vias" "skill boomflow_menu_auto_via")
-			   ("Dynamic Shapes" "skill boomflow_menu_add_dyn_shape")
-			   ("BMP Logo" "skill boomflow_menu_logo")
-			(end)
-			(popup "Utility Tools")
-			   ("Calculator" "skill boomflow_menu_calculator")
-			   ("Export Symbols" "skill boomflow_menu_export_symbols")
-			(end)
-			(separator)
-			("[Tool About]" "http https://github.com/whh5118/BoomFlow")
+			("[Tool About]" "skill boomflow_about_show")
 		(end)
 	)
 	chlist = '(
@@ -222,17 +123,6 @@ prog((port menuexit menuList tt menuListch chlist file line offset)
 		"[Working Directory]" "[\344\257\300\300\304\277\302\274]"
 		"[Clean Directory]" "[\307\345\300\355\304\277\302\274]"
 		"[Tool About]" "[\271\330\323\332]"
-		"Cut/Link" "\307\320\270\356/\301\254\317\337"
-		"Cut Clines/Lines/Shapes" "\307\320\270\356\317\337\266\316/\315\255\306\244"
-		"Link Cline" "\327\324\266\257\301\254\317\337"
-		"Create" "\264\264\275\250"
-		"Pad" "\264\264\275\250\272\270\305\314"
-		"Gnd Vias" "\264\264\275\250Gnd\271\375\277\327"
-		"Dynamic Shapes" "\266\257\314\254\315\255\306\244"
-		"BMP Logo" "BMP\315\274\261\352"
-		"Utility Tools" "\312\265\323\303\271\244\276\337"
-		"Calculator" "\274\306\313\343\306\367"
-		"Export Symbols" "\265\274\263\366\267\342\327\260"
 	)
 	offset = "-1"
 	when(axlVersion('version) < 17

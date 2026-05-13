@@ -1,0 +1,46 @@
+FILE_TYPE=FORM_DEFN VERSION=2
+FORM AUTOGREYTEXT
+FIXED
+PORT 70 18
+HEADER "BoomFlow About"
+TILE
+
+TEXT "BoomFlow"
+TLOC 2 2
+ENDTEXT
+
+TEXT "Utility suite for Cadence Allegro / OrCAD Capture."
+TLOC 2 4
+ENDTEXT
+
+TEXT "Project intro:"
+TLOC 2 7
+ENDTEXT
+
+TEXT "PCB workflow helpers for padstacks, vias, shapes, logos, and exports."
+TLOC 4 9
+ENDTEXT
+
+TEXT "Website:"
+TLOC 2 12
+ENDTEXT
+
+TEXT "https://flow.boooom.cn"
+TLOC 12 12
+ENDTEXT
+
+TEXT "About:"
+TLOC 2 14
+ENDTEXT
+
+TEXT "Click Tool About -> About to open this panel."
+TLOC 12 14
+ENDTEXT
+
+FIELD close
+FLOC 29 15
+MENUBUTTON "Close" 8 4
+ENDFIELD
+
+ENDTILE
+ENDFORM
