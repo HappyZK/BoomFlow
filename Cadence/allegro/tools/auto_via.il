@@ -1,72 +1,3 @@
-procedure( boomflow_AutoVia()
-let((form)
-
-	form = boomflow_AutoVia_createform()
-	when(form
-		boomflow_AutoVia_int_var(form)
-		boomflow_AutoVia_update_form(form)
-	)
-
-)
-)
-
-
-
-procedure( boomflow_AutoVia_createform()
-let((file form)
-
-	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_AutoVia.form")
-	form = nil
-	when(boomflow_form_file_exists(file "auto_via")
-		when(boundp('AutoVia_form)
-			when(axlIsFormType(eval('AutoVia_form))
-				axlFormClose(eval('AutoVia_form))
-			)
-		)
-		form = axlFormCreate('AutoVia_form file nil 'boomflow_AutoVia_CB t)
-	)
-	form
-)
-)
-
-
-
-procedure( boomflow_AutoVia_CB(form)
-prog(()
-	when(!axlOKToProceed()
-	  axlUIConfirm("Please Finish current command!")
-	  return(nil)
-	)
-	case(form->curField
-		("viasel" | "via_svalue" | "via_space" ;| "placetype"
-			evalstring(sprintf(nil "form->var->%s = %L" form->curField form->curValue))
-		)
-		("unitsel"
-			form->var->via_svalue = axlMKSConvert(form->var->via_svalue form->var->unitsel form->curValue)
-			form->var->via_space = axlMKSConvert(form->var->via_space form->var->unitsel form->curValue)
-			form->var->unitsel = form->curValue
-		)
-		("addvias"
-			axlDBTransactionMark(form->mark)
-			if(form->var->placetype == "matrixSel" then
-				axlDBCloak('boomflow_AutoVia_Matrix(form) 'shape)
-			else
-				boomflow_AutoVia_Side(form)
-			)
-		)
-		("delvia"
-			axlDBTransactionOops(form->mark)
-		)
-		(t
-			axlDBTransactionCommit(form->mark)
-			return(nil)
-		)
-	)
-	boomflow_AutoVia_update_form(form)
-)
-)
-
-
 procedure( boomflow_AutoVia_int_var(form)
 let((sels vianame)
 	axlClearSelSet()
@@ -84,7 +15,6 @@ let((sels vianame)
 	form->pop = ncons(nil)
 	form->pop->viasel = vianame
 	form->pop->unitsel = list("mm" "mil")
-	form->pop->placetype = list(list("\276\330\325\363" "matrixSel") list("\260\345\261\337" "sideSel"))
 	form->pop->gndname = rexMatchList("GND" axlDBGetDesign()->nets~>name)
 
 	form->var = ncons(nil)
@@ -92,27 +22,9 @@ let((sels vianame)
 	form->var->via_space = 100.
 	form->var->viasel = car(vianame)
 	form->var->unitsel = "mil"
-	form->var->placetype = "matrixSel"
 	form->var->gndname = car(form->pop->gndname)
 
 	form->mark = axlDBTransactionStart()
-)
-)
-
-
-procedure( boomflow_AutoVia_update_form(form)
-let((tt)
-
-	foreach(n0 form->pop->?
-		tt = member(n0 form->pop)
-		axlFormBuildPopup(form symbolToString(car(tt)) cadr(tt))
-	)
-	foreach(n0 form->var->?
-		tt = member(n0 form->var)
-		axlFormSetField(form symbolToString(car(tt)) cadr(tt))
-	)
-	axlFormAutoResize(form)
-	axlFormDisplay(form)
 )
 )
 
@@ -272,14 +184,10 @@ let((tt sels visfirst keepinshape keepinBBox M_xy ttSP ttSV v_x v_xs v_y v_ys vi
 )
 )
 
-procedure( boomflow_AutoVia_Side(form)
-let((tt)
-	t
-)
-)
-
 procedure( boomflow_AutoVia_Run(netName viaName spacingMils gridMils @optional layers)
 let((form matchedVia matchedNet ret)
+	; Runtime bridge uses matrix placement only. The old form-only placetype switch
+	; stayed behind with the removed Allegro local form UI.
 	unless(axlDBGetDesign()
 		return("AUTO_VIA_FAILED:No design is open.")
 	)
@@ -343,8 +251,6 @@ let((form matchedVia matchedNet ret)
 	form->var->unitsel = "mil"
 	form->var->via_svalue = spacingMils
 	form->var->via_space = gridMils
-	form->var->placetype = "matrixSel"
-
 	axlDBTransactionMark(form->mark)
 	form->runOk = nil
 	ret = errset(axlDBCloak(boomflow_AutoVia_Matrix(form) 'shape) t)

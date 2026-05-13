@@ -1,58 +1,3 @@
-axlCmdRegister("boomflow_AddDynShape" 'boomflow_AddDynShape ?cmdType "interactive")
-procedure( boomflow_AddDynShape()
-let((form)
-
-	form = boomflow_AddDynShape_createform()
-	when(form
-		boomflow_AddDynShape_int_var(form)
-		boomflow_AddDynShape_update_form(form)
-	)
-
-)
-)
-
-
-
-procedure( boomflow_AddDynShape_createform()
-let((file form)
-
-	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_AddDynShape.form")
-	form = nil
-	when(boomflow_form_file_exists(file "add_dyn_shape")
-		when(boundp('AddDynShape_form)
-			when(axlIsFormType(eval('AddDynShape_form))
-				axlFormClose(eval('AddDynShape_form))
-			)
-		)
-		form = axlFormCreate('AddDynShape_form file nil 'boomflow_AddDynShape_CB t)
-	)
-	form
-)
-)
-
-
-procedure( boomflow_AddDynShape_CB(form)
-prog(()
-	case(form->curField
-		("layersel" | "unitsel" | "netname" | "create_keepout"
-			evalstring(sprintf(nil "form->var->%s = %L" form->curField form->curValue))
-		)
-		("fix_therm_width"
-			form->var->fix_therm_width = form->curValue
-			boomflow_RunScrFile('fix_therm_width form->curValue)
-		)
-		("addshape"
-			axlDBCloak('boomflow_AddDynShape_action(form) 'shape)
-		)
-		(t
-			return(t)
-		)
-	)
-	boomflow_AddDynShape_update_form(form)
-)
-)
-
-
 procedure( boomflow_AddDynShape_int_var(form)
 let(()
 
@@ -69,30 +14,6 @@ let(()
 	form->var->create_keepout = t
 )
 )
-
-
-procedure( boomflow_AddDynShape_update_form(form)
-let((tt)
-
-	axlVisibleDesign(nil)
-	axlVisibleLayer("BOARD GEOMETRY/OUTLINE" t)
-	axlVisibleLayer(strcat("ETCH/" form->var->layersel) t)
-	axlVisibleLayer(strcat("VIA CLASS/" form->var->layersel) t)
-	axlVisibleLayer(strcat("PIN/" form->var->layersel) t)
-	axlVisibleUpdate(t)
-	foreach(n0 form->pop->?
-		tt = member(n0 form->pop)
-		axlFormBuildPopup(form symbolToString(car(tt)) cadr(tt))
-	)
-	foreach(n0 form->var->?
-		tt = member(n0 form->var)
-		axlFormSetField(form symbolToString(car(tt)) cadr(tt))
-	)
-	axlFormAutoResize(form)
-	axlFormDisplay(form)
-)
-)
-
 
 
 procedure( boomflow_AddDynShape_action(form)

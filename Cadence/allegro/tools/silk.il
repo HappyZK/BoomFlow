@@ -1,253 +1,3 @@
-axlCmdRegister("boomflow_Logo" 'boomflow_Logo ?cmdType "interactive")
-procedure( boomflow_Logo()
-let((form)
-
-	axlShell("noappmode")
-	form = boomflow_Logo_Createform()
-	when(form
-		boomflow_Logo_Int_Var(form)
-		boomflow_Logo_Update_form(form)
-	)
-)
-)
-
-
-
-
-procedure( boomflow_Logo_Createform()
-let((file form)
-	file = strcat(boomflow_global->InstallPath "/Cadence/form/boomflow_Logo.form")
-	form = nil
-	when(boomflow_form_file_exists(file "logo")
-		when('boomflow_Logoform && boundp('boomflow_Logoform)
-			when(axlIsFormType(eval('boomflow_Logoform))
-				axlFormClose(eval('boomflow_Logoform))
-			)
-		)
-		form = axlFormCreate('boomflow_Logoform file nil 'boomflow_Logo_CB t)
-	)
-	
-	form
-)
-)
-
-
-procedure( boomflow_Logo_Int_Var(form)
-let((_getFontList)
-	form->pop = ncons(nil)
-	form->pop->layerclass = list("BOARD GEOMETRY" "PACKAGE GEOMETRY" "MANUFACTURING" "ETCH" "DRAWING FORMAT")
-
-	form->var = ncons(nil)
-	form->var->layerclass = "BOARD GEOMETRY"
-	form->var->layersubclass = "DIMENSION"
-	form->var->pic_size = 3.0
-	form->var->neg = nil
-	form->var->logo_text = "BoomFlow"
-	form->var->logo_font = "Arial"
-	form->logo_style = "Regular"
-	form->auto_bmp_file = nil
-	form->preview_bmp_file = nil
-)
-)
-procedure( boomflow_Logo_CB(form)
-prog((tt width height pixel_size box pick)
-	case(form->curField
-		("layerclass"
-			form->var->layerclass = form->curValue
-			form->var->layersubclass = car(axlSubclasses(form->var->layerclass))
-		)
-		("layersubclass" | "neg" | "logo_text"
-			evalstring(sprintf(nil "form->var->%s = form->curValue" form->curField))
-		)
-		("pic_size"
-			tt = form->curValue
-			when(stringp(tt)
-				tt = atof(tt)
-			)
-			if(numberp(tt) && tt > 0 then
-				form->var->pic_size = tt
-			else
-				axlUIWPrint(form "height(mm) invalid")
-			)
-		)
-		("vis"
-			if(form->curValue then
-				axlVisibleLayer(strcat(form->var->layerclass "/" form->var->layersubclass) t)
-			else
-				axlVisibleLayer(strcat(form->var->layerclass "/" form->var->layersubclass) nil)
-			)
-			axlVisibleUpdate(t)
-		)
-		("font_pick"
-			tt = boomflow_Logo_PickFont(form->var->logo_font form->logo_style)
-			when(tt
-				form->var->logo_font = car(tt)
-				when(cadr(tt)
-					form->logo_style = cadr(tt)
-				)
-			)
-		)
-		("load"
-			when(form->auto_bmp_file
-				when(isFile(form->auto_bmp_file)
-					deleteFile(form->auto_bmp_file)
-				)
-				when(form->var->bmpinput && equal(form->var->bmpinput form->auto_bmp_file)
-					form->var->bmpinput = nil
-					form->bmpsize = nil
-					form->bmpdate = nil
-					axlFormSetField(form "bmp_show" "")
-				)
-				form->auto_bmp_file = nil
-			)
-			when(form->preview_bmp_file
-				when(isFile(form->preview_bmp_file)
-					deleteFile(form->preview_bmp_file)
-				)
-				form->preview_bmp_file = nil
-			)
-			tt = axlDMFileBrowse("\321\241\324\361\315\274\306\254" nil ?optFilters "BMP Files(*.bmp)|*.bmp")
-			when(tt
-				if(isFile(tt) && member(upperCase(lastelem(axlDMFileParts(tt))) list("BMP")) then
-					form->var->bmpinput = tt
-				else
-					printf(">>\262\273\326\247\263\326\315\274\306\254\270\361\312\275\n")
-				)
-			)
-		)
-		("txt2bmp"
-			when(form->auto_bmp_file
-				when(isFile(form->auto_bmp_file)
-					deleteFile(form->auto_bmp_file)
-				)
-				when(form->var->bmpinput && equal(form->var->bmpinput form->auto_bmp_file)
-					form->var->bmpinput = nil
-					form->bmpsize = nil
-					form->bmpdate = nil
-					axlFormSetField(form "bmp_show" "")
-				)
-				form->auto_bmp_file = nil
-			)
-			when(form->preview_bmp_file
-				when(isFile(form->preview_bmp_file)
-					deleteFile(form->preview_bmp_file)
-				)
-				form->preview_bmp_file = nil
-			)
-			tt = boomflow_Logo_TextToBmp(form)
-			when(tt
-				form->auto_bmp_file = tt
-				form->var->bmpinput = tt
-			)
-			unless(tt
-				printf(">>Text to BMP failed.\n")
-			)
-		)
-		("place"
-			when(form->bmpdate
-				width = (form->bmpdate[21] << 24) + (form->bmpdate[20] << 16) + (form->bmpdate[19] << 8) + form->bmpdate[18]
-				height = (form->bmpdate[25] << 24) + (form->bmpdate[24] << 16) + (form->bmpdate[23] << 8) + form->bmpdate[22]
-				tt = form->var->pic_size
-				when(stringp(tt)
-					tt = atof(tt)
-				)
-				unless(numberp(tt) && tt > 0
-					tt = 1.0
-				)
-				pixel_size = axlMKS2UU(sprintf(nil "%L mm" tt)) / height
-				box = list(list(0 0) list(width*pixel_size height*pixel_size))
-				axlClearDynamics()
-				axlAddSimpleMoveDynamics(0:0 axlPathStart(box) "box" ?ref_point 0:0)
-				pick = axlEnterPoint()
-				axlClearDynamics()
-				when(pick
-					axlDBCloak(boomflow_Logo_addshape(form pick) 'shape)
-					when(form->auto_bmp_file && form->var->bmpinput && equal(form->auto_bmp_file form->var->bmpinput)
-						when(isFile(form->auto_bmp_file)
-							deleteFile(form->auto_bmp_file)
-						)
-						when(form->preview_bmp_file && isFile(form->preview_bmp_file)
-							deleteFile(form->preview_bmp_file)
-						)
-						form->preview_bmp_file = nil
-						form->auto_bmp_file = nil
-						form->var->bmpinput = nil
-						form->bmpsize = nil
-						form->bmpdate = nil
-						axlFormSetField(form "bmp_show" "")
-					)
-				)
-			)
-		)
-		("textset"
-			axlShell("define text")
-		)
-		(t
-			return(t)
-		)
-	)
-	boomflow_Logo_Update_form(form)
-)
-)
-procedure( boomflow_Logo_Update_form(form)
-let((tt port bmpdate)
-
-	form->pop->layersubclass = nil
-	foreach(n0 axlSubclasses(form->var->layerclass)
-		when(axlIsLayer(buildString(list(form->var->layerclass n0) "/"))
-			form->pop->layersubclass = cons(list(n0 n0 axlLayerGet(buildString(list(form->var->layerclass n0) "/"))->color) form->pop->layersubclass)
-		)
-	)
-	tt = axlLayerGet(strcat(form->var->layerclass "/" form->var->layersubclass))
-	if(tt->visible then
-		form->var->vis = tt->color
-		axlFormSetField(form "vis" t)
-	else
-		form->var->vis = 0
-		axlFormSetField(form "vis" nil)
-	)
-
-	foreach(n0 form->pop->?
-		tt = member(n0 form->pop)
-		axlFormBuildPopup(form symbolToString(car(tt)) cadr(tt))
-	)
-	foreach(n0 form->var->?
-		tt = member(n0 form->var)
-		axlFormSetField(form symbolToString(car(tt)) cadr(tt))
-	)
-	when(member(form->curField list("load" "txt2bmp")) && form->var->bmpinput
-		form->bmpsize = fileLength(form->var->bmpinput)
-		if(numberp(form->bmpsize) && form->bmpsize > 62 && form->bmpsize <= boomflow_logo_max_bmp_bytes then
-			tt = form->var->bmpinput
-			when(form->preview_bmp_file && isFile(form->preview_bmp_file)
-				tt = form->preview_bmp_file
-			)
-			axlFormSetField(form "bmp_show" tt)
-			port = infile(form->var->bmpinput)
-			declare(bmpdate[form->bmpsize])
-			for(i 0 form->bmpsize-1
-				bmpdate[i] = charToInt(getc(port))
-			)
-			close(port)
-			form->bmpdate = bmpdate
-		else
-			printf(">>Invalid or too large BMP: %L\n" form->var->bmpinput)
-			form->var->bmpinput = nil
-			form->bmpsize = nil
-			form->bmpdate = nil
-			axlFormSetField(form "bmp_show" "")
-		)
-	)
-	if(form->var->bmpinput then
-		axlFormSetFieldEditable(form "place" t)
-	else
-		axlFormSetFieldEditable(form "place" nil)
-	)
-	axlFormSetFieldEditable(form "logo_font" nil)
-	axlFormAutoResize(form)
-	axlFormDisplay(form)
-)
-)
 procedure( boomflow_Logo_PickFont(curFont @optional curStyle)
 let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun tt fontName fontStyle line)
 	tmpRoot = boomflow_bridge_get_tempdir()
@@ -359,6 +109,7 @@ let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun 
 	)
 )
 )
+
 procedure( boomflow_Logo_ReadBmpFile(bmpFile)
 let((bmpsize port bmpdate)
 	unless(isFile(bmpFile)
@@ -504,20 +255,6 @@ prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid
 	t
 )
 )
-procedure( boomflow_Logo_addshape(form pickxy)
-	boomflow_Logo_addshape_core(
-		form->bmpdate
-		form->bmpsize
-		form->var->pic_size
-		form->var->neg
-		form->var->layerclass
-		form->var->layersubclass
-		pickxy
-	)
-)
-
-
-
 
 procedure( boomflow_Logo_TextToBmpCore(textval fontname fontstyle size_mm @optional previewMaxW previewMaxH)
 let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun includePreview)
@@ -694,26 +431,7 @@ let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid r
 )
 
 ; Form-based wrapper: extracts params from form, generates BMP with preview.
-procedure( boomflow_Logo_TextToBmp(form)
-let((result)
-	form->preview_bmp_file = nil
-	result = boomflow_Logo_TextToBmpCore(
-		form->var->logo_text
-		form->var->logo_font
-		form->logo_style
-		form->var->pic_size
-		300
-		120
-	)
-	when(result
-		when(cadr(result)
-			form->preview_bmp_file = cadr(result)
-		)
-		car(result)
-	)
-)
-)
-
+; Removed with the old Allegro local form UI.
 ; Standalone wrapper: direct parameters, no preview.
 procedure( boomflow_Logo_TextToBmp_NoForm(textval @optional fontname fontstyle size_mm)
 let((result)
@@ -941,6 +659,7 @@ let((result)
 procedure( boomflow_Silk_PlaceText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
 	boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text logo_font logo_style place_mode)
 )
+
 unless(boundp('boomflow_logo_bridge_cmd_registered)
 	axlCmdRegister("boomflow_Logo_BridgePlace" 'boomflow_Logo_BridgePlace ?cmdType "interactive")
 	boomflow_logo_bridge_cmd_registered = t
