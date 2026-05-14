@@ -64,6 +64,55 @@ func TestPublicLatestRelease(t *testing.T) {
 	}
 }
 
+func TestPublicLatestReleaseAllowsFlowOrigin(t *testing.T) {
+	otaService := setupPublishedService(t, "0.2.0", "app-v2")
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/public/releases/latest?channel=stable&platform=win32&arch=x64", nil)
+	request.Header.Set("Origin", "https://flow.boooom.cn")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recorder.Code)
+	}
+	if recorder.Header().Get("Access-Control-Allow-Origin") != "https://flow.boooom.cn" {
+		t.Fatalf("expected flow origin to be allowed, got %q", recorder.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
+func TestPublicLatestReleaseCORSPreflight(t *testing.T) {
+	otaService := setupPublishedService(t, "0.2.0", "app-v2")
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	request := httptest.NewRequest(http.MethodOptions, "/api/public/releases/latest?channel=stable&platform=win32&arch=x64", nil)
+	request.Header.Set("Origin", "https://flow.boooom.cn")
+	request.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d", recorder.Code)
+	}
+	if recorder.Header().Get("Access-Control-Allow-Origin") != "https://flow.boooom.cn" {
+		t.Fatalf("expected flow origin to be allowed, got %q", recorder.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
 func TestPublicTauriUpdaterRouteReturnsJSON(t *testing.T) {
 	otaService := setupPublishedAppService(t, "0.2.0")
 	router := NewRouter(config.Config{

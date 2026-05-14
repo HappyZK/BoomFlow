@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -21,6 +21,8 @@ import (
 )
 
 var contentRangePattern = regexp.MustCompile(`^bytes (\d+)-(\d+)/(\d+)$`)
+
+const allowedPublicCORSOrigin = "https://flow.boooom.cn"
 
 type Server struct {
 	config config.Config
@@ -54,10 +56,33 @@ func NewRouter(cfg config.Config, otaService *ota.Service) http.Handler {
 		router.Patch("/releases/version", server.handleUpdateReleaseVersion)
 	})
 
-	router.Get("/api/public/releases/latest", server.handlePublicLatestRelease)
-	router.Get("/ota/{channel}/{platform}/{arch}/latest.yml", server.handlePublicLatestYML)
-	router.Get("/ota/{channel}/{platform}/{arch}/{artifact}", server.handlePublicArtifact)
+	router.Group(func(router chi.Router) {
+		router.Use(publicCORSMiddleware)
+		router.Get("/api/public/releases/latest", server.handlePublicLatestRelease)
+		router.Options("/api/public/releases/latest", handleCORSPreflight)
+		router.Get("/ota/{channel}/{platform}/{arch}/latest.yml", server.handlePublicLatestYML)
+		router.Options("/ota/{channel}/{platform}/{arch}/latest.yml", handleCORSPreflight)
+		router.Get("/ota/{channel}/{platform}/{arch}/{artifact}", server.handlePublicArtifact)
+		router.Options("/ota/{channel}/{platform}/{arch}/{artifact}", handleCORSPreflight)
+	})
 	return router
+}
+
+func publicCORSMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Origin") == allowedPublicCORSOrigin {
+			writer.Header().Set("Access-Control-Allow-Origin", allowedPublicCORSOrigin)
+			writer.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+			writer.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			writer.Header().Set("Access-Control-Max-Age", "86400")
+			writer.Header().Add("Vary", "Origin")
+		}
+		next.ServeHTTP(writer, request)
+	})
+}
+
+func handleCORSPreflight(writer http.ResponseWriter, _ *http.Request) {
+	writer.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) adminAuthMiddleware(next http.Handler) http.Handler {
