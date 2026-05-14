@@ -46,14 +46,23 @@ import zhErrors from "./locales/zh/errors.json";
 const LANGUAGE_STORAGE_KEY = "boomflow-language";
 const SUPPORTED_LANGUAGES = ["en", "zh"] as const;
 type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+const DEFAULT_LANGUAGE: SupportedLanguage = "zh";
+const HTML_LANG_BY_LANGUAGE: Record<SupportedLanguage, string> = {
+  en: "en",
+  zh: "zh-CN",
+};
+
+function toHtmlLang(lng: string): string {
+  return HTML_LANG_BY_LANGUAGE[lng as SupportedLanguage] ?? lng;
+}
 
 function getInitialLanguage(): SupportedLanguage {
-  if (typeof window === "undefined") return "en";
+  if (typeof window === "undefined") return DEFAULT_LANGUAGE;
   const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
   if (saved && SUPPORTED_LANGUAGES.includes(saved as SupportedLanguage)) {
     return saved as SupportedLanguage;
   }
-  return "en";
+  return DEFAULT_LANGUAGE;
 }
 
 i18n.use(initReactI18next).init({
@@ -114,8 +123,12 @@ i18n.use(initReactI18next).init({
 
 i18n.on("languageChanged", (lng) => {
   localStorage.setItem(LANGUAGE_STORAGE_KEY, lng);
-  document.documentElement.lang = lng;
+  document.documentElement.lang = toHtmlLang(lng);
 });
+
+if (typeof document !== "undefined") {
+  document.documentElement.lang = toHtmlLang(i18n.language);
+}
 
 export { LANGUAGE_STORAGE_KEY, SUPPORTED_LANGUAGES };
 export type { SupportedLanguage };
