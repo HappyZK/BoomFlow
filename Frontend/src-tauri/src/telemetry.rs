@@ -13,7 +13,7 @@ use winreg::{
     RegKey,
 };
 
-use crate::{settings, system};
+use crate::{models::AutoDetectPayload, settings, system};
 
 const DEFAULT_OTA_BASE_URL: &str = "https://ota.flow.boooom.cn";
 const DEFAULT_OTA_CHANNEL: &str = "stable";
@@ -92,11 +92,36 @@ fn build_payload(app: &AppHandle) -> Result<StartupTelemetryPayload, String> {
     });
     let (platform, arch) = split_target(&tauri_target);
     let settings_state = settings::read_settings(app);
-    let allegro_present = system::is_existing_file(&settings_state.allegro_exe);
-    let capture_present = system::is_existing_file(&settings_state.capture_exe);
-    let allegro_version = version_from_path(&settings_state.allegro_exe);
-    let capture_version = version_from_path(&settings_state.capture_exe);
-    let cadence_version = first_non_empty([&allegro_version, &capture_version]);
+    let allegro_detect = system::discover_allegro_executables(&AutoDetectPayload {
+        preferred_path: Some(settings_state.allegro_exe.clone()),
+        timeout_ms: Some(3_000),
+    });
+    let capture_detect = system::discover_capture_executables(&AutoDetectPayload {
+        preferred_path: Some(settings_state.capture_exe.clone()),
+        timeout_ms: Some(3_000),
+    });
+    let configured_allegro_present = system::is_existing_file(&settings_state.allegro_exe);
+    let configured_capture_present = system::is_existing_file(&settings_state.capture_exe);
+    let allegro_path = if configured_allegro_present {
+        settings_state.allegro_exe.clone()
+    } else {
+        allegro_detect.path.clone()
+    };
+    let capture_path = if configured_capture_present {
+        settings_state.capture_exe.clone()
+    } else {
+        capture_detect.path.clone()
+    };
+    let allegro_present = configured_allegro_present || allegro_detect.found;
+    let capture_present = configured_capture_present || capture_detect.found;
+    let allegro_version = system::cadence_version_from_path(&allegro_path);
+    let capture_version = system::cadence_version_from_path(&capture_path);
+    let discovered_cadence_version = system::discover_cadence_version();
+    let cadence_version = first_non_empty(&[
+        &allegro_version,
+        &capture_version,
+        &discovered_cadence_version,
+    ]);
 
     Ok(StartupTelemetryPayload {
         schema_version: 1,
@@ -117,8 +142,8 @@ fn build_payload(app: &AppHandle) -> Result<StartupTelemetryPayload, String> {
         capture_version,
         allegro_present,
         capture_present,
-        allegro_running: system::is_allegro_process_running(&settings_state.allegro_exe),
-        capture_running: system::is_capture_process_running(&settings_state.capture_exe),
+        allegro_running: system::is_allegro_process_running(&allegro_path),
+        capture_running: system::is_capture_process_running(&capture_path),
         dev_mode: cfg!(debug_assertions),
     })
 }
@@ -275,20 +300,10 @@ fn os_version() -> String {
     String::new()
 }
 
-fn version_from_path(path: &str) -> String {
-    let value = path.replace('\\', "/");
-    for part in value.split('/') {
-        let lower = part.to_lowercase();
-        if lower.starts_with("spb") {
-            return part.to_string();
-        }
-    }
-    String::new()
-}
-
-fn first_non_empty(values: [&str; 2]) -> String {
+fn first_non_empty(values: &[&str]) -> String {
     values
-        .into_iter()
+        .iter()
+        .copied()
         .map(str::trim)
         .find(|value| !value.is_empty())
         .unwrap_or_default()

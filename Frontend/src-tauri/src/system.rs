@@ -16,7 +16,7 @@ use winreg::{
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use crate::models::{AutoDetectPayload, AutoDetectResult};
+use crate::models::{AutoDetectPayload, AutoDetectResult, CadenceInstallation};
 
 const DEFAULT_TIMEOUT_MS: u64 = 9000;
 const PROCESS_CACHE_TTL_MS: Duration = Duration::from_secs(3);
@@ -80,6 +80,156 @@ fn version_score_from_path(target_path: &str) -> i32 {
         .and_then(|item| item.as_str().parse::<i32>().ok())
         .unwrap_or(0);
     major * 100 + minor
+}
+
+pub fn cadence_version_from_path(target_path: &str) -> String {
+    let normalized = target_path.replace('\\', "/");
+    for part in normalized.split('/') {
+        if version_score_from_path(part) > 0 {
+            return part.to_string();
+        }
+    }
+    String::new()
+}
+
+pub fn cadence_install_root_from_path(target_path: &str) -> Option<String> {
+    let normalized = normalize_windows_path(target_path);
+    if normalized.is_empty() {
+        return None;
+    }
+
+    let mut root = PathBuf::new();
+    for component in Path::new(&normalized).components() {
+        root.push(component.as_os_str());
+        if version_score_from_path(&component.as_os_str().to_string_lossy()) > 0 {
+            let value = normalize_windows_path(root.to_string_lossy());
+            return is_existing_directory(&value).then_some(value);
+        }
+    }
+    None
+}
+
+pub fn discover_cadence_version() -> String {
+    discover_cadence_installations()
+        .into_iter()
+        .map(|installation| installation.version)
+        .max_by(|left, right| {
+            version_score_from_path(left)
+                .cmp(&version_score_from_path(right))
+                .then_with(|| left.cmp(right))
+        })
+        .unwrap_or_default()
+}
+
+pub fn discover_cadence_installations() -> Vec<CadenceInstallation> {
+    discover_cadence_installations_from_paths(&[])
+}
+
+pub fn discover_cadence_installations_from_paths(paths: &[String]) -> Vec<CadenceInstallation> {
+    let mut roots = BTreeSet::new();
+
+    for path in paths {
+        collect_cadence_installation_roots_from_path(path, &mut roots);
+    }
+    for root in collect_common_cadence_roots()
+        .into_iter()
+        .chain(query_cadence_install_roots())
+    {
+        collect_cadence_installation_roots_from_path(&root, &mut roots);
+    }
+
+    let mut installations = roots
+        .into_iter()
+        .filter_map(|root| build_cadence_installation(&root))
+        .collect::<Vec<_>>();
+    installations.sort_by(|left, right| {
+        version_score_from_path(&right.version)
+            .cmp(&version_score_from_path(&left.version))
+            .then_with(|| left.root.cmp(&right.root))
+    });
+    installations
+}
+
+fn collect_cadence_installation_roots_from_path(path: &str, target: &mut BTreeSet<String>) {
+    let normalized = normalize_windows_path(path);
+    if normalized.is_empty() {
+        return;
+    }
+
+    if let Some(root) = cadence_install_root_from_path(&normalized) {
+        target.insert(root);
+    }
+
+    let root = Path::new(&normalized);
+    let scan_dir = if root.is_file() {
+        root.parent()
+    } else {
+        Some(root)
+    };
+    let Some(scan_dir) = scan_dir.filter(|value| value.is_dir()) else {
+        return;
+    };
+
+    let Ok(entries) = fs::read_dir(scan_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if version_score_from_path(&name) > 0 {
+            let child = normalize_windows_path(entry.path().to_string_lossy());
+            if is_existing_directory(&child) {
+                target.insert(child);
+            }
+        }
+    }
+}
+
+fn first_existing_relative_file(root: &Path, relatives: &[&[&str]]) -> Option<String> {
+    for relative in relatives {
+        let mut candidate = root.to_path_buf();
+        for part in *relative {
+            candidate.push(part);
+        }
+        let normalized = normalize_windows_path(candidate.to_string_lossy());
+        if is_existing_file(&normalized) {
+            return Some(normalized);
+        }
+    }
+    None
+}
+
+fn build_cadence_installation(root: &str) -> Option<CadenceInstallation> {
+    let version = cadence_version_from_path(root);
+    if version.is_empty() || !is_existing_directory(root) {
+        return None;
+    }
+
+    let root_path = Path::new(root);
+    let allegro_exe = first_existing_relative_file(
+        root_path,
+        &[&["tools", "bin", "allegro.exe"], &["allegro.exe"]],
+    );
+    let capture_exe = first_existing_relative_file(
+        root_path,
+        &[
+            &["tools", "capture", "capture.exe"],
+            &["tools", "bin", "capture.exe"],
+            &["capture.exe"],
+        ],
+    );
+
+    Some(CadenceInstallation {
+        version,
+        root: normalize_windows_path(root),
+        allegro_exe,
+        capture_exe,
+    })
 }
 
 fn compare_candidate_paths(left: &str, right: &str) -> std::cmp::Ordering {

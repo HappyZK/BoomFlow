@@ -254,6 +254,7 @@ pub async fn diagnose(app: AppHandle) -> DiagnoseResult {
     bridge::emit_log(&app, format!("[build] tauri-{}", app.package_info().version));
 
     let boomflow_main = bridge::get_boomflow_main_path(&app).unwrap_or_default();
+    let capture_bridge = bridge::get_boomflow_capture_bridge_path(&app).unwrap_or_default();
 
     let allegro_ok = settings.allegro_exe.to_lowercase().ends_with(".exe")
       && system::is_existing_file(&settings.allegro_exe);
@@ -272,7 +273,7 @@ pub async fn diagnose(app: AppHandle) -> DiagnoseResult {
     let (allegro_bridge_ok, allegro_bridge_msg) =
       install::check_allegro_bridge_configured(&settings.allegro_exe, &boomflow_main);
     let (capture_bridge_ok, capture_bridge_msg) =
-      install::check_capture_bridge_configured(&settings.capture_exe);
+      install::check_capture_bridge_configured(&settings.capture_exe, &capture_bridge);
 
     let checks = vec![
       DiagnoseCheck {

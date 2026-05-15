@@ -158,6 +158,10 @@ export interface InstallResult {
   status?: string;
   ilinitPath?: string;
   captureAutoloadPath?: string;
+  ilinitPaths?: string[];
+  captureAutoloadPaths?: string[];
+  cadenceVersions?: string[];
+  warnings?: string[];
   [key: string]: unknown;
 }
 

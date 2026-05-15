@@ -97,6 +97,15 @@ pub struct AutoDetectResult {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CadenceInstallation {
+    pub version: String,
+    pub root: String,
+    pub allegro_exe: Option<String>,
+    pub capture_exe: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SystemFontFamiliesResult {
     pub fonts: Vec<String>,
 }
@@ -250,4 +259,12 @@ pub struct InstallResult {
     pub ilinit_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capture_autoload_path: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ilinit_paths: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub capture_autoload_paths: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cadence_versions: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }

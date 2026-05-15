@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     env, fs,
     path::{Path, PathBuf},
 };
@@ -9,7 +10,7 @@ use tauri::AppHandle;
 use crate::{
     bridge,
     error::{CommandError, CommandResult},
-    models::{AutoDetectPayload, InstallResult},
+    models::{AutoDetectPayload, CadenceInstallation, InstallResult},
     settings, system,
 };
 
@@ -159,6 +160,70 @@ fn collect_allegro_ilinit_candidates(allegro_exe_path: &str) -> Vec<String> {
     candidates.sort();
     candidates.dedup();
     candidates
+}
+
+fn dedup_paths_preserve_order(paths: Vec<String>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    paths
+        .into_iter()
+        .filter(|path| {
+            let key = path.to_lowercase();
+            !key.is_empty() && seen.insert(key)
+        })
+        .collect()
+}
+
+fn push_unique_path(target: &mut Vec<String>, path: String) {
+    if path.trim().is_empty() {
+        return;
+    }
+    if !target.iter().any(|item| item.eq_ignore_ascii_case(&path)) {
+        target.push(path);
+    }
+}
+
+fn first_non_empty_path(values: &[&str]) -> String {
+    values
+        .iter()
+        .copied()
+        .map(str::trim)
+        .find(|value| !value.is_empty())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn collect_installation_allegro_ilinit_candidates(
+    installation: &CadenceInstallation,
+) -> Vec<String> {
+    let mut candidates = Vec::new();
+    add_pcbenv_ilinit_candidates(&installation.root, &mut candidates);
+    add_ilinit_candidates_from_root(&installation.root, &mut candidates);
+    dedup_paths_preserve_order(candidates)
+}
+
+fn pick_installation_ilinit_path(candidates: &[String]) -> CommandResult<String> {
+    if candidates.is_empty() {
+        return Err(CommandError::new(
+            "ILINIT_NOT_FOUND",
+            "Cannot locate allegro.ilinit.",
+            "No version-specific Allegro install target was found.",
+        ));
+    }
+
+    if let Some(existing) = candidates.iter().find(|item| Path::new(item).is_file()) {
+        return Ok(existing.clone());
+    }
+
+    if let Some(existing_parent) = candidates.iter().find(|item| {
+        Path::new(item)
+            .parent()
+            .map(|parent| parent.is_dir())
+            .unwrap_or(false)
+    }) {
+        return Ok(existing_parent.clone());
+    }
+
+    Ok(candidates[0].clone())
 }
 
 fn pick_offline_install_ilinit_path(candidates: &[String]) -> CommandResult<String> {
@@ -385,6 +450,20 @@ fn collect_capture_autoload_candidates(capture_exe_path: &str) -> Vec<String> {
     candidates
 }
 
+fn collect_installation_capture_autoload_candidates(
+    installation: &CadenceInstallation,
+) -> Vec<String> {
+    let mut candidates = Vec::new();
+    if let Some(capture_exe) = installation.capture_exe.as_deref() {
+        add_capture_autoload_candidates_from_root(capture_exe, &mut candidates);
+        if let Some(parent) = Path::new(capture_exe).parent() {
+            add_capture_autoload_candidates_from_root(&normalize_path(parent), &mut candidates);
+        }
+    }
+    add_capture_autoload_candidates_from_root(&installation.root, &mut candidates);
+    dedup_paths_preserve_order(candidates)
+}
+
 fn pick_capture_autoload_dir(candidates: &[String]) -> CommandResult<String> {
     if candidates.is_empty() {
         return Err(CommandError::new(
@@ -497,7 +576,7 @@ fn upsert_capture_autoload_script(
 /// 检查 Allegro ilinit 是否已配置加载 boomflow_bridge.il
 pub fn check_allegro_bridge_configured(
     allegro_exe_path: &str,
-    _boomflow_main_path: &str,
+    boomflow_main_path: &str,
 ) -> (bool, String) {
     let candidates = collect_allegro_ilinit_candidates(allegro_exe_path);
     let ilinit_path = match candidates.iter().find(|item| Path::new(item).is_file()) {
@@ -514,13 +593,20 @@ pub fn check_allegro_bridge_configured(
         Err(_) => return (false, format!("Cannot read: {}", ilinit_path)),
     };
 
-    let has_load = content
+    let expected_load = build_boomflow_load_line(boomflow_main_path);
+    let expected_target = normalize_line_for_compare(&expected_load);
+    let has_load = content.lines().any(|line| {
+        bridge_load_pattern.is_match(line) && normalize_line_for_compare(line) == expected_target
+    });
+    let has_other_load = content
         .lines()
         .any(|line| bridge_load_pattern.is_match(line));
     (
         has_load,
         if has_load {
             format!("Configured: {}", ilinit_path)
+        } else if has_other_load {
+            format!("Configured path is outdated: {}", ilinit_path)
         } else {
             format!("Not configured: {}", ilinit_path)
         },
@@ -528,16 +614,31 @@ pub fn check_allegro_bridge_configured(
 }
 
 /// 检查 Capture autoload 是否已配置
-pub fn check_capture_bridge_configured(capture_exe_path: &str) -> (bool, String) {
+pub fn check_capture_bridge_configured(
+    capture_exe_path: &str,
+    capture_bridge_path: &str,
+) -> (bool, String) {
     let candidates = collect_capture_autoload_candidates(capture_exe_path);
     let autoload_path = candidates
         .iter()
         .map(|dir| PathBuf::from(dir).join("boomflow_autoload.tcl"))
         .find(|path| path.is_file());
 
-    match autoload_path {
-        Some(path) => (true, format!("Configured: {}", path.display())),
-        None => (false, "boomflow_autoload.tcl not found".to_string()),
+    let Some(path) = autoload_path else {
+        return (false, "boomflow_autoload.tcl not found".to_string());
+    };
+
+    let content = match fs::read_to_string(&path) {
+        Ok(text) => text.replace("\r\n", "\n"),
+        Err(_) => return (false, format!("Cannot read: {}", path.display())),
+    };
+    let expected =
+        format!("{}\n", build_capture_autoload_script(capture_bridge_path)).replace("\r\n", "\n");
+
+    if content.trim() == expected.trim() {
+        (true, format!("Configured: {}", path.display()))
+    } else {
+        (false, format!("Configured path is outdated: {}", path.display()))
     }
 }
 
@@ -561,14 +662,35 @@ pub fn run_install(app: &AppHandle) -> CommandResult<InstallResult> {
     }
 
     let current_settings = settings::read_settings(app);
+    let allegro_preferred = first_non_empty_path(&[
+        &current_settings.allegro_exe,
+        &current_settings.cadence_root,
+    ]);
+    let capture_preferred = first_non_empty_path(&[
+        &current_settings.capture_exe,
+        &current_settings.cadence_root,
+    ]);
     let allegro_detect = system::discover_allegro_executables(&AutoDetectPayload {
-        preferred_path: Some(current_settings.allegro_exe.clone()),
+        preferred_path: Some(allegro_preferred),
         timeout_ms: Some(7000),
     });
     let capture_detect = system::discover_capture_executables(&AutoDetectPayload {
-        preferred_path: Some(current_settings.capture_exe.clone()),
+        preferred_path: Some(capture_preferred),
         timeout_ms: Some(7000),
     });
+
+    let mut discovery_paths = vec![
+        current_settings.cadence_root.clone(),
+        current_settings.allegro_exe.clone(),
+        current_settings.capture_exe.clone(),
+        allegro_detect.path.clone(),
+        capture_detect.path.clone(),
+        env::var("CDSROOT").unwrap_or_default(),
+        env::var("CDSHOME").unwrap_or_default(),
+    ];
+    discovery_paths.extend(allegro_detect.candidates.iter().cloned());
+    discovery_paths.extend(capture_detect.candidates.iter().cloned());
+    let installations = system::discover_cadence_installations_from_paths(&discovery_paths);
 
     let mut patch = crate::models::SettingsPatch::default();
     if current_settings.allegro_exe.trim().is_empty() && allegro_detect.found {
@@ -577,25 +699,104 @@ pub fn run_install(app: &AppHandle) -> CommandResult<InstallResult> {
     if current_settings.capture_exe.trim().is_empty() && capture_detect.found {
         patch.capture_exe = Some(capture_detect.path.clone());
     }
-    if patch.allegro_exe.is_some() || patch.capture_exe.is_some() {
+    if current_settings.cadence_root.trim().is_empty() {
+        if let Some(installation) = installations.first() {
+            patch.cadence_root = Some(installation.root.clone());
+        }
+    }
+    if patch.allegro_exe.is_some() || patch.capture_exe.is_some() || patch.cadence_root.is_some()
+    {
         let _ = settings::save_settings(app, patch)?;
     }
 
     let settings_after_detect = settings::read_settings(app);
-    let allegro_candidates = collect_allegro_ilinit_candidates(&settings_after_detect.allegro_exe);
-    let ilinit_path = pick_offline_install_ilinit_path(&allegro_candidates)?;
-    let (_allegro_status, final_ilinit_path) =
-        upsert_boomflow_ilinit(&ilinit_path, &boomflow_main_path)?;
+    let mut ilinit_paths = Vec::new();
+    let mut capture_autoload_paths = Vec::new();
+    let mut warnings = Vec::new();
+    let mut version_set = BTreeSet::new();
 
-    let capture_candidates =
-        collect_capture_autoload_candidates(&settings_after_detect.capture_exe);
-    let capture_auto_load_dir = pick_capture_autoload_dir(&capture_candidates)?;
-    let (_capture_status, capture_autoload_path) =
-        upsert_capture_autoload_script(&capture_auto_load_dir, &capture_bridge_path)?;
+    for installation in &installations {
+        if !installation.version.is_empty() {
+            version_set.insert(installation.version.clone());
+        }
+
+        if installation.allegro_exe.is_some() {
+            let candidates = collect_installation_allegro_ilinit_candidates(installation);
+            match pick_installation_ilinit_path(&candidates)
+                .and_then(|path| upsert_boomflow_ilinit(&path, &boomflow_main_path))
+            {
+                Ok((_status, path)) => push_unique_path(&mut ilinit_paths, path),
+                Err(error) => warnings.push(format!(
+                    "{} Allegro: {} {}",
+                    installation.version, error.message, error.detail
+                )),
+            }
+        }
+
+        if installation.capture_exe.is_some() {
+            let candidates = collect_installation_capture_autoload_candidates(installation);
+            match pick_capture_autoload_dir(&candidates)
+                .and_then(|path| upsert_capture_autoload_script(&path, &capture_bridge_path))
+            {
+                Ok((_status, path)) => push_unique_path(&mut capture_autoload_paths, path),
+                Err(error) => warnings.push(format!(
+                    "{} Capture: {} {}",
+                    installation.version, error.message, error.detail
+                )),
+            }
+        }
+    }
+
+    if ilinit_paths.is_empty() {
+        let allegro_candidates =
+            collect_allegro_ilinit_candidates(&settings_after_detect.allegro_exe);
+        match pick_offline_install_ilinit_path(&allegro_candidates)
+            .and_then(|path| upsert_boomflow_ilinit(&path, &boomflow_main_path))
+        {
+            Ok((_status, path)) => push_unique_path(&mut ilinit_paths, path),
+            Err(error) => warnings.push(format!(
+                "Allegro fallback: {} {}",
+                error.message, error.detail
+            )),
+        }
+    }
+
+    if capture_autoload_paths.is_empty() {
+        let capture_candidates =
+            collect_capture_autoload_candidates(&settings_after_detect.capture_exe);
+        match pick_capture_autoload_dir(&capture_candidates)
+            .and_then(|path| upsert_capture_autoload_script(&path, &capture_bridge_path))
+        {
+            Ok((_status, path)) => push_unique_path(&mut capture_autoload_paths, path),
+            Err(error) => warnings.push(format!(
+                "Capture fallback: {} {}",
+                error.message, error.detail
+            )),
+        }
+    }
+
+    if ilinit_paths.is_empty() && capture_autoload_paths.is_empty() {
+        return Err(CommandError::new(
+            "BRIDGE_INSTALL_TARGET_NOT_FOUND",
+            "Cannot locate a writable Cadence bridge install target.",
+            warnings.join("\n"),
+        ));
+    }
+
+    let cadence_versions = version_set.into_iter().collect::<Vec<_>>();
+    let status = if warnings.is_empty() {
+        "completed"
+    } else {
+        "completed_with_warnings"
+    };
 
     Ok(InstallResult {
-        status: Some("completed".to_string()),
-        ilinit_path: Some(final_ilinit_path),
-        capture_autoload_path: Some(capture_autoload_path),
+        status: Some(status.to_string()),
+        ilinit_path: ilinit_paths.first().cloned(),
+        capture_autoload_path: capture_autoload_paths.first().cloned(),
+        ilinit_paths,
+        capture_autoload_paths,
+        cadence_versions,
+        warnings,
     })
 }

@@ -120,8 +120,16 @@ function resolveResourceUpdatePhaseLabel(status: ResourceUpdateStatus | null, t:
 
 function formatInstallResult(result: InstallResult, t: (key: string) => string): string {
   const parts = [`${t("installStatus")}: ${result.status ? String(result.status) : t("installStatusCompleted")}.`];
-  if (result.ilinitPath) parts.push(`Allegro: ${result.ilinitPath}`);
-  if (result.captureAutoloadPath) parts.push(`Capture: ${result.captureAutoloadPath}`);
+  const cadenceVersions = Array.isArray(result.cadenceVersions) ? result.cadenceVersions : [];
+  const ilinitPaths = Array.isArray(result.ilinitPaths) ? result.ilinitPaths : [];
+  const captureAutoloadPaths = Array.isArray(result.captureAutoloadPaths) ? result.captureAutoloadPaths : [];
+  const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+  if (cadenceVersions.length) parts.push(`Cadence: ${cadenceVersions.join(", ")}.`);
+  if (ilinitPaths.length) parts.push(`Allegro patched: ${ilinitPaths.length}.`);
+  else if (result.ilinitPath) parts.push(`Allegro: ${result.ilinitPath}`);
+  if (captureAutoloadPaths.length) parts.push(`Capture patched: ${captureAutoloadPaths.length}.`);
+  else if (result.captureAutoloadPath) parts.push(`Capture: ${result.captureAutoloadPath}`);
+  if (warnings.length) parts.push(`Warnings: ${warnings.length}.`);
   return parts.join(" ");
 }
 
@@ -192,12 +200,6 @@ export function SettingsView() {
       refreshBridgeChecks();
     }
   };
-
-  // 首次启动自动检测并安装桥接
-  useEffect(() => {
-    if (!bridgeAvailable || form.allegroExe || busy) return;
-    void handleSetupBridge();
-  }, [bridgeAvailable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Field>

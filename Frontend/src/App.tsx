@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { ErrorBoundary } from "@/components/error-boundary";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { OtaUpdateDialog } from "@/features/boomflow/components/ota-update-dialog";
+import { StartupBridgeSetupDialog } from "@/features/boomflow/components/startup-bridge-setup-dialog";
 import { AppFooter } from "@/features/boomflow/layout/app-footer";
 import { AppHeader } from "@/features/boomflow/layout/app-header";
 import {
@@ -18,6 +19,7 @@ import { AppContent } from "@/features/boomflow/views/app-content";
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
+  const [settingsReady, setSettingsReady] = useState(false);
 
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
   const resourceUpdateStatus = useResourceUpdateStore((s) => s.resourceUpdateStatus);
@@ -62,12 +64,14 @@ export default function App() {
     async function bootstrap(): Promise<void> {
       try {
         await loadSettings();
+        setSettingsReady(true);
         if (!bridgeAvailable) {
           appendLog("[info] Running in browser preview mode without desktop bridge.");
           return;
         }
         await loadWindowState();
       } catch (error) {
+        setSettingsReady(true);
         const resolved = resolveError(error, "BOOTSTRAP_ERROR");
         useAppStore
           .getState()
@@ -110,6 +114,7 @@ export default function App() {
         status={resourceUpdateStatus}
         onApplyUpdate={() => void applyResourceUpdate()}
       />
+      <StartupBridgeSetupDialog ready={settingsReady} />
     </main>
   );
 }
