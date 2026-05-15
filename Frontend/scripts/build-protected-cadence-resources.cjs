@@ -398,15 +398,11 @@ function findCadenceTclRoot(repoRoot) {
 function createProtectedTauriConfig(projectRoot, stageRoot) {
   const configPath = path.join(projectRoot, PROTECTED_TAURI_CONFIG);
   ensureDir(path.dirname(configPath));
-  const baseConfigPath = path.join(projectRoot, "src-tauri", "tauri.conf.json");
-  const baseConfig = readJsonFileIfExists(baseConfigPath);
   const relativeSource = path
     .relative(path.join(projectRoot, "src-tauri"), path.join(stageRoot, "Cadence"))
     .replace(/\\/g, "/");
   const payload = {
-    ...baseConfig,
     bundle: {
-      ...(baseConfig.bundle || {}),
       resources: {
         [relativeSource]: "Cadence"
       }

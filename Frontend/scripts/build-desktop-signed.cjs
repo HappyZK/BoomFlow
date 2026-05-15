@@ -51,17 +51,17 @@ function quoteForCmdExe(value) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-async function withTemporaryTauriConfig(projectRoot, protectedConfigPath, callback) {
-  const tauriConfigPath = path.join(projectRoot, "src-tauri", "tauri.conf.json");
-  const originalConfig = fs.readFileSync(tauriConfigPath, "utf8");
-  const protectedConfig = fs.readFileSync(protectedConfigPath, "utf8");
-
-  fs.writeFileSync(tauriConfigPath, protectedConfig, "utf8");
-  try {
-    return await callback();
-  } finally {
-    fs.writeFileSync(tauriConfigPath, originalConfig, "utf8");
+function withProtectedTauriConfig(args, configPath) {
+  const runnerArgsSeparator = args.indexOf("--");
+  if (runnerArgsSeparator === -1) {
+    return [...args, "--config", configPath];
   }
+  return [
+    ...args.slice(0, runnerArgsSeparator),
+    "--config",
+    configPath,
+    ...args.slice(runnerArgsSeparator)
+  ];
 }
 
 function askVersion(currentVersion) {
@@ -114,7 +114,7 @@ async function main() {
   const tauriArgs = [
     "tauri",
     "build",
-    ...process.argv.slice(2)
+    ...withProtectedTauriConfig(process.argv.slice(2), protectedResources.configPath)
   ];
 
   const env = {
@@ -126,7 +126,7 @@ async function main() {
   };
   delete env.TAURI_SIGNING_PRIVATE_KEY_PATH;
 
-  await withTemporaryTauriConfig(projectRoot, protectedResources.configPath, () => new Promise((resolve, reject) => {
+  await new Promise((resolve, reject) => {
     const child =
       process.platform === "win32"
         ? spawn(
@@ -156,7 +156,7 @@ async function main() {
       }
       resolve();
     });
-  }));
+  });
 }
 
 main().catch((error) => {
