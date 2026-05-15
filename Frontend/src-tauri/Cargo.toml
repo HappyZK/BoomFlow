@@ -1,6 +1,6 @@
 [package]
 name = "boomflow"
-version = "0.1.5"
+version = "0.1.7"
 description = "BoomFlow on Tauri"
 authors = ["BoomFlow Team"]
 license = ""
@@ -21,6 +21,7 @@ tauri-build = { version = "2.5.6", features = [] }
 [dependencies]
 hex = "0.4"
 hmac = "0.12"
+iana-time-zone = "0.1"
 log = "0.4"
 rayon = "1.10"
 regex = "1.12"
@@ -36,6 +37,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 urlencoding = "2.1"
+uuid = { version = "1.23", features = ["v4"] }
 winreg = "0.55"
 
 [profile.dev]

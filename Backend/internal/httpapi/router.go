@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -52,9 +52,11 @@ func NewRouter(cfg config.Config, otaService *ota.Service) http.Handler {
 		router.Get("/releases", server.handleListReleases)
 		router.Delete("/releases", server.handleDeleteRelease)
 		router.Patch("/releases/version", server.handleUpdateReleaseVersion)
+		router.Get("/telemetry/summary", server.handleTelemetrySummary)
 	})
 
 	router.Get("/api/public/releases/latest", server.handlePublicLatestRelease)
+	router.Post("/api/public/telemetry/startup", server.handlePublicStartupTelemetry)
 	router.Get("/ota/{channel}/{platform}/{arch}/latest.yml", server.handlePublicLatestYML)
 	router.Get("/ota/{channel}/{platform}/{arch}/{artifact}", server.handlePublicArtifact)
 	return router
@@ -189,6 +191,20 @@ func (s *Server) handlePublicLatestRelease(writer http.ResponseWriter, request *
 	response, ok := s.ota.LatestRelease(channel, platform, arch)
 	if !ok {
 		writeAPIError(writer, http.StatusNotFound, ota.NewError(ota.ErrCodeNotFound, "Release not found", ""))
+		return
+	}
+	writeJSON(writer, http.StatusOK, response)
+}
+
+func (s *Server) handlePublicStartupTelemetry(writer http.ResponseWriter, request *http.Request) {
+	body := ota.StartupTelemetryRequest{}
+	if err := decodeLenientJSONBody(request, &body); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, ota.NewError(ota.ErrCodeBadRequest, "Invalid request body", err.Error()))
+		return
+	}
+	response, err := s.ota.RecordStartup(body)
+	if err != nil {
+		writeServiceError(writer, err)
 		return
 	}
 	writeJSON(writer, http.StatusOK, response)
@@ -369,6 +385,15 @@ func decodeJSONBody(request *http.Request, target any) error {
 	defer request.Body.Close()
 	decoder := json.NewDecoder(io.LimitReader(request.Body, 8*1024*1024))
 	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	return nil
+}
+
+func decodeLenientJSONBody(request *http.Request, target any) error {
+	defer request.Body.Close()
+	decoder := json.NewDecoder(io.LimitReader(request.Body, 8*1024*1024))
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}

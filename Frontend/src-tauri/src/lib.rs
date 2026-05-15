@@ -13,6 +13,7 @@ mod resource_update;
 mod settings;
 mod silk;
 mod system;
+mod telemetry;
 
 use tauri::Manager;
 
@@ -42,6 +43,7 @@ pub fn run() {
             }
             let resource_update_manager = app.state::<resource_update::ResourceUpdateManager>();
             resource_update_manager.initialize(&app.handle());
+            telemetry::report_startup(&app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

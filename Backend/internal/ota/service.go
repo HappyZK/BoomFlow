@@ -22,9 +22,10 @@ import (
 )
 
 var (
-	identifierPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	versionPattern    = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$`)
-	sha256Pattern     = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
+	identifierPattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	versionPattern     = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$`)
+	sha256Pattern      = regexp.MustCompile(`^[a-fA-F0-9]{64}$`)
+	telemetryIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{8,128}$`)
 )
 
 type uploadsState struct {
@@ -33,6 +34,10 @@ type uploadsState struct {
 
 type releasesState struct {
 	Releases []*ReleaseRecord `json:"releases"`
+}
+
+type telemetryState struct {
+	Clients []*TelemetryClientRecord `json:"clients"`
 }
 
 type latestYML struct {
@@ -66,6 +71,7 @@ type Service struct {
 
 	uploadsByID   map[string]*UploadRecord
 	releasesByKey map[string]*ReleaseRecord
+	telemetryByID map[string]*TelemetryClientRecord
 }
 
 func NewService(cfg ServiceConfig) (*Service, error) {
@@ -83,6 +89,7 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		config:        cfg,
 		uploadsByID:   make(map[string]*UploadRecord),
 		releasesByKey: make(map[string]*ReleaseRecord),
+		telemetryByID: make(map[string]*TelemetryClientRecord),
 	}
 
 	if err := service.ensureLayout(); err != nil {
@@ -637,6 +644,221 @@ func (s *Service) DeleteRelease(channel, platform, arch string) error {
 	return nil
 }
 
+func (s *Service) RecordStartup(request StartupTelemetryRequest) (*StartupTelemetryResponse, error) {
+	installationID := strings.TrimSpace(request.InstallationID)
+	if installationID == "" || !telemetryIDPattern.MatchString(installationID) {
+		return nil, NewError(ErrCodeValidation, "Invalid installationId", "")
+	}
+
+	record := &TelemetryClientRecord{
+		IDHash:         telemetryIDHash(installationID),
+		AppVersion:     cleanTelemetryValue(request.AppVersion, 64),
+		Channel:        cleanTelemetryIdentifier(request.Channel),
+		Platform:       cleanTelemetryIdentifier(request.Platform),
+		Arch:           cleanTelemetryIdentifier(request.Arch),
+		TauriTarget:    cleanTelemetryValue(request.TauriTarget, 64),
+		MachineHash:    cleanTelemetryHash(request.MachineIDHash),
+		OSName:         cleanTelemetryValue(request.OSName, 64),
+		OSVersion:      cleanTelemetryValue(request.OSVersion, 96),
+		OSArch:         cleanTelemetryValue(request.OSArch, 64),
+		Locale:         cleanTelemetryValue(request.Locale, 64),
+		Timezone:       cleanTelemetryValue(request.Timezone, 64),
+		CadenceVersion: cleanTelemetryValue(request.CadenceVersion, 64),
+		AllegroVersion: cleanTelemetryValue(request.AllegroVersion, 64),
+		CaptureVersion: cleanTelemetryValue(request.CaptureVersion, 64),
+		AllegroPresent: request.AllegroPresent,
+		CapturePresent: request.CapturePresent,
+		AllegroRunning: request.AllegroRunning,
+		CaptureRunning: request.CaptureRunning,
+		BuildMode:      "release",
+	}
+	if request.DevMode {
+		record.BuildMode = "debug"
+	}
+	if record.AppVersion == "" {
+		record.AppVersion = "unknown"
+	}
+	if record.Channel == "" {
+		record.Channel = "unknown"
+	}
+	if record.Platform == "" {
+		record.Platform = "unknown"
+	}
+	if record.Arch == "" {
+		record.Arch = "unknown"
+	}
+	if record.OSName == "" {
+		record.OSName = "unknown"
+	}
+	if record.OSVersion == "" {
+		record.OSVersion = "unknown"
+	}
+	if record.OSArch == "" {
+		record.OSArch = "unknown"
+	}
+	if record.Locale == "" {
+		record.Locale = "unknown"
+	}
+	if record.Timezone == "" {
+		record.Timezone = "unknown"
+	}
+	if record.CadenceVersion == "" {
+		record.CadenceVersion = "unknown"
+	}
+	if record.AllegroVersion == "" {
+		record.AllegroVersion = "unknown"
+	}
+	if record.CaptureVersion == "" {
+		record.CaptureVersion = "unknown"
+	}
+
+	now := time.Now().UTC()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	existing, ok := s.telemetryByID[record.IDHash]
+	if !ok {
+		record.FirstSeenAt = now
+		record.LastSeenAt = now
+		record.LaunchCount = 1
+		s.telemetryByID[record.IDHash] = record
+	} else {
+		existing.LastSeenAt = now
+		existing.LaunchCount++
+		existing.MachineHash = record.MachineHash
+		existing.AppVersion = record.AppVersion
+		existing.Channel = record.Channel
+		existing.Platform = record.Platform
+		existing.Arch = record.Arch
+		existing.TauriTarget = record.TauriTarget
+		existing.OSName = record.OSName
+		existing.OSVersion = record.OSVersion
+		existing.OSArch = record.OSArch
+		existing.Locale = record.Locale
+		existing.Timezone = record.Timezone
+		existing.CadenceVersion = record.CadenceVersion
+		existing.AllegroVersion = record.AllegroVersion
+		existing.CaptureVersion = record.CaptureVersion
+		existing.AllegroPresent = record.AllegroPresent
+		existing.CapturePresent = record.CapturePresent
+		existing.AllegroRunning = record.AllegroRunning
+		existing.CaptureRunning = record.CaptureRunning
+		existing.BuildMode = record.BuildMode
+	}
+
+	if err := s.persistTelemetryLocked(); err != nil {
+		return nil, err
+	}
+	return &StartupTelemetryResponse{OK: true}, nil
+}
+
+func (s *Service) TelemetrySummary() TelemetrySummary {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now().UTC()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	sevenDaysAgo := now.AddDate(0, 0, -7)
+	thirtyDaysAgo := now.AddDate(0, 0, -30)
+
+	byAppVersion := make(map[string]int)
+	byChannel := make(map[string]int)
+	byPlatform := make(map[string]int)
+	byArch := make(map[string]int)
+	byOS := make(map[string]int)
+	byOSVersion := make(map[string]int)
+	byOSArch := make(map[string]int)
+	byLocale := make(map[string]int)
+	byTimezone := make(map[string]int)
+	byCadenceVersion := make(map[string]int)
+	byAllegroVersion := make(map[string]int)
+	byCaptureVersion := make(map[string]int)
+	byBuildMode := make(map[string]int)
+	machineHashes := make(map[string]struct{})
+	clients := make([]*TelemetryClientRecord, 0, len(s.telemetryByID))
+	var startupCount int64
+	var lastStartupAt *time.Time
+	activeToday := 0
+	active7Days := 0
+	active30Days := 0
+
+	for _, client := range s.telemetryByID {
+		clients = append(clients, cloneTelemetryClientRecord(client))
+		startupCount += client.LaunchCount
+		if lastStartupAt == nil || client.LastSeenAt.After(*lastStartupAt) {
+			seenAt := client.LastSeenAt
+			lastStartupAt = &seenAt
+		}
+		if !client.LastSeenAt.Before(todayStart) {
+			activeToday++
+		}
+		if !client.LastSeenAt.Before(sevenDaysAgo) {
+			active7Days++
+		}
+		if !client.LastSeenAt.Before(thirtyDaysAgo) {
+			active30Days++
+		}
+		if client.MachineHash != "" {
+			machineHashes[client.MachineHash] = struct{}{}
+		}
+
+		incrementBucket(byAppVersion, client.AppVersion)
+		incrementBucket(byChannel, client.Channel)
+		incrementBucket(byPlatform, client.Platform)
+		incrementBucket(byArch, client.Arch)
+		incrementBucket(byOS, client.OSName)
+		incrementBucket(byOSVersion, client.OSVersion)
+		incrementBucket(byOSArch, client.OSArch)
+		incrementBucket(byLocale, client.Locale)
+		incrementBucket(byTimezone, client.Timezone)
+		incrementBucket(byCadenceVersion, client.CadenceVersion)
+		incrementBucket(byAllegroVersion, client.AllegroVersion)
+		incrementBucket(byCaptureVersion, client.CaptureVersion)
+		incrementBucket(byBuildMode, client.BuildMode)
+	}
+
+	sort.Slice(clients, func(i, j int) bool {
+		if clients[i].LastSeenAt.Equal(clients[j].LastSeenAt) {
+			return clients[i].IDHash < clients[j].IDHash
+		}
+		return clients[i].LastSeenAt.After(clients[j].LastSeenAt)
+	})
+
+	recentCount := len(clients)
+	if recentCount > 20 {
+		recentCount = 20
+	}
+	recentClients := make([]TelemetryClientSummary, 0, recentCount)
+	for _, client := range clients[:recentCount] {
+		recentClients = append(recentClients, summarizeTelemetryClient(client))
+	}
+
+	return TelemetrySummary{
+		TotalInstallations: len(s.telemetryByID),
+		TotalMachines:      len(machineHashes),
+		ActiveToday:        activeToday,
+		Active7Days:        active7Days,
+		Active30Days:       active30Days,
+		StartupCount:       startupCount,
+		LastStartupAt:      lastStartupAt,
+		ByAppVersion:       buildTelemetryBuckets(byAppVersion),
+		ByChannel:          buildTelemetryBuckets(byChannel),
+		ByPlatform:         buildTelemetryBuckets(byPlatform),
+		ByArch:             buildTelemetryBuckets(byArch),
+		ByOS:               buildTelemetryBuckets(byOS),
+		ByOSVersion:        buildTelemetryBuckets(byOSVersion),
+		ByOSArch:           buildTelemetryBuckets(byOSArch),
+		ByLocale:           buildTelemetryBuckets(byLocale),
+		ByTimezone:         buildTelemetryBuckets(byTimezone),
+		ByCadenceVersion:   buildTelemetryBuckets(byCadenceVersion),
+		ByAllegroVersion:   buildTelemetryBuckets(byAllegroVersion),
+		ByCaptureVersion:   buildTelemetryBuckets(byCaptureVersion),
+		ByBuildMode:        buildTelemetryBuckets(byBuildMode),
+		RecentClients:      recentClients,
+	}
+}
+
 func (s *Service) ResolveArtifactPath(channel, platform, arch, artifact string) (string, error) {
 	channel = normalizeIdentifier(channel)
 	platform = normalizeIdentifier(platform)
@@ -687,6 +909,21 @@ func (s *Service) loadState() error {
 		}
 		s.releasesByKey[s.releaseKey(record.Channel, record.Platform, record.Arch)] = &record
 	}
+
+	telemetry := telemetryState{}
+	if err := readJSONFile(s.telemetryPath(), &telemetry); err != nil {
+		return err
+	}
+	for _, client := range telemetry.Clients {
+		record := *client
+		if strings.TrimSpace(record.IDHash) == "" {
+			continue
+		}
+		if strings.TrimSpace(record.BuildMode) == "" {
+			record.BuildMode = "unknown"
+		}
+		s.telemetryByID[record.IDHash] = &record
+	}
 	return nil
 }
 
@@ -721,6 +958,20 @@ func (s *Service) persistReleasesLocked() error {
 	return writeJSONAtomic(s.releasesPath(), state)
 }
 
+func (s *Service) persistTelemetryLocked() error {
+	state := telemetryState{Clients: make([]*TelemetryClientRecord, 0, len(s.telemetryByID))}
+	for _, record := range s.telemetryByID {
+		state.Clients = append(state.Clients, cloneTelemetryClientRecord(record))
+	}
+	sort.Slice(state.Clients, func(left, right int) bool {
+		if state.Clients[left].LastSeenAt.Equal(state.Clients[right].LastSeenAt) {
+			return state.Clients[left].IDHash < state.Clients[right].IDHash
+		}
+		return state.Clients[left].LastSeenAt.After(state.Clients[right].LastSeenAt)
+	})
+	return writeJSONAtomic(s.telemetryPath(), state)
+}
+
 // deleteCompletedUploadsLocked removes all completed uploads from the in-memory
 // map and their staging files. Deleting from a map during range iteration is
 // safe per the Go specification.
@@ -752,6 +1003,10 @@ func (s *Service) uploadsPath() string {
 
 func (s *Service) releasesPath() string {
 	return filepath.Join(s.metaDir(), "releases.json")
+}
+
+func (s *Service) telemetryPath() string {
+	return filepath.Join(s.metaDir(), "telemetry.json")
 }
 
 func (s *Service) releaseKey(channel, platform, arch string) string {
@@ -1044,6 +1299,116 @@ func cloneReleaseRecord(record *ReleaseRecord) *ReleaseRecord {
 	}
 	copy.Files = append([]string(nil), record.Files...)
 	return &copy
+}
+
+func telemetryIDHash(installationID string) string {
+	hash := sha256.Sum256([]byte(strings.TrimSpace(installationID)))
+	return hex.EncodeToString(hash[:])
+}
+
+func cleanTelemetryIdentifier(value string) string {
+	normalized := normalizeIdentifier(value)
+	if normalized == "" || !identifierPattern.MatchString(normalized) {
+		return ""
+	}
+	return normalized
+}
+
+func cleanTelemetryHash(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if !sha256Pattern.MatchString(value) {
+		return ""
+	}
+	return value
+}
+
+func cleanTelemetryValue(value string, maxLen int) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	value = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, value)
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if maxLen > 0 && len(value) > maxLen {
+		runes := []rune(value)
+		if len(runes) > maxLen {
+			value = string(runes[:maxLen])
+		}
+	}
+	return value
+}
+
+func incrementBucket(target map[string]int, value string) {
+	value = cleanTelemetryValue(value, 64)
+	if value == "" {
+		value = "unknown"
+	}
+	target[value]++
+}
+
+func buildTelemetryBuckets(source map[string]int) []TelemetryBucket {
+	buckets := make([]TelemetryBucket, 0, len(source))
+	for name, count := range source {
+		buckets = append(buckets, TelemetryBucket{Name: name, Count: count})
+	}
+	sort.Slice(buckets, func(i, j int) bool {
+		if buckets[i].Count == buckets[j].Count {
+			return buckets[i].Name < buckets[j].Name
+		}
+		return buckets[i].Count > buckets[j].Count
+	})
+	return buckets
+}
+
+func cloneTelemetryClientRecord(record *TelemetryClientRecord) *TelemetryClientRecord {
+	if record == nil {
+		return nil
+	}
+	copy := *record
+	return &copy
+}
+
+func summarizeTelemetryClient(record *TelemetryClientRecord) TelemetryClientSummary {
+	idShort := record.IDHash
+	if len(idShort) > 12 {
+		idShort = idShort[:12]
+	}
+	machineShort := record.MachineHash
+	if len(machineShort) > 12 {
+		machineShort = machineShort[:12]
+	}
+	return TelemetryClientSummary{
+		IDShort:        idShort,
+		MachineShort:   machineShort,
+		FirstSeenAt:    record.FirstSeenAt,
+		LastSeenAt:     record.LastSeenAt,
+		LaunchCount:    record.LaunchCount,
+		AppVersion:     record.AppVersion,
+		Channel:        record.Channel,
+		Platform:       record.Platform,
+		Arch:           record.Arch,
+		OSName:         record.OSName,
+		OSVersion:      record.OSVersion,
+		OSArch:         record.OSArch,
+		Locale:         record.Locale,
+		Timezone:       record.Timezone,
+		CadenceVersion: record.CadenceVersion,
+		AllegroVersion: record.AllegroVersion,
+		CaptureVersion: record.CaptureVersion,
+		AllegroPresent: record.AllegroPresent,
+		CapturePresent: record.CapturePresent,
+		AllegroRunning: record.AllegroRunning,
+		CaptureRunning: record.CaptureRunning,
+		BuildMode:      record.BuildMode,
+	}
 }
 
 func writeJSONAtomic(path string, value any) error {

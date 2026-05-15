@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -189,6 +190,80 @@ func TestPublicTauriUpdaterArtifactStillServesFile(t *testing.T) {
 	}
 	if recorder.Body.String() != "bundle-0.2.0" {
 		t.Fatalf("unexpected artifact body: %q", recorder.Body.String())
+	}
+}
+
+func TestPublicStartupTelemetryAndAdminSummary(t *testing.T) {
+	service, err := ota.NewService(ota.ServiceConfig{
+		DataDir:       filepath.Join(t.TempDir(), "ota"),
+		PublicBaseURL: "https://updates.example.com",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	})
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, service)
+
+	body := []byte(`{"schemaVersion":2,"installationId":"client-test-001","machineIdHash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","appVersion":"0.1.5","channel":"stable","platform":"windows","arch":"x86_64","osName":"windows","osVersion":"Windows 11 23H2 22631","locale":"zh-CN","cadenceVersion":"SPB_17.2","allegroPresent":true,"futureField":"accepted-for-forward-compatibility"}`)
+	request := httptest.NewRequest(http.MethodPost, "/api/public/telemetry/startup", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	adminRequest := httptest.NewRequest(http.MethodGet, "/api/admin/telemetry/summary", nil)
+	adminRequest.Header.Set("Authorization", "Bearer test-token")
+	adminRecorder := httptest.NewRecorder()
+	router.ServeHTTP(adminRecorder, adminRequest)
+	if adminRecorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", adminRecorder.Code, adminRecorder.Body.String())
+	}
+	summary := ota.TelemetrySummary{}
+	if err := json.Unmarshal(adminRecorder.Body.Bytes(), &summary); err != nil {
+		t.Fatalf("failed to decode telemetry summary: %v", err)
+	}
+	if summary.TotalInstallations != 1 || summary.StartupCount != 1 {
+		t.Fatalf("unexpected telemetry summary: %+v", summary)
+	}
+	if summary.TotalMachines != 1 {
+		t.Fatalf("expected 1 machine, got %d", summary.TotalMachines)
+	}
+}
+
+func TestAdminTelemetrySummaryRequiresToken(t *testing.T) {
+	service, err := ota.NewService(ota.ServiceConfig{
+		DataDir:       filepath.Join(t.TempDir(), "ota"),
+		PublicBaseURL: "https://updates.example.com",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	})
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://updates.example.com",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, service)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/admin/telemetry/summary", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", recorder.Code)
 	}
 }
 

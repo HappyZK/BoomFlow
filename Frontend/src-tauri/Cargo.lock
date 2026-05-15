@@ -356,10 +356,11 @@ dependencies = [
 
 [[package]]
 name = "boomflow"
-version = "0.1.5"
+version = "0.1.7"
 dependencies = [
  "hex",
  "hmac",
+ "iana-time-zone",
  "log",
  "rayon",
  "regex",
@@ -376,6 +377,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "urlencoding",
+ "uuid",
  "winreg",
 ]
 

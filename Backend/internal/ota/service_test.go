@@ -444,6 +444,98 @@ func TestLatestReleaseEmptyParams(t *testing.T) {
 	}
 }
 
+func TestRecordStartupAggregatesTelemetry(t *testing.T) {
+	service := newTestService(t)
+
+	for i := 0; i < 2; i++ {
+		if _, err := service.RecordStartup(StartupTelemetryRequest{
+			InstallationID: "client-test-001",
+			MachineIDHash:  strings.Repeat("a", 64),
+			AppVersion:     "0.1.5",
+			Channel:        "stable",
+			Platform:       "windows",
+			Arch:           "x86_64",
+			OSName:         "windows",
+			OSVersion:      "Windows 11 23H2 22631",
+			OSArch:         "x86_64",
+			Locale:         "zh-CN",
+			Timezone:       "Asia/Shanghai",
+			CadenceVersion: "SPB_17.2",
+			AllegroVersion: "SPB_17.2",
+			CaptureVersion: "SPB_17.2",
+			AllegroPresent: true,
+			CapturePresent: true,
+		}); err != nil {
+			t.Fatalf("RecordStartup failed: %v", err)
+		}
+	}
+	if _, err := service.RecordStartup(StartupTelemetryRequest{
+		InstallationID: "client-test-002",
+		MachineIDHash:  strings.Repeat("b", 64),
+		AppVersion:     "0.1.6",
+		Channel:        "stable",
+		Platform:       "windows",
+		Arch:           "x86_64",
+		OSName:         "windows",
+		OSVersion:      "Windows 10 22H2 19045",
+		OSArch:         "x86_64",
+		Locale:         "en-US",
+		Timezone:       "America/New_York",
+		CadenceVersion: "SPB_24.1",
+		AllegroVersion: "SPB_24.1",
+		AllegroPresent: true,
+	}); err != nil {
+		t.Fatalf("RecordStartup(second client) failed: %v", err)
+	}
+
+	summary := service.TelemetrySummary()
+	if summary.TotalInstallations != 2 {
+		t.Fatalf("expected 2 installations, got %d", summary.TotalInstallations)
+	}
+	if summary.TotalMachines != 2 {
+		t.Fatalf("expected 2 machines, got %d", summary.TotalMachines)
+	}
+	if summary.StartupCount != 3 {
+		t.Fatalf("expected 3 startups, got %d", summary.StartupCount)
+	}
+	if summary.ActiveToday != 2 {
+		t.Fatalf("expected 2 active today, got %d", summary.ActiveToday)
+	}
+	if len(summary.ByAppVersion) == 0 || summary.ByAppVersion[0].Name != "0.1.5" || summary.ByAppVersion[0].Count != 1 {
+		t.Fatalf("unexpected app version buckets: %+v", summary.ByAppVersion)
+	}
+	if len(summary.ByCadenceVersion) == 0 || summary.ByCadenceVersion[0].Name != "SPB_17.2" || summary.ByCadenceVersion[0].Count != 1 {
+		t.Fatalf("unexpected Cadence buckets: %+v", summary.ByCadenceVersion)
+	}
+	if len(summary.ByOSVersion) == 0 {
+		t.Fatalf("expected OS version buckets")
+	}
+	if len(summary.RecentClients) != 2 {
+		t.Fatalf("expected 2 recent clients, got %d", len(summary.RecentClients))
+	}
+	if summary.RecentClients[0].IDShort == "client-test-001" {
+		t.Fatalf("expected client IDs to be hashed")
+	}
+	if len(summary.RecentClients[0].MachineShort) != 12 {
+		t.Fatalf("expected short machine hash, got %q", summary.RecentClients[0].MachineShort)
+	}
+}
+
+func TestRecordStartupRejectsInvalidInstallationID(t *testing.T) {
+	service := newTestService(t)
+	_, err := service.RecordStartup(StartupTelemetryRequest{
+		InstallationID: "bad id with spaces",
+		AppVersion:     "0.1.5",
+	})
+	if err == nil {
+		t.Fatalf("expected invalid installation ID error")
+	}
+	apiError, ok := err.(*Error)
+	if !ok || apiError.Code != ErrCodeValidation {
+		t.Fatalf("expected validation error, got %v", err)
+	}
+}
+
 func TestResolveArtifactPath(t *testing.T) {
 	service := newTestService(t)
 	publishReleaseFixture(t, service, "1.0.0", "binary-v1")

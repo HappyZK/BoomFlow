@@ -107,3 +107,111 @@ type TauriUpdateResponse struct {
 	Notes     string `json:"notes,omitempty"`
 	PubDate   string `json:"pub_date,omitempty"`
 }
+
+type StartupTelemetryRequest struct {
+	SchemaVersion  int    `json:"schemaVersion,omitempty"`
+	InstallationID string `json:"installationId"`
+	MachineIDHash  string `json:"machineIdHash,omitempty"`
+	AppVersion     string `json:"appVersion"`
+	Channel        string `json:"channel,omitempty"`
+	Platform       string `json:"platform,omitempty"`
+	Arch           string `json:"arch,omitempty"`
+	TauriTarget    string `json:"tauriTarget,omitempty"`
+	OSName         string `json:"osName,omitempty"`
+	OSVersion      string `json:"osVersion,omitempty"`
+	OSArch         string `json:"osArch,omitempty"`
+	Locale         string `json:"locale,omitempty"`
+	Timezone       string `json:"timezone,omitempty"`
+	CadenceVersion string `json:"cadenceVersion,omitempty"`
+	AllegroVersion string `json:"allegroVersion,omitempty"`
+	CaptureVersion string `json:"captureVersion,omitempty"`
+	AllegroPresent bool   `json:"allegroPresent,omitempty"`
+	CapturePresent bool   `json:"capturePresent,omitempty"`
+	AllegroRunning bool   `json:"allegroRunning,omitempty"`
+	CaptureRunning bool   `json:"captureRunning,omitempty"`
+	DevMode        bool   `json:"devMode,omitempty"`
+}
+
+type StartupTelemetryResponse struct {
+	OK bool `json:"ok"`
+}
+
+type TelemetryClientRecord struct {
+	IDHash         string    `json:"idHash"`
+	MachineHash    string    `json:"machineHash,omitempty"`
+	FirstSeenAt    time.Time `json:"firstSeenAt"`
+	LastSeenAt     time.Time `json:"lastSeenAt"`
+	LaunchCount    int64     `json:"launchCount"`
+	AppVersion     string    `json:"appVersion"`
+	Channel        string    `json:"channel"`
+	Platform       string    `json:"platform"`
+	Arch           string    `json:"arch"`
+	TauriTarget    string    `json:"tauriTarget"`
+	OSName         string    `json:"osName"`
+	OSVersion      string    `json:"osVersion"`
+	OSArch         string    `json:"osArch"`
+	Locale         string    `json:"locale"`
+	Timezone       string    `json:"timezone"`
+	CadenceVersion string    `json:"cadenceVersion"`
+	AllegroVersion string    `json:"allegroVersion"`
+	CaptureVersion string    `json:"captureVersion"`
+	AllegroPresent bool      `json:"allegroPresent"`
+	CapturePresent bool      `json:"capturePresent"`
+	AllegroRunning bool      `json:"allegroRunning"`
+	CaptureRunning bool      `json:"captureRunning"`
+	BuildMode      string    `json:"buildMode"`
+}
+
+type TelemetryBucket struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+type TelemetryClientSummary struct {
+	IDShort        string    `json:"idShort"`
+	MachineShort   string    `json:"machineShort,omitempty"`
+	FirstSeenAt    time.Time `json:"firstSeenAt"`
+	LastSeenAt     time.Time `json:"lastSeenAt"`
+	LaunchCount    int64     `json:"launchCount"`
+	AppVersion     string    `json:"appVersion"`
+	Channel        string    `json:"channel"`
+	Platform       string    `json:"platform"`
+	Arch           string    `json:"arch"`
+	OSName         string    `json:"osName"`
+	OSVersion      string    `json:"osVersion"`
+	OSArch         string    `json:"osArch"`
+	Locale         string    `json:"locale"`
+	Timezone       string    `json:"timezone"`
+	CadenceVersion string    `json:"cadenceVersion"`
+	AllegroVersion string    `json:"allegroVersion"`
+	CaptureVersion string    `json:"captureVersion"`
+	AllegroPresent bool      `json:"allegroPresent"`
+	CapturePresent bool      `json:"capturePresent"`
+	AllegroRunning bool      `json:"allegroRunning"`
+	CaptureRunning bool      `json:"captureRunning"`
+	BuildMode      string    `json:"buildMode"`
+}
+
+type TelemetrySummary struct {
+	TotalInstallations int                      `json:"totalInstallations"`
+	TotalMachines      int                      `json:"totalMachines"`
+	ActiveToday        int                      `json:"activeToday"`
+	Active7Days        int                      `json:"active7Days"`
+	Active30Days       int                      `json:"active30Days"`
+	StartupCount       int64                    `json:"startupCount"`
+	LastStartupAt      *time.Time               `json:"lastStartupAt,omitempty"`
+	ByAppVersion       []TelemetryBucket        `json:"byAppVersion"`
+	ByChannel          []TelemetryBucket        `json:"byChannel"`
+	ByPlatform         []TelemetryBucket        `json:"byPlatform"`
+	ByArch             []TelemetryBucket        `json:"byArch"`
+	ByOS               []TelemetryBucket        `json:"byOs"`
+	ByOSVersion        []TelemetryBucket        `json:"byOsVersion"`
+	ByOSArch           []TelemetryBucket        `json:"byOsArch"`
+	ByLocale           []TelemetryBucket        `json:"byLocale"`
+	ByTimezone         []TelemetryBucket        `json:"byTimezone"`
+	ByCadenceVersion   []TelemetryBucket        `json:"byCadenceVersion"`
+	ByAllegroVersion   []TelemetryBucket        `json:"byAllegroVersion"`
+	ByCaptureVersion   []TelemetryBucket        `json:"byCaptureVersion"`
+	ByBuildMode        []TelemetryBucket        `json:"byBuildMode"`
+	RecentClients      []TelemetryClientSummary `json:"recentClients"`
+}

@@ -48,6 +48,22 @@
     .flex-between { display: flex; align-items: center; justify-content: space-between; }
     .mb { margin-bottom: 12px; }
     .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .grid5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+    .stat {
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 12px; background: #fff;
+    }
+    .stat .num { font-size: 1.35rem; font-weight: 800; line-height: 1.2; }
+    .stat .label { font-size: .75rem; color: var(--muted); margin-top: 4px; }
+    .metric-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .metric h3 { font-size: .82rem; margin-bottom: 6px; color: var(--muted); }
+    .bucket { display: flex; justify-content: space-between; gap: 8px; font-size: .8rem; padding: 3px 0; border-bottom: 1px solid #f1f5f9; }
+    .bucket span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bucket span:last-child { font-family: var(--mono); color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+    th, td { padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-weight: 700; }
+    td.mono { font-family: var(--mono); }
 
     .rel-item {
       border: 1px solid var(--border); border-radius: 6px;
@@ -112,6 +128,15 @@
   <div id="rels"><span style="color:var(--muted)">Loading...</span></div>
 </div>
 
+<!-- Telemetry -->
+<div class="card">
+  <div class="flex-between mb">
+    <h2>Usage Telemetry</h2>
+    <button class="btn btn-out btn-sm" onclick="loadTelemetry()">Refresh</button>
+  </div>
+  <div id="telemetry"><span style="color:var(--muted)">Loading...</span></div>
+</div>
+
 <!-- Upload -->
 <div class="card">
   <h2 class="mb">Upload &amp; Publish</h2>
@@ -157,7 +182,12 @@ const $ = id => document.getElementById(id);
 
 /* ── Token ── */
 function getTok() { return localStorage.getItem('ota_tok') || ''; }
-function saveTok() { localStorage.setItem('ota_tok', $('tok').value); log('Token saved', 's'); }
+function saveTok() {
+  localStorage.setItem('ota_tok', $('tok').value);
+  log('Token saved', 's');
+  loadRel();
+  loadTelemetry();
+}
 $('tok').value = getTok();
 
 /* ── API helper ── */
@@ -191,6 +221,104 @@ async function loadRel() {
     log('Load releases failed: ' + e.message, 'e');
     $('rels').innerHTML = '<span style="color:var(--red)">' + esc(e.message) + '</span>';
   }
+}
+
+async function loadTelemetry() {
+  try {
+    const d = await api('/api/admin/telemetry/summary');
+    renderTelemetry(d);
+  } catch (e) {
+    log('Load telemetry failed: ' + e.message, 'e');
+    $('telemetry').innerHTML = '<span style="color:var(--red)">' + esc(e.message) + '</span>';
+  }
+}
+
+function renderTelemetry(d) {
+  const last = d.lastStartupAt ? new Date(d.lastStartupAt).toLocaleString() : 'Never';
+  const buckets = [
+    ['App Version', d.byAppVersion || []],
+    ['Channel', d.byChannel || []],
+    ['Platform', d.byPlatform || []],
+    ['Arch', d.byArch || []],
+    ['OS', d.byOs || []],
+    ['OS Version', d.byOsVersion || []],
+    ['OS Arch', d.byOsArch || []],
+    ['Cadence', d.byCadenceVersion || []],
+    ['Allegro', d.byAllegroVersion || []],
+    ['Capture', d.byCaptureVersion || []],
+    ['Locale', d.byLocale || []],
+    ['Timezone', d.byTimezone || []],
+    ['Build Mode', d.byBuildMode || []]
+  ];
+  const recent = d.recentClients || [];
+  $('telemetry').innerHTML =
+    '<div class="grid5 mb">' +
+      stat(d.totalInstallations || 0, 'Installations') +
+      stat(d.totalMachines || 0, 'Machines') +
+      stat(d.activeToday || 0, 'Active Today') +
+      stat(d.active7Days || 0, 'Active 7 Days') +
+      stat(d.active30Days || 0, 'Active 30 Days') +
+    '</div>' +
+    '<div class="grid5 mb">' +
+      stat(d.startupCount || 0, 'Launches') +
+      stat(bucketCount(d.byCadenceVersion, 'unknown'), 'Cadence Known') +
+      stat(bucketCount(d.byAllegroVersion, 'unknown'), 'Allegro Known') +
+      stat(bucketCount(d.byCaptureVersion, 'unknown'), 'Capture Known') +
+      stat(bucketCount(d.byBuildMode, 'debug'), 'Debug Builds') +
+    '</div>' +
+    '<div style="font-size:.78rem;color:var(--muted);margin-bottom:12px">Last startup: ' + esc(last) + '</div>' +
+    '<div class="metric-grid mb">' +
+      buckets.map(([title, rows]) => '<div class="metric"><h3>' + esc(title) + '</h3>' + renderBuckets(rows) + '</div>').join('') +
+    '</div>' +
+    '<h2 class="mb">Recent Clients</h2>' +
+    renderClients(recent);
+}
+
+function stat(value, label) {
+  return '<div class="stat"><div class="num">' + esc(String(value)) + '</div><div class="label">' + esc(label) + '</div></div>';
+}
+
+function renderBuckets(rows) {
+  if (!rows.length) return '<div style="font-size:.78rem;color:var(--muted)">No data</div>';
+  return rows.slice(0, 6).map(row =>
+    '<div class="bucket"><span title="' + esc(row.name || 'unknown') + '">' + esc(row.name || 'unknown') + '</span><span>' + esc(String(row.count || 0)) + '</span></div>'
+  ).join('');
+}
+
+function bucketCount(rows, skipName) {
+  return (rows || [])
+    .filter(row => (row.name || '') !== skipName)
+    .reduce((sum, row) => sum + (row.count || 0), 0);
+}
+
+function renderClients(rows) {
+  if (!rows.length) return '<span style="color:var(--muted)">No startup telemetry yet</span>';
+  return '<table><thead><tr>' +
+    '<th>ID</th><th>Machine</th><th>Last Seen</th><th>Launches</th><th>Version</th><th>Target</th><th>Cadence</th><th>Runtime</th><th>Locale</th>' +
+    '</tr></thead><tbody>' +
+    rows.map(row => {
+      const target = [row.channel, row.platform, row.arch, row.osName, row.osVersion || row.osArch].filter(Boolean).join(' / ');
+      const cadence = [row.cadenceVersion, row.allegroVersion, row.captureVersion].filter(Boolean).join(' / ');
+      const runtime = [
+        row.allegroPresent ? 'Allegro ok' : 'Allegro missing',
+        row.capturePresent ? 'Capture ok' : 'Capture missing',
+        row.allegroRunning ? 'Allegro running' : '',
+        row.captureRunning ? 'Capture running' : ''
+      ].filter(Boolean).join(' / ');
+      const locale = [row.locale, row.timezone, row.buildMode].filter(Boolean).join(' / ');
+      return '<tr>' +
+        '<td class="mono">' + esc(row.idShort || '') + '</td>' +
+        '<td class="mono">' + esc(row.machineShort || '') + '</td>' +
+        '<td>' + esc(row.lastSeenAt ? new Date(row.lastSeenAt).toLocaleString() : '') + '</td>' +
+        '<td class="mono">' + esc(String(row.launchCount || 0)) + '</td>' +
+        '<td class="mono">' + esc(row.appVersion || '') + '</td>' +
+        '<td>' + esc(target) + '</td>' +
+        '<td>' + esc(cadence) + '</td>' +
+        '<td>' + esc(runtime) + '</td>' +
+        '<td>' + esc(locale) + '</td>' +
+      '</tr>';
+    }).join('') +
+    '</tbody></table>';
 }
 
 function renderRel(list) {
@@ -424,7 +552,14 @@ function esc(s) { const d = document.createElement('div'); d.textContent = s; re
 
 /* ── Init ── */
 applyPreset('desktop', true);
-loadRel();
+$('tok').addEventListener('keydown', e => { if (e.key === 'Enter') saveTok(); });
+if (getTok()) {
+  loadRel();
+  loadTelemetry();
+} else {
+  $('rels').innerHTML = '<span style="color:var(--muted)">Enter admin token to load releases</span>';
+  $('telemetry').innerHTML = '<span style="color:var(--muted)">Enter admin token to load telemetry</span>';
+}
 </script>
 </body>
 </html>

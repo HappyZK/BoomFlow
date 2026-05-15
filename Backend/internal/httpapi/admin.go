@@ -22,6 +22,10 @@ func (s *Server) handleListReleases(writer http.ResponseWriter, _ *http.Request)
 	})
 }
 
+func (s *Server) handleTelemetrySummary(writer http.ResponseWriter, _ *http.Request) {
+	writeJSON(writer, http.StatusOK, s.ota.TelemetrySummary())
+}
+
 type updateVersionRequest struct {
 	Channel    string `json:"channel"`
 	Platform   string `json:"platform"`
