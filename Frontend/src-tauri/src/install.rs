@@ -579,38 +579,68 @@ pub fn check_allegro_bridge_configured(
     boomflow_main_path: &str,
 ) -> (bool, String) {
     let candidates = collect_allegro_ilinit_candidates(allegro_exe_path);
-    let ilinit_path = match candidates.iter().find(|item| Path::new(item).is_file()) {
-        Some(path) => path.clone(),
-        None => return (false, "allegro.ilinit not found".to_string()),
-    };
+    let existing_paths = candidates
+        .iter()
+        .filter(|item| Path::new(item).is_file())
+        .cloned()
+        .collect::<Vec<_>>();
+
+    if existing_paths.is_empty() {
+        return (false, "allegro.ilinit not found".to_string());
+    }
 
     let bridge_load_pattern =
         Regex::new(r"(?i)load\s*\([^)\r\n]*boomflow_bridge\.(?:il|ile|eil)[^)\r\n]*\)")
             .expect("valid regex");
 
-    let content = match fs::read_to_string(&ilinit_path) {
-        Ok(text) => text,
-        Err(_) => return (false, format!("Cannot read: {}", ilinit_path)),
-    };
-
     let expected_load = build_boomflow_load_line(boomflow_main_path);
     let expected_target = normalize_line_for_compare(&expected_load);
-    let has_load = content.lines().any(|line| {
-        bridge_load_pattern.is_match(line) && normalize_line_for_compare(line) == expected_target
-    });
-    let has_other_load = content
-        .lines()
-        .any(|line| bridge_load_pattern.is_match(line));
-    (
-        has_load,
+
+    let mut first_read_error = None;
+    let mut first_other_load = None;
+    let mut first_readable_path = None;
+
+    for ilinit_path in &existing_paths {
+        let content = match fs::read_to_string(ilinit_path) {
+            Ok(text) => text,
+            Err(_) => {
+                if first_read_error.is_none() {
+                    first_read_error = Some(ilinit_path.clone());
+                }
+                continue;
+            }
+        };
+
+        if first_readable_path.is_none() {
+            first_readable_path = Some(ilinit_path.clone());
+        }
+
+        let has_load = content.lines().any(|line| {
+            bridge_load_pattern.is_match(line)
+                && normalize_line_for_compare(line) == expected_target
+        });
         if has_load {
-            format!("Configured: {}", ilinit_path)
-        } else if has_other_load {
-            format!("Configured path is outdated: {}", ilinit_path)
-        } else {
-            format!("Not configured: {}", ilinit_path)
-        },
-    )
+            return (true, format!("Configured: {}", ilinit_path));
+        }
+
+        if first_other_load.is_none()
+            && content
+                .lines()
+                .any(|line| bridge_load_pattern.is_match(line))
+        {
+            first_other_load = Some(ilinit_path.clone());
+        }
+    }
+
+    if let Some(path) = first_other_load {
+        (false, format!("Configured path is outdated: {}", path))
+    } else if let Some(path) = first_readable_path {
+        (false, format!("Not configured: {}", path))
+    } else if let Some(path) = first_read_error {
+        (false, format!("Cannot read: {}", path))
+    } else {
+        (false, "allegro.ilinit not found".to_string())
+    }
 }
 
 /// 检查 Capture autoload 是否已配置
@@ -799,4 +829,58 @@ pub fn run_install(app: &AppHandle) -> CommandResult<InstallResult> {
         cadence_versions,
         warnings,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn unique_temp_dir(name: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        env::temp_dir().join(format!("boomflow-{name}-{stamp}"))
+    }
+
+    #[test]
+    fn allegro_config_check_accepts_pcbenv_when_install_ilinit_exists() {
+        let root = unique_temp_dir("allegro-config-check");
+        let spb_root = root.join("SPB_17.2");
+        let pcbenv_ilinit = root
+            .join("SPB_Data")
+            .join("pcbenv")
+            .join("allegro.ilinit");
+        let install_ilinit = spb_root
+            .join("share")
+            .join("pcb")
+            .join("etc")
+            .join("allegro.ilinit");
+        let boomflow_main = root
+            .join("resources")
+            .join("Cadence")
+            .join("allegro")
+            .join("boomflow_bridge.il");
+        let allegro_exe = spb_root.join("tools").join("bin").join("allegro.exe");
+
+        fs::create_dir_all(pcbenv_ilinit.parent().unwrap()).unwrap();
+        fs::create_dir_all(install_ilinit.parent().unwrap()).unwrap();
+        fs::write(&install_ilinit, "; Cadence default startup\n").unwrap();
+        fs::write(&pcbenv_ilinit, build_boomflow_load_line(&normalize_path(&boomflow_main)))
+            .unwrap();
+
+        let (ok, message) = check_allegro_bridge_configured(
+            &normalize_path(&allegro_exe),
+            &normalize_path(&boomflow_main),
+        );
+
+        let _ = fs::remove_dir_all(&root);
+
+        assert!(ok, "{message}");
+        assert!(message.contains("SPB_Data"));
+    }
 }
