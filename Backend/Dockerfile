@@ -6,7 +6,8 @@ COPY . .
 RUN CGO_ENABLED=0 go build -o ota-server ./cmd/ota-server
 
 FROM alpine:latest
-RUN apk add --no-cache ca-certificates tzdata
+RUN sed -i 's#https://dl-cdn.alpinelinux.org/alpine#https://mirrors.aliyun.com/alpine#g' /etc/apk/repositories \
+    && apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=builder /app/ota-server .
 EXPOSE 8080
