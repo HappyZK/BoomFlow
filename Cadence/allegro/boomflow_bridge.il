@@ -91,14 +91,16 @@ let((encryptedPath lowerPath ret loaded)
 				loaded = t
 			)
 			unless(loaded
-				encryptedPath = rexReplace("\\.il$" filePath ".ile" 0)
+				rexCompile("\\.il$")
+				encryptedPath = rexReplace(filePath ".ile" 0)
 				when(encryptedPath && isFile(encryptedPath)
 					ret = boomflow_load_encrypted_skill_file(encryptedPath)
 					loaded = t
 				)
 			)
 			unless(loaded
-				encryptedPath = rexReplace("\\.il$" filePath ".eil" 0)
+				rexCompile("\\.il$")
+				encryptedPath = rexReplace(filePath ".eil" 0)
 				when(encryptedPath && isFile(encryptedPath)
 					ret = boomflow_load_encrypted_skill_file(encryptedPath)
 					loaded = t
@@ -350,6 +352,22 @@ let((msg)
 	msg
 )
 )
+; 复位"命令处理中"状态。仅在传输层（node 子进程）退出或桥接服务器重启时调用。
+; 背景：process_pending 用 BridgeProcessing 做重入保护，并用 errset 在普通错误时复位它。
+; 但同步批处理程序（axlRunBatchDBProgram）的进度对话框若被强制关闭，会触发非局部跳出、
+; 绕过 errset 之后的复位语句，使 BridgeProcessing 永久停留在 t —— 此后所有命令只入队、永不
+; 排空，桥接被永久锁死，且重启 node 也无法清除（标志位于 allegro 进程内的 boomflow_global）。
+; 在传输层生命周期事件（node 退出 / 服务器重启）上清理在途状态是安全的：此时在途命令的
+; 结果已无法回传，保留它毫无意义。加上本复位后，任何锁死都可通过"杀掉 node 进程（自动重启）"
+; 恢复，无需重启 Allegro。
+procedure( boomflow_bridge_reset_processing_state()
+	when(boundp('boomflow_global)
+		boomflow_global->BridgeProcessing = nil
+		boomflow_global->BridgePending = nil
+		boomflow_global->BridgeCurrentRequestId = nil
+		boomflow_global->BridgeCurrentCommand = nil
+	)
+)
 procedure( boomflow_bridge_process_drain_cb(@optional window timerId elapsedTime)
 	when(boundp('boomflow_global)
 		boomflow_global->BridgeDrainTimerId = nil
@@ -543,6 +561,8 @@ procedure( boomflow_bridge_on_exit(@optional a b c)
 		boomflow_global->BridgeTcpServerCid = nil
 		boomflow_global->BridgeTcpPort = nil
 		boomflow_global->BridgeMode = nil
+		; 传输层已断开：清理在途命令状态，避免被强制中断的同步命令把桥接永久锁死
+		boomflow_bridge_reset_processing_state()
 		unless(boomflow_global->BridgeRestartTimerId
 			boomflow_global->BridgeRestartTimerId = axlUIWTimerAdd(nil 500 t 'boomflow_bridge_restart_watcher_cb)
 		)
@@ -560,6 +580,8 @@ prog((cmdLine ret cid scriptPath designName)
 	when(boomflow_global->BridgeTcpServerCid
 		boomflow_global->BridgeTcpServerCid = nil
 	)
+	; 即将启动全新的桥接服务器：清理可能残留的在途命令状态
+	boomflow_bridge_reset_processing_state()
 	unless(boomflow_bridge_ipc_available()
 		boomflow_log_critical(">>BoomFlow TCP bridge unavailable (ipcBeginProcess/ipcIsAliveProcess missing). Verify cdsServIpc is installed and in PATH.\n")
 		return(nil)

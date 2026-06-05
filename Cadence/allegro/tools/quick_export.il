@@ -18,7 +18,209 @@
  *
  * Outputs are written under Output/<pcb>_CAM, _ASM, _SMT, _DXF, _PDF.
  * Gerber uses a 5:5 format with negative-film support.
+ *
+ * Silent-export design (refactor): the manufacturing engines are driven through
+ * axlRunBatchDBProgram() instead of replaying an Allegro .scr against the
+ * interactive forms. The batch engines run in-session, synchronously and with
+ * minimal window churn (a short-lived progress dialog per engine that closes on
+ * completion), where the old .scr replay opened the artwork / NC / PDF / DXF
+ * forms in turn. See boomflow_QTE_RunBatch below for the wrapper.
  */
+
+/* Helper: full path of the current design file (e.g. "D:/proj/board.brd"),
+ * used as the <design> argument for the batch engines. The engines resolve a
+ * bare design name relative to the process working directory, so we always pass
+ * the absolute path to stay independent of the working directory (we must not
+ * changeWorkingDir -- doing so during a synchronous batch can wedge the bridge).
+ *
+ * axlDBGetDesign()->name returns the design path Allegro opened it from; in most
+ * configurations this is already absolute. We normalise the slashes, fall back
+ * to axlCurrentDesign(), and finally to <workingDir>/<name>. The result is an
+ * OS-style path; a trailing ".brd" is added when the name has no extension. */
+procedure( boomflow_QTE_DesignPath()
+let((raw ret name dir)
+	raw = nil
+	ret = errset(axlDBGetDesign()->name t)
+	when(ret && stringp(car(ret)) && car(ret) != ""
+		raw = car(ret)
+	)
+	unless(raw
+		ret = errset(axlCurrentDesign() t)
+		when(ret && stringp(car(ret)) && car(ret) != ""
+			raw = car(ret)
+		)
+	)
+	unless(raw
+		return(nil)
+	)
+	; collapse any embedded CR/LF and normalise to forward slashes
+	raw = car(parseString(raw "\r\n"))
+	name = axlOSSlash(raw)
+	; if we only got a bare name (no directory separator), anchor it at the cwd
+	unless(rexMatchp("/" name)
+		dir = boomflow_QTE_WorkDir()
+		name = strcat(dir "/" name)
+	)
+	; ensure a board extension so the engines find the file
+	unless(rexMatchp("\\.\\(brd\\|mcm\\|sip\\)$" name)
+		name = strcat(name ".brd")
+	)
+	name
+)
+)
+
+/* Helper: the process working directory. Some Allegro installs write batch
+ * artwork to ads_sdart; others still drop <film>.art into the process working
+ * directory. We set ads_sdart before each artwork run, then use this directory
+ * only as a fallback relocation source. */
+procedure( boomflow_QTE_WorkDir()
+let((wd)
+	wd = errset(axlOSSlash(getWorkingDir()) t)
+	if(wd && stringp(car(wd)) then car(wd) else ".")
+)
+)
+
+
+/* Pin Allegro's artwork output preference for the next artwork run. ads_sdart is
+ * session-global and otherwise follows whatever the last export left behind. */
+procedure( boomflow_QTE_SetArtworkDir(dir)
+	errset(axlSetVariable("ads_sdart" dir) t)
+)
+
+
+/* Clear the session-global manufacturing output directory preference after an
+ * export. Leaving ads_sdart set is what lets the next board inherit the previous
+ * board/step directory. */
+procedure( boomflow_QTE_ClearArtworkDir()
+	errset(axlSetVariable("ads_sdart" "") t)
+	t
+)
+
+
+/* Emit the original QuickToExport output-directory commit sequence. In Allegro
+ * 17.2, axlSetVariable("ads_sdart" ...) can read back correctly while artwork /
+ * nctape still use the previous manufacturing output directory. The original
+ * working script commits ads_sdart through the User Preferences Editor form
+ * before each manufacturing output step; keep that behaviour in the deferred
+ * replay path so the batch engines do not inherit a stale Camera_*_SMT path. */
+procedure( boomflow_QTE_WriteOutputDirReplay(port outDir)
+	fprintf(port "setwindow pcb\n")
+	fprintf(port "generaledit\n")
+	fprintf(port "enved\n")
+	fprintf(port "setwindow form.prfedit\n")
+	fprintf(port "FORM prfedit ads_sdart %s\n" outDir)
+	fprintf(port "FORM prfedit done \n")
+	t
+)
+
+/* Run one manufacturing batch engine in-session and synchronously.
+ *   prog       : engine name, e.g. "artwork", "nctape", "pdf_out".
+ *   cmdString  : full command line for the engine (program name + args).
+ *   logfile    : log file base name written under ./LogFile/.
+ * Returns t on success, nil on failure. ?noUnload t keeps the engine in-process
+ * (no child .exe spawned); ?warnProgram is intentionally omitted so a warning
+ * never pops a log-viewer window (true silent operation). Confirmation pop-ups
+ * (e.g. "overwrite existing file?") are suppressed by the caller via
+ * `axlShell("set noconfirm")`, which must be in effect before this is called. */
+procedure( boomflow_QTE_RunBatch(prog cmdString logfile)
+let((ret rc)
+	ret = errset(axlRunBatchDBProgram(prog cmdString ?noUnload t ?logfile logfile) t)
+	if(ret then
+		rc = car(ret)
+		; axlRunBatchDBProgram returns 1 on success, 0/nil on failure.
+		if(rc && rc != 0 then
+			t
+		else
+			axlUIWPrint(nil sprintf(nil "------------batch %s returned %L (failed)------------" prog rc))
+			nil
+		)
+	else
+		axlUIWPrint(nil sprintf(nil "------------batch %s raised an error------------" prog))
+		nil
+	)
+)
+)
+
+/* Move every file in <srcDir> whose name matches one of <patterns> into
+ * <destDir>, overwriting any existing destination file. Used to relocate the
+ * artwork the batch engine drops into the working directory into the proper
+ * Output/<pcb>_* directory. */
+procedure( boomflow_QTE_MoveOutputs(srcDir destDir patterns)
+let((src dst)
+	foreach(pat patterns
+		foreach(fname setof(x getDirFiles(srcDir) rexMatchp(pat x))
+			src = strcat(srcDir "/" fname)
+			dst = strcat(destDir "/" fname)
+			when(isFile(src)
+				when(isFile(dst) deleteFile(dst))
+				errset(renameFile(src dst) t)
+			)
+		)
+	)
+)
+)
+
+
+/* Delete matching files in a directory before an artwork run. This prevents a
+ * stale cwd <film>.art from being moved into the current step's destination when
+ * the new artwork was written directly to ads_sdart instead of cwd. */
+procedure( boomflow_QTE_DeleteOutputs(dir patterns)
+let((path)
+	foreach(pat patterns
+		foreach(fname setof(x getDirFiles(dir) rexMatchp(pat x))
+			path = strcat(dir "/" fname)
+			when(isFile(path) && isWritable(path)
+				deleteFile(path)
+			)
+		)
+	)
+)
+)
+
+
+/* Clear stale Cadence batch logs/state before a new export. Empirically, files
+ * left in ./LogFile (especially photoplot/nc drill related logs generated by a
+ * previous board) can make artwork / nctape reuse the previous output directory
+ * even after ads_sdart is changed. Keep the directory, but remove writable files
+ * at export startup so every run starts with fresh manufacturing state. */
+procedure( boomflow_QTE_ClearLogFile()
+let((logDir path)
+	logDir = "LogFile"
+	createDir(logDir)
+	foreach(fname getDirFiles(logDir)
+		path = strcat(logDir "/" fname)
+		when(isFile(path) && isWritable(path)
+			errset(deleteFile(path) t)
+		)
+	)
+	t
+)
+)
+
+
+/* Return the artwork film whose name is either <suffix> or NN_<suffix>. This lets
+ * paste films carry CAM ordering prefixes (for example 09_PAST_TOP) while SMT
+ * export code can still find them without hard-coding the layer count. */
+procedure( boomflow_QTE_FilmBySuffix(suffix)
+let((members found pattern)
+	members = axlGetParam("artwork")->groupMembers
+	found = nil
+	foreach(film members
+		when(film == suffix
+			found = film
+		)
+	)
+	unless(found
+		pattern = strcat("^[0-9][0-9]_" suffix "$")
+		foreach(film members
+			when(!found && rexMatchp(pattern film)
+				found = film
+			)
+		)
+	)
+	found
+)
+)
 
 /* Build the Gerber film stackup / aperture definitions. */
 procedure( boomflow_QTE_SetGerber(deflwidth outlineClass)
@@ -114,9 +316,9 @@ let((List EtchList NcList SilkList OutlineList filmname artworknum n cur_designa
 	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) list(bgOutline "BOARD GEOMETRY/CUTOUT" "PIN/SOLDERMASK_BOTTOM" "PACKAGE GEOMETRY/SOLDERMASK_BOTTOM" "BOARD GEOMETRY/SOLDERMASK_BOTTOM"))
 
 	; pastemask
-	filmname = sprintf(nil "PAST_TOP")
+	filmname = sprintf(nil "%02d_PAST_TOP" n++)
 	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) list(bgOutline "BOARD GEOMETRY/CUTOUT" "PIN/PASTEMASK_TOP" "PACKAGE GEOMETRY/PASTEMASK_TOP"))
-	filmname = sprintf(nil "PAST_BOTTOM")
+	filmname = sprintf(nil "%02d_PAST_BOTTOM" n++)
 	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) list(bgOutline "BOARD GEOMETRY/CUTOUT" "PIN/PASTEMASK_BOTTOM" "PACKAGE GEOMETRY/PASTEMASK_BOTTOM"))
 
 	axlUIWPrint(nil "------------Gerber films created------------")
@@ -124,7 +326,16 @@ let((List EtchList NcList SilkList OutlineList filmname artworknum n cur_designa
 )
 
 
-/* Add the NC drill legend table to the design. */
+/* Add the NC drill legend table to the design.
+ *
+ * NOTE: unlike the export steps, this is a design-editing operation -- it places
+ * a drill-legend table into the .brd at a picked grid location and rebuilds the
+ * drill symbols. Allegro exposes no batch program (axlRunBatchDBProgram engine)
+ * nor a SKILL API for placing a legend table, and the placement inherently needs
+ * an interactive `pick grid`, so this single step still drives the ncdrill forms
+ * via a replayed script. It only runs when the caller passes doDrill = t. The NC
+ * parameter block it sets (5:5, enhanced format) is stored on the design and is
+ * later read by the nctape batch engine. */
 procedure( boomflow_QTE_AddDrill()
 let((dertar Dx Dy VisList NCID Scr_Port)
 	; remove any existing NC legend objects
@@ -158,6 +369,12 @@ let((dertar Dx Dy VisList NCID Scr_Port)
 	fprintf(Scr_Port "# Allegro script \n")
 	fprintf(Scr_Port "version 17.2 \n\n")
 
+	; Make sure confirmation prompts are ON: the auto_symbols `fillin yes` below
+	; needs a live confirmer popup to answer. A previous export run may have left
+	; `set noconfirm` enabled for its save/batch phase, which would suppress that
+	; popup and make `fillin yes` fail ("Command not found: fillin yes").
+	fprintf(Scr_Port "unset noconfirm\n")
+
 	; rebuild drill symbols
 	fprintf(Scr_Port "setwindow pcb\n")
 	fprintf(Scr_Port "generaledit\n")
@@ -186,7 +403,7 @@ let((dertar Dx Dy VisList NCID Scr_Port)
 	fprintf(Scr_Port "FORM nc_parameters decimal_places 5\n")
 	fprintf(Scr_Port "FORM nc_parameters enhanced_format YES")
 	fprintf(Scr_Port "\n")
-	fprintf(Scr_Port "FORM nc_parameters done\n")
+	fprintf(Scr_Port "FORM nc_parameters Done\n")
 
 	close(Scr_Port)
 	axlShell("replay ./scr_file.scr")
@@ -198,385 +415,216 @@ let((dertar Dx Dy VisList NCID Scr_Port)
 
 /* Generate the Gerber artwork, NC drill and NC route files. */
 procedure( boomflow_QTE_CreateGerber(artpath pcbname)
-let((Scr_Port unuse_file)
-	n0 = artpath
-	foreach(n1 setof(x0 getDirFiles(n0) isFile(strcat(n0 "/" x0)) && isWritable(strcat(n0 "/" x0)))
-		deleteFile(strcat(n0 "/" n1))
+let((workDir designPath okAll artAbs ncDrillOut hasRoutePath ncRouteOut cmdString movePatterns)
+	; clear any previous outputs in the target directory
+	foreach(n1 setof(x0 getDirFiles(artpath) isFile(strcat(artpath "/" x0)) && isWritable(strcat(artpath "/" x0)))
+		deleteFile(strcat(artpath "/" n1))
 	)
 
-	Scr_Port = outfile("./scr_file.scr")
-	fprintf(Scr_Port "version 17.2\n")
-	fprintf(Scr_Port "\n")
+	workDir = boomflow_QTE_WorkDir()
+	designPath = boomflow_QTE_DesignPath()
+	artAbs = strcat(workDir "/" artpath)
+	okAll = t
 
-	; NC drill parameters
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "ncdrill param \n")
-	fprintf(Scr_Port "setwindow form.nc_parameters\n")
-	fprintf(Scr_Port "FORM nc_parameters integer_places 5\n")
-	fprintf(Scr_Port "FORM nc_parameters decimal_places 5\n")
-	fprintf(Scr_Port "FORM nc_parameters enhanced_format YES")
-	fprintf(Scr_Port "\n")
-	fprintf(Scr_Port "FORM nc_parameters done\n")
+	; 5:5 NC drill / Gerber precision is stored on the design's artwork records by
+	; boomflow_QTE_SetGerber (axlfcreate) and the design's NC parameters, so the
+	; batch engines pick it up automatically; no interactive form is needed.
 
-	axlSetVariable("ads_sdart" artpath)
-	; set the artwork output directory
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "enved\n")
-	fprintf(Scr_Port "setwindow form.prfedit\n")
-	fprintf(Scr_Port "FORM prfedit ads_sdart %s\n" artpath)
-	fprintf(Scr_Port "FORM prfedit done \n")
+	; database / DRC check first (matches the old dbdoctor form step). -drc
+	; updates batch DRCs, -shapes adds shape checks, -no_backup avoids a .orig.
+	unless(boomflow_QTE_RunBatch("dbdoctor" sprintf(nil "dbdoctor -drc -shapes -no_backup \"%s\"" designPath) "dbdoctor.log")
+		; a database-check failure should not abort the whole export; warn only.
+		axlUIWPrint(nil "------------dbdoctor reported issues (continuing)------------")
+	)
 
-	; DRC / database check
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "dbdoctor\n")
-	fprintf(Scr_Port "setwindow form.dbdoctor_allegro\n")
-	fprintf(Scr_Port "FORM dbdoctor_allegro drc YES\n")
-	fprintf(Scr_Port "FORM dbdoctor_allegro shapes YES\n")
-	fprintf(Scr_Port "FORM dbdoctor_allegro execute\n")
-	fprintf(Scr_Port "FORM dbdoctor_allegro close\n")
+	; Gerber artwork: render CAM/manufacturing films only. ALL, ADT and ADB are
+	; helper/assembly films and should not appear in the CAM Gerber package.
+	boomflow_QTE_SetArtworkDir(artpath)
+	boomflow_QTE_DeleteOutputs(workDir list("\\.art$"))
+	cmdString = "artwork"
+	movePatterns = '()
+	foreach(film axlGetParam("artwork")->groupMembers
+		unless(member(film '("ALL" "ADT" "ADB"))
+			cmdString = sprintf(nil "%s -f %s" cmdString film)
+			movePatterns = append1(movePatterns strcat("^" film "\\.art$"))
+		)
+	)
+	cmdString = sprintf(nil "%s \"%s\"" cmdString designPath)
+	unless(boomflow_QTE_RunBatch("artwork" cmdString "photoplot.log")
+		okAll = nil
+	)
+	; move only the rendered CAM films from the working directory into
+	; Output/<pcb>_CAM; ALL/ADT/ADB are intentionally excluded above.
+	boomflow_QTE_MoveOutputs(workDir artpath movePatterns)
 
-	; build aperture wheel
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "artwork \n")
-	fprintf(Scr_Port "FORM film_control apertures  \n")
-	fprintf(Scr_Port "setwindow form.apt_wheels\n")
-	fprintf(Scr_Port "FORM apt_wheels 1 delete  \n")
-	fprintf(Scr_Port "FORM apt_wheels add_wheel  \n")
-	fprintf(Scr_Port "FORM apt_wheels 1 edit\n")
-	fprintf(Scr_Port "setwindow form.apt_stations\n")
-	fprintf(Scr_Port "FORM apt_stations auto With Rotation \n")
-	fprintf(Scr_Port "FORM apt_stations sort By Station \n")
-	fprintf(Scr_Port "FORM apt_stations apt_done  \n")
-	fprintf(Scr_Port "setwindow form.apt_wheels\n")
-	fprintf(Scr_Port "FORM apt_wheels done\n")
+	; NC drill output. nctape reads the design's stored nc_param.txt settings and
+	; honours -o to reduce head travel; -n sets the base output name/dir so the
+	; .drl files land directly in artpath (absolute path, cwd-independent).
+	ncDrillOut = strcat(artAbs "/" pcbname ".drl")
+	unless(boomflow_QTE_RunBatch("nctape" sprintf(nil "nctape -o -n \"%s\" \"%s\"" ncDrillOut designPath) "nctape.log")
+		okAll = nil
+	)
 
-	; 5:5 precision
-	fprintf(Scr_Port "FORM film_control general_parameters\n")
-	fprintf(Scr_Port "FORM film_control format_int_places 5\n")
-	fprintf(Scr_Port "FORM film_control format_dec_places 5\n")
-
-	; select films and create artwork
-	fprintf(Scr_Port "FORM film_control film_control  \n")
-	fprintf(Scr_Port "FORM film_control select_all  \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL NO' ALL \n")
-	fprintf(Scr_Port "FORM film_control filmtree  ALL \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL NO' ADT \n")
-	fprintf(Scr_Port "FORM film_control filmtree  ADT \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL NO' ADB \n")
-	fprintf(Scr_Port "FORM film_control filmtree  ADB \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL NO' PAST_TOP \n")
-	fprintf(Scr_Port "FORM film_control filmtree  PAST_TOP \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL NO' PAST_BOTTOM \n")
-	fprintf(Scr_Port "FORM film_control filmtree  PAST_BOTTOM \n")
-	fprintf(Scr_Port "FORM film_control database_check YES \n")
-	fprintf(Scr_Port "FORM film_control create  \n")
-	fprintf(Scr_Port "FORM film_control ok\n")
-
-	; NC drill symbols
-	fprintf(Scr_Port "ncdrill customization \n")
-	fprintf(Scr_Port "generaledit \n")
-	fprintf(Scr_Port "setwindow form.nc_drillcustomization\n")
-	fprintf(Scr_Port "FORM nc_drillcustomization auto_symbols  \n")
-	fprintf(Scr_Port "fillin yes \n")
-	fprintf(Scr_Port "FORM nc_drillcustomization done  \n")
-	fprintf(Scr_Port "fillin yes \n")
-	; NC drill output
-	fprintf(Scr_Port "nctape_full\n")
-	fprintf(Scr_Port "setwindow form.nc_drill\n")
-	fprintf(Scr_Port "FORM nc_drill increasing_order YES  \n")
-	fprintf(Scr_Port "FORM nc_drill auto_tool_select YES  \n")
-	fprintf(Scr_Port "FORM nc_drill separate_tapes NO  \n")
-	fprintf(Scr_Port "FORM nc_drill repeat_codes YES  \n")
-	fprintf(Scr_Port "FORM nc_drill optimize YES  \n")
-	fprintf(Scr_Port "FORM nc_drill layer_pair_drilling YES  \n")
-	fprintf(Scr_Port "FORM nc_drill backdrill_drilling NO  \n")
-	fprintf(Scr_Port "FORM nc_drill execute  \n")
-	fprintf(Scr_Port "FORM nc_drill close  \n")
-	; NC route output
-	fprintf(Scr_Port "ncroute\n")
-	fprintf(Scr_Port "setwindow form.nc_route\n")
-	fprintf(Scr_Port "FORM nc_route execute\n")
-	fprintf(Scr_Port "FORM nc_route close\n")
-
-	fprintf(Scr_Port "setwindow text  \n")
-	fprintf(Scr_Port "close   \n")
-
-	close(Scr_Port)
-	axlShell("replay ./scr_file.scr")
-	deleteFile("./scr_file.scr")
-
-	; remove intermediate text files
-	unuse_file = strcat("./" artpath "./art_aper.txt,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" artpath "./art_param.txt,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" artpath "./nc_param.txt,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" artpath "./$.art,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" artpath "./" pcbname ".txt,1") deleteFile(unuse_file)
+	; NC route output, only when the design actually carries a route path layer
+	; (ncroute requires BOARD GEOMETRY/NCROUTE_PATH; without it the engine errors).
+	hasRoutePath = nil
+	foreach(sc axlSubclasses("BOARD GEOMETRY")
+		when(sc == "NCROUTE_PATH" hasRoutePath = t)
+	)
+	when(hasRoutePath
+		ncRouteOut = strcat(artAbs "/" pcbname ".rou")
+		unless(boomflow_QTE_RunBatch("ncroute" sprintf(nil "ncroute -o \"%s\" \"%s\"" ncRouteOut designPath) "ncroute.log")
+			okAll = nil
+		)
+	)
 
 	axlUIWPrint(nil "------------Gerber output done------------")
+	okAll
 )
 )
 
 
 /* Generate the SMT paste artwork, placement file and condensed BOM. */
 procedure( boomflow_QTE_Createsmt(filepath smtpath htmlpath csvpath pcbname)
-let((Scr_Port unuse_file)
-	n0 = smtpath
-	foreach(n1 setof(x0 getDirFiles(n0) isFile(strcat(n0 "/" x0)) && isWritable(strcat(n0 "/" x0)))
-		deleteFile(strcat(n0 "/" n1))
+let((workDir designPath okAll placeAbs htmlAbs csvAbs pasteTopFilm pasteBottomFilm pasteTopPat pasteBottomPat)
+	; clear any previous outputs in the target directory
+	foreach(n1 setof(x0 getDirFiles(smtpath) isFile(strcat(smtpath "/" x0)) && isWritable(strcat(smtpath "/" x0)))
+		deleteFile(strcat(smtpath "/" n1))
 	)
 
-	unuse_file = strcat("./" smtpath "./art_aper.txt") deleteFile(unuse_file)
-	unuse_file = strcat("./" smtpath "./art_param.txt") deleteFile(unuse_file)
+	workDir = boomflow_QTE_WorkDir()
+	designPath = boomflow_QTE_DesignPath()
+	; the caller passes "./Output/<pcb>_SMT/..." relative paths; make them absolute
+	; so the batch engines write to the right place regardless of cwd.
+	placeAbs = strcat(workDir "/" filepath)
+	htmlAbs = strcat(workDir "/" htmlpath)
+	csvAbs = strcat(workDir "/" csvpath)
+	okAll = t
 
-	Scr_Port = outfile("./scr_smt.scr")
-	fprintf(Scr_Port "version 17.2\n")
-	fprintf(Scr_Port "\n")
+	; paste-mask Gerber films now carry ordering prefixes in CAM (for example
+	; 09_PAST_TOP / 10_PAST_BOTTOM). Find them by suffix for SMT export.
+	pasteTopFilm = boomflow_QTE_FilmBySuffix("PAST_TOP")
+	pasteBottomFilm = boomflow_QTE_FilmBySuffix("PAST_BOTTOM")
+	if(pasteTopFilm && pasteBottomFilm then
+		pasteTopPat = strcat("^" pasteTopFilm "\\.art$")
+		pasteBottomPat = strcat("^" pasteBottomFilm "\\.art$")
+		boomflow_QTE_SetArtworkDir(smtpath)
+		boomflow_QTE_DeleteOutputs(workDir list(pasteTopPat pasteBottomPat))
+		unless(boomflow_QTE_RunBatch("artwork" sprintf(nil "artwork -f %s -f %s \"%s\"" pasteTopFilm pasteBottomFilm designPath) "photoplot.log")
+			okAll = nil
+		)
+		boomflow_QTE_MoveOutputs(workDir smtpath list(pasteTopPat pasteBottomPat))
+	else
+		axlUIWPrint(nil "------------SMT paste films not found (failed)------------")
+		okAll = nil
+	)
 
-	axlSetVariable("ads_sdart" smtpath)
-	; set the output directory
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "enved\n")
-	fprintf(Scr_Port "setwindow form.prfedit\n")
-	fprintf(Scr_Port "FORM prfedit ads_sdart %s\n" smtpath)
-	fprintf(Scr_Port "FORM prfedit done \n")
+	; placement text (refdes / origin / rotation), centred on each part body.
+	; plctxt in "create" mode: -c body-center, output design unchanged, write the
+	; place text file. Args: <in_design> <out_design> <place_text_file>; reuse the
+	; design as out_design (no parts are moved in create mode).
+	unless(boomflow_QTE_RunBatch("plctxt" sprintf(nil "plctxt -c \"%s\" \"%s\" \"%s\"" designPath designPath placeAbs) "plctxt.log")
+		okAll = nil
+	)
 
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "artwork \n")
-	fprintf(Scr_Port "FORM film_control film_control  \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL YES' PAST_TOP \n")
-	fprintf(Scr_Port "FORM film_control filmtree  PAST_TOP \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL YES' PAST_BOTTOM \n")
-	fprintf(Scr_Port "FORM film_control filmtree  PAST_BOTTOM \n")
-
-	fprintf(Scr_Port "FORM film_control apertures  \n")
-	fprintf(Scr_Port "setwindow form.apt_wheels\n")
-	fprintf(Scr_Port "FORM apt_wheels 1 delete  \n")
-	fprintf(Scr_Port "FORM apt_wheels add_wheel  \n")
-	fprintf(Scr_Port "FORM apt_wheels 1 edit\n")
-	fprintf(Scr_Port "setwindow form.apt_stations\n")
-	fprintf(Scr_Port "FORM apt_stations auto With Rotation \n")
-	fprintf(Scr_Port "FORM apt_stations sort By Station \n")
-	fprintf(Scr_Port "FORM apt_stations apt_done  \n")
-	fprintf(Scr_Port "setwindow form.apt_wheels\n")
-	fprintf(Scr_Port "FORM apt_wheels done\n")
-
-	; 5:5 precision
-	fprintf(Scr_Port "FORM film_control general_parameters\n")
-	fprintf(Scr_Port "FORM film_control format_int_places 5\n")
-	fprintf(Scr_Port "FORM film_control format_dec_places 5\n")
-
-	fprintf(Scr_Port "FORM film_control film_control  \n")
-	fprintf(Scr_Port "FORM film_control create  \n")
-	fprintf(Scr_Port "FORM film_control ok\n")
-
-	; placement text
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "plctxt out\n")
-	fprintf(Scr_Port "setwindow form.plctxt\n")
-	fprintf(Scr_Port "FORM plctxt body_center YES \n")
-	fprintf(Scr_Port "FORM plctxt filename %s\n" filepath)
-	fprintf(Scr_Port "FORM plctxt execute \n")
-	fprintf(Scr_Port "FORM plctxt cancel\n")
-	fprintf(Scr_Port "setwindow pcb\n")
-
-	; condensed BOM, html
-	fprintf(Scr_Port "generaledit \n")
-	fprintf(Scr_Port "reports \n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepAvailableReports itemDoubleClicked 'Bill of Material Report (Condensed)'\n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepOutputFile editingFinished %s\n" htmlpath)
-	fprintf(Scr_Port "QtSignal StdRep StdRepWriteBox clicked true\n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepDisplayBox clicked false\n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepGenerateButton clicked\n")
-	fprintf(Scr_Port "\n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepCloseButton clicked\n")
-	fprintf(Scr_Port "setwindow pcb\n")
-
-	; condensed BOM, csv
-	fprintf(Scr_Port "generaledit \n")
-	fprintf(Scr_Port "reports \n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepAvailableReports itemDoubleClicked 'Bill of Material Report (Condensed)'\n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepOutputFile editingFinished %s\n" csvpath)
-	fprintf(Scr_Port "QtSignal StdRep StdRepWriteBox clicked true\n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepDisplayBox clicked false\n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepGenerateButton clicked\n")
-	fprintf(Scr_Port "\n")
-	fprintf(Scr_Port "QtSignal StdRep StdRepCloseButton clicked\n")
-	fprintf(Scr_Port "setwindow pcb\n")
-
-	fprintf(Scr_Port "setwindow text  \n")
-	fprintf(Scr_Port "close   \n")
-	close(Scr_Port)
-	axlShell("replay ./scr_smt.scr")
-	deleteFile("./scr_smt.scr")
-
-	unuse_file = strcat("./" smtpath "./art_aper.txt,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" smtpath "./art_param.txt,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" smtpath "./PAST_TOP.art,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" smtpath "./PAST_BOTTOM.art,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" smtpath "./" pcbname ".txt,1") deleteFile(unuse_file)
+	; condensed Bill of Materials, HTML then CSV. report -H writes <code>.html, so
+	; for the HTML run we pass the directory/base and let it name the file; for the
+	; plain (CSV-style) run we pass the explicit output name.
+	unless(boomflow_QTE_RunBatch("report" sprintf(nil "report -v cbm -H \"%s\" \"%s\"" designPath htmlAbs) "report.log")
+		okAll = nil
+	)
+	unless(boomflow_QTE_RunBatch("report" sprintf(nil "report -v cbm \"%s\" \"%s\"" designPath csvAbs) "report.log")
+		okAll = nil
+	)
 
 	axlUIWPrint(nil "------------SMT output done------------")
+	okAll
 )
 )
 
 
 /* Generate the assembly drawing artwork (ADT / ADB). */
 procedure( boomflow_QTE_CreateAsm(asmpath)
-let((Scr_Port unuse_file)
-	n0 = asmpath
-	foreach(n1 setof(x0 getDirFiles(n0) isFile(strcat(n0 "/" x0)) && isWritable(strcat(n0 "/" x0)))
-		deleteFile(strcat(n0 "/" n1))
+let((workDir designPath okAll)
+	; clear any previous outputs in the target directory
+	foreach(n1 setof(x0 getDirFiles(asmpath) isFile(strcat(asmpath "/" x0)) && isWritable(strcat(asmpath "/" x0)))
+		deleteFile(strcat(asmpath "/" n1))
 	)
 
-	Scr_Port = outfile("./scr_asm.scr")
-	fprintf(Scr_Port "version 17.2\n")
-	fprintf(Scr_Port "\n")
+	workDir = boomflow_QTE_WorkDir()
+	designPath = boomflow_QTE_DesignPath()
+	okAll = t
 
-	axlSetVariable("ads_sdart" asmpath)
-	; set the output directory
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "enved\n")
-	fprintf(Scr_Port "setwindow form.prfedit\n")
-	fprintf(Scr_Port "FORM prfedit ads_sdart %s\n" asmpath)
-	fprintf(Scr_Port "FORM prfedit done \n")
-
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "artwork \n")
-	fprintf(Scr_Port "FORM film_control film_control  \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL YES' ADT \n")
-	fprintf(Scr_Port "FORM film_control filmtree  ADT \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL YES' ADB \n")
-	fprintf(Scr_Port "FORM film_control filmtree  ADB \n")
-
-	fprintf(Scr_Port "FORM film_control apertures  \n")
-	fprintf(Scr_Port "setwindow form.apt_wheels\n")
-	fprintf(Scr_Port "FORM apt_wheels 1 delete  \n")
-	fprintf(Scr_Port "FORM apt_wheels add_wheel  \n")
-	fprintf(Scr_Port "FORM apt_wheels 1 edit\n")
-	fprintf(Scr_Port "setwindow form.apt_stations\n")
-	fprintf(Scr_Port "FORM apt_stations auto With Rotation \n")
-	fprintf(Scr_Port "FORM apt_stations sort By Station \n")
-	fprintf(Scr_Port "FORM apt_stations apt_done  \n")
-	fprintf(Scr_Port "setwindow form.apt_wheels\n")
-	fprintf(Scr_Port "FORM apt_wheels done\n")
-
-	; 5:5 precision
-	fprintf(Scr_Port "FORM film_control general_parameters\n")
-	fprintf(Scr_Port "FORM film_control format_int_places 5\n")
-	fprintf(Scr_Port "FORM film_control format_dec_places 5\n")
-
-	fprintf(Scr_Port "FORM film_control film_control  \n")
-	fprintf(Scr_Port "FORM film_control create  \n")
-	fprintf(Scr_Port "\n")
-	fprintf(Scr_Port "FORM film_control ok\n")
-	fprintf(Scr_Port "setwindow pcb\n")
-
-	fprintf(Scr_Port "setwindow text  \n")
-	fprintf(Scr_Port "close   \n")
-
-	close(Scr_Port)
-	axlShell("replay ./scr_asm.scr")
-	deleteFile("./scr_asm.scr")
-
-	unuse_file = strcat("./" asmpath "./art_aper.txt,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" asmpath "./art_param.txt,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" asmpath "./ADT.art,1") deleteFile(unuse_file)
-	unuse_file = strcat("./" asmpath "./ADB.art,1") deleteFile(unuse_file)
+	; assembly-drawing Gerber (ADT / ADB films). Pin ads_sdart to the ASM
+	; directory and also relocate cwd fallback output if needed.
+	boomflow_QTE_SetArtworkDir(asmpath)
+	boomflow_QTE_DeleteOutputs(workDir list("^ADT\\.art$" "^ADB\\.art$"))
+	unless(boomflow_QTE_RunBatch("artwork" sprintf(nil "artwork -f ADT -f ADB \"%s\"" designPath) "photoplot.log")
+		okAll = nil
+	)
+	boomflow_QTE_MoveOutputs(workDir asmpath list("^ADT\\.art$" "^ADB\\.art$"))
 
 	axlUIWPrint(nil "------------Assembly output done------------")
+	okAll
 )
 )
 
 
 /* Generate the IPC-356 netlist at the given path. */
 procedure( boomflow_QTE_CreateIpc(filepath)
-let((Scr_Port filename)
-	filename = simplifyFilename(filepath)
+let((workDir designPath outAbs)
 	deleteFile(filepath)
-	Scr_Port = outfile("./scr_ipc.scr")
-	fprintf(Scr_Port "version 17.2\n")
-	fprintf(Scr_Port "\n")
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "ipc356 out\n")
-	fprintf(Scr_Port "setwindow form.ipc356\n")
-	fprintf(Scr_Port "FORM ipc356 browse1\n")
-	fprintf(Scr_Port "fillin \"%s\"\n" filename)
-	fprintf(Scr_Port "FORM ipc356 run  \n")
-	fprintf(Scr_Port "FORM ipc356 close\n")
-	fprintf(Scr_Port "setwindow pcb\n")
-
-	close(Scr_Port)
-	axlShell("replay ./scr_ipc.scr")
-	deleteFile("./scr_ipc.scr")
-	axlUIWPrint(nil "------------IPC netlist done------------")
+	workDir = boomflow_QTE_WorkDir()
+	designPath = boomflow_QTE_DesignPath()
+	; ipc356_out assumes a .ipc extension when none is given; strip a trailing
+	; ".ipc" so we do not end up with "<name>.ipc.ipc". Use an absolute output path.
+	outAbs = strcat(workDir "/" filepath)
+	when(rexMatchp("\\.ipc$" outAbs)
+		outAbs = substring(outAbs 1 (strlen(outAbs) - 4))
+	)
+	if(boomflow_QTE_RunBatch("ipc356_out" sprintf(nil "ipc356_out \"%s\" \"%s\"" designPath outAbs) "ipc356_out.log") then
+		axlUIWPrint(nil "------------IPC netlist done------------")
+		t
+	else
+		nil
+	)
 )
 )
 
 
 /* Generate the PDF assembly drawing at the given path. */
 procedure( boomflow_QTE_CreatePdf(filepath)
-let((Scr_Port)
-	Scr_Port = outfile("./scr_createassy.scr")
-	fprintf(Scr_Port "version 17.2\n")
-	fprintf(Scr_Port "\n")
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "pdf out\n")
-	fprintf(Scr_Port "setwindow form.pdf_out \n")
-	fprintf(Scr_Port "FORM pdf_out pin_related NO  \n")
-	fprintf(Scr_Port "FORM pdf_out artwork  \n")
-	fprintf(Scr_Port "setwindow form.film_control \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL YES' ADB \n")
-	fprintf(Scr_Port "FORM film_control filmtree  ADB  \n")
-	fprintf(Scr_Port "FORM film_control mirror YES  \n")
-	fprintf(Scr_Port "FORM film_control ok \n")
-
-	fprintf(Scr_Port "setwindow pcb \n")
-	fprintf(Scr_Port "generaledit \n")
-	fprintf(Scr_Port "setwindow form.pdf_out \n")
-	fprintf(Scr_Port "FORM pdf_out doc_open NO  \n")
-	fprintf(Scr_Port "FORM pdf_out black_white NO \n")
-	fprintf(Scr_Port "FORM pdf_out meta_data NO  \n")
-	fprintf(Scr_Port "FORM pdf_out pad_filled YES  \n")
-	fprintf(Scr_Port "FORM pdf_out fill_shapes YES  \n")
-	fprintf(Scr_Port "FORM pdf_out hole_filtered NO  \n")
-
-	fprintf(Scr_Port "FORM pdf_out selectall  \n")
-
-	fprintf(Scr_Port "FORM pdf_out filename %s\n" filepath)
-	fprintf(Scr_Port "FORM pdf_out export  \n")
-
-	fprintf(Scr_Port "FORM pdf_out artwork  \n")
-	fprintf(Scr_Port "setwindow form.film_control \n")
-	fprintf(Scr_Port "FORM film_control filmtree 'MULTISEL YES' ADB \n")
-	fprintf(Scr_Port "FORM film_control filmtree  ADB  \n")
-	fprintf(Scr_Port "FORM film_control mirror NO \n")
-	fprintf(Scr_Port "FORM film_control ok \n")
-	fprintf(Scr_Port "FORM pdf_out cancel \n")
-	fprintf(Scr_Port "setwindow pcb \n")
-	close(Scr_Port)
-	axlShell("replay ./scr_createassy.scr")
-	deleteFile("./scr_createassy.scr")
-
-	axlUIWPrint(nil "------------PDF assembly drawing done------------")
+let((workDir designPath outAbs)
+	deleteFile(filepath)
+	workDir = boomflow_QTE_WorkDir()
+	designPath = boomflow_QTE_DesignPath()
+	; pdf_out appends ".pdf"; strip a trailing ".pdf" so the result is not
+	; "<name>.pdf.pdf". Export the ADB assembly film, pad-filled. Use an absolute
+	; output path so the file lands in Output/<pcb>_PDF regardless of cwd.
+	outAbs = strcat(workDir "/" filepath)
+	when(rexMatchp("\\.pdf$" outAbs)
+		outAbs = substring(outAbs 1 (strlen(outAbs) - 4))
+	)
+	if(boomflow_QTE_RunBatch("pdf_out" sprintf(nil "pdf_out \"%s\" -o \"%s\" -f ADB -r -p" designPath outAbs) "pdf_out.log") then
+		axlUIWPrint(nil "------------PDF assembly drawing done------------")
+		t
+	else
+		nil
+	)
 )
 )
 
 
 /* Generate the DXF (top + bottom) including drilled-hole outlines. */
 procedure( boomflow_QTE_CreateDxf(pcbname dxfpath outlineClass)
-let((Out_DXFConfig dxfname cnvpath dxf_Port unuse_file)
-	n0 = dxfpath
-	foreach(n1 setof(x0 getDirFiles(n0) isFile(strcat(n0 "/" x0)) && isWritable(strcat(n0 "/" x0)))
-		deleteFile(strcat(n0 "/" n1))
+let((Out_DXFConfig dxfname cnvpath designPath okAll)
+	; clear any previous outputs in the target directory
+	foreach(n1 setof(x0 getDirFiles(dxfpath) isFile(strcat(dxfpath "/" x0)) && isWritable(strcat(dxfpath "/" x0)))
+		deleteFile(strcat(dxfpath "/" n1))
 	)
 
+	designPath = boomflow_QTE_DesignPath()
+	okAll = t
 	boomflow_QTE_draw_hole_drlh()
 	cnvpath = simplifyFilename("./DXFFilterOut.cnv")
 	foreach(n0 '("TOP" "BOTTOM")
@@ -606,30 +654,17 @@ let((Out_DXFConfig dxfname cnvpath dxf_Port unuse_file)
 		close(Out_DXFConfig)
 
 		dxfname = simplifyFilename(strcat(dxfpath pcbname "_" n0 ".dxf"))
-		dxf_Port = outfile("./dxf_Port.scr")
-		fprintf(dxf_Port "version 17.2\n")
-		fprintf(dxf_Port "setwindow pcb\n")
-		fprintf(dxf_Port "generaledit\n")
-		fprintf(dxf_Port "dxf out\n")
-		fprintf(dxf_Port "setwindow form.dxf_out\n")
-		fprintf(dxf_Port "FORM dxf_out browsedxf \n")
-		fprintf(dxf_Port "fillin \"%s\"\n" dxfname)
-		fprintf(dxf_Port "FORM dxf_out units MM \n")
-		fprintf(dxf_Port "FORM dxf_out browselayer \n")
-		fprintf(dxf_Port "fillin \"%s\"\n" cnvpath)
-		fprintf(dxf_Port "FORM dxf_out execute \n")
-		fprintf(dxf_Port "FORM dxf_out close\n")
-		fprintf(dxf_Port "setwindow pcb\n")
-		close(dxf_Port)
-		axlShell("replay ./dxf_Port.scr")
-		deleteFile("./dxf_Port.scr")
+		; a2dxf <cnv> <dxf> <brd>: export mechanical data straight to the DXF file.
+		; -u MM = millimetre units, -f 14 = DXF R14, -s 0.001 = draw solid-fill
+		; shapes filled (a sensible thin fill line for R14 is ignored but required).
+		unless(boomflow_QTE_RunBatch("a2dxf" sprintf(nil "a2dxf -u MM -f 14 -s 0.001 \"%s\" \"%s\" \"%s\"" cnvpath dxfname designPath) "a2dxf.log")
+			okAll = nil
+		)
 		deleteFile("./DXFFilterOut.cnv")
-
-		unuse_file = strcat("./" dxfpath "./" pcbname "_TOP.dxf,1") deleteFile(unuse_file)
-		unuse_file = strcat("./" dxfpath "./" pcbname "_BOTTOM.dxf,1") deleteFile(unuse_file)
 	)
 	boomflow_QTE_clear_shape()
 	axlUIWPrint(nil "------------DXF output done------------")
+	okAll
 )
 )
 
@@ -772,6 +807,89 @@ let((mycirpath)
 )
 
 
+/* Queue the save + silent batch export as a SECOND replayed script.
+ *
+ * axlShell("replay <file>") only QUEUES the script's commands onto Allegro's
+ * command stream; they execute AFTER the current SKILL evaluation returns (the
+ * same deferred behaviour the original tool relied on). boomflow_QTE_AddDrill
+ * drives the interactive ncdrill forms through exactly that mechanism, so the
+ * drill table is not actually placed until this evaluation has ended.
+ *
+ * The artwork / NC / PDF / DXF / IPC engines (axlRunBatchDBProgram) run
+ * SYNCHRONOUSLY. If they were called in-line they would execute BEFORE the queued
+ * drill forms, so the legend would be missing from the Gerber drill film and the
+ * form replay would then fail ("Command not found: fillin yes"). Emitting the
+ * save + batch steps here as `skill ...` lines in their OWN replay - queued right
+ * after the AddDrill replay - makes the command stream run in order:
+ *   drill forms -> set noconfirm -> save -> batch exports.
+ *
+ * `set noconfirm` is emitted in THIS second script (after the drill forms) so it
+ * never suppresses the drill "assign symbols" confirmer, which is answered by the
+ * form's own `fillin yes`, while still silencing the overwrite dialog that the
+ * save and the artwork engine's re-save would otherwise pop. */
+procedure( boomflow_QTE_QueueDeferredBatch(pcbname artpath asmpath smtpath dxfdir pdffile placename htmlname csvname ipcname outlineClass lineWidthMil doSetGerber doGerber doAsm doSmt doPdf doDxf doIpc)
+let((port)
+	port = outfile("./scr_batch.scr")
+	fprintf(port "# Allegro script \n")
+	fprintf(port "version 17.2 \n\n")
+	; Commit this board's CAM directory BEFORE SetGerber/axlfcreate creates the
+	; film records. This mirrors the original working QuickToExport flow and
+	; prevents newly generated film records from inheriting a stale ads_sdart such
+	; as a previous board's *_SMT directory.
+	fprintf(port "unset noconfirm\n")
+	fprintf(port "set ads_sdart %s\n" artpath)
+	fprintf(port "skill boomflow_QTE_SetArtworkDir(\"%s\")\n" artpath)
+	boomflow_QTE_WriteOutputDirReplay(port artpath)
+	when(doSetGerber
+		fprintf(port "skill errset(boomflow_QTE_SetGerber(axlMKSConvert(%L \"mil\") \"%s\") t)\n" lineWidthMil outlineClass)
+	)
+	; silence the overwrite confirmer for the save below and the artwork re-save
+	fprintf(port "set noconfirm\n")
+	; persist the freshly placed drill table (and any artwork films) before the
+	; batch engines read the .brd from disk
+	fprintf(port "skill errset(axlSaveDesign() t)\n")
+	when(doGerber
+		fprintf(port "set ads_sdart %s\n" artpath)
+		fprintf(port "skill boomflow_QTE_SetArtworkDir(\"%s\")\n" artpath)
+		boomflow_QTE_WriteOutputDirReplay(port artpath)
+		fprintf(port "skill errset(boomflow_QTE_CreateGerber(\"%s\" \"%s\") t)\n" artpath pcbname)
+	)
+	when(doAsm
+		fprintf(port "set ads_sdart %s\n" asmpath)
+		fprintf(port "skill boomflow_QTE_SetArtworkDir(\"%s\")\n" asmpath)
+		boomflow_QTE_WriteOutputDirReplay(port asmpath)
+		fprintf(port "skill errset(boomflow_QTE_CreateAsm(\"%s\") t)\n" asmpath)
+	)
+	when(doSmt
+		fprintf(port "set ads_sdart %s\n" smtpath)
+		fprintf(port "skill boomflow_QTE_SetArtworkDir(\"%s\")\n" smtpath)
+		boomflow_QTE_WriteOutputDirReplay(port smtpath)
+		fprintf(port "skill errset(boomflow_QTE_Createsmt(\"%s\" \"%s\" \"%s\" \"%s\" \"%s\") t)\n" placename smtpath htmlname csvname pcbname)
+	)
+	when(doPdf
+		fprintf(port "skill errset(boomflow_QTE_CreatePdf(\"%s\") t)\n" pdffile)
+	)
+	when(doDxf
+		fprintf(port "skill errset(boomflow_QTE_CreateDxf(\"%s\" \"%s\" \"%s\") t)\n" pcbname dxfdir outlineClass)
+	)
+	when(doIpc
+		fprintf(port "skill errset(boomflow_QTE_CreateIpc(\"%s\") t)\n" ipcname)
+	)
+	; do not leave this session-global preference behind for the next board
+	fprintf(port "unset ads_sdart\n")
+	fprintf(port "skill boomflow_QTE_ClearArtworkDir()\n")
+	fprintf(port "skill printf(\">>QuickExport: deferred batch export finished for %s.\\n\")\n" pcbname)
+	; restore the default (confirmers on) so a later drill replay in the same
+	; Allegro session is not left with noconfirm enabled
+	fprintf(port "unset noconfirm\n")
+	close(port)
+	axlShell("replay ./scr_batch.scr")
+	deleteFile("./scr_batch.scr")
+	t
+)
+)
+
+
 /* Bridge entry point.
  * outlineClass : "OUTLINE" or "DESIGN_OUTLINE"
  * lineWidthMil : default Gerber line width in mils (e.g. 6)
@@ -807,6 +925,36 @@ let((pcbname artname asmname smtname dxfnameDir pdfnameDir outputpath artpath as
 	unless(pcbname
 		return("QUICK_EXPORT_FAILED:Unable to read the current design name.")
 	)
+	; axlCurrentDesign() may return a full path; reduce it to a bare base name
+	; (no directory, no extension) for building Output/<pcb>_* directory and file
+	; names. The export steps obtain the real design path via boomflow_QTE_DesignPath.
+	pcbname = car(parseString(pcbname "\r\n"))
+	pcbname = axlOSSlash(pcbname)
+	when(rexMatchp("/" pcbname)
+		pcbname = car(last(parseString(pcbname "/")))
+	)
+	; strip only a trailing board extension (keep any other dots in the name). The
+	; Allegro SKILL rexReplace is rexReplace(source replacement index) operating on
+	; the most recently rexCompile'd pattern, so compile the extension pattern first
+	; (index 0 = replace all matches).
+	rexCompile("\\.\\(brd\\|mcm\\|sip\\)$")
+	pcbname = rexReplace(pcbname "" 0)
+	when(!stringp(pcbname) || pcbname == ""
+		return("QUICK_EXPORT_FAILED:Unable to read the current design name.")
+	)
+
+	; Cadence manufacturing batch commands keep state under ./LogFile; stale files
+	; from a previous board can pull artwork/nctape output back to the old path.
+	; Clear it before any drill, film setup or export command runs.
+	boomflow_QTE_ClearLogFile()
+
+	; NOTE: `set noconfirm` is deliberately NOT set here. It suppresses the
+	; "auto-generate symbols?" confirmer that the drill-table form replay answers
+	; with `fillin yes`; with it active before that replay the confirmer never
+	; appears and `fillin yes` errors ("Command not found: fillin yes"), leaving the
+	; Drill Customization form stuck open. The synchronous (no-drill) path sets it
+	; locally before saving; the drill path emits it inside the deferred batch
+	; script, AFTER the drill forms have run.
 
 	; build the Output/ directory tree, mirroring the original tool
 	artname = strcat(pcbname "_CAM")
@@ -829,58 +977,95 @@ let((pcbname artname asmname smtname dxfnameDir pdfnameDir outputpath artpath as
 	createDir(dxfpath)
 	createDir(pdfpath)
 
-	axlSetVariable("ads_sdart" artpath)
+	; Start every run from this board's CAM directory. ads_sdart is a persistent
+	; Allegro user preference and can otherwise retain a previous board/step path
+	; such as Camera_IMX294_M43_SMT.
+	boomflow_QTE_SetArtworkDir(artpath)
 
-	csvname = strcat("./" smtpath "./" pcbname ".csv")
-	htmlname = strcat("./" smtpath "./" pcbname ".html")
-	ipcname = strcat("./" artpath "./" pcbname ".ipc")
-	placename = strcat("./" smtpath "./" pcbname ".txt")
-	dxfdir = strcat("./" dxfpath "./")
-	pdffile = strcat("./" pdfpath "./" pcbname ".pdf")
+	csvname = strcat(smtpath "/" pcbname ".csv")
+	htmlname = strcat(smtpath "/" pcbname ".html")
+	ipcname = strcat(artpath "/" pcbname ".ipc")
+	placename = strcat(smtpath "/" pcbname ".txt")
+	dxfdir = strcat(dxfpath "/")
+	pdffile = strcat(pdfpath "/" pcbname ".pdf")
 
-	; run the enabled steps in order, stopping at the first failure
-	when(doDrill
+	; --- Step runner --------------------------------------------------------
+	; boomflow_QTE_AddDrill places the NC legend by driving the interactive ncdrill
+	; forms through axlShell("replay ..."), which only QUEUES its commands; they run
+	; after this evaluation returns. The export engines (axlRunBatchDBProgram) run
+	; SYNCHRONOUSLY. Mixing them in one evaluation makes the batch run BEFORE the
+	; queued drill forms, so the legend is missing from the Gerber drill film and the
+	; form replay then fails ("Command not found: fillin yes"). When a drill table is
+	; requested we therefore queue BOTH the drill forms and the save+batch as replayed
+	; scripts so they run in order; otherwise we run the batch synchronously and
+	; report per-step status to the caller.
+	if(doDrill then
+		; ---- Deferred path: the drill table needs the interactive ncdrill forms ----
+		; SetGerber is intentionally deferred into scr_batch.scr. The original tool
+		; commits ads_sdart through prfedit BEFORE creating artwork film records;
+		; doing SetGerber here would create films while the previous board's output
+		; preference may still be active.
+		; Queue the drill symbol / legend / parameter form replay.
 		unless(errset(boomflow_QTE_AddDrill() t)
 			return("QUICK_EXPORT_FAILED:Add drill table step failed in Allegro.")
 		)
-	)
-	when(doSetGerber
-		unless(errset(boomflow_QTE_SetGerber(axlMKSConvert(lineWidthMil "mil") outlineClass) t)
-			return("QUICK_EXPORT_FAILED:Set Gerber films step failed in Allegro.")
+		; Queue the save + silent batch export as a SECOND replay so it runs AFTER the
+		; drill table has actually been placed (see boomflow_QTE_QueueDeferredBatch).
+		boomflow_QTE_QueueDeferredBatch(pcbname artpath asmpath smtpath dxfdir pdffile placename htmlname csvname ipcname outlineClass lineWidthMil doSetGerber doGerber doAsm doSmt doPdf doDxf doIpc)
+		printf(">>QuickExport: drill table + export queued for %s (outline=%s, width=%L mil).\n" pcbname outlineClass lineWidthMil)
+		t
+	else
+		; ---- Synchronous path: no design-editing drill step ----
+		; No interactive drill form runs on this path, so it is safe to suppress
+		; confirmation pop-ups (e.g. the "overwrite existing file?" dialog that
+		; axlSaveDesign / the artwork engine would otherwise raise and that would
+		; block the bridge thread).
+		errset(axlShell("set noconfirm") t)
+		when(doSetGerber
+			unless(errset(boomflow_QTE_SetGerber(axlMKSConvert(lineWidthMil "mil") outlineClass) t)
+				return("QUICK_EXPORT_FAILED:Set Gerber films step failed in Allegro.")
+			)
 		)
-	)
-	when(doGerber
-		unless(errset(boomflow_QTE_CreateGerber(artpath pcbname) t)
-			return("QUICK_EXPORT_FAILED:Create Gerber step failed in Allegro.")
+		; SetGerber edits the in-memory design (artwork films); persist before export.
+		when(doSetGerber && (doGerber || doAsm || doSmt || doPdf || doDxf || doIpc)
+			errset(axlSaveDesign() t)
 		)
-	)
-	when(doAsm
-		unless(errset(boomflow_QTE_CreateAsm(asmpath) t)
-			return("QUICK_EXPORT_FAILED:Create assembly step failed in Allegro.")
+		when(doGerber
+			unless(car(errset(boomflow_QTE_CreateGerber(artpath pcbname) t))
+				return("QUICK_EXPORT_FAILED:Create Gerber step failed in Allegro.")
+			)
 		)
-	)
-	when(doSmt
-		unless(errset(boomflow_QTE_Createsmt(placename smtpath htmlname csvname pcbname) t)
-			return("QUICK_EXPORT_FAILED:Create SMT step failed in Allegro.")
+		when(doAsm
+			unless(car(errset(boomflow_QTE_CreateAsm(asmpath) t))
+				return("QUICK_EXPORT_FAILED:Create assembly step failed in Allegro.")
+			)
 		)
-	)
-	when(doPdf
-		unless(errset(boomflow_QTE_CreatePdf(pdffile) t)
-			return("QUICK_EXPORT_FAILED:Create PDF step failed in Allegro.")
+		when(doSmt
+			unless(car(errset(boomflow_QTE_Createsmt(placename smtpath htmlname csvname pcbname) t))
+				return("QUICK_EXPORT_FAILED:Create SMT step failed in Allegro.")
+			)
 		)
-	)
-	when(doDxf
-		unless(errset(boomflow_QTE_CreateDxf(pcbname dxfdir outlineClass) t)
-			return("QUICK_EXPORT_FAILED:Create DXF step failed in Allegro.")
+		when(doPdf
+			unless(car(errset(boomflow_QTE_CreatePdf(pdffile) t))
+				return("QUICK_EXPORT_FAILED:Create PDF step failed in Allegro.")
+			)
 		)
-	)
-	when(doIpc
-		unless(errset(boomflow_QTE_CreateIpc(ipcname) t)
-			return("QUICK_EXPORT_FAILED:Create IPC step failed in Allegro.")
+		when(doDxf
+			unless(car(errset(boomflow_QTE_CreateDxf(pcbname dxfdir outlineClass) t))
+				return("QUICK_EXPORT_FAILED:Create DXF step failed in Allegro.")
+			)
 		)
+		when(doIpc
+			unless(car(errset(boomflow_QTE_CreateIpc(ipcname) t))
+				return("QUICK_EXPORT_FAILED:Create IPC step failed in Allegro.")
+			)
+		)
+		; Clear the session output preference so a later board cannot inherit this
+		; run's CAM/SMT/ASM directory.
+		boomflow_QTE_ClearArtworkDir()
+		errset(axlShell("unset ads_sdart") t)
+		printf(">>QuickExport: export finished for %s (outline=%s, width=%L mil).\n" pcbname outlineClass lineWidthMil)
+		t
 	)
-
-	printf(">>QuickExport: export finished for %s (outline=%s, width=%L mil).\n" pcbname outlineClass lineWidthMil)
-	t
 )
 )

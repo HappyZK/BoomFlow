@@ -10,13 +10,13 @@
   "exportSteps": "导出项目",
   "steps": {
     "drill": "添加钻孔图例表",
-    "setGerber": "生成 Gerber 胶片",
-    "gerber": "创建 Gerber 光绘",
-    "asm": "创建装配图",
-    "smt": "创建 SMT 贴片坐标与 BOM",
-    "pdf": "创建 PDF",
-    "dxf": "创建 DXF",
-    "ipc": "创建 IPC-356 网表"
+    "setGerber": "添加 Gerber 设置",
+    "gerber": "输出 Gerber 光绘",
+    "asm": "输出装配图",
+    "smt": "输出 SMT 贴片坐标与 BOM",
+    "pdf": "输出 PDF",
+    "dxf": "输出 DXF",
+    "ipc": "输出 IPC-356 网表"
   },
   "runExport": "开始导出",
   "exporting": "正在导出文件...",

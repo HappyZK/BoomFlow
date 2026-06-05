@@ -10,13 +10,13 @@
   "exportSteps": "Export steps",
   "steps": {
     "drill": "Add drill legend table",
-    "setGerber": "Build Gerber films",
-    "gerber": "Create Gerber artwork",
-    "asm": "Create assembly drawings",
-    "smt": "Create SMT placement & BOM",
-    "pdf": "Create PDF",
-    "dxf": "Create DXF",
-    "ipc": "Create IPC-356 netlist"
+    "setGerber": "Add Gerber settings",
+    "gerber": "Export Gerber artwork",
+    "asm": "Export assembly drawings",
+    "smt": "Export SMT placement & BOM",
+    "pdf": "Export PDF",
+    "dxf": "Export DXF",
+    "ipc": "Export IPC-356 netlist"
   },
   "runExport": "Run export",
   "exporting": "Exporting outputs...",
