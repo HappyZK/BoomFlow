@@ -62,6 +62,8 @@
     "graphics": "Graphics",
     "automation": "Automation",
     "management": "Management",
+    "export": "Export",
+    "manufacturing": "Manufacturing",
     "schematic": "Schematic"
   }
 }

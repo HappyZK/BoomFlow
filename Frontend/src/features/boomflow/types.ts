@@ -377,7 +377,9 @@ export type SkillToolTag =
   | "automation"
   | "management"
   | "utility"
-  | "schematic";
+  | "schematic"
+  | "export"
+  | "manufacturing";
 
 export type SkillToolCategory = "capture" | "allegro";
 

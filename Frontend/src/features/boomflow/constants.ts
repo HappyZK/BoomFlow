@@ -219,6 +219,18 @@ export const HOME_TOOL_FILTER_ITEMS: HomeToolFilterItem[] = [
     icon: { lucide: "BookmarkIcon", hugeicons: "Bookmark01Icon", remixicon: "RiBookmarkLine" }
   },
   {
+    id: "export",
+    label: "Export",
+    labelKey: "constants:filters.export",
+    icon: { lucide: "FileDown", hugeicons: "FileExportIcon", remixicon: "RiFileDownloadLine" }
+  },
+  {
+    id: "manufacturing",
+    label: "Manufacturing",
+    labelKey: "constants:filters.manufacturing",
+    icon: { lucide: "Factory", hugeicons: "Factory01Icon", remixicon: "RiFactoryLine" }
+  },
+  {
     id: "schematic",
     label: "Schematic",
     labelKey: "constants:filters.schematic",
