@@ -6,6 +6,7 @@ const { spawn } = require("child_process");
 
 const CADENCE_RESOURCE_STAGE = path.join("src-tauri", "generated", "protected-cadence");
 const PROTECTED_TAURI_CONFIG = path.join("src-tauri", "generated", "tauri.protected-resources.json");
+const PROTECTED_NSIS_HOOKS = path.join("src-tauri", "generated", "protected-install-hooks.nsh");
 const PROTECTED_BUILD_CONFIG_FILE = "protected-build.config.json";
 const ALLEGRO_SKILL_PASSWORD_ENV = "BOOMFLOW_ALLEGRO_SKILL_PASSWORD";
 const CAPTURE_PAYLOAD_PASSWORD_ENV = "BOOMFLOW_CAPTURE_PAYLOAD_PASSWORD";
@@ -395,21 +396,121 @@ function findCadenceTclRoot(repoRoot) {
   return "";
 }
 
-function createProtectedTauriConfig(projectRoot, stageRoot) {
+function createProtectedTauriConfig(projectRoot, stageRoot, hookPath) {
   const configPath = path.join(projectRoot, PROTECTED_TAURI_CONFIG);
   ensureDir(path.dirname(configPath));
   const relativeSource = path
     .relative(path.join(projectRoot, "src-tauri"), path.join(stageRoot, "Cadence"))
     .replace(/\\/g, "/");
+  const relativeHook = path
+    .relative(path.join(projectRoot, "src-tauri"), hookPath)
+    .replace(/\\/g, "/");
   const payload = {
     bundle: {
+      windows: {
+        nsis: {
+          installerHooks: relativeHook
+        }
+      },
       resources: {
         [relativeSource]: "Cadence"
       }
     }
   };
   fs.writeFileSync(configPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
-  return configPath;
+  return { configPath, hookPath };
+}
+
+function toNsisPath(value) {
+  return String(value).replace(/[\\/]+/g, "\\");
+}
+
+function createProtectedNsisHooks(projectRoot, allegroSourceRoot, allegroFiles) {
+  const hookPath = path.join(projectRoot, PROTECTED_NSIS_HOOKS);
+  ensureDir(path.dirname(hookPath));
+  const plainToolDeletes = allegroFiles
+    .map((sourceFile) => path.relative(allegroSourceRoot, sourceFile))
+    .filter((relative) => /^tools[\\/].*\.il$/i.test(relative))
+    .map((relative) => `  Delete "$INSTDIR\\Cadence\\allegro\\${toNsisPath(relative)}"`)
+    .sort();
+  const staleSourceDeletes = [
+    `  Delete "$INSTDIR\\Cadence\\allegro\\${ALLEGRO_PROTECTED_ENTRY_FILE}"`,
+    "  Delete \"$INSTDIR\\Cadence\\capture\\BRIDGE_DEBUG.md\"",
+    "  Delete \"$INSTDIR\\Cadence\\capture\\capture_bridge.protected.tcl\"",
+    "  Delete \"$INSTDIR\\Cadence\\capture\\debug_bridge.py\""
+  ];
+  const content = [
+    "!macro NSIS_HOOK_PREINSTALL",
+    "  !insertmacro CheckIfAppIsRunning \"${MAINBINARYNAME}.exe\" \"${PRODUCTNAME}\"",
+    "  RMDir /r \"$INSTDIR\\Cadence\\allegro\\tools\"",
+    ...staleSourceDeletes,
+    "  ClearErrors",
+    "!macroend",
+    "",
+    "!macro NSIS_HOOK_POSTINSTALL",
+    ...plainToolDeletes,
+    ...staleSourceDeletes,
+    "  ClearErrors",
+    "!macroend",
+    ""
+  ].join("\n");
+  fs.writeFileSync(hookPath, content, "utf8");
+  return hookPath;
+}
+
+function findFiles(root, fileName) {
+  const matches = [];
+  if (!fs.existsSync(root)) return matches;
+  const visit = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        visit(fullPath);
+      } else if (entry.name.toLowerCase() === fileName.toLowerCase()) {
+        matches.push(fullPath);
+      }
+    }
+  };
+  visit(root);
+  return matches;
+}
+
+function assertProtectedInstallerDoesNotPackagePlainAllegroSources(projectRoot) {
+  const tauriTargetRoot = path.join(projectRoot, "src-tauri", "target");
+  const installerScripts = ["release", "debug"].flatMap((profile) =>
+    findFiles(path.join(tauriTargetRoot, profile, "nsis"), "installer.nsi")
+  );
+  if (!installerScripts.length) {
+    return;
+  }
+
+  const blocked = [];
+  for (const installerScript of installerScripts) {
+    const content = fs.readFileSync(installerScript, "utf8");
+    for (const line of content.split(/\r?\n/)) {
+      if (!/\bFile\s+\/a\b/i.test(line)) continue;
+      const normalizedLine = line.replace(/\//g, "\\");
+      if (/\\oname=Cadence\\allegro\\tools\\[^\"]+\.il\"/i.test(normalizedLine)) {
+        blocked.push(`${installerScript}: ${line.trim()}`);
+        continue;
+      }
+      if (/\\oname=Cadence\\allegro\\boomflow_bridge\.protected\.il\"/i.test(normalizedLine)) {
+        blocked.push(`${installerScript}: ${line.trim()}`);
+        continue;
+      }
+      if (/\\\.\.\\\.\.\\Cadence\\allegro\\.*\.il\"/i.test(normalizedLine)) {
+        blocked.push(`${installerScript}: ${line.trim()}`);
+      }
+    }
+  }
+
+  if (blocked.length) {
+    throw new Error(
+      `NSIS installer still packages plain Allegro SKILL sources:\n${blocked
+        .map((item) => `  - ${item}`)
+        .join("\n")}`
+    );
+  }
 }
 
 async function buildProtectedCadenceResources(projectRoot) {
@@ -515,19 +616,21 @@ async function buildProtectedCadenceResources(projectRoot) {
 
   assertNoPlainSources(stageCadenceRoot);
 
-  const configPath = createProtectedTauriConfig(projectRoot, stageRoot);
+  const hookPath = createProtectedNsisHooks(projectRoot, allegroSourceRoot, allegroFiles);
+  const { configPath } = createProtectedTauriConfig(projectRoot, stageRoot, hookPath);
   process.stdout.write(
     [
       "  Protected Cadence resources prepared:",
       `    Stage: ${stageCadenceRoot}`,
       `    Tauri config: ${configPath}`,
+      `    NSIS hooks: ${hookPath}`,
       `    Allegro: encrypted .il files to ${ALLEGRO_ENCRYPTED_EXTENSION}`,
       `    Capture: ${captureMode}`,
       `    Capture native: ${nativeCopied ? CAPTURE_NATIVE_DLL : "not built"}`,
       ""
     ].join("\n")
   );
-  return { stageRoot, configPath };
+  return { stageRoot, configPath, hookPath };
 }
 
 module.exports = {
@@ -538,7 +641,8 @@ module.exports = {
   CAPTURE_PAYLOAD_PASSWORD_ENV,
   ALLEGRO_SKILL_INTERPRETER_ENV,
   CARGO_ENV,
-  buildProtectedCadenceResources
+  buildProtectedCadenceResources,
+  assertProtectedInstallerDoesNotPackagePlainAllegroSources
 };
 
 if (require.main === module) {

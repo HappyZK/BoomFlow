@@ -10,7 +10,8 @@ const {
   syncDesktopVersion
 } = require("./desktop-version.cjs");
 const {
-  buildProtectedCadenceResources
+  buildProtectedCadenceResources,
+  assertProtectedInstallerDoesNotPackagePlainAllegroSources
 } = require("./build-protected-cadence-resources.cjs");
 
 function resolvePrivateKey(projectRoot) {
@@ -126,37 +127,47 @@ async function main() {
   };
   delete env.TAURI_SIGNING_PRIVATE_KEY_PATH;
 
-  await new Promise((resolve, reject) => {
-    const child =
-      process.platform === "win32"
-        ? spawn(
-            "cmd.exe",
-            ["/d", "/s", "/c", ["npx", ...tauriArgs].map(quoteForCmdExe).join(" ")],
-            {
+  let buildError = null;
+  try {
+    await new Promise((resolve, reject) => {
+      const child =
+        process.platform === "win32"
+          ? spawn(
+              "cmd.exe",
+              ["/d", "/s", "/c", ["npx", ...tauriArgs].map(quoteForCmdExe).join(" ")],
+              {
+                cwd: projectRoot,
+                env,
+                stdio: "inherit"
+              }
+            )
+          : spawn("npx", tauriArgs, {
               cwd: projectRoot,
               env,
               stdio: "inherit"
-            }
-          )
-        : spawn("npx", tauriArgs, {
-            cwd: projectRoot,
-            env,
-            stdio: "inherit"
-          });
+            });
 
-    child.on("error", reject);
-    child.on("exit", (code, signal) => {
-      if (signal) {
-        reject(new Error(`Signed desktop build terminated by signal: ${signal}`));
-        return;
-      }
-      if (code !== 0) {
-        reject(new Error(`Signed desktop build failed with exit code ${code}.`));
-        return;
-      }
-      resolve();
+      child.on("error", reject);
+      child.on("exit", (code, signal) => {
+        if (signal) {
+          reject(new Error(`Signed desktop build terminated by signal: ${signal}`));
+          return;
+        }
+        if (code !== 0) {
+          reject(new Error(`Signed desktop build failed with exit code ${code}.`));
+          return;
+        }
+        resolve();
+      });
     });
-  });
+  } catch (error) {
+    buildError = error;
+  }
+
+  assertProtectedInstallerDoesNotPackagePlainAllegroSources(projectRoot);
+  if (buildError) {
+    throw buildError;
+  }
 }
 
 main().catch((error) => {
