@@ -74,6 +74,7 @@ pub fn run() {
             commands::create_capture_offpage,
             commands::place_silk,
             commands::auto_via,
+            commands::quick_grids,
             commands::add_dyn_shape,
             commands::create_pad,
             commands::get_symbol_list,

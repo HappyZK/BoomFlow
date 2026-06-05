@@ -16,6 +16,10 @@
       "title": "自动过孔",
       "description": "在网络上自动放置过孔。"
     },
+    "quickGrids": {
+      "title": "快速网格",
+      "description": "快速切换工作网格。"
+    },
     "addDynShape": {
       "title": "添加动态铜皮",
       "description": "添加动态铜皮区域。"

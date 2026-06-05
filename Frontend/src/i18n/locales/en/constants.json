@@ -16,6 +16,10 @@
       "title": "Auto Via",
       "description": "Automatically place vias on nets."
     },
+    "quickGrids": {
+      "title": "Quick Grids",
+      "description": "Quickly switch the working grid."
+    },
     "addDynShape": {
       "title": "Add Dynamic Shape",
       "description": "Add dynamic copper shapes."

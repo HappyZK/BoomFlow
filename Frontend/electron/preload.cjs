@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld("boomflowApi", {
   runSkill: (command) => invokeChecked("allegro:run-skill", command),
   placeSilk: (payload) => invokeChecked("allegro:silk-place", payload),
   autoVia: (payload) => invokeChecked("allegro:auto-via", payload),
+  quickGrids: (payload) => invokeChecked("allegro:quick-grids", payload),
   addDynShape: (payload) => invokeChecked("allegro:add-dyn-shape", payload),
   createPad: (payload) => invokeChecked("allegro:create-pad", payload),
   getSymbolList: () => invokeChecked("allegro:get-symbol-list"),

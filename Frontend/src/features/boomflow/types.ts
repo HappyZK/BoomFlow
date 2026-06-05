@@ -193,6 +193,13 @@ export interface AutoViaPayload {
   layers: string;
 }
 
+export type QuickGridsUnit = "mil" | "mm";
+
+export interface QuickGridsPayload {
+  gridValue: number;
+  unit: QuickGridsUnit;
+}
+
 export interface AddDynShapePayload {
   netName: string;
   layer: string;

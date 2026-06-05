@@ -583,6 +583,65 @@ pub async fn auto_via(
 }
 
 #[tauri::command]
+pub async fn quick_grids(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<crate::models::BridgeCommandResult> {
+    run_blocking_command(move || {
+        let grid_value = number_field(&payload, "gridValue", 0.0);
+        let unit_raw = string_field(&payload, "unit", "mil");
+        let unit = if unit_raw.eq_ignore_ascii_case("mm") {
+            "mm"
+        } else {
+            "mil"
+        };
+        if grid_value <= 0.0 {
+            return Err(CommandError::new(
+                "QUICK_GRIDS_VALUE_INVALID",
+                "Grid value must be greater than 0.",
+                String::new(),
+            ));
+        }
+
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_QuickGrids_SetGrid",
+            vec![json!(grid_value), Value::String(unit.to_string())],
+            Some("quick_grids"),
+            false,
+            30_000,
+        )?;
+
+        if result
+            .result
+            .as_ref()
+            .map(bridge::is_skill_nil_like)
+            .unwrap_or(false)
+        {
+            return Err(CommandError::new(
+                "QUICK_GRIDS_RESULT_INVALID",
+                "Quick grids execution failed in Allegro.",
+                String::new(),
+            ));
+        }
+        let result_text = result
+            .result
+            .as_ref()
+            .map(bridge::normalize_skill_result_text)
+            .unwrap_or_default();
+        if result_text.to_uppercase().starts_with("QUICK_GRIDS_FAILED:") {
+            return Err(CommandError::new(
+                "QUICK_GRIDS_RESULT_INVALID",
+                "Quick grids execution failed in Allegro.",
+                result_text["QUICK_GRIDS_FAILED:".len()..].trim().to_string(),
+            ));
+        }
+        Ok(result)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn add_dyn_shape(
     app: AppHandle,
     payload: Value,

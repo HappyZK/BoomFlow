@@ -27,6 +27,7 @@ import type {
   PlaceComponentPayload,
   PlaceComponentResult,
   PlaceSilkPayload,
+  QuickGridsPayload,
   ReannotatePayload,
   ReannotateResult,
   ResourceUpdateStatus,
@@ -94,6 +95,7 @@ export interface BoomFlowApi {
   createCaptureOffpage: (value: { direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }) => Promise<CaptureOffpageResult>;
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
   autoVia: (value: AutoViaPayload) => Promise<BridgeCommandResult>;
+  quickGrids: (value: QuickGridsPayload) => Promise<BridgeCommandResult>;
   addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
   createPad: (value: CreatePadPayload) => Promise<CreatePadResult>;
   getSymbolList: () => Promise<string[]>;
@@ -143,6 +145,7 @@ const TAURI_COMMANDS: Record<string, string> = {
   createCaptureOffpage: "create_capture_offpage",
   placeSilk: "place_silk",
   autoVia: "auto_via",
+  quickGrids: "quick_grids",
   addDynShape: "add_dyn_shape",
   createPad: "create_pad",
   getSymbolList: "get_symbol_list",
@@ -176,6 +179,7 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   createCaptureOffpage: "payload",
   placeSilk: "payload",
   autoVia: "payload",
+  quickGrids: "payload",
   addDynShape: "payload",
   createPad: "payload",
   exportSymbols: "payload",
@@ -544,6 +548,7 @@ export const boomflowApi: BoomFlowApi = {
   createCaptureOffpage: bindApiMethod<[{ direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }], CaptureOffpageResult>("createCaptureOffpage"),
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
   autoVia: bindApiMethod<[AutoViaPayload], BridgeCommandResult>("autoVia"),
+  quickGrids: bindApiMethod<[QuickGridsPayload], BridgeCommandResult>("quickGrids"),
   addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape"),
   createPad: bindApiMethod<[CreatePadPayload], CreatePadResult>("createPad"),
   getSymbolList: bindApiMethod<[], string[]>("getSymbolList", {

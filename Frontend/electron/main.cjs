@@ -1805,6 +1805,47 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  "allegro:quick-grids",
+  invokeResult(async (_event, payload = {}) => {
+    const gridValue = toFiniteNumber(payload.gridValue, 0);
+    const unitRaw = String(payload.unit || "mil").trim().toLowerCase();
+    const unit = unitRaw === "mm" ? "mm" : "mil";
+
+    if (gridValue <= 0) {
+      throw appError("QUICK_GRIDS_VALUE_INVALID", "Grid value must be greater than 0.");
+    }
+
+    sendLog(`[quickgrids] Setting grid to ${gridValue} ${unit}.`);
+    const execResult = await executeSkillRequest({
+      target: "command",
+      command: "boomflow_QuickGrids_SetGrid",
+      params: [gridValue, unit],
+      executionMode: "bridge",
+      toolFile: "quick_grids",
+      bridgeTimeoutMs: 30000
+    });
+
+    if (
+      execResult &&
+      Object.prototype.hasOwnProperty.call(execResult, "result") &&
+      isSkillNilLike(execResult.result)
+    ) {
+      throw appError("QUICK_GRIDS_RESULT_INVALID", "Quick grids execution failed in Allegro.");
+    }
+    const quickGridsResultText = normalizeSkillResultText(execResult?.result);
+    if (quickGridsResultText.toUpperCase().startsWith("QUICK_GRIDS_FAILED:")) {
+      throw appError(
+        "QUICK_GRIDS_RESULT_INVALID",
+        "Quick grids execution failed in Allegro.",
+        quickGridsResultText.slice("QUICK_GRIDS_FAILED:".length).trim()
+      );
+    }
+
+    return execResult;
+  }, "QUICK_GRIDS_FAILED")
+);
+
+ipcMain.handle(
   "allegro:add-dyn-shape",
   invokeResult(async (_event, payload = {}) => {
     const netName = String(payload.netName || "GND").trim() || "GND";

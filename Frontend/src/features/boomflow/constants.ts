@@ -92,6 +92,16 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "Route", hugeicons: "Route02Icon", remixicon: "RiRouteLine" }
   },
   {
+    id: "quick-grids",
+    title: "Quick Grids",
+    titleKey: "constants:tools.quickGrids.title",
+    description: "Quickly switch the working grid.",
+    descriptionKey: "constants:tools.quickGrids.description",
+    tags: ["utility"],
+    category: "allegro",
+    icon: { lucide: "Grid3x3", hugeicons: "GridIcon", remixicon: "RiGridLine" }
+  },
+  {
     id: "add-dyn-shape",
     title: "Add Dynamic Shape",
     titleKey: "constants:tools.addDynShape.title",
