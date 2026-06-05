@@ -11,6 +11,7 @@ import enSilkTool from "./locales/en/silk-tool.json";
 import enCalculator from "./locales/en/calculator.json";
 import enAutoVia from "./locales/en/auto-via.json";
 import enQuickGrids from "./locales/en/quick-grids.json";
+import enQuickExport from "./locales/en/quick-export.json";
 import enAddDynShape from "./locales/en/add-dyn-shape.json";
 import enCreatePad from "./locales/en/create-pad.json";
 import enExportSymbol from "./locales/en/export-symbol.json";
@@ -33,6 +34,7 @@ import zhSilkTool from "./locales/zh/silk-tool.json";
 import zhCalculator from "./locales/zh/calculator.json";
 import zhAutoVia from "./locales/zh/auto-via.json";
 import zhQuickGrids from "./locales/zh/quick-grids.json";
+import zhQuickExport from "./locales/zh/quick-export.json";
 import zhAddDynShape from "./locales/zh/add-dyn-shape.json";
 import zhCreatePad from "./locales/zh/create-pad.json";
 import zhExportSymbol from "./locales/zh/export-symbol.json";
@@ -80,6 +82,7 @@ i18n.use(initReactI18next).init({
       calculator: enCalculator,
       "auto-via": enAutoVia,
       "quick-grids": enQuickGrids,
+      "quick-export": enQuickExport,
       "add-dyn-shape": enAddDynShape,
       "create-pad": enCreatePad,
       "export-symbol": enExportSymbol,
@@ -103,6 +106,7 @@ i18n.use(initReactI18next).init({
       calculator: zhCalculator,
       "auto-via": zhAutoVia,
       "quick-grids": zhQuickGrids,
+      "quick-export": zhQuickExport,
       "add-dyn-shape": zhAddDynShape,
       "create-pad": zhCreatePad,
       "export-symbol": zhExportSymbol,

@@ -20,6 +20,10 @@
       "title": "快速网格",
       "description": "快速切换工作网格。"
     },
+    "quickExport": {
+      "title": "快速导出",
+      "description": "一键批量导出 Gerber、NC 钻孔、装配图、SMT、PDF、DXF 和 IPC 文件。"
+    },
     "addDynShape": {
       "title": "添加动态铜皮",
       "description": "添加动态铜皮区域。"

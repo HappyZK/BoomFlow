@@ -12,6 +12,7 @@ import { CalculatorView } from "@/features/boomflow/views/calculator-view";
 import { ExportSymbolView } from "@/features/boomflow/views/export-symbol-view";
 import { AutoViaView } from "@/features/boomflow/views/auto-via-view";
 import { QuickGridsView } from "@/features/boomflow/views/quick-grids-view";
+import { QuickExportView } from "@/features/boomflow/views/quick-export-view";
 import { AddDynShapeView } from "@/features/boomflow/views/add-dyn-shape-view";
 import { CreatePadView } from "@/features/boomflow/views/create-pad-view";
 import { CaptureBomView } from "@/features/boomflow/views/capture-bom-view";
@@ -54,6 +55,10 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "quick-grids") {
       return <QuickGridsView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "quick-export") {
+      return <QuickExportView />;
     }
 
     if (currentView === "tool" && selectedToolId === "add-dyn-shape") {

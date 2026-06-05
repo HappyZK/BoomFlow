@@ -642,6 +642,108 @@ pub async fn quick_grids(
 }
 
 #[tauri::command]
+pub async fn quick_export(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<crate::models::BridgeCommandResult> {
+    run_blocking_command(move || {
+        let outline_raw = string_field(&payload, "outlineClass", "OUTLINE").to_uppercase();
+        let outline_class = if outline_raw == "DESIGN_OUTLINE" {
+            "DESIGN_OUTLINE"
+        } else {
+            "OUTLINE"
+        };
+        let line_width = number_field(&payload, "lineWidth", 6.0);
+        if line_width <= 0.0 {
+            return Err(CommandError::new(
+                "QUICK_EXPORT_VALUE_INVALID",
+                "Line width must be greater than 0.",
+                String::new(),
+            ));
+        }
+
+        let steps = payload.get("steps");
+        let step_flag = |key: &str| {
+            steps
+                .and_then(|value| value.get(key))
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+        };
+        let do_drill = step_flag("drill");
+        let do_set_gerber = step_flag("setGerber");
+        let do_gerber = step_flag("gerber");
+        let do_asm = step_flag("asm");
+        let do_smt = step_flag("smt");
+        let do_pdf = step_flag("pdf");
+        let do_dxf = step_flag("dxf");
+        let do_ipc = step_flag("ipc");
+
+        if !(do_drill
+            || do_set_gerber
+            || do_gerber
+            || do_asm
+            || do_smt
+            || do_pdf
+            || do_dxf
+            || do_ipc)
+        {
+            return Err(CommandError::new(
+                "QUICK_EXPORT_NO_STEPS",
+                "No export steps selected.",
+                String::new(),
+            ));
+        }
+
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_QuickExport_Run",
+            vec![
+                Value::String(outline_class.to_string()),
+                json!(line_width),
+                json!(do_drill),
+                json!(do_set_gerber),
+                json!(do_gerber),
+                json!(do_asm),
+                json!(do_smt),
+                json!(do_pdf),
+                json!(do_dxf),
+                json!(do_ipc),
+            ],
+            Some("quick_export"),
+            false,
+            600_000,
+        )?;
+
+        if result
+            .result
+            .as_ref()
+            .map(bridge::is_skill_nil_like)
+            .unwrap_or(false)
+        {
+            return Err(CommandError::new(
+                "QUICK_EXPORT_RESULT_INVALID",
+                "Quick export execution failed in Allegro.",
+                String::new(),
+            ));
+        }
+        let result_text = result
+            .result
+            .as_ref()
+            .map(bridge::normalize_skill_result_text)
+            .unwrap_or_default();
+        if result_text.to_uppercase().starts_with("QUICK_EXPORT_FAILED:") {
+            return Err(CommandError::new(
+                "QUICK_EXPORT_RESULT_INVALID",
+                "Quick export execution failed in Allegro.",
+                result_text["QUICK_EXPORT_FAILED:".len()..].trim().to_string(),
+            ));
+        }
+        Ok(result)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn add_dyn_shape(
     app: AppHandle,
     payload: Value,

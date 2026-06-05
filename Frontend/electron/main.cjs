@@ -1846,6 +1846,59 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  "allegro:quick-export",
+  invokeResult(async (_event, payload = {}) => {
+    const outlineRaw = String(payload.outlineClass || "OUTLINE").trim().toUpperCase();
+    const outlineClass = outlineRaw === "DESIGN_OUTLINE" ? "DESIGN_OUTLINE" : "OUTLINE";
+    const lineWidth = toFiniteNumber(payload.lineWidth, 6);
+    const steps = payload.steps && typeof payload.steps === "object" ? payload.steps : {};
+    const doDrill = steps.drill !== false;
+    const doSetGerber = steps.setGerber !== false;
+    const doGerber = steps.gerber !== false;
+    const doAsm = steps.asm !== false;
+    const doSmt = steps.smt !== false;
+    const doPdf = steps.pdf !== false;
+    const doDxf = steps.dxf !== false;
+    const doIpc = steps.ipc !== false;
+
+    if (!(doDrill || doSetGerber || doGerber || doAsm || doSmt || doPdf || doDxf || doIpc)) {
+      throw appError("QUICK_EXPORT_NO_STEPS", "No export steps selected.");
+    }
+    if (!(lineWidth > 0)) {
+      throw appError("QUICK_EXPORT_VALUE_INVALID", "Line width must be greater than 0.");
+    }
+
+    sendLog(`[quickexport] Exporting outputs (outline=${outlineClass}, width=${lineWidth}mil).`);
+    const execResult = await executeSkillRequest({
+      target: "command",
+      command: "boomflow_QuickExport_Run",
+      params: [outlineClass, lineWidth, doDrill, doSetGerber, doGerber, doAsm, doSmt, doPdf, doDxf, doIpc],
+      executionMode: "bridge",
+      toolFile: "quick_export",
+      bridgeTimeoutMs: 600000
+    });
+
+    if (
+      execResult &&
+      Object.prototype.hasOwnProperty.call(execResult, "result") &&
+      isSkillNilLike(execResult.result)
+    ) {
+      throw appError("QUICK_EXPORT_RESULT_INVALID", "Quick export execution failed in Allegro.");
+    }
+    const quickExportResultText = normalizeSkillResultText(execResult?.result);
+    if (quickExportResultText.toUpperCase().startsWith("QUICK_EXPORT_FAILED:")) {
+      throw appError(
+        "QUICK_EXPORT_RESULT_INVALID",
+        "Quick export execution failed in Allegro.",
+        quickExportResultText.slice("QUICK_EXPORT_FAILED:".length).trim()
+      );
+    }
+
+    return execResult;
+  }, "QUICK_EXPORT_FAILED")
+);
+
+ipcMain.handle(
   "allegro:add-dyn-shape",
   invokeResult(async (_event, payload = {}) => {
     const netName = String(payload.netName || "GND").trim() || "GND";

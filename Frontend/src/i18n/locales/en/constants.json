@@ -20,6 +20,10 @@
       "title": "Quick Grids",
       "description": "Quickly switch the working grid."
     },
+    "quickExport": {
+      "title": "Quick Export",
+      "description": "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs."
+    },
     "addDynShape": {
       "title": "Add Dynamic Shape",
       "description": "Add dynamic copper shapes."

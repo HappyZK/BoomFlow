@@ -75,6 +75,7 @@ pub fn run() {
             commands::place_silk,
             commands::auto_via,
             commands::quick_grids,
+            commands::quick_export,
             commands::add_dyn_shape,
             commands::create_pad,
             commands::get_symbol_list,

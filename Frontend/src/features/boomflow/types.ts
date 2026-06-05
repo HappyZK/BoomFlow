@@ -200,6 +200,25 @@ export interface QuickGridsPayload {
   unit: QuickGridsUnit;
 }
 
+export type QuickExportOutlineClass = "OUTLINE" | "DESIGN_OUTLINE";
+
+export interface QuickExportSteps {
+  drill: boolean;
+  setGerber: boolean;
+  gerber: boolean;
+  asm: boolean;
+  smt: boolean;
+  pdf: boolean;
+  dxf: boolean;
+  ipc: boolean;
+}
+
+export interface QuickExportPayload {
+  outlineClass: QuickExportOutlineClass;
+  lineWidth: number;
+  steps: QuickExportSteps;
+}
+
 export interface AddDynShapePayload {
   netName: string;
   layer: string;

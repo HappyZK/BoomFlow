@@ -27,6 +27,7 @@ import type {
   PlaceComponentPayload,
   PlaceComponentResult,
   PlaceSilkPayload,
+  QuickExportPayload,
   QuickGridsPayload,
   ReannotatePayload,
   ReannotateResult,
@@ -96,6 +97,7 @@ export interface BoomFlowApi {
   placeSilk: (value: PlaceSilkPayload) => Promise<void>;
   autoVia: (value: AutoViaPayload) => Promise<BridgeCommandResult>;
   quickGrids: (value: QuickGridsPayload) => Promise<BridgeCommandResult>;
+  quickExport: (value: QuickExportPayload) => Promise<BridgeCommandResult>;
   addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
   createPad: (value: CreatePadPayload) => Promise<CreatePadResult>;
   getSymbolList: () => Promise<string[]>;
@@ -146,6 +148,7 @@ const TAURI_COMMANDS: Record<string, string> = {
   placeSilk: "place_silk",
   autoVia: "auto_via",
   quickGrids: "quick_grids",
+  quickExport: "quick_export",
   addDynShape: "add_dyn_shape",
   createPad: "create_pad",
   getSymbolList: "get_symbol_list",
@@ -180,6 +183,7 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   placeSilk: "payload",
   autoVia: "payload",
   quickGrids: "payload",
+  quickExport: "payload",
   addDynShape: "payload",
   createPad: "payload",
   exportSymbols: "payload",
@@ -549,6 +553,7 @@ export const boomflowApi: BoomFlowApi = {
   placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
   autoVia: bindApiMethod<[AutoViaPayload], BridgeCommandResult>("autoVia"),
   quickGrids: bindApiMethod<[QuickGridsPayload], BridgeCommandResult>("quickGrids"),
+  quickExport: bindApiMethod<[QuickExportPayload], BridgeCommandResult>("quickExport"),
   addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape"),
   createPad: bindApiMethod<[CreatePadPayload], CreatePadResult>("createPad"),
   getSymbolList: bindApiMethod<[], string[]>("getSymbolList", {

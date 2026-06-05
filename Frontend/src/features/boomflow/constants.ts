@@ -102,6 +102,16 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "Grid3x3", hugeicons: "GridIcon", remixicon: "RiGridLine" }
   },
   {
+    id: "quick-export",
+    title: "Quick Export",
+    titleKey: "constants:tools.quickExport.title",
+    description: "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs.",
+    descriptionKey: "constants:tools.quickExport.description",
+    tags: ["export", "manufacturing"],
+    category: "allegro",
+    icon: { lucide: "FileDown", hugeicons: "FileExportIcon", remixicon: "RiFileDownloadLine" }
+  },
+  {
     id: "add-dyn-shape",
     title: "Add Dynamic Shape",
     titleKey: "constants:tools.addDynShape.title",
