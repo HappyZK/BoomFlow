@@ -265,6 +265,7 @@ export interface BomItem {
   partName: string;
   quantity: number;
   schematicPage: string;
+  objectKey?: string;
   properties: Record<string, string>;
 }
 
@@ -273,6 +274,20 @@ export interface BomDataResult {
   totalParts: number;
   items: BomItem[];
   message?: string;
+  /** Total candidate parts in the design (across all pages of pagination). */
+  total?: number;
+  /** Offset this response started from. */
+  offset?: number;
+  /** Number of items returned in this response. */
+  returnedCount?: number;
+  /** Offset to request next when paginating. */
+  nextOffset?: number;
+  /** Whether more parts remain beyond this response. */
+  hasMore?: boolean;
+  /** Cursor page index for the next lightweight Capture BOM chunk. */
+  nextPageIndex?: number;
+  /** Cursor part index within the next page for lightweight Capture BOM chunks. */
+  nextPartIndex?: number;
 }
 
 export type ColumnCategory = "fixed" | "property";
@@ -299,6 +314,7 @@ export interface ReannotateItem {
   value: string;
   schematicPage: string;
   pageIndex: number;
+  objectKey?: string;
 }
 
 export interface ReannotatePreview {
@@ -309,7 +325,7 @@ export interface ReannotatePreview {
 }
 
 export interface ReannotatePayload {
-  items: { refdes: string; newRefdes: string }[];
+  items: { refdes: string; newRefdes: string; schematicPage?: string; objectKey?: string }[];
 }
 
 export interface ReannotateResult extends BridgeCommandResult {

@@ -27,6 +27,29 @@ function extractRefdesNumber(refdes: string): number {
   return match ? Number(match[1]) : 0;
 }
 
+function getRefdesBase(refdes: string): string {
+  const match = refdes.trim().match(/^([A-Za-z_]+\d+)([A-Za-z])?$/);
+  return match ? match[1].toUpperCase() : refdes.trim().toUpperCase();
+}
+
+function buildApplyItems(preview: ReannotateItem[], selectedPages: Set<string>) {
+  const items = new Map<string, { refdes: string; newRefdes: string; schematicPage: string; objectKey?: string }>();
+  for (const item of preview) {
+    if (item.refdes === item.newRefdes || !selectedPages.has(item.schematicPage)) continue;
+    const base = getRefdesBase(item.refdes);
+    const key = `${item.schematicPage}\u0000${base}`;
+    if (!items.has(key)) {
+      items.set(key, {
+        refdes: base,
+        newRefdes: item.newRefdes,
+        schematicPage: item.schematicPage,
+        objectKey: item.objectKey
+      });
+    }
+  }
+  return Array.from(items.values());
+}
+
 /**
  * Build a reannotation preview from BOM data.
  *
@@ -118,31 +141,57 @@ function buildReannotatePreview(
       byPrefix.set(prefix, list);
     }
 
-    // For each prefix, sort by original number and assign new refdes
+    // For each prefix, sort by original base number and assign one new base
+    // refdes per physical part. Multi-unit suffixes such as U1A/U1B or CON0C
+    // are matched on the Tcl side, but the new value sent to Capture must stay
+    // as the base (for example CON300), otherwise Capture may append the unit
+    // suffix twice or renumber sibling units inconsistently.
     for (const [prefix, prefixItems] of byPrefix) {
-      // Sort by original numeric part
-      prefixItems.sort((a, b) => extractRefdesNumber(a.refdes) - extractRefdesNumber(b.refdes));
+      const byBase = new Map<string, BomItem[]>();
+      for (const item of prefixItems) {
+        const base = getRefdesBase(item.refdes);
+        const list = byBase.get(base) || [];
+        list.push(item);
+        byBase.set(base, list);
+      }
 
-      const count = prefixItems.length;
-      const seqDigits = count > 99 ? 3 : 2;
+      const baseGroups = Array.from(byBase.entries()).sort(
+        ([a], [b]) => extractRefdesNumber(a) - extractRefdesNumber(b) || a.localeCompare(b)
+      );
+      const seqDigits = baseGroups.length > 99 ? 3 : 2;
 
-      for (let i = 0; i < prefixItems.length; i++) {
-        const item = prefixItems[i];
+      for (let i = 0; i < baseGroups.length; i++) {
+        const [, baseItems] = baseGroups[i];
         const seq = String(i).padStart(seqDigits, "0");
         const newRefdes = `${prefix}${pageNumber}${seq}`;
 
-        result.push({
-          refdes: item.refdes,
-          newRefdes,
-          value: item.value || "",
-          schematicPage: pageName,
-          pageIndex: pageNumber
-        });
+        for (const item of baseItems) {
+          result.push({
+            refdes: item.refdes,
+            newRefdes,
+            value: item.value || "",
+            schematicPage: pageName,
+            pageIndex: pageNumber,
+            objectKey: item.objectKey
+          });
+        }
       }
     }
   }
 
   return result;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function chunkItems<T>(items: T[], chunkSize: number): T[][] {
+  const chunks: T[][] = [];
+  for (let index = 0; index < items.length; index += chunkSize) {
+    chunks.push(items.slice(index, index + chunkSize));
+  }
+  return chunks;
 }
 
 export function CaptureReannotateView() {
@@ -202,14 +251,47 @@ export function CaptureReannotateView() {
   const handleLoad = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await boomflowApi.getCaptureBomData({
-        designPath: captureBridgeStatus?.selectedDesign ?? ""
-      });
+      const designPath = captureBridgeStatus?.selectedDesign ?? "";
+      // Load the BOM through a Capture-side cursor. Offset pagination still made
+      // OrCAD rescan earlier pages on every chunk; the cursor advances by page and
+      // page-local part index so each request only touches the next slice.
+      const CHUNK_SIZE = 50;
+      const MAX_CHUNKS = 1000;
+      const allItems: BomItem[] = [];
+      let designName = "";
+      let lastMessage: string | undefined;
+      let pageIndex = 0;
+      let partIndex = 0;
+      for (let chunk = 0; chunk < MAX_CHUNKS; chunk++) {
+        const result = await boomflowApi.getCaptureBomData({
+          designPath,
+          paginationMode: "cursor",
+          useActiveDesign: true,
+          lightweight: true,
+          pageIndex,
+          partIndex,
+          limit: CHUNK_SIZE
+        });
+        if (result?.designName) designName = String(result.designName);
+        if (typeof result?.message === "string") lastMessage = result.message;
+        const chunkItems = Array.isArray(result?.items) ? (result.items as BomItem[]) : [];
+        allItems.push(...chunkItems);
+
+        if (!result?.hasMore) break;
+        const nextPageIndex = Number(result?.nextPageIndex);
+        const nextPartIndex = Number(result?.nextPartIndex);
+        if (!Number.isFinite(nextPageIndex) || !Number.isFinite(nextPartIndex)) break;
+        if (nextPageIndex < pageIndex || (nextPageIndex === pageIndex && nextPartIndex <= partIndex)) break;
+        pageIndex = nextPageIndex;
+        partIndex = nextPartIndex;
+        await delay(75);
+      }
+
       const normalized: BomDataResult = {
-        designName: String(result?.designName || ""),
-        totalParts: Number(result?.totalParts || 0),
-        items: Array.isArray(result?.items) ? result.items : [],
-        message: typeof result?.message === "string" ? result.message : undefined
+        designName,
+        totalParts: allItems.length,
+        items: allItems,
+        message: lastMessage
       };
       setBomData(normalized);
       setSelectedPages(new Set());
@@ -242,9 +324,7 @@ export function CaptureReannotateView() {
   const handleApply = useCallback(async () => {
     if (!preview.length) return;
 
-    const itemsToApply = preview
-      .filter((item) => item.refdes !== item.newRefdes && selectedPages.has(item.schematicPage))
-      .map((item) => ({ refdes: item.refdes, newRefdes: item.newRefdes }));
+    const itemsToApply = buildApplyItems(preview, selectedPages);
 
     if (!itemsToApply.length) {
       toast.info(t("toastNoChangesNeeded"));
@@ -253,12 +333,20 @@ export function CaptureReannotateView() {
 
     setApplying(true);
     try {
-      const result = await boomflowApi.captureReannotate({ items: itemsToApply });
-      const successCount = result?.successCount ?? 0;
-      const failedCount = result?.failedCount ?? 0;
+      let successCount = 0;
+      let failedCount = 0;
+      const failures: { refdes: string; error: string }[] = [];
+
+      for (const batch of chunkItems(itemsToApply, 10)) {
+        const result = await boomflowApi.captureReannotate({ items: batch });
+        successCount += result?.successCount ?? 0;
+        failedCount += result?.failedCount ?? 0;
+        failures.push(...(result?.failures || []));
+        await delay(100);
+      }
 
       if (failedCount > 0) {
-        const failureDetails = (result?.failures || [])
+        const failureDetails = failures
           .slice(0, 5)
           .map((f) => `${f.refdes}: ${f.error}`)
           .join("; ");
