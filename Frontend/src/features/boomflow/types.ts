@@ -33,6 +33,7 @@ export interface SilkState {
   placeMode: SilkPlaceMode;
   xMm: number;
   yMm: number;
+  mirror: boolean;
   neg: boolean;
 }
 
@@ -182,6 +183,7 @@ export interface PlaceSilkPayload {
   placeMode: SilkPlaceMode;
   xMm: number;
   yMm: number;
+  mirror: boolean;
   neg: boolean;
 }
 
@@ -381,6 +383,7 @@ export interface BmpTextRenderInput {
   font: string;
   style: FontStyleValue;
   sizeMm: number;
+  mirror?: boolean;
 }
 
 export type ActionResult<T = unknown> =

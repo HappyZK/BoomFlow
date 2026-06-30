@@ -370,7 +370,8 @@ async function executeSkillRequest(payload = {}) {
   const target = String(payload.target || "command").trim().toLowerCase();
   const shouldLoadMain = Boolean(payload.loadMain);
   const toolFile = String(payload.toolFile || "").trim();
-  const shouldReloadToolFile = Boolean(payload.reloadToolFile) || toolFile === "auto_via";
+  const shouldReloadToolFile =
+    Boolean(payload.reloadToolFile) || toolFile === "auto_via" || toolFile === "silk";
   const timeoutMs = Math.max(
     1000,
     toFiniteNumber(

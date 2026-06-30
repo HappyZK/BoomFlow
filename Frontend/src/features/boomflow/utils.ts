@@ -17,6 +17,86 @@ const FONT_STYLE_LABEL_MAP: Record<FontStyleToggle, string> = {
   underline: "Underline"
 };
 
+const FONT_FAMILY_STYLE_SUFFIX =
+  /\s+(Regular|Bold|Italic|Oblique|Light|SemiBold|Semi Bold|DemiBold|Medium|Black|Narrow|Condensed|Heavy|Thin|ExtraLight|UltraLight|常规|标准|粗体|斜体|粗斜体|细体|中等|半粗|特粗|窄体)$/i;
+
+const GENERIC_FONT_FAMILIES = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy"]);
+
+const CANVAS_FONT_FALLBACKS = ["Segoe UI", "Microsoft YaHei", "SimSun", "sans-serif"];
+
+function cleanFontFamilyName(value: unknown): string {
+  return String(value ?? "")
+    .replace(/[\r\n;]/g, " ")
+    .replace(/^['\"]|['\"]$/g, "")
+    .trim();
+}
+
+function stripFontFamilyStyleSuffix(value: string): string {
+  let next = value.trim();
+  for (let index = 0; index < 2; index += 1) {
+    const stripped = next.replace(FONT_FAMILY_STYLE_SUFFIX, "").trim();
+    if (!stripped || stripped === next) {
+      return next;
+    }
+    next = stripped;
+  }
+  return next;
+}
+
+function quoteCssFontFamily(value: string): string {
+  const normalized = cleanFontFamilyName(value);
+  if (GENERIC_FONT_FAMILIES.has(normalized.toLowerCase())) {
+    return normalized;
+  }
+  return `"${normalized.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+export function resolveCanvasFontFamilyCandidates(font: unknown): string[] {
+  const raw = cleanFontFamilyName(font || "Arial") || "Arial";
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const add = (value: unknown) => {
+    const normalized = cleanFontFamilyName(value);
+    if (!normalized) {
+      return;
+    }
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    candidates.push(normalized);
+  };
+  const addWithStyleFallback = (value: unknown) => {
+    const normalized = cleanFontFamilyName(value);
+    add(normalized);
+    add(stripFontFamilyStyleSuffix(normalized));
+  };
+
+  addWithStyleFallback(raw);
+  for (const alias of raw.split(/\s*&\s*/)) {
+    addWithStyleFallback(alias);
+  }
+
+  return candidates.length ? candidates : ["Arial"];
+}
+
+export function resolveCanvasFontFamilyStyle(font: unknown): string {
+  const familyNames = [...resolveCanvasFontFamilyCandidates(font), ...CANVAS_FONT_FALLBACKS];
+  const seen = new Set<string>();
+  return familyNames
+    .filter((familyName) => {
+      const key = familyName.toLowerCase();
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
+    .map(quoteCssFontFamily)
+    .join(", ");
+}
+
 export function mergeFontFamilyOptions(systemFonts: string[] = []): string[] {
   const normalize = (value: unknown): string => String(value ?? "").trim();
   const seen = new Set<string>();
@@ -120,6 +200,25 @@ export function resolveCanvasFontStyle(style: FontStyleValue): string {
   return "normal";
 }
 
+function resolveCanvasFontSizePx(sizeMm: number): number {
+  return Math.max(120, Math.min(600, Math.round(Number(sizeMm || 3) * 40)));
+}
+
+function resolveCanvasFontSpec(input: Pick<BmpTextRenderInput, "font" | "style" | "sizeMm">): string {
+  return `${resolveCanvasFontStyle(input.style)} ${resolveCanvasFontSizePx(input.sizeMm)}px ${resolveCanvasFontFamilyStyle(input.font)}`;
+}
+
+export async function prepareCanvasFontForText(input: BmpTextRenderInput): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts?.load) {
+    return;
+  }
+  try {
+    await document.fonts.load(resolveCanvasFontSpec(input), String(input.text ?? ""));
+  } catch {
+    // Canvas will still render with the fallback stack if the selected family is unavailable.
+  }
+}
+
 export function toFiniteNumber(value: unknown, fallback = 0): number {
   const next = Number(value);
   return Number.isFinite(next) ? next : fallback;
@@ -191,7 +290,8 @@ export function buildMonochromeBmpFromText({
   text,
   font,
   style,
-  sizeMm
+  sizeMm,
+  mirror = false
 }: BmpTextRenderInput): number[] {
   const safeText = String(text ?? "").replace(/\r?\n/g, " ").trim();
   if (!safeText) {
@@ -199,11 +299,9 @@ export function buildMonochromeBmpFromText({
   }
 
   const styleToggles = normalizeFontStyleToggles(style);
-  const fontPx = Math.max(120, Math.min(600, Math.round(Number(sizeMm || 3) * 40)));
+  const fontPx = resolveCanvasFontSizePx(sizeMm);
   const margin = Math.max(12, Math.ceil(fontPx * 0.3));
-  const cssStyle = resolveCanvasFontStyle(style);
-  const safeFont = String(font ?? "Arial").replace(/"/g, "");
-  const fontSpec = `${cssStyle} ${fontPx}px "${safeFont}"`;
+  const fontSpec = resolveCanvasFontSpec({ font, style, sizeMm });
 
   const measureCanvas = document.createElement("canvas");
   const mctx = measureCanvas.getContext("2d");
@@ -281,7 +379,8 @@ export function buildMonochromeBmpFromText({
     const srcY = height - 1 - row;
     const rowOffset = offset + row * rowBytesPadded;
     for (let x = 0; x < width; x += 1) {
-      const pixelIndex = (srcY * width + x) * 4;
+      const srcX = mirror ? width - 1 - x : x;
+      const pixelIndex = (srcY * width + srcX) * 4;
       const r = rgba[pixelIndex];
       const g = rgba[pixelIndex + 1];
       const b = rgba[pixelIndex + 2];

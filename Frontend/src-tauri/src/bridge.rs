@@ -1269,7 +1269,7 @@ pub fn execute_allegro_command(
         let load_path =
             to_skill_path_literal(&get_boomflow_tool_path(app, tool)?.to_string_lossy());
         let load_expr = build_tool_load_expression(&load_path);
-        if tool == "auto_via" {
+        if matches!(tool, "auto_via" | "silk") {
             format!("progn({} {})", load_expr, built_expr)
         } else {
             format!(
@@ -1303,7 +1303,7 @@ pub fn execute_allegro_expression(
             to_skill_path_literal(&get_boomflow_tool_path(app, tool)?.to_string_lossy());
         let load_expr = build_tool_load_expression(&load_path);
         let guard = load_guard_function.unwrap_or("boomflow_bridge_init");
-        if tool == "auto_via" {
+        if matches!(tool, "auto_via" | "silk") {
             format!("progn({} {})", load_expr, expression)
         } else {
             format!(

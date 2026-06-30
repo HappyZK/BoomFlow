@@ -14,6 +14,7 @@
   "heightMm": "高度 (mm)",
   "decreaseHeight": "减小高度",
   "increaseHeight": "增大高度",
+  "mirror": "镜像",
   "negative": "负片",
   "placeMode": "放置模式",
   "pick": "拾取",

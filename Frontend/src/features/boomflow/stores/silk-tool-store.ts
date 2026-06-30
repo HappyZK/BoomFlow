@@ -22,6 +22,7 @@ const DEFAULT_SILK_STATE: SilkState = {
   placeMode: "pick",
   xMm: 0,
   yMm: 0,
+  mirror: false,
   neg: false
 };
 

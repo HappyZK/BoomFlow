@@ -534,17 +534,20 @@ fn query_font_names_from_registry(root: winreg::HKEY, path: &str) -> Vec<String>
     };
     let suffix = Regex::new(r"\s*\((TrueType|OpenType|All Res)\)$").expect("valid regex");
     let style = Regex::new(
-        r"\s+(Bold|Italic|Regular|Light|SemiBold|Medium|Black|Narrow|Condensed|Oblique)$",
+        r"\s+(Regular|Bold|Italic|Oblique|Light|SemiBold|Semi Bold|DemiBold|Medium|Black|Narrow|Condensed|Heavy|Thin|ExtraLight|UltraLight|常规|标准|粗体|斜体|粗斜体|细体|中等|半粗|特粗|窄体)$",
     )
     .expect("valid regex");
 
     key.enum_values()
         .flatten()
-        .map(|(name, _)| {
+        .flat_map(|(name, _)| {
             let normalized = suffix.replace(&name, "").to_string();
-            style.replace(&normalized, "").trim().to_string()
+            normalized
+                .split('&')
+                .map(|alias| style.replace(alias.trim(), "").trim().to_string())
+                .filter(|name| !name.is_empty())
+                .collect::<Vec<_>>()
         })
-        .filter(|name| !name.is_empty())
         .collect()
 }
 

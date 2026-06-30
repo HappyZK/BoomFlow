@@ -135,8 +135,8 @@ let((bmpsize port bmpdate)
 )
 )
 
-procedure( boomflow_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy)
-prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid imagesize path polys symbolid targetLayer processDenom polyDenom rowBase runStart runEnd runWidth max_column)
+procedure( boomflow_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy @optional mirror)
+prog((tt number num i row rowbyte j byteval bit col srcCol srcByte srcBit x y offset width height Grid imagesize path polys symbolid targetLayer processDenom polyDenom rowBase runStart runEnd runWidth max_column)
 	offset = (bmpdate[13] << 24) + (bmpdate[12] << 16) + (bmpdate[11] << 8) + bmpdate[10]
 	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
 	height = (bmpdate[25] << 24) + (bmpdate[24] << 16) + (bmpdate[23] << 8) + bmpdate[22]
@@ -172,6 +172,9 @@ prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid
 		tt = 1.0
 	)
 	Grid = axlMKS2UU(sprintf(nil "%L mm" tt)) / height
+	when(stringp(mirror)
+		mirror = member(lowerCase(mirror) list("t" "true" "1" "yes" "y"))
+	)
 	polys = '()
 	; Create shapes directly on board layer to avoid hidden symbol-container issues.
 	symbolid = nil
@@ -185,33 +188,35 @@ prog((tt number num i row rowbyte j byteval bit col x y offset width height Grid
 		y = Grid * row + cadr(pickxy)
 		rowBase = offset + row * rowbyte
 		runStart = nil
-		for(i 0 rowbyte-1
-			byteval = bmpdate[rowBase + i]
-			for(j 0 7
-				col = i * 8 + j
-				when(col < width
-					bit = bitfield1(byteval (7 - j))
-					when(neg
-						bit = abs(bit-1)
-					)
-					if(zerop(bit) then
-						unless(runStart
-							runStart = col
-						)
-					else
-						when(runStart != nil
-							runEnd = col
-							x = Grid * runStart + car(pickxy)
-							runWidth = Grid * (runEnd - runStart + 0.1)
-							path = axlPathStart(list(x:y))
-							axlPathLine(path 0.0 x:(y+1.1*Grid))
-							axlPathLine(path 0.0 (x+runWidth):(y+1.1*Grid))
-							axlPathLine(path 0.0 (x+runWidth):y)
-							axlPathLine(path 0.0 x:y)
-							polys = append(axlPolyFromDB(path) polys)
-							runStart = nil
-						)
-					)
+		for(col 0 width-1
+			if(mirror then
+				srcCol = width - 1 - col
+			else
+				srcCol = col
+			)
+			srcByte = srcCol >> 3
+			srcBit = srcCol - (srcByte << 3)
+			byteval = bmpdate[rowBase + srcByte]
+			bit = bitfield1(byteval (7 - srcBit))
+			when(neg
+				bit = abs(bit-1)
+			)
+			if(zerop(bit) then
+				unless(runStart
+					runStart = col
+				)
+			else
+				when(runStart != nil
+					runEnd = col
+					x = Grid * runStart + car(pickxy)
+					runWidth = Grid * (runEnd - runStart + 0.1)
+					path = axlPathStart(list(x:y))
+					axlPathLine(path 0.0 x:(y+1.1*Grid))
+					axlPathLine(path 0.0 (x+runWidth):(y+1.1*Grid))
+					axlPathLine(path 0.0 (x+runWidth):y)
+					axlPathLine(path 0.0 x:y)
+					polys = append(axlPolyFromDB(path) polys)
+					runStart = nil
 				)
 			)
 		)
@@ -485,7 +490,7 @@ let((pending ret)
 )
 )
 
-procedure( boomflow_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile @optional cleanupBmpFile)
+procedure( boomflow_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile @optional cleanupBmpFile mirror)
 let((pending result)
 	result = "PENDING"
 	unless(boundp('boomflow_global)
@@ -499,6 +504,7 @@ let((pending result)
 		pending->layersubclass = layersubclass
 		pending->pic_size_mm = pic_size_mm
 		pending->neg = neg
+		pending->mirror = mirror
 		pending->bmpFile = bmpFile
 		pending->cleanupBmpFile = cleanupBmpFile
 		boomflow_global->LogoPickPending = pending
@@ -529,7 +535,7 @@ let((pending tt pickxy ret targetLayer result)
 				else
 					pickxy = boomflow_Logo_PickPointFromCursor(cadr(tt) pending->pic_size_mm)
 					if(pickxy then
-						ret = errset(axlDBCloak(boomflow_Logo_addshape_core(cadr(tt) car(tt) pending->pic_size_mm pending->neg pending->layerclass pending->layersubclass pickxy) 'shape) t)
+						ret = errset(axlDBCloak(boomflow_Logo_addshape_core(cadr(tt) car(tt) pending->pic_size_mm pending->neg pending->layerclass pending->layersubclass pickxy pending->mirror) 'shape) t)
 						boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
 						if(ret then
 							result = "PLACED"
@@ -548,7 +554,7 @@ let((pending tt pickxy ret targetLayer result)
 )
 )
 
-procedure( boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
+procedure( boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile mirror)
 let((tt pickxy targetLayer placeMode ret result)
 	result = nil
 	when(layerclass == nil || layerclass == ""
@@ -578,6 +584,9 @@ let((tt pickxy targetLayer placeMode ret result)
 	when(stringp(neg)
 		neg = member(lowerCase(neg) list("t" "true" "1" "yes" "y"))
 	)
+	when(stringp(mirror)
+		mirror = member(lowerCase(mirror) list("t" "true" "1" "yes" "y"))
+	)
 	placeMode = "pick"
 	when(place_mode != nil
 		if(stringp(place_mode) then
@@ -596,7 +605,7 @@ let((tt pickxy targetLayer placeMode ret result)
 		result = nil
 	else
 		if(equal(placeMode "pick") then
-			result = boomflow_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile cleanupBmpFile)
+			result = boomflow_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile cleanupBmpFile mirror)
 		else
 			axlShell("noappmode")
 			axlVisibleLayer(targetLayer t)
@@ -609,7 +618,7 @@ let((tt pickxy targetLayer placeMode ret result)
 					axlMKS2UU(sprintf(nil "%L mm" x_mm))
 					axlMKS2UU(sprintf(nil "%L mm" y_mm))
 				)
-				ret = errset(axlDBCloak(boomflow_Logo_addshape_core(cadr(tt) car(tt) pic_size_mm neg layerclass layersubclass pickxy) 'shape) t)
+				ret = errset(axlDBCloak(boomflow_Logo_addshape_core(cadr(tt) car(tt) pic_size_mm neg layerclass layersubclass pickxy mirror) 'shape) t)
 				boomflow_Logo_CleanupFile(cleanupBmpFile)
 				if(ret then
 					result = "PLACED"
@@ -623,7 +632,7 @@ let((tt pickxy targetLayer placeMode ret result)
 )
 )
 
-procedure( boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
+procedure( boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode mirror)
 let((bmpFile ret)
 	ret = nil
 	when(logo_font == nil || logo_font == ""
@@ -637,16 +646,16 @@ let((bmpFile ret)
 		printf(">>Text to BMP failed.\n")
 		ret = nil
 	else
-		ret = boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode bmpFile)
+		ret = boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode bmpFile mirror)
 	)
 	ret
 )
 )
 
 ; Silk naming aliases for Electron/Desktop flow.
-procedure( boomflow_Silk_PlaceBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile)
+procedure( boomflow_Silk_PlaceBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile mirror)
 let((result)
-	result = boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode cleanupBmpFile)
+	result = boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode cleanupBmpFile mirror)
 	; "PENDING" is returned by ApplyBmp when pick mode is used via timer.
 	; Complete the placement synchronously for bridge callers.
 	when(equal(result "PENDING")
@@ -656,8 +665,8 @@ let((result)
 )
 )
 
-procedure( boomflow_Silk_PlaceText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode)
-	boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text logo_font logo_style place_mode)
+procedure( boomflow_Silk_PlaceText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode mirror)
+	boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text logo_font logo_style place_mode mirror)
 )
 
 unless(boundp('boomflow_logo_bridge_cmd_registered)

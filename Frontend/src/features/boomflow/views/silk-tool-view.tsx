@@ -41,6 +41,8 @@ import {
   buildMonochromeBmpFromText,
   formatFontStyleFromToggles,
   normalizeFontStyleToggles,
+  prepareCanvasFontForText,
+  resolveCanvasFontFamilyStyle,
   toFiniteNumber
 } from "@/features/boomflow/utils";
 
@@ -69,13 +71,6 @@ export function SilkToolView() {
   } = useBmpPreview(silk);
 
   const { pickBmp, loadSystemFontFamilies } = useSilkToolStore.getState();
-
-  const resolveFontFamilyStyle = (fontName: string): string => {
-    const safe = String(fontName || "")
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"');
-    return safe ? `"${safe}", "Segoe UI", sans-serif` : '"Segoe UI", sans-serif';
-  };
 
   const availableFontFamilyOptions =
     silk.font && !fontFamilyOptions.includes(silk.font)
@@ -153,12 +148,14 @@ export function SilkToolView() {
       let bmpPath = silk.bmpPath;
       let cleanupBmp = false;
       if (silk.mode === "text") {
-        const bytes = buildMonochromeBmpFromText({
+        const renderInput = {
           text: silk.text,
           font: silk.font,
           style: silk.style,
           sizeMm: silk.picSizeMm
-        });
+        };
+        await prepareCanvasFontForText(renderInput);
+        const bytes = buildMonochromeBmpFromText(renderInput);
         const saved = await boomflowApi.saveTempSilkBmp({ bytes });
         bmpPath = saved.path;
         mode = "bmp";
@@ -178,6 +175,7 @@ export function SilkToolView() {
         placeMode: silk.placeMode,
         xMm: silk.xMm,
         yMm: silk.yMm,
+        mirror: silk.mirror,
         neg: silk.neg
       });
     });
@@ -203,7 +201,10 @@ export function SilkToolView() {
             src={bmpPreviewSrc}
             alt={t("silkPreview")}
             className="max-h-44 max-w-full"
-            style={{ filter: silk.neg ? "invert(1)" : "none" }}
+            style={{
+              filter: silk.neg ? "invert(1)" : "none",
+              transform: silk.mode === "bmp" && silk.mirror ? "scaleX(-1)" : "none"
+            }}
             onLoad={() => setBmpPreviewError("")}
             onError={() =>
               setBmpPreviewError(t("cannotPreviewBmp"))
@@ -221,10 +222,11 @@ export function SilkToolView() {
 
   const renderHeightAndNegativeRow = (idPrefix: string) => {
     const heightId = `${idPrefix}-silkHeight`;
+    const mirrorId = `${idPrefix}-silkMirror`;
     const negativeId = `${idPrefix}-silkNeg`;
 
     return (
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-2">
         <Field className="min-w-0">
           <FieldLabel htmlFor={heightId}>{t("heightMm")}</FieldLabel>
           <ButtonGroup className="w-full">
@@ -260,6 +262,23 @@ export function SilkToolView() {
             </Button>
           </ButtonGroup>
         </Field>
+
+        <Button
+          asChild
+          variant="outline"
+          data-disabled={busy}
+          className="cursor-pointer data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50"
+        >
+          <Label htmlFor={mirrorId}>
+            <Checkbox
+              id={mirrorId}
+              checked={silk.mirror}
+              onCheckedChange={(checked) => updateSilkField("mirror", Boolean(checked))}
+              disabled={busy}
+            />
+            {t("mirror")}
+          </Label>
+        </Button>
 
         <Button
           asChild
@@ -470,13 +489,13 @@ export function SilkToolView() {
                     <SelectTrigger
                       id="text-silkFont"
                       className="w-full"
-                      style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
+                      style={{ fontFamily: resolveCanvasFontFamilyStyle(silk.font) }}
                     >
                       <SelectValue placeholder={t("selectFont")}>
                         {silk.font ? (
                           <span
                             className="block truncate"
-                            style={{ fontFamily: resolveFontFamilyStyle(silk.font) }}
+                            style={{ fontFamily: resolveCanvasFontFamilyStyle(silk.font) }}
                           >
                             {silk.font}
                           </span>
@@ -493,7 +512,7 @@ export function SilkToolView() {
                           <SelectItem key={option} value={option} className="py-2">
                             <span
                               className="block truncate"
-                              style={{ fontFamily: resolveFontFamilyStyle(option) }}
+                              style={{ fontFamily: resolveCanvasFontFamilyStyle(option) }}
                             >
                               {option}
                             </span>

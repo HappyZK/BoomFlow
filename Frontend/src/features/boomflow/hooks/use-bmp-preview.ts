@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { SilkState } from "@/features/boomflow/types";
-import { buildMonochromeBmpFromText, resolveError, toFileUrl } from "@/features/boomflow/utils";
+import {
+  buildMonochromeBmpFromText,
+  prepareCanvasFontForText,
+  resolveError,
+  toFileUrl
+} from "@/features/boomflow/utils";
 
 export function useBmpPreview(silk: SilkState) {
   const [bmpPreviewSrc, setBmpPreviewSrc] = useState("");
@@ -17,54 +22,68 @@ export function useBmpPreview(silk: SilkState) {
   }, []);
 
   useEffect(() => {
-    let nextSrc = "";
-    let nextHint = "Preview from text-generated BMP.";
-    let nextError = "";
+    let disposed = false;
 
-    if (silk.mode === "text") {
-      const text = String(silk.text || "").trim();
-      if (!text) {
-        revokeObjectUrl();
-        nextHint = "Enter text to generate BMP preview.";
+    const updatePreview = async () => {
+      let nextSrc = "";
+      let nextHint = "Preview from text-generated BMP.";
+      let nextError = "";
+
+      if (silk.mode === "text") {
+        const text = String(silk.text || "").trim();
+        if (!text) {
+          revokeObjectUrl();
+          nextHint = "Enter text to generate BMP preview.";
+        } else {
+          try {
+            const renderInput = {
+              text: silk.text,
+              font: silk.font,
+              style: silk.style,
+              sizeMm: silk.picSizeMm,
+              mirror: silk.mirror
+            };
+            await prepareCanvasFontForText(renderInput);
+            if (disposed) {
+              return;
+            }
+            const bytes = buildMonochromeBmpFromText(renderInput);
+            revokeObjectUrl();
+            objectUrlRef.current = URL.createObjectURL(
+              new Blob([new Uint8Array(bytes)], { type: "image/bmp" })
+            );
+            nextSrc = objectUrlRef.current;
+            nextHint = "Preview from text-generated BMP.";
+          } catch (error) {
+            const resolved = resolveError(error, "BMP_PREVIEW_ERROR");
+            revokeObjectUrl();
+            nextHint = "Text preview is unavailable.";
+            nextError = resolved.message;
+          }
+        }
       } else {
-        try {
-          const bytes = buildMonochromeBmpFromText({
-            text: silk.text,
-            font: silk.font,
-            style: silk.style,
-            sizeMm: silk.picSizeMm
-          });
-          revokeObjectUrl();
-          objectUrlRef.current = URL.createObjectURL(
-            new Blob([new Uint8Array(bytes)], { type: "image/bmp" })
-          );
-          nextSrc = objectUrlRef.current;
-          nextHint = "Preview from text-generated BMP.";
-        } catch (error) {
-          const resolved = resolveError(error, "BMP_PREVIEW_ERROR");
-          revokeObjectUrl();
-          nextHint = "Text preview is unavailable.";
-          nextError = resolved.message;
+        revokeObjectUrl();
+        const bmpPath = String(silk.bmpPath || "").trim();
+        if (!bmpPath) {
+          nextHint = "Choose a BMP file to preview.";
+        } else {
+          nextSrc = toFileUrl(bmpPath);
+          nextHint = "Preview from selected BMP file.";
         }
       }
-    } else {
-      revokeObjectUrl();
-      const bmpPath = String(silk.bmpPath || "").trim();
-      if (!bmpPath) {
-        nextHint = "Choose a BMP file to preview.";
-      } else {
-        nextSrc = toFileUrl(bmpPath);
-        nextHint = "Preview from selected BMP file.";
+
+      if (!disposed) {
+        setBmpPreviewSrc(nextSrc);
+        setBmpPreviewHint(nextHint);
+        setBmpPreviewError(nextError);
       }
-    }
+    };
 
-    const timeoutId = window.setTimeout(() => {
-      setBmpPreviewSrc(nextSrc);
-      setBmpPreviewHint(nextHint);
-      setBmpPreviewError(nextError);
-    }, 0);
+    void updatePreview();
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      disposed = true;
+    };
   }, [silk, revokeObjectUrl]);
 
   return {

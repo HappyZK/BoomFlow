@@ -15,6 +15,10 @@ pub fn place_silk(app: &AppHandle, payload: &Value) -> CommandResult<()> {
     let pic_size_mm = number_field(payload, "picSizeMm", 3.0);
     let x_mm = number_field(payload, "xMm", 0.0);
     let y_mm = number_field(payload, "yMm", 0.0);
+    let mirror = payload
+        .get("mirror")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let neg = payload.get("neg").and_then(Value::as_bool).unwrap_or(false);
     let place_mode = if string_field(payload, "placeMode", "pick").eq_ignore_ascii_case("xy") {
         "xy"
@@ -51,8 +55,14 @@ pub fn place_silk(app: &AppHandle, payload: &Value) -> CommandResult<()> {
         .and_then(Value::as_bool)
         .unwrap_or(false);
 
-    let mut expression = format!(
-        "boomflow_Silk_PlaceBmp({} {} {} {} {} {} {} {})",
+    let cleanup_literal = if cleanup_bmp {
+        bridge::to_skill_path_literal(&bmp_path)
+    } else {
+        "nil".to_string()
+    };
+
+    let expression = format!(
+        "boomflow_Silk_PlaceBmp({} {} {} {} {} {} {} {} {} {})",
         bridge::to_skill_literal(&layer_class),
         bridge::to_skill_literal(&layer_subclass),
         pic_size_mm,
@@ -61,13 +71,9 @@ pub fn place_silk(app: &AppHandle, payload: &Value) -> CommandResult<()> {
         y_mm,
         bridge::to_skill_path_literal(&bmp_path),
         bridge::to_skill_literal(place_mode),
+        cleanup_literal,
+        if mirror { "t" } else { "nil" },
     );
-    if cleanup_bmp {
-        expression = expression.trim_end_matches(')').to_string();
-        expression.push(' ');
-        expression.push_str(&bridge::to_skill_path_literal(&bmp_path));
-        expression.push(')');
-    }
 
     let result = bridge::execute_allegro_expression(
         app,

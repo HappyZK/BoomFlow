@@ -1696,6 +1696,7 @@ ipcMain.handle(
     const picSizeMm = toFiniteNumber(payload.picSizeMm, 3);
     const xMm = toFiniteNumber(payload.xMm, 0);
     const yMm = toFiniteNumber(payload.yMm, 0);
+    const mirrorFlag = Boolean(payload.mirror);
     const negFlag = Boolean(payload.neg);
     const placeMode = String(payload.placeMode || "pick").trim().toLowerCase() === "xy" ? "xy" : "pick";
     const cleanupBmp = Boolean(payload.cleanupBmp);
@@ -1716,10 +1717,11 @@ ipcMain.handle(
       if (!isExistingFile(bmpPath)) {
         throw appError("SILK_BMP_NOT_FOUND", "BMP file does not exist.", bmpPath);
       }
-      const cleanupArg = cleanupBmp ? ` ${toSkillPathLiteral(bmpPath)}` : "";
+      const cleanupArg = cleanupBmp ? toSkillPathLiteral(bmpPath) : "nil";
       commandExpr =
         `boomflow_Silk_PlaceBmp(` +
-        `${commonArgs} ${toSkillPathLiteral(bmpPath)} ${toSkillLiteral(placeMode)}${cleanupArg})`;
+        `${commonArgs} ${toSkillPathLiteral(bmpPath)} ${toSkillLiteral(placeMode)} ` +
+        `${cleanupArg} ${mirrorFlag ? "t" : "nil"})`;
     } else {
       throw appError(
         "SILK_TEXT_RUNTIME_DISABLED",
