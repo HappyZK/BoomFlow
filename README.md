@@ -101,6 +101,7 @@ npm run build:electron:dir
 - `Doc/bridge_architecture.md`
 - `Doc/tcp_bridge.md`
 - `Doc/orcad-capture-integration-plan.md`
+- [PDF 方框图绘制到 OrCAD Capture：通信、矢量提取与保存校验](Doc/orcad-capture-pdf-vector-redraw.md)
 - `Doc/SKILL语法用户手册_Chinese.pdf`
 - `Doc/SKILL语法用户手册_English.pdf`
 - `Doc/skill语言API_关键函数定义_16.3.pdf`
