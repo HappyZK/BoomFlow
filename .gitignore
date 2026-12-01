@@ -13,3 +13,4 @@ Frontend/src-tauri/generated/
 
 # Native build output
 Native/**/target/
+Cadence/boomflow_bridge_server.exe

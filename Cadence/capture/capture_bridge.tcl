@@ -78,6 +78,23 @@ proc ::BoomFlowCapture::getBridgeDir {} {
     return [file join [::BoomFlowCapture::getTempDir] "boomflow_capture_bridge"]
 }
 
+proc ::BoomFlowCapture::getRouterBinaryPath {} {
+    variable scriptDir
+
+    if {$scriptDir eq ""} {
+        return ""
+    }
+    set parentCandidate [file join [file dirname $scriptDir] "boomflow_bridge_server.exe"]
+    if {[file exists $parentCandidate]} {
+        return $parentCandidate
+    }
+    set localCandidate [file join $scriptDir "boomflow_bridge_server.exe"]
+    if {[file exists $localCandidate]} {
+        return $localCandidate
+    }
+    return ""
+}
+
 proc ::BoomFlowCapture::getRouterScriptPath {} {
     variable scriptDir
 
@@ -7998,11 +8015,18 @@ proc ::BoomFlowCapture::startBridge {{port 8330}} {
     }
 
     set bridgePort $port
+    set routerBin [::BoomFlowCapture::getRouterBinaryPath]
     set routerScript [::BoomFlowCapture::getRouterScriptPath]
-    if {$routerScript ne "" && [file exists $routerScript]} {
+    set routerCmd ""
+    if {$routerBin ne "" && [file exists $routerBin]} {
         set instanceId [::BoomFlowCapture::getBridgeInstanceId]
-        set nodeCmd [list | node $routerScript --port $bridgePort --instance-id $instanceId]
-        set routerRc [catch {open $nodeCmd r+} pipeOrError]
+        set routerCmd [list | $routerBin --mode capture --port $bridgePort --instance-id $instanceId]
+    } elseif {$routerScript ne "" && [file exists $routerScript]} {
+        set instanceId [::BoomFlowCapture::getBridgeInstanceId]
+        set routerCmd [list | node $routerScript --port $bridgePort --instance-id $instanceId]
+    }
+    if {$routerCmd ne ""} {
+        set routerRc [catch {open $routerCmd r+} pipeOrError]
         if {$routerRc == 0} {
             set routerPipe $pipeOrError
             fconfigure $routerPipe -buffering line -translation lf -encoding utf-8 -blocking 0

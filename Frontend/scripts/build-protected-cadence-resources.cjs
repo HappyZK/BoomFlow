@@ -12,6 +12,8 @@ const ALLEGRO_SKILL_PASSWORD_ENV = "BOOMFLOW_ALLEGRO_SKILL_PASSWORD";
 const CAPTURE_PAYLOAD_PASSWORD_ENV = "BOOMFLOW_CAPTURE_PAYLOAD_PASSWORD";
 const ALLEGRO_SKILL_INTERPRETER_ENV = "BOOMFLOW_CNSKILL";
 const CARGO_ENV = "BOOMFLOW_CARGO";
+const GO_ENV = "BOOMFLOW_GO";
+const BRIDGE_SERVER_EXE = "boomflow_bridge_server.exe";
 const ALLEGRO_MAIN_FILE = "boomflow_bridge.il";
 const ALLEGRO_PROTECTED_ENTRY_FILE = "boomflow_bridge.protected.il";
 const ALLEGRO_ENCRYPTED_EXTENSION = ".ile";
@@ -186,6 +188,68 @@ function resolveCargo() {
   }
 
   return "";
+}
+
+function resolveGo() {
+  const configured = trim(process.env[GO_ENV]);
+  if (configured) {
+    if (!fs.existsSync(configured)) {
+      throw new Error(`${GO_ENV} does not exist: ${configured}`);
+    }
+    return configured;
+  }
+
+  const pathCandidate = findOnPath("go.exe") || findOnPath("go");
+  if (pathCandidate) return pathCandidate;
+
+  const localAppData = process.env.LOCALAPPDATA || "";
+  const candidates = [
+    localAppData ? path.join(localAppData, "Programs", "go", "bin", "go.exe") : "",
+    "C:\\Program Files\\Go\\bin\\go.exe",
+    "D:\\Program Files\\Go\\bin\\go.exe"
+  ].filter(Boolean);
+  for (const cand of candidates) {
+    if (fs.existsSync(cand)) {
+      return cand;
+    }
+  }
+  return "";
+}
+
+async function buildNativeBridgeServer(repoRoot, outputPath) {
+  const nativeRoot = path.join(repoRoot, "Native", "cadence_bridge_server");
+  const goMod = path.join(nativeRoot, "go.mod");
+  const prebuiltPath = path.join(repoRoot, "Cadence", BRIDGE_SERVER_EXE);
+
+  const goPath = resolveGo();
+  if (goPath && fs.existsSync(goMod)) {
+    ensureDir(path.dirname(outputPath));
+    await run(
+      goPath,
+      ["build", "-trimpath", "-ldflags=-s -w", "-o", outputPath, "."],
+      {
+        cwd: nativeRoot,
+        env: { ...process.env, CGO_ENABLED: "0" }
+      }
+    );
+    if (!fs.existsSync(outputPath)) {
+      throw new Error(`Native bridge server build did not create binary: ${outputPath}`);
+    }
+    return outputPath;
+  }
+
+  if (fs.existsSync(prebuiltPath)) {
+    ensureDir(path.dirname(outputPath));
+    fs.copyFileSync(prebuiltPath, outputPath);
+    return outputPath;
+  }
+
+  throw new Error(
+    [
+      `Cannot build ${BRIDGE_SERVER_EXE} because Go was not found.`,
+      `Install Go 1.21+ or set ${GO_ENV}=path\\to\\go.exe (or place prebuilt ${prebuiltPath}).`
+    ].join("\n")
+  );
 }
 
 function findUnder(root, fileNames, maxDepth = 6) {
@@ -435,6 +499,8 @@ function createProtectedNsisHooks(projectRoot, allegroSourceRoot, allegroFiles) 
     .sort();
   const staleSourceDeletes = [
     `  Delete "$INSTDIR\\Cadence\\allegro\\${ALLEGRO_PROTECTED_ENTRY_FILE}"`,
+    "  Delete \"$INSTDIR\\Cadence\\allegro\\tcp_bridge_server.js\"",
+    "  Delete \"$INSTDIR\\Cadence\\capture\\capture_router_server.js\"",
     "  Delete \"$INSTDIR\\Cadence\\capture\\BRIDGE_DEBUG.md\"",
     "  Delete \"$INSTDIR\\Cadence\\capture\\capture_bridge.protected.tcl\"",
     "  Delete \"$INSTDIR\\Cadence\\capture\\debug_bridge.py\""
@@ -535,6 +601,8 @@ async function buildProtectedCadenceResources(projectRoot) {
   copyRecursive(sourceCadenceRoot, stageCadenceRoot, (filePath) => {
     const normalized = filePath.replace(/\\/g, "/");
     if (/\/Cadence\/allegro\/.*\.il$/i.test(normalized)) return false;
+    if (/\/Cadence\/allegro\/tcp_bridge_server\.js$/i.test(normalized)) return false;
+    if (/\/Cadence\/capture\/capture_router_server\.js$/i.test(normalized)) return false;
     if (/\/Cadence\/capture\/capture_bridge\.protected\.tcl$/i.test(normalized)) return false;
     if (/\/Cadence\/capture\/capture_bridge\.tcl$/i.test(normalized)) return false;
     if (/\/Cadence\/capture\/debug_bridge\.py$/i.test(normalized)) return false;
@@ -614,6 +682,9 @@ async function buildProtectedCadenceResources(projectRoot) {
   fs.copyFileSync(captureProtectedEntry, path.join(captureStageRoot, CAPTURE_MAIN_FILE));
   const captureMode = `encrypted native payload ${CAPTURE_PROTECTED_PAYLOAD_FILE}`;
 
+  const bridgeServerOutput = path.join(stageCadenceRoot, BRIDGE_SERVER_EXE);
+  await buildNativeBridgeServer(repoRoot, bridgeServerOutput);
+
   assertNoPlainSources(stageCadenceRoot);
 
   const hookPath = createProtectedNsisHooks(projectRoot, allegroSourceRoot, allegroFiles);
@@ -627,6 +698,7 @@ async function buildProtectedCadenceResources(projectRoot) {
       `    Allegro: encrypted .il files to ${ALLEGRO_ENCRYPTED_EXTENSION}`,
       `    Capture: ${captureMode}`,
       `    Capture native: ${nativeCopied ? CAPTURE_NATIVE_DLL : "not built"}`,
+      `    Bridge server: ${BRIDGE_SERVER_EXE} (zero Node.js runtime dependency)`,
       ""
     ].join("\n")
   );
@@ -641,6 +713,8 @@ module.exports = {
   CAPTURE_PAYLOAD_PASSWORD_ENV,
   ALLEGRO_SKILL_INTERPRETER_ENV,
   CARGO_ENV,
+  GO_ENV,
+  BRIDGE_SERVER_EXE,
   buildProtectedCadenceResources,
   assertProtectedInstallerDoesNotPackagePlainAllegroSources
 };
