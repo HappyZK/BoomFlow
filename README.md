@@ -84,3 +84,7 @@ npm run build:desktop
 - [CI 发版配置（GitHub Actions / Gitea）](Frontend/docs/ota-ci.md)
 - [Bridge 通信架构说明](Doc/bridge_architecture.md)
 - [PDF 方框图绘制到 OrCAD Capture 流程](Doc/orcad-capture-pdf-vector-redraw.md)
+
+## License
+
+本项目基于 [MIT License](LICENSE) 开源。
