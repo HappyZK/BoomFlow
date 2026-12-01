@@ -15,7 +15,6 @@ use winreg::{
 
 use crate::{models::AutoDetectPayload, settings, system};
 
-const DEFAULT_OTA_BASE_URL: &str = "https://ota.flow.boooom.cn";
 const DEFAULT_OTA_CHANNEL: &str = "stable";
 const TELEMETRY_FILE: &str = "telemetry.json";
 
@@ -52,17 +51,19 @@ struct TelemetryIdentity {
 }
 
 pub fn report_startup(app: &AppHandle) {
+    let Ok(endpoint) = telemetry_endpoint() else {
+        return;
+    };
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = send_startup_report(&handle).await {
+        if let Err(error) = send_startup_report(&handle, endpoint).await {
             log::debug!("startup telemetry skipped: {error}");
         }
     });
 }
 
-async fn send_startup_report(app: &AppHandle) -> Result<(), String> {
+async fn send_startup_report(app: &AppHandle, endpoint: Url) -> Result<(), String> {
     let payload = build_payload(app)?;
-    let endpoint = telemetry_endpoint()?;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(5))
@@ -178,15 +179,14 @@ fn telemetry_identity_path(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn telemetry_endpoint() -> Result<Url, String> {
+    // Open-source default: disabled unless BOOMFLOW_TELEMETRY_BASE_URL is explicitly configured
+    // (for private / self-hosted OTA deployments).
     let base = env::var("BOOMFLOW_TELEMETRY_BASE_URL")
         .ok()
         .or_else(|| option_env!("BOOMFLOW_TELEMETRY_BASE_URL").map(ToString::to_string))
-        .or_else(|| env::var("BOOMFLOW_RESOURCE_OTA_BASE_URL").ok())
-        .or_else(|| option_env!("BOOMFLOW_RESOURCE_OTA_BASE_URL").map(ToString::to_string))
-        .unwrap_or_else(|| DEFAULT_OTA_BASE_URL.to_string())
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "startup telemetry disabled".to_string())?;
     let url = format!("{base}/api/public/telemetry/startup");
     Url::parse(&url).map_err(|error| error.to_string())
 }

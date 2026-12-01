@@ -14,7 +14,7 @@ use crate::{
     models::ResourceUpdateStatus,
 };
 
-const DEFAULT_OTA_BASE_URL: &str = "https://ota.flow.boooom.cn";
+const DEFAULT_GITHUB_REPO: &str = "HappyZK/BoomFlow";
 const DEFAULT_OTA_CHANNEL: &str = "stable";
 
 #[derive(Clone)]
@@ -718,18 +718,33 @@ fn resolve_updater_feed_url_template() -> String {
         return explicit;
     }
 
-    let base = env::var("BOOMFLOW_RESOURCE_OTA_BASE_URL")
+    // Optional private / self-hosted OTA server mode:
+    // set BOOMFLOW_RESOURCE_OTA_BASE_URL (e.g. https://ota.example.com) to route updates
+    // to a self-hosted Backend/ota-server instance instead of GitHub Releases.
+    if let Some(base) = env::var("BOOMFLOW_RESOURCE_OTA_BASE_URL")
         .ok()
         .or_else(|| option_env!("BOOMFLOW_RESOURCE_OTA_BASE_URL").map(ToString::to_string))
-        .unwrap_or_else(|| DEFAULT_OTA_BASE_URL.to_string())
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
-    let channel = resolve_updater_channel();
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+    {
+        let channel = resolve_updater_channel();
+        return format!(
+            "{base}/ota/{channel}/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
+        );
+    }
 
-    format!(
-        "{base}/ota/{channel}/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
-    )
+    // Default open-source mode: GitHub Releases static latest.json manifest.
+    let repo = resolve_github_repo();
+    format!("https://github.com/{repo}/releases/latest/download/latest.json")
+}
+
+fn resolve_github_repo() -> String {
+    env::var("BOOMFLOW_GITHUB_REPO")
+        .ok()
+        .or_else(|| option_env!("BOOMFLOW_GITHUB_REPO").map(ToString::to_string))
+        .map(|value| value.trim().trim_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_GITHUB_REPO.to_string())
 }
 
 fn resolve_updater_channel() -> String {

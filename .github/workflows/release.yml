@@ -1,0 +1,104 @@
+name: Release BoomFlow Desktop
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to v<version> from tauri.conf.json)"
+        required: false
+        default: ""
+      release_notes:
+        description: "Release notes"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Test native Cadence bridge server
+        working-directory: Native/cadence_bridge_server
+        run: go test -v ./...
+
+      - name: Test self-hosted OTA backend
+        working-directory: Backend
+        run: go test ./...
+
+      - name: Install frontend dependencies
+        working-directory: Frontend
+        run: npm ci
+
+      - name: Resolve release metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $conf = Get-Content Frontend/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $version = "$($conf.version)".Trim()
+          if ("${{ github.event_name }}" -eq "push") {
+            $tag = "${{ github.ref_name }}"
+          } elseif ("${{ inputs.tag }}".Trim() -ne "") {
+            $tag = "${{ inputs.tag }}".Trim()
+          } else {
+            $tag = "v$version"
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build Windows installer & updater artifacts
+        working-directory: Frontend
+        env:
+          BOOMFLOW_GITHUB_REPO: ${{ github.repository }}
+          BOOMFLOW_TAURI_UPDATER_PUBKEY: ${{ vars.BOOMFLOW_TAURI_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run build:desktop
+
+      - name: Generate GitHub Releases OTA latest.json
+        working-directory: Frontend
+        shell: pwsh
+        run: |
+          $notes = "${{ inputs.release_notes }}".Trim()
+          if ($notes -eq "") {
+            $notes = "BoomFlow ${{ steps.meta.outputs.tag }}"
+          }
+          node scripts/generate-github-latest-json.cjs `
+            --repo "${{ github.repository }}" `
+            --tag "${{ steps.meta.outputs.tag }}" `
+            --version "${{ steps.meta.outputs.version }}" `
+            --notes "$notes"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: BoomFlow ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            Frontend/src-tauri/target/release/bundle/nsis/*-setup.exe
+            Frontend/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+            Frontend/src-tauri/target/release/bundle/nsis/latest.json
+          fail_on_unmatched_files: false
