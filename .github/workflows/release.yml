@@ -35,6 +35,11 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "Frontend/src-tauri -> target"
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:

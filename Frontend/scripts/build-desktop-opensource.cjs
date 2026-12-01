@@ -67,6 +67,10 @@ async function main() {
     ...process.env,
     CI: String(process.env.CI || "true").trim() || "true"
   };
+  if (!String(env.TAURI_SIGNING_PRIVATE_KEY || "").trim()) {
+    delete env.TAURI_SIGNING_PRIVATE_KEY;
+    delete env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
+  }
 
   await runNpx(projectRoot, tauriArgs, env);
 }
