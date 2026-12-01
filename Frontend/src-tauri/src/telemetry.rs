@@ -183,9 +183,13 @@ fn telemetry_endpoint() -> Result<Url, String> {
     // (for private / self-hosted OTA deployments).
     let base = env::var("BOOMFLOW_TELEMETRY_BASE_URL")
         .ok()
-        .or_else(|| option_env!("BOOMFLOW_TELEMETRY_BASE_URL").map(ToString::to_string))
         .map(|value| value.trim().trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty())
+        .or_else(|| {
+            option_env!("BOOMFLOW_TELEMETRY_BASE_URL")
+                .map(|value| value.trim().trim_end_matches('/').to_string())
+                .filter(|value| !value.is_empty())
+        })
         .ok_or_else(|| "startup telemetry disabled".to_string())?;
     let url = format!("{base}/api/public/telemetry/startup");
     Url::parse(&url).map_err(|error| error.to_string())

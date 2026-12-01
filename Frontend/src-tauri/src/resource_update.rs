@@ -698,21 +698,29 @@ fn disabled_status(reason: &str, message: &str) -> ResourceUpdateStatus {
     )
 }
 
+fn non_empty_string(value: Option<String>) -> Option<String> {
+    value
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+}
+
+fn non_empty_str(value: Option<&str>) -> Option<String> {
+    value
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+}
+
 fn resolve_updater_pubkey() -> String {
-    env::var("BOOMFLOW_TAURI_UPDATER_PUBKEY")
-        .ok()
-        .or_else(|| option_env!("BOOMFLOW_TAURI_UPDATER_PUBKEY").map(ToString::to_string))
-        .or_else(|| option_env!("BOOMFLOW_TAURI_UPDATER_PUBKEY_DEFAULT").map(ToString::to_string))
+    non_empty_string(env::var("BOOMFLOW_TAURI_UPDATER_PUBKEY").ok())
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_TAURI_UPDATER_PUBKEY")))
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_TAURI_UPDATER_PUBKEY_DEFAULT")))
         .unwrap_or_default()
-        .trim()
-        .to_string()
 }
 
 fn resolve_updater_feed_url_template() -> String {
-    if let Some(explicit) = env::var("BOOMFLOW_RESOURCE_OTA_FEED_URL")
-        .ok()
-        .or_else(|| option_env!("BOOMFLOW_RESOURCE_OTA_FEED_URL").map(ToString::to_string))
-        .map(|value| value.trim().trim_end_matches('/').to_string())
+    if let Some(explicit) = non_empty_string(env::var("BOOMFLOW_RESOURCE_OTA_FEED_URL").ok())
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_RESOURCE_OTA_FEED_URL")))
+        .map(|value| value.trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty())
     {
         return explicit;
@@ -721,10 +729,9 @@ fn resolve_updater_feed_url_template() -> String {
     // Optional private / self-hosted OTA server mode:
     // set BOOMFLOW_RESOURCE_OTA_BASE_URL (e.g. https://ota.example.com) to route updates
     // to a self-hosted Backend/ota-server instance instead of GitHub Releases.
-    if let Some(base) = env::var("BOOMFLOW_RESOURCE_OTA_BASE_URL")
-        .ok()
-        .or_else(|| option_env!("BOOMFLOW_RESOURCE_OTA_BASE_URL").map(ToString::to_string))
-        .map(|value| value.trim().trim_end_matches('/').to_string())
+    if let Some(base) = non_empty_string(env::var("BOOMFLOW_RESOURCE_OTA_BASE_URL").ok())
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_RESOURCE_OTA_BASE_URL")))
+        .map(|value| value.trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty())
     {
         let channel = resolve_updater_channel();
@@ -739,24 +746,20 @@ fn resolve_updater_feed_url_template() -> String {
 }
 
 fn resolve_github_repo() -> String {
-    env::var("BOOMFLOW_GITHUB_REPO")
-        .ok()
-        .or_else(|| option_env!("BOOMFLOW_GITHUB_REPO").map(ToString::to_string))
-        .map(|value| value.trim().trim_matches('/').to_string())
+    non_empty_string(env::var("BOOMFLOW_GITHUB_REPO").ok())
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_GITHUB_REPO")))
+        .map(|value| value.trim_matches('/').to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_GITHUB_REPO.to_string())
 }
 
 fn resolve_updater_channel() -> String {
-    env::var("BOOMFLOW_RESOURCE_OTA_CHANNEL")
-        .ok()
-        .or_else(|| env::var("BOOMFLOW_TAURI_OTA_CHANNEL").ok())
-        .or_else(|| option_env!("BOOMFLOW_RESOURCE_OTA_CHANNEL").map(ToString::to_string))
-        .or_else(|| option_env!("BOOMFLOW_TAURI_OTA_CHANNEL").map(ToString::to_string))
+    non_empty_string(env::var("BOOMFLOW_RESOURCE_OTA_CHANNEL").ok())
+        .or_else(|| non_empty_string(env::var("BOOMFLOW_TAURI_OTA_CHANNEL").ok()))
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_RESOURCE_OTA_CHANNEL")))
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_TAURI_OTA_CHANNEL")))
         .unwrap_or_else(|| DEFAULT_OTA_CHANNEL.to_string())
-        .trim()
         .trim_matches('/')
-        .to_string()
         .split_whitespace()
         .next()
         .filter(|channel| !channel.is_empty())

@@ -71,6 +71,9 @@ async function main() {
     delete env.TAURI_SIGNING_PRIVATE_KEY;
     delete env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
   }
+  if (!String(env.BOOMFLOW_TAURI_UPDATER_PUBKEY || "").trim()) {
+    delete env.BOOMFLOW_TAURI_UPDATER_PUBKEY;
+  }
 
   await runNpx(projectRoot, tauriArgs, env);
 }
