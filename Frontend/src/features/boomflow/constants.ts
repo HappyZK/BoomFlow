@@ -52,6 +52,17 @@ export const BRIDGE_STATUS_REFRESH_IDLE_MS = 15_000;
 
 export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
+    id: "library-creator",
+    title: "1-Click Library (LCSC)",
+    titleKey: "constants:tools.libraryCreator.title",
+    description: "Search LCSC parts to generate .olb, Allegro footprints & 3D STEP.",
+    descriptionKey: "constants:tools.libraryCreator.description",
+    tags: ["management", "schematic", "import"],
+    category: "allegro",
+    categories: ["capture", "allegro"],
+    icon: { lucide: "CircuitBoard", hugeicons: "ChipIcon", remixicon: "RiCpuLine" }
+  },
+  {
     id: "silk",
     title: "Silk Import Tool",
     titleKey: "constants:tools.silk.title",
@@ -130,16 +141,6 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     tags: ["management"],
     category: "allegro",
     icon: { lucide: "Package", hugeicons: "PackageIcon", remixicon: "RiInboxArchiveLine" }
-  },
-  {
-    id: "library-creator",
-    title: "Library Creator",
-    titleKey: "constants:tools.libraryCreator.title",
-    description: "Create schematic symbols and PCB footprints from parameters.",
-    descriptionKey: "constants:tools.libraryCreator.description",
-    tags: ["management", "schematic"],
-    category: "allegro",
-    icon: { lucide: "CircuitBoard", hugeicons: "ChipIcon", remixicon: "RiCpuLine" }
   },
   {
     id: "capture-bom",

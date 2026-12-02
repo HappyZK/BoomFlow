@@ -1,0 +1,564 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
+
+use regex::Regex;
+use reqwest::blocking::Client;
+use reqwest::header::ACCEPT;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tauri::{AppHandle, Manager};
+
+use crate::error::{CommandError, CommandResult};
+
+const DEFAULT_TIMEOUT_SECS: u64 = 18;
+const CACHE_TTL_SECS: u64 = 7 * 24 * 3600;
+const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+const LCEDA_COMPONENT_API: &str = "https://lceda.cn/api/products";
+const PRO_LCEDA_SEARCH_API: &str = "https://pro.lceda.cn/api/eda/product/search";
+const LCEDA_STEP_BASE_URL: &str = "https://modules.lceda.cn/qAxj6KHrDKw4blvCG8QJPs7Y";
+const LCEDA_OBJ_BASE_URL: &str = "https://modules.lceda.cn/3dmodel";
+const SZLCSC_ATTACH_BASE: &str = "https://atta.szlcsc.com";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RawComponentBundle {
+    pub component_json: Value,
+    #[serde(default)]
+    pub search_meta: Option<SearchProductMeta>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchProductMeta {
+    pub lcsc_code: String,
+    pub mpn: String,
+    pub manufacturer: String,
+    pub name: String,
+    pub description: String,
+    pub package_name: String,
+    pub product_image_url: String,
+    pub datasheet_url: String,
+    pub product_url: String,
+    pub price: Option<f64>,
+    pub stock: Option<i64>,
+    pub has_device: bool,
+}
+
+pub fn normalize_lcsc_code(input: &str) -> CommandResult<String> {
+    let trimmed = input.trim().to_uppercase();
+    let re = Regex::new(r"^C\d{3,}$").expect("valid regex");
+    if !re.is_match(&trimmed) {
+        return Err(CommandError::new(
+            "LCSC_INVALID_CODE",
+            "Invalid LCSC part code (expected format like C165948).",
+            input.to_string(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+pub fn extract_lcsc_codes_if_batch(query: &str) -> Option<Vec<String>> {
+    let tokens: Vec<String> = query
+        .split(|c: char| c.is_whitespace() || c == ',' || c == ';' || c == '，' || c == '；')
+        .map(|s| s.trim().to_uppercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return None;
+    }
+    let re = Regex::new(r"^C\d{3,}$").expect("valid regex");
+    if tokens.iter().all(|tok| re.is_match(tok)) {
+        let mut deduped = Vec::new();
+        for tok in tokens {
+            if !deduped.contains(&tok) {
+                deduped.push(tok);
+            }
+        }
+        Some(deduped)
+    } else {
+        None
+    }
+}
+
+pub fn build_direct_client() -> Result<Client, String> {
+    Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+        .user_agent(CHROME_UA)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+pub fn build_proxy_client() -> Result<Client, String> {
+    Client::builder()
+        .timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+        .user_agent(CHROME_UA)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn get_bytes_direct_then_proxy(url: &str, accept: &str) -> Result<Vec<u8>, String> {
+    let direct = build_direct_client()?;
+    match fetch_bytes_once(&direct, url, accept) {
+        Ok(bytes) => Ok(bytes),
+        Err(direct_err) => {
+            let proxy = build_proxy_client()?;
+            fetch_bytes_once(&proxy, url, accept)
+                .map_err(|proxy_err| format!("direct: {direct_err}; proxy: {proxy_err}"))
+        }
+    }
+}
+
+fn fetch_bytes_once(client: &Client, url: &str, accept: &str) -> Result<Vec<u8>, String> {
+    let resp = client
+        .get(url)
+        .header(ACCEPT, accept)
+        .send()
+        .map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {status}"));
+    }
+    resp.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string())
+}
+
+fn get_json_direct_then_proxy(url: &str) -> Result<Value, String> {
+    let bytes = get_bytes_direct_then_proxy(url, "application/json, text/plain, */*")?;
+    serde_json::from_slice::<Value>(&bytes).map_err(|e| format!("Invalid JSON: {e}"))
+}
+
+pub fn search_pro_lceda(query: &str, limit: usize) -> Result<Vec<SearchProductMeta>, String> {
+    let page_size = limit.clamp(1, 30);
+    let url = format!(
+        "{PRO_LCEDA_SEARCH_API}?keyword={}&currPage=1&pageSize={page_size}",
+        urlencoding::encode(query.trim())
+    );
+    let data = get_json_direct_then_proxy(&url)?;
+    let list = data
+        .pointer("/result/productList")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    for item in list.into_iter().take(limit) {
+        if let Some(meta) = parse_pro_search_item(&item) {
+            out.push(meta);
+        }
+    }
+    Ok(out)
+}
+
+fn parse_pro_search_item(item: &Value) -> Option<SearchProductMeta> {
+    let code = item
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_uppercase();
+    let mpn = item
+        .get("model")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            item.pointer("/device_info/attributes/Manufacturer Part")
+                .and_then(Value::as_str)
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if code.is_empty() && mpn.is_empty() {
+        return None;
+    }
+
+    let manufacturer = item
+        .get("brandName")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            item.pointer("/device_info/attributes/Manufacturer")
+                .and_then(Value::as_str)
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let name = item
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let package_name = item
+        .get("standard")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            item.pointer("/device_info/attributes/Supplier Footprint")
+                .and_then(Value::as_str)
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    let device_desc = item
+        .pointer("/device_info/description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let catalog_name = item
+        .get("catalogName")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    let mut desc_parts = Vec::new();
+    if !name.is_empty() {
+        desc_parts.push(name.clone());
+    }
+    if !package_name.is_empty() {
+        desc_parts.push(format!("封装: {package_name}"));
+    }
+    if !device_desc.is_empty() {
+        desc_parts.push(device_desc);
+    } else if !catalog_name.is_empty() {
+        desc_parts.push(catalog_name);
+    }
+
+    let product_image_url = item
+        .get("image")
+        .and_then(Value::as_str)
+        .and_then(|s| s.split("<$>").next())
+        .or_else(|| {
+            item.pointer("/device_info/images/0")
+                .and_then(Value::as_str)
+        })
+        .map(normalize_http_url)
+        .unwrap_or_default();
+
+    let datasheet_url = item
+        .get("pdfFileUrl")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                trimmed.to_string()
+            } else if trimmed.starts_with("//") {
+                format!("https:{trimmed}")
+            } else if trimmed.starts_with('/') {
+                format!("{SZLCSC_ATTACH_BASE}{trimmed}")
+            } else {
+                format!("{SZLCSC_ATTACH_BASE}/{trimmed}")
+            }
+        })
+        .or_else(|| {
+            item.pointer("/device_info/attributes/Datasheet")
+                .and_then(Value::as_str)
+                .map(normalize_http_url)
+        })
+        .unwrap_or_default();
+
+    let product_id = item
+        .get("id")
+        .and_then(Value::as_i64)
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    let product_url = if !product_id.is_empty() {
+        format!("https://item.szlcsc.com/{product_id}.html")
+    } else if !code.is_empty() {
+        format!("https://so.szlcsc.com/global.html?k={code}")
+    } else {
+        String::new()
+    };
+
+    let price = item
+        .pointer("/priceList/0/price")
+        .and_then(Value::as_f64);
+
+    let stock = item.get("stockNumber").and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+    });
+
+    let has_device = item
+        .get("hasDevice")
+        .and_then(Value::as_str)
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+        || item.get("device_info").map(Value::is_object).unwrap_or(false);
+
+    Some(SearchProductMeta {
+        lcsc_code: code,
+        mpn: if mpn.is_empty() { name.clone() } else { mpn },
+        manufacturer,
+        name,
+        description: desc_parts.join(" | "),
+        package_name,
+        product_image_url,
+        datasheet_url,
+        product_url,
+        price,
+        stock,
+        has_device,
+    })
+}
+
+pub fn normalize_http_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.starts_with("//") {
+        format!("https:{trimmed}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn component_cache_dir(app: &AppHandle, lcsc_code: &str) -> CommandResult<PathBuf> {
+    let base = app.path().app_data_dir().map_err(|e| {
+        CommandError::new(
+            "APP_DATA_DIR_UNAVAILABLE",
+            "App data directory is unavailable.",
+            e.to_string(),
+        )
+    })?;
+    Ok(base.join("lcsc-cache").join(lcsc_code))
+}
+
+fn is_cache_fresh(path: &PathBuf) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    let Ok(elapsed) = SystemTime::now().duration_since(modified) else {
+        return false;
+    };
+    elapsed.as_secs() < CACHE_TTL_SECS
+}
+
+pub fn fetch_component_raw(
+    app: &AppHandle,
+    lcsc_code: &str,
+    force_refresh: bool,
+) -> CommandResult<RawComponentBundle> {
+    let cache_dir = component_cache_dir(app, lcsc_code)?;
+    let bundle_path = cache_dir.join("bundle.json");
+
+    if !force_refresh && bundle_path.is_file() && is_cache_fresh(&bundle_path) {
+        if let Ok(raw) = fs::read_to_string(&bundle_path) {
+            if let Ok(bundle) = serde_json::from_str::<RawComponentBundle>(&raw) {
+                return Ok(bundle);
+            }
+        }
+    }
+
+    let url = format!("{LCEDA_COMPONENT_API}/{lcsc_code}/components?version=6.4.19.5");
+    let component_json = get_json_direct_then_proxy(&url).map_err(|e| {
+        CommandError::new(
+            "LCSC_NETWORK_ERROR",
+            format!("Failed to fetch LCSC component {lcsc_code}."),
+            e,
+        )
+    })?;
+
+    let success = component_json
+        .get("success")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let result_obj = component_json.get("result");
+    if !success || result_obj.is_none() || result_obj.unwrap().is_null() {
+        return Err(CommandError::new(
+            "LCSC_NO_FOOTPRINT_DATA",
+            format!("Component {lcsc_code} has no EasyEDA symbol/footprint data."),
+            component_json
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        ));
+    }
+
+    let search_meta = search_pro_lceda(lcsc_code, 5)
+        .ok()
+        .and_then(|mut list| {
+            list.iter()
+                .position(|item| item.lcsc_code.eq_ignore_ascii_case(lcsc_code))
+                .map(|idx| list.remove(idx))
+                .or_else(|| list.into_iter().next())
+        });
+
+    let bundle = RawComponentBundle {
+        component_json,
+        search_meta,
+    };
+
+    if fs::create_dir_all(&cache_dir).is_ok() {
+        if let Ok(serialized) = serde_json::to_string(&bundle) {
+            let _ = fs::write(&bundle_path, serialized);
+        }
+    }
+
+    Ok(bundle)
+}
+
+pub fn ensure_step_model(
+    app: &AppHandle,
+    lcsc_code: &str,
+    step_uuid: &str,
+) -> CommandResult<PathBuf> {
+    let cache_dir = component_cache_dir(app, lcsc_code)?;
+    fs::create_dir_all(&cache_dir).map_err(|e| {
+        CommandError::new(
+            "LCSC_CACHE_DIR_FAILED",
+            "Failed to create LCSC cache directory.",
+            e.to_string(),
+        )
+    })?;
+    let step_path = cache_dir.join(format!("{step_uuid}.step"));
+    if step_path.is_file() {
+        if let Ok(head) = fs::read(&step_path) {
+            if head.starts_with(b"ISO-10303-21") {
+                return Ok(step_path);
+            }
+        }
+    }
+
+    let url = format!("{LCEDA_STEP_BASE_URL}/{step_uuid}");
+    let bytes = get_bytes_direct_then_proxy(&url, "*/*").map_err(|e| {
+        CommandError::new(
+            "LCSC_STEP_DOWNLOAD_FAILED",
+            format!("Failed to download 3D STEP model for {lcsc_code}."),
+            e,
+        )
+    })?;
+
+    if !bytes.starts_with(b"ISO-10303-21") {
+        return Err(CommandError::new(
+            "LCSC_STEP_INVALID",
+            format!("3D model for {lcsc_code} is not a valid STEP (ISO-10303-21) file."),
+            String::from_utf8_lossy(&bytes[..bytes.len().min(200)]).to_string(),
+        ));
+    }
+
+    fs::write(&step_path, &bytes).map_err(|e| {
+        CommandError::new(
+            "LCSC_STEP_WRITE_FAILED",
+            "Failed to write cached STEP model.",
+            e.to_string(),
+        )
+    })?;
+    Ok(step_path)
+}
+
+pub fn ensure_obj_model(
+    app: &AppHandle,
+    lcsc_code: &str,
+    model_uuid: &str,
+) -> CommandResult<PathBuf> {
+    let cache_dir = component_cache_dir(app, lcsc_code)?;
+    fs::create_dir_all(&cache_dir).map_err(|e| {
+        CommandError::new(
+            "LCSC_CACHE_DIR_FAILED",
+            "Failed to create LCSC cache directory.",
+            e.to_string(),
+        )
+    })?;
+    let obj_path = cache_dir.join(format!("{model_uuid}.obj"));
+    if obj_path.is_file() {
+        if let Ok(meta) = fs::metadata(&obj_path) {
+            if meta.len() > 64 {
+                return Ok(obj_path);
+            }
+        }
+    }
+
+    let url = format!("{LCEDA_OBJ_BASE_URL}/{model_uuid}");
+    let bytes = get_bytes_direct_then_proxy(&url, "text/plain, */*").map_err(|e| {
+        CommandError::new(
+            "LCSC_OBJ_DOWNLOAD_FAILED",
+            format!("Failed to download 3D OBJ preview mesh for {lcsc_code}."),
+            e,
+        )
+    })?;
+
+    if bytes.len() < 64 || !bytes.windows(2).any(|w| w == b"v ") {
+        return Err(CommandError::new(
+            "LCSC_OBJ_INVALID",
+            format!("3D OBJ response for {lcsc_code} does not contain valid mesh vertices."),
+            String::from_utf8_lossy(&bytes[..bytes.len().min(200)]).to_string(),
+        ));
+    }
+
+    fs::write(&obj_path, &bytes).map_err(|e| {
+        CommandError::new(
+            "LCSC_OBJ_WRITE_FAILED",
+            "Failed to write cached OBJ preview mesh.",
+            e.to_string(),
+        )
+    })?;
+    Ok(obj_path)
+}
+
+pub fn download_datasheet_pdf_to_path(
+    dest_path: &Path,
+    lcsc_code: &str,
+    datasheet_url: &str,
+) -> CommandResult<PathBuf> {
+    let trimmed = normalize_http_url(datasheet_url);
+    if trimmed.is_empty() {
+        return Err(CommandError::new(
+            "LCSC_NO_DATASHEET",
+            format!("No datasheet URL available for {lcsc_code}."),
+            String::new(),
+        ));
+    }
+
+    if dest_path.is_file() {
+        if let Ok(bytes) = fs::read(dest_path) {
+            if bytes.starts_with(b"%PDF") {
+                return Ok(dest_path.to_path_buf());
+            }
+        }
+    }
+
+    if let Some(parent) = dest_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            CommandError::new(
+                "LCSC_DATASHEET_DIR_FAILED",
+                "Failed to create Datasheet directory.",
+                e.to_string(),
+            )
+        })?;
+    }
+
+    let bytes = get_bytes_direct_then_proxy(&trimmed, "application/pdf, */*").map_err(|e| {
+        CommandError::new(
+            "LCSC_DATASHEET_DOWNLOAD_FAILED",
+            format!("Failed to download datasheet for {lcsc_code}."),
+            e,
+        )
+    })?;
+
+    if !bytes.starts_with(b"%PDF") {
+        return Err(CommandError::new(
+            "LCSC_DATASHEET_NOT_PDF",
+            "Datasheet URL returned an HTML page instead of a direct PDF.",
+            trimmed,
+        ));
+    }
+
+    fs::write(dest_path, &bytes).map_err(|e| {
+        CommandError::new(
+            "LCSC_DATASHEET_WRITE_FAILED",
+            "Failed to write datasheet PDF.",
+            e.to_string(),
+        )
+    })?;
+    Ok(dest_path.to_path_buf())
+}

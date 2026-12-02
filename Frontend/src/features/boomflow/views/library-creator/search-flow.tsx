@@ -1,29 +1,148 @@
-import { useState, useCallback } from "react";
-import { useTranslation } from "react-i18next";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
-import type { ExternalComponentSearchResult } from "@/features/boomflow/types";
+import { useAppStore } from "@/features/boomflow/store";
+import { cn } from "@/lib/utils";
+import type {
+  ExternalComponentSearchResult,
+  LcscCadenceEnv,
+  LcscComponentIr,
+  LcscModel3dMesh,
+} from "@/features/boomflow/types";
+import { LcscSymbolPreviewSvg } from "./lcsc-symbol-preview-svg";
+import { LcscFootprintPreviewSvg } from "./lcsc-footprint-preview-svg";
+import { LcscModel3dPreview } from "./lcsc-model-3d-preview";
+import { LcscPhotoPreview } from "./lcsc-photo-preview";
+import { LcscGenerateDialog } from "./lcsc-generate-dialog";
+import {
+  buildQuickPlaceGeneratePayload,
+  hasConfiguredOutputTarget,
+  loadLcscPrefs,
+  resolveDatasheetDir,
+  saveLcscPrefs,
+} from "./lcsc-prefs";
 
-interface SearchFlowProps {
-  onBack: () => void;
+interface QueueEntry {
+  lcscCode: string;
+  mpn: string;
+  manufacturer: string;
+  packageName: string;
+  datasheetUrl: string;
+  checked: boolean;
 }
 
-export function SearchFlow({ onBack }: SearchFlowProps) {
-  const { t } = useTranslation("library-creator");
+export function SearchFlow() {
+  const captureBridgeReady = useAppStore((s) =>
+    Boolean(s.captureBridgeStatus?.bridgeReady)
+  );
+  const [cadenceEnv, setCadenceEnv] = useState<LcscCadenceEnv | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ExternalComponentSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
   const [searched, setSearched] = useState(false);
 
+  // Results vs download queue tab
+  const [activeTab, setActiveTab] = useState<"results" | "queue">("results");
+  const [queue, setQueue] = useState<QueueEntry[]>([]);
+
+  // Component IR preview cache (keyed by lcscCode)
+  const [activePreviewCode, setActivePreviewCode] = useState<string | null>(null);
+  const [previewCache, setPreviewCache] = useState<Record<string, LcscComponentIr>>({});
+  const [previewLoadingCode, setPreviewLoadingCode] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  // 3D OBJ mesh preview cache (keyed by stepModel.uuid)
+  const [meshCache, setMeshCache] = useState<Record<string, LcscModel3dMesh>>({});
+  const [meshLoadingUuid, setMeshLoadingUuid] = useState<string | null>(null);
+  const [meshErrorByUuid, setMeshErrorByUuid] = useState<Record<string, string>>({});
+
+  // Dialogs & Phase 3.1 quick place
+  const [expandedPreview, setExpandedPreview] = useState<
+    "photo" | "model3d" | "symbol" | "footprint" | null
+  >(null);
+  const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
+  const [autoPlaceOnOpen, setAutoPlaceOnOpen] = useState(false);
+  const [dialogTargetOverride, setDialogTargetOverride] = useState<string[] | null>(null);
+  const [quickPlacing, setQuickPlacing] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(false);
+
+  useEffect(() => {
+    boomflowApi
+      .lcscGetCadenceEnv()
+      .then((env) => setCadenceEnv(env))
+      .catch(() => {});
+  }, []);
+
+  const loadPreview = useCallback(
+    async (lcscCode: string, forceRefresh = false) => {
+      const code = lcscCode.trim().toUpperCase();
+      if (!code) return;
+      setActivePreviewCode(code);
+      setPreviewError(null);
+
+      if (!forceRefresh && previewCache[code]) {
+        return;
+      }
+
+      setPreviewLoadingCode(code);
+      try {
+        const ir = await boomflowApi.lcscFetchComponent({
+          lcscCode: code,
+          forceRefresh,
+        });
+        setPreviewCache((prev) => ({ ...prev, [code]: ir }));
+      } catch (err: unknown) {
+        const meta = (err as { meta?: { message?: string; detail?: string } })?.meta;
+        const msg =
+          meta?.message ||
+          (err instanceof Error ? err.message : "加载立创器件封装数据失败");
+        setPreviewError(msg);
+      } finally {
+        setPreviewLoadingCode((curr) => (curr === code ? null : curr));
+      }
+    },
+    [previewCache]
+  );
+
   const handleSearch = useCallback(async () => {
     const trimmed = query.trim();
     if (!trimmed) {
-      toast.warning(t("enterPartNumberToSearch"));
+      toast.warning("请输入立创编号或型号关键词");
       return;
     }
 
@@ -31,66 +150,314 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
     setSearchFailed(false);
     setResults([]);
     setSearched(true);
+    setActiveTab("results");
 
     try {
       const response = await boomflowApi.searchExternal({
         query: trimmed,
-        sources: ["ultralibrarian", "snapeda", "szlcsc", "componentsearchengine"],
-        limit: 10,
+        sources: ["szlcsc"],
+        limit: 20,
       });
-      setResults(response.results ?? []);
+      const list = (response.results ?? []).filter(
+        (r) => r.source === "szlcsc" && Boolean(r.lcscCode)
+      );
+      setResults(list);
+
+      const firstLcsc = list[0];
+      if (firstLcsc?.lcscCode) {
+        void loadPreview(firstLcsc.lcscCode);
+      }
     } catch (err: unknown) {
       const meta = (err as { meta?: { code?: string; message?: string } })?.meta;
       setSearchFailed(true);
-      toast.error(t("searchFailed"), {
-        description: meta?.message ?? (err instanceof Error ? err.message : undefined)
+      toast.error("搜索失败", {
+        description: meta?.message ?? (err instanceof Error ? err.message : undefined),
       });
     } finally {
       setLoading(false);
     }
-  }, [query]);
+  }, [query, loadPreview]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === "Enter" && !loading) {
-        handleSearch();
+        void handleSearch();
       }
     },
     [handleSearch, loading]
   );
 
-  const handleUsePart = useCallback(() => {
-    toast.info(t("cadModelComingSoonFull"));
+  const toggleInQueue = useCallback(
+    (result: ExternalComponentSearchResult) => {
+      const code = result.lcscCode?.trim().toUpperCase();
+      if (!code) return;
+      setQueue((prev) => {
+        if (prev.some((q) => q.lcscCode === code)) {
+          return prev.filter((q) => q.lcscCode !== code);
+        }
+        return [
+          ...prev,
+          {
+            lcscCode: code,
+            mpn: result.mpn,
+            manufacturer: result.manufacturer,
+            packageName: result.packageName || "",
+            datasheetUrl: result.datasheetUrl || "",
+            checked: true,
+          },
+        ];
+      });
+      void loadPreview(code);
+    },
+    [loadPreview]
+  );
+
+  const removeFromQueue = useCallback((code: string) => {
+    setQueue((prev) => prev.filter((item) => item.lcscCode !== code));
   }, []);
+
+  const clearQueue = useCallback(() => {
+    setQueue([]);
+  }, []);
+
+  const toggleQueueCheck = useCallback((code: string, checked: boolean) => {
+    setQueue((prev) =>
+      prev.map((item) =>
+        item.lcscCode === code ? { ...item, checked } : item
+      )
+    );
+  }, []);
+
+  const toggleAllQueue = useCallback((checked: boolean) => {
+    setQueue((prev) => prev.map((item) => ({ ...item, checked })));
+  }, []);
+
+  const handleOpenDatasheet = useCallback(
+    async (lcscCode: string, symbolName: string, url: string) => {
+      if (!url) {
+        toast.warning("该器件暂无数据手册链接");
+        return;
+      }
+      if (pdfLoading) return;
+
+      let prefs = loadLcscPrefs();
+      let targetDir = resolveDatasheetDir(prefs);
+      if (!targetDir) {
+        toast.info("请先选择封装库保存目录，数据手册将保存到该路径下的 Datasheet 文件夹");
+        const picked = await boomflowApi.pickDirectory();
+        if (!picked) {
+          return;
+        }
+        prefs = { ...prefs, outputDir: picked };
+        saveLcscPrefs(prefs);
+        targetDir = resolveDatasheetDir(prefs);
+        if (!targetDir) return;
+      }
+
+      setPdfLoading(true);
+      const toastId = toast.loading(`正在保存 ${lcscCode} 数据手册到封装库路径...`);
+      try {
+        const res = await boomflowApi.lcscOpenDatasheet({
+          lcscCode,
+          symbolName,
+          datasheetUrl: url,
+          targetDir,
+        });
+        toast.success("已打开数据手册", {
+          id: toastId,
+          description: res.localPath,
+        });
+        await boomflowApi.openLocalPath({ path: res.localPath });
+      } catch (err: unknown) {
+        const meta = (err as { meta?: { code?: string; message?: string; detail?: string } })?.meta;
+        if (meta?.code === "LCSC_DATASHEET_NOT_PDF") {
+          toast.info("该数据手册为网页链接，已在浏览器中打开", { id: toastId });
+          window.open(url, "_blank", "noopener,noreferrer");
+        } else {
+          toast.error(meta?.message || "打开数据手册失败", {
+            id: toastId,
+            description: meta?.detail || (err instanceof Error ? err.message : undefined),
+          });
+        }
+      } finally {
+        setPdfLoading(false);
+      }
+    },
+    [pdfLoading]
+  );
+
+  const checkedCodes = useMemo(
+    () => queue.filter((q) => q.checked).map((q) => q.lcscCode),
+    [queue]
+  );
+  const targetGenerateCodes = useMemo(
+    () =>
+      checkedCodes.length > 0
+        ? checkedCodes
+        : activePreviewCode
+          ? [activePreviewCode]
+          : [],
+    [checkedCodes, activePreviewCode]
+  );
+
+  const quickPlaceCode = activePreviewCode || checkedCodes[0] || null;
+
+  const handleQuickGenerateAndPlace = useCallback(async () => {
+    if (!quickPlaceCode || quickPlacing) return;
+    if (!captureBridgeReady) {
+      toast.info("请先启动 OrCAD Capture 并打开原理图页面");
+      return;
+    }
+
+    const prefs = loadLcscPrefs();
+    if (!hasConfiguredOutputTarget(prefs)) {
+      toast.info("首次使用请先选择输出目录，生成完成后将自动放入 Capture");
+      setDialogTargetOverride([quickPlaceCode]);
+      setAutoPlaceOnOpen(true);
+      setGenerateDialogOpen(true);
+      return;
+    }
+
+    setQuickPlacing(true);
+    const toastId = toast.loading(`正在生成 ${quickPlaceCode} 并准备放置到 Capture...`);
+    try {
+      const payload = buildQuickPlaceGeneratePayload(quickPlaceCode, prefs);
+      const res = await boomflowApi.lcscGenerateCadenceLib(payload);
+      const first = res.components[0];
+      if (
+        !res.olbPath ||
+        !first ||
+        first.olbStatus === "failed" ||
+        first.olbStatus === "fallback_edif"
+      ) {
+        toast.error("未能生成可用 .olb 原理图库", {
+          id: toastId,
+          description:
+            res.warnings[0] || "请点击「生成封装库」检查本机 Cadence 路径配置。",
+        });
+        return;
+      }
+
+      toast.info(
+        `已调起 OrCAD Capture 放置 ${first.symbolName}，请切换到原理图点击放置（Esc 取消）`,
+        { id: toastId }
+      );
+      const placeRes = await boomflowApi.lcscPlaceInCapture({
+        olbPath: res.olbPath,
+        symbolName: first.symbolName,
+      });
+      if (placeRes.placed === false) {
+        toast.info(`已取消放置：${first.symbolName}`);
+      } else {
+        toast.success(`已成功放置到 OrCAD Capture：${first.symbolName}`);
+      }
+    } catch (err: unknown) {
+      const meta = (err as { meta?: { message?: string; detail?: string } })?.meta;
+      toast.error(meta?.message || "生成并放置到 Capture 失败", {
+        id: toastId,
+        description:
+          meta?.detail || (err instanceof Error ? err.message : undefined),
+      });
+    } finally {
+      setQuickPlacing(false);
+    }
+  }, [quickPlaceCode, quickPlacing, captureBridgeReady]);
+
+  const allQueueChecked = queue.length > 0 && checkedCodes.length === queue.length;
+  const activePreviewIr = activePreviewCode ? previewCache[activePreviewCode] : null;
+  const activeStepUuid = activePreviewIr?.stepModel?.uuid ?? null;
+  const active3dMesh = activeStepUuid ? meshCache[activeStepUuid] ?? null : null;
+  const active3dError = activeStepUuid ? meshErrorByUuid[activeStepUuid] ?? null : null;
+
+  useEffect(() => {
+    const code = activePreviewIr?.lcscCode;
+    const uuid = activePreviewIr?.stepModel?.uuid;
+    if (!code || !uuid || meshCache[uuid] || meshErrorByUuid[uuid]) {
+      return;
+    }
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setMeshLoadingUuid(uuid);
+    });
+    boomflowApi
+      .lcscFetch3dMesh({ lcscCode: code, modelUuid: uuid })
+      .then((mesh) => {
+        if (!cancelled) {
+          setMeshCache((prev) => ({ ...prev, [uuid]: mesh }));
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          const msg =
+            (err as { meta?: { message?: string } })?.meta?.message ||
+            (err instanceof Error ? err.message : "3D 预览加载失败");
+          setMeshErrorByUuid((prev) => ({ ...prev, [uuid]: msg }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setMeshLoadingUuid((curr) => (curr === uuid ? null : curr));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePreviewIr?.lcscCode, activePreviewIr?.stepModel?.uuid, meshCache, meshErrorByUuid]);
+
+  const queueCodeSet = useMemo(
+    () => new Set(queue.map((q) => q.lcscCode)),
+    [queue]
+  );
+
+  const isLoadingActivePreview = Boolean(
+    previewLoadingCode && previewLoadingCode === activePreviewCode
+  );
+  const totalSymbolPins = activePreviewIr
+    ? activePreviewIr.symbol.units.reduce((acc, u) => acc + u.pins.length, 0)
+    : 0;
 
   return (
     <div className="space-y-4">
-      {/* Header with back button */}
+      {/* Search Bar (matches BoomFlow HomeView InputGroup + Button height) */}
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <IconPlaceholder
-            lucide="ChevronLeft"
-            hugeicons="ArrowLeft01Icon"
-            remixicon="RiArrowLeftSLine"
+        <InputGroup className="flex-1">
+          <InputGroupAddon>
+            <IconPlaceholder
+              lucide="SearchIcon"
+              hugeicons="Search01Icon"
+              remixicon="RiSearchLine"
+            />
+          </InputGroupAddon>
+          <InputGroupInput
+            placeholder="搜索立创型号或编号，如 C207642（逗号可批量）"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={loading}
           />
-          {t("back")}
-        </Button>
-        <p className="text-sm text-muted-foreground">
-          {t("searchByPartNumber")}
-        </p>
-      </div>
-
-      {/* Search bar */}
-      <div className="flex gap-2">
-        <Input
-          placeholder={t("enterPartNumber")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={handleKeyDown}
+          {query && !loading && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setQuery("")}
+                title="清空"
+              >
+                <IconPlaceholder
+                  lucide="X"
+                  hugeicons="Cancel01Icon"
+                  remixicon="RiCloseLine"
+                />
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+        <Button
+          type="button"
+          onClick={() => void handleSearch()}
           disabled={loading}
-          className="flex-1"
-        />
-        <Button onClick={handleSearch} disabled={loading || !query.trim()}>
+          className="shrink-0"
+        >
           {loading ? (
             <IconPlaceholder
               lucide="Loader2"
@@ -99,201 +466,779 @@ export function SearchFlow({ onBack }: SearchFlowProps) {
               className="animate-spin"
             />
           ) : (
-            <IconPlaceholder
-              lucide="Search"
-              hugeicons="Search01Icon"
-              remixicon="RiSearchLine"
-            />
+            "搜索"
           )}
-          {loading ? t("searching") : t("search")}
         </Button>
       </div>
 
-      {/* Empty state */}
-      {searched && !loading && !searchFailed && results.length === 0 && (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-2 p-8 text-center">
-            <IconPlaceholder
-              lucide="SearchX"
-              hugeicons="Search01Icon"
-              remixicon="RiSearchLine"
-              className="size-8 text-muted-foreground"
-            />
-            <p className="text-sm text-muted-foreground">
-              {t("noResultsFoundQuery", { query: query.trim() })}
-            </p>
-          </CardContent>
-        </Card>
-      )}
+      {/* Main Content: 1-column on BoomFlow's standard narrow window, 2-column on wide screens */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Results & Download Queue Card */}
+        <Card size="sm" className="lg:col-span-6">
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => setActiveTab(v as "results" | "queue")}
+            className="flex flex-1 flex-col"
+          >
+            <CardHeader className="pb-2">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="results" className="gap-1.5">
+                  <span>搜索结果</span>
+                  {results.length > 0 && (
+                    <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                      {results.length}
+                    </Badge>
+                  )}
+                </TabsTrigger>
+                <TabsTrigger value="queue" className="gap-1.5">
+                  <span>下载队列</span>
+                  {queue.length > 0 && (
+                    <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                      {queue.length}
+                    </Badge>
+                  )}
+                </TabsTrigger>
+              </TabsList>
+            </CardHeader>
 
-      {/* Results list */}
-      {results.length > 0 && (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            {t("resultsFoundCount", { count: results.length })}
-          </p>
-          {results.map((result, index) => (
-            <ResultCard
-              key={`${result.source}-${result.mpn}-${index}`}
-              result={result}
-              onUse={handleUsePart}
-            />
-          ))}
-        </div>
-      )}
+            <CardContent className="flex-1 pt-0">
+              {/* Tab 1: Search Results */}
+              <TabsContent value="results" className="mt-0">
+                {loading && (
+                  <div className="flex items-center justify-center gap-2 py-10 text-xs text-muted-foreground">
+                    <IconPlaceholder
+                      lucide="Loader2"
+                      hugeicons="Loading01Icon"
+                      remixicon="RiLoader4Line"
+                      className="size-4 animate-spin"
+                    />
+                    <span>正在搜索立创商城...</span>
+                  </div>
+                )}
+
+                {!loading && !searched && (
+                  <Empty className="py-8">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <IconPlaceholder
+                          lucide="SearchIcon"
+                          hugeicons="Search01Icon"
+                          remixicon="RiSearchLine"
+                        />
+                      </EmptyMedia>
+                      <EmptyTitle className="text-sm">搜索立创商城器件</EmptyTitle>
+                      <EmptyDescription className="text-xs">
+                        支持型号、关键词或立创编号（如 C165948、SY8368），多个编号可用逗号分隔。
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
+
+                {!loading && searched && searchFailed && (
+                  <Alert variant="destructive" className="my-2">
+                    <AlertDescription className="text-xs">
+                      立创商城搜索请求失败，请检查网络连接后重试。
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {!loading && searched && !searchFailed && results.length === 0 && (
+                  <Empty className="py-8">
+                    <EmptyHeader>
+                      <EmptyTitle className="text-sm">未找到匹配器件</EmptyTitle>
+                      <EmptyDescription className="text-xs">
+                        尝试输入完整的立创编号（以 C 开头）或缩短型号关键词。
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
+
+                {!loading && results.length > 0 && (
+                  <div className="max-h-[260px] space-y-2 overflow-y-auto pr-0.5 lg:max-h-[440px]">
+                    {results.map((result, idx) => {
+                      const code = result.lcscCode?.toUpperCase() || "";
+                      const inQueue = Boolean(code && queueCodeSet.has(code));
+                      const isSelected = Boolean(code && activePreviewCode === code);
+
+                      return (
+                        <div
+                          key={`${code}-${idx}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => code && void loadPreview(code)}
+                          onKeyDown={(e) => {
+                            if ((e.key === "Enter" || e.key === " ") && code) {
+                              e.preventDefault();
+                              void loadPreview(code);
+                            }
+                          }}
+                          className={cn(
+                            "rounded-lg border p-2.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            isSelected
+                              ? "border-primary/50 bg-accent/40"
+                              : "border-border/80 hover:bg-muted/40"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="truncate text-sm font-medium">
+                                {result.mpn}
+                              </span>
+                              <Badge
+                                variant="secondary"
+                                className="shrink-0 font-mono text-[10px] font-normal"
+                              >
+                                {code}
+                              </Badge>
+                            </div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant={inQueue ? "secondary" : "outline"}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleInQueue(result);
+                              }}
+                              className="shrink-0"
+                            >
+                              {inQueue ? "已加入" : "+ 队列"}
+                            </Button>
+                          </div>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                            {result.packageName && (
+                              <span className="truncate font-mono text-[11px] text-foreground/80">
+                                {result.packageName}
+                              </span>
+                            )}
+                            {result.manufacturer && (
+                              <span className="truncate">{result.manufacturer}</span>
+                            )}
+                            {typeof result.price === "number" && (
+                              <span>¥{result.price.toFixed(4)}</span>
+                            )}
+                            {typeof result.stock === "number" && (
+                              <span>库存 {result.stock.toLocaleString()}</span>
+                            )}
+                          </div>
+
+                          {result.description && (
+                            <p className="mt-1 line-clamp-1 text-xs text-muted-foreground/80">
+                              {result.description}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </TabsContent>
+
+              {/* Tab 2: Download Queue */}
+              <TabsContent value="queue" className="mt-0">
+                {queue.length === 0 ? (
+                  <Empty className="py-8">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <IconPlaceholder
+                          lucide="Package"
+                          hugeicons="PackageIcon"
+                          remixicon="RiArchiveLine"
+                        />
+                      </EmptyMedia>
+                      <EmptyTitle className="text-sm">下载队列为空</EmptyTitle>
+                      <EmptyDescription className="text-xs">
+                        在「搜索结果」中点击「+ 队列」可批量加入多个器件一次生成。
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between border-b pb-2 text-xs">
+                      <label className="flex cursor-pointer items-center gap-2 font-medium">
+                        <Checkbox
+                          checked={allQueueChecked}
+                          onCheckedChange={(v) => toggleAllQueue(Boolean(v))}
+                        />
+                        <span>
+                          全选 ({checkedCodes.length}/{queue.length})
+                        </span>
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={clearQueue}
+                      >
+                        清空
+                      </Button>
+                    </div>
+
+                    <div className="max-h-[220px] space-y-1.5 overflow-y-auto pr-0.5 lg:max-h-[390px]">
+                      {queue.map((item) => {
+                        const cached = previewCache[item.lcscCode];
+                        const isSelected = activePreviewCode === item.lcscCode;
+                        return (
+                          <div
+                            key={item.lcscCode}
+                            onClick={() => void loadPreview(item.lcscCode)}
+                            className={cn(
+                              "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 transition-colors",
+                              isSelected
+                                ? "border-primary/50 bg-accent/40"
+                                : "border-border/70 hover:bg-muted/40"
+                            )}
+                          >
+                            <div onClick={(e) => e.stopPropagation()}>
+                              <Checkbox
+                                checked={item.checked}
+                                onCheckedChange={(v) =>
+                                  toggleQueueCheck(item.lcscCode, Boolean(v))
+                                }
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-xs font-medium">
+                                  {cached?.mpn || item.mpn}
+                                </span>
+                                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                                  {item.lcscCode}
+                                </span>
+                              </div>
+                              <p className="truncate text-[11px] text-muted-foreground">
+                                {cached?.footprintName || item.packageName || "-"}
+                              </p>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              title="移除"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeFromQueue(item.lcscCode);
+                              }}
+                            >
+                              <IconPlaceholder
+                                lucide="X"
+                                hugeicons="Cancel01Icon"
+                                remixicon="RiCloseLine"
+                              />
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </TabsContent>
+            </CardContent>
+
+            {/* Unified Primary Action Footer */}
+            <CardFooter className="flex-wrap items-center justify-between gap-2 border-t bg-muted/30">
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
+                {checkedCodes.length > 0
+                  ? `已选队列 ${checkedCodes.length} 个`
+                  : activePreviewCode
+                    ? activePreviewCode
+                    : "选择器件后一键生成"}
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!quickPlaceCode || !captureBridgeReady || quickPlacing}
+                  title={
+                    !quickPlaceCode
+                      ? "请先选择器件"
+                      : captureBridgeReady
+                        ? `一键生成 ${quickPlaceCode} 并直接放入当前 OrCAD 原理图`
+                        : "请先启动 OrCAD Capture 并打开原理图页面"
+                  }
+                  onClick={() => void handleQuickGenerateAndPlace()}
+                >
+                  {quickPlacing ? (
+                    <IconPlaceholder
+                      lucide="Loader2"
+                      hugeicons="Loading01Icon"
+                      remixicon="RiLoader4Line"
+                      className="animate-spin"
+                    />
+                  ) : (
+                    <IconPlaceholder
+                      lucide="Component"
+                      hugeicons="Chip01Icon"
+                      remixicon="RiCpuLine"
+                    />
+                  )}
+                  <span>{quickPlacing ? "放置中..." : "放入 Capture"}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={targetGenerateCodes.length === 0 || quickPlacing}
+                  onClick={() => {
+                    setDialogTargetOverride(null);
+                    setAutoPlaceOnOpen(false);
+                    setGenerateDialogOpen(true);
+                  }}
+                >
+                  <IconPlaceholder
+                    lucide="Download"
+                    hugeicons="Download01Icon"
+                    remixicon="RiDownloadLine"
+                  />
+                  <span>
+                    生成封装库
+                    {targetGenerateCodes.length > 1
+                      ? ` (${targetGenerateCodes.length})`
+                      : ""}
+                  </span>
+                </Button>
+              </div>
+            </CardFooter>
+          </Tabs>
+        </Card>
+
+        {/* Right / Bottom Card: Component Preview & 4-Quadrant Inspector */}
+        {(activePreviewCode || searched) && (
+          <Card size="sm" className="lg:col-span-6">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex min-w-0 items-center gap-1.5 text-sm">
+                <span className="truncate">
+                  {activePreviewIr?.mpn || activePreviewCode || "器件预览"}
+                </span>
+                {activePreviewCode && (
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 font-mono text-[10px] font-normal"
+                  >
+                    {activePreviewCode}
+                  </Badge>
+                )}
+              </CardTitle>
+              {activePreviewIr && (
+                <CardDescription className="truncate text-xs">
+                  {activePreviewIr.footprintName} ·{" "}
+                  {activePreviewIr.footprint.dimensions.padCount} 焊盘
+                  {activePreviewIr.footprint.dimensions.typicalPitchMm
+                    ? ` · 间距 ${activePreviewIr.footprint.dimensions.typicalPitchMm.toFixed(2)}mm`
+                    : ""}
+                </CardDescription>
+              )}
+              {activePreviewCode && (
+                <CardAction className="flex items-center gap-1">
+                  {activePreviewIr?.datasheetUrl && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      disabled={pdfLoading}
+                      onClick={() =>
+                        void handleOpenDatasheet(
+                          activePreviewIr.lcscCode,
+                          activePreviewIr.symbolName,
+                          activePreviewIr.datasheetUrl
+                        )
+                      }
+                    >
+                      {pdfLoading ? "..." : "PDF"}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    title="刷新器件数据"
+                    disabled={isLoadingActivePreview}
+                    onClick={() => void loadPreview(activePreviewCode, true)}
+                  >
+                    <IconPlaceholder
+                      lucide="RefreshCw"
+                      hugeicons="RefreshIcon"
+                      remixicon="RiRefreshLine"
+                      className={cn(isLoadingActivePreview && "animate-spin")}
+                    />
+                  </Button>
+                </CardAction>
+              )}
+            </CardHeader>
+
+            <CardContent className="space-y-3 pt-0">
+              {isLoadingActivePreview && (
+                <div className="flex items-center justify-center gap-2 py-14 text-xs text-muted-foreground">
+                  <IconPlaceholder
+                    lucide="Loader2"
+                    hugeicons="Loading01Icon"
+                    remixicon="RiLoader4Line"
+                    className="size-4 animate-spin"
+                  />
+                  <span>正在拉取符号、封装与 3D 数据...</span>
+                </div>
+              )}
+
+              {!isLoadingActivePreview && previewError && (
+                <Alert variant="destructive">
+                  <AlertDescription className="text-xs">{previewError}</AlertDescription>
+                </Alert>
+              )}
+
+              {!isLoadingActivePreview && !previewError && !activePreviewIr && (
+                <Empty className="py-10">
+                  <EmptyHeader>
+                    <EmptyTitle className="text-sm">点击器件查看预览</EmptyTitle>
+                    <EmptyDescription className="text-xs">
+                      可预览实物图、交互 3D 模型、原理图符号与 PCB 封装尺寸。
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              )}
+
+              {activePreviewIr && !isLoadingActivePreview && (
+                <>
+                  {/* 2x2 Preview Grid */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {/* Q1: Product Photo */}
+                    <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+                      <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                        <span>实物图</span>
+                        {activePreviewIr.productImageUrl && (
+                          <ExpandIconButton
+                            title="放大查看实物图"
+                            onClick={() => setExpandedPreview("photo")}
+                          />
+                        )}
+                      </div>
+                      <div className="flex h-32 items-center justify-center overflow-hidden bg-white">
+                        {activePreviewIr.productImageUrl ? (
+                          <LcscPhotoPreview
+                            src={activePreviewIr.productImageUrl}
+                            alt={activePreviewIr.mpn}
+                          />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">暂无图片</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Q2: Interactive 3D Model */}
+                    <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+                      <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                        <span>3D 模型</span>
+                        {active3dMesh && (
+                          <ExpandIconButton
+                            title="放大查看 3D 模型"
+                            onClick={() => setExpandedPreview("model3d")}
+                          />
+                        )}
+                      </div>
+                      <div className="flex h-32 items-center justify-center overflow-hidden bg-muted/20">
+                        {!activePreviewIr.stepModel ? (
+                          <span className="text-xs text-muted-foreground">暂无 3D 模型</span>
+                        ) : active3dMesh ? (
+                          <LcscModel3dPreview
+                            mesh={active3dMesh}
+                            rotationDeg={[
+                              activePreviewIr.stepModel.rotationXDeg,
+                              activePreviewIr.stepModel.rotationYDeg,
+                              activePreviewIr.stepModel.rotationZDeg,
+                            ]}
+                            compact
+                          />
+                        ) : meshLoadingUuid === activePreviewIr.stepModel.uuid ? (
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <IconPlaceholder
+                              lucide="Loader2"
+                              hugeicons="Loading01Icon"
+                              remixicon="RiLoader4Line"
+                              className="size-3.5 animate-spin"
+                            />
+                            <span>加载 3D...</span>
+                          </div>
+                        ) : (
+                          <div className="space-y-1 px-2 text-center">
+                            <Badge variant="secondary" className="text-[10px]">
+                              支持 STEP 绑定
+                            </Badge>
+                            {active3dError && (
+                              <p className="text-[10px] text-muted-foreground">
+                                预览暂不可用
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Q3: Schematic Symbol */}
+                    <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+                      <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                        <span className="truncate">
+                          原理图{" "}
+                          <span className="font-mono text-[10px] text-muted-foreground/80">
+                            {totalSymbolPins}P
+                          </span>
+                        </span>
+                        <ExpandIconButton
+                          title="放大查看原理图符号"
+                          onClick={() => setExpandedPreview("symbol")}
+                        />
+                      </div>
+                      <div className="h-36 overflow-hidden">
+                        <LcscSymbolPreviewSvg
+                          symbol={activePreviewIr.symbol}
+                          partName={activePreviewIr.symbolName}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Q4: PCB Footprint */}
+                    <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+                      <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                        <span>PCB 封装</span>
+                        <ExpandIconButton
+                          title="放大查看 PCB 封装"
+                          onClick={() => setExpandedPreview("footprint")}
+                        />
+                      </div>
+                      <div className="h-36 overflow-hidden">
+                        <LcscFootprintPreviewSvg footprint={activePreviewIr.footprint} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Compact Specs Summary */}
+                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-muted-foreground">符号名</span>
+                      <p className="truncate font-mono text-[11px]">
+                        {activePreviewIr.symbolName}
+                      </p>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-muted-foreground">封装名</span>
+                      <p className="truncate font-mono text-[11px]">
+                        {activePreviewIr.footprintName}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Auto-repair notes */}
+                  {activePreviewIr.repairs.length > 0 && (
+                    <div className="space-y-1 rounded-lg border bg-muted/20 px-3 py-2 text-xs">
+                      <p className="font-medium text-foreground">
+                        已自动规范 ({activePreviewIr.repairs.length})
+                      </p>
+                      {activePreviewIr.repairs.map((r, i) => (
+                        <p
+                          key={i}
+                          className={cn(
+                            "text-[11px] leading-relaxed",
+                            r.severity === "warning"
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          · {r.message}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="text-center text-[11px] text-muted-foreground/75">
+                    {activePreviewIr.sourceAttribution}
+                  </p>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      {/* Unified Enlarged Preview Dialog (Photo / 3D / SCH / PCB) */}
+      <Dialog
+        open={expandedPreview !== null}
+        onOpenChange={(open) => {
+          if (!open) setExpandedPreview(null);
+        }}
+      >
+        <DialogContent className="w-[calc(100vw-1.5rem)] max-w-3xl max-h-[88vh] overflow-y-auto p-4 sm:p-6">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2 text-sm">
+              <span>
+                {expandedPreview === "photo"
+                  ? "实物图预览"
+                  : expandedPreview === "model3d"
+                    ? "3D 模型预览"
+                    : expandedPreview === "symbol"
+                      ? "原理图符号预览"
+                      : "PCB 封装预览"}
+              </span>
+              {activePreviewIr && (
+                <Badge variant="secondary" className="font-mono text-xs font-normal">
+                  {activePreviewIr.lcscCode} ·{" "}
+                  {expandedPreview === "footprint"
+                    ? activePreviewIr.footprintName
+                    : expandedPreview === "model3d" && activePreviewIr.stepModel
+                      ? activePreviewIr.stepModel.fileName
+                      : activePreviewIr.mpn}
+                </Badge>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+
+          {activePreviewIr && expandedPreview === "photo" && (
+            <div className="flex h-[380px] items-center justify-center overflow-hidden rounded-lg border bg-white sm:h-[440px]">
+              {activePreviewIr.productImageUrl ? (
+                <LcscPhotoPreview
+                  src={activePreviewIr.productImageUrl}
+                  alt={activePreviewIr.mpn}
+                />
+              ) : (
+                <span className="text-xs text-muted-foreground">暂无图片</span>
+              )}
+            </div>
+          )}
+
+          {activePreviewIr?.stepModel && active3dMesh && expandedPreview === "model3d" && (
+            <div className="space-y-3">
+              <div className="h-[360px] overflow-hidden rounded-lg border sm:h-[420px]">
+                <LcscModel3dPreview
+                  mesh={active3dMesh}
+                  rotationDeg={[
+                    activePreviewIr.stepModel.rotationXDeg,
+                    activePreviewIr.stepModel.rotationYDeg,
+                    activePreviewIr.stepModel.rotationZDeg,
+                  ]}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <MetricBox
+                  label="外廓尺寸 (X × Y)"
+                  value={`${active3dMesh.bounds.size[0].toFixed(2)} × ${active3dMesh.bounds.size[1].toFixed(2)} mm`}
+                />
+                <MetricBox
+                  label="本体高度 (Z)"
+                  value={`${active3dMesh.heightMm.toFixed(2)} mm`}
+                />
+                <MetricBox
+                  label="Allegro 对齐偏移"
+                  value={`${activePreviewIr.stepModel.offsetXMm.toFixed(2)}, ${activePreviewIr.stepModel.offsetYMm.toFixed(2)}, ${activePreviewIr.stepModel.offsetZMm.toFixed(2)}`}
+                />
+                <MetricBox
+                  label="旋转角度 (X, Y, Z)"
+                  value={`${activePreviewIr.stepModel.rotationXDeg}°, ${activePreviewIr.stepModel.rotationYDeg}°, ${activePreviewIr.stepModel.rotationZDeg}°`}
+                />
+              </div>
+            </div>
+          )}
+
+          {activePreviewIr && expandedPreview === "symbol" && (
+            <div className="space-y-3">
+              <div className="h-[380px] overflow-hidden rounded-lg border sm:h-[440px]">
+                <LcscSymbolPreviewSvg
+                  symbol={activePreviewIr.symbol}
+                  partName={activePreviewIr.symbolName}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <MetricBox label="符号名称" value={activePreviewIr.symbolName} />
+                <MetricBox label="引脚总数" value={`${totalSymbolPins} Pin`} />
+                <MetricBox
+                  label="单元数量"
+                  value={`${activePreviewIr.symbol.units.length} Part`}
+                />
+              </div>
+            </div>
+          )}
+
+          {activePreviewIr && expandedPreview === "footprint" && (
+            <div className="space-y-3">
+              <div className="h-[380px] overflow-hidden rounded-lg border sm:h-[440px]">
+                <LcscFootprintPreviewSvg footprint={activePreviewIr.footprint} />
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <MetricBox
+                  label="总外廓 (W × H)"
+                  value={`${activePreviewIr.footprint.dimensions.totalWidthMm.toFixed(2)} × ${activePreviewIr.footprint.dimensions.totalHeightMm.toFixed(2)} mm`}
+                />
+                <MetricBox
+                  label="丝印外框 (W × H)"
+                  value={`${activePreviewIr.footprint.dimensions.silkWidthMm.toFixed(2)} × ${activePreviewIr.footprint.dimensions.silkHeightMm.toFixed(2)} mm`}
+                />
+                <MetricBox
+                  label="典型引脚间距"
+                  value={
+                    activePreviewIr.footprint.dimensions.typicalPitchMm
+                      ? `${activePreviewIr.footprint.dimensions.typicalPitchMm.toFixed(2)} mm`
+                      : "-"
+                  }
+                />
+                <MetricBox
+                  label="典型焊盘尺寸"
+                  value={
+                    activePreviewIr.footprint.dimensions.typicalPadWidthMm &&
+                    activePreviewIr.footprint.dimensions.typicalPadHeightMm
+                      ? `${activePreviewIr.footprint.dimensions.typicalPadWidthMm.toFixed(2)} × ${activePreviewIr.footprint.dimensions.typicalPadHeightMm.toFixed(2)} mm`
+                      : "-"
+                  }
+                />
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Generate Cadence Library Dialog */}
+      <LcscGenerateDialog
+        open={generateDialogOpen}
+        onOpenChange={(next) => {
+          setGenerateDialogOpen(next);
+          if (!next) {
+            setAutoPlaceOnOpen(false);
+            setDialogTargetOverride(null);
+          }
+        }}
+        lcscCodes={dialogTargetOverride ?? targetGenerateCodes}
+        cadenceEnv={cadenceEnv}
+        autoPlaceAfterGenerate={autoPlaceOnOpen}
+      />
     </div>
   );
 }
 
-/* ── Source badge ── */
-
-function SourceBadge({ source }: { source: string }) {
-  const config: Record<string, { label: string; colors: string }> = {
-    ultralibrarian: {
-      label: "Ultra Librarian",
-      colors: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
-    },
-    snapeda: {
-      label: "SnapEDA",
-      colors: "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
-    },
-    szlcsc: {
-      label: "LCSC",
-      colors: "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300",
-    },
-    componentsearchengine: {
-      label: "SamacSys",
-      colors: "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300",
-    },
-  };
-
-  const { label, colors } = config[source] ?? {
-    label: source,
-    colors: "bg-gray-100 text-gray-700 dark:bg-gray-900/40 dark:text-gray-300",
-  };
-
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium leading-none ${colors}`}
-    >
-      {label}
-    </span>
-  );
-}
-
-/* ── Model availability indicator ── */
-
-function ModelIndicator({ available, label }: { available: boolean; label: string }) {
-  return (
-    <span
-      className={`flex items-center gap-1 text-xs ${
-        available ? "text-foreground" : "text-muted-foreground/40"
-      }`}
-    >
-      <span
-        className={`inline-block size-1.5 rounded-full ${
-          available ? "bg-green-500" : "bg-muted-foreground/30"
-        }`}
-      />
-      {label}
-    </span>
-  );
-}
-
-/* ── Result card ── */
-
-function ResultCard({
-  result,
-  onUse,
+function ExpandIconButton({
+  title,
+  onClick,
 }: {
-  result: ExternalComponentSearchResult;
-  onUse: (result: ExternalComponentSearchResult) => void;
+  title: string;
+  onClick: () => void;
 }) {
-  const { t } = useTranslation("library-creator");
   return (
-    <Card className="transition-colors hover:border-primary/30">
-      <CardContent className="flex items-start gap-4 p-4">
-        <div className="min-w-0 flex-1 space-y-1">
-          {/* MPN + source badge */}
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold">{result.mpn}</span>
-            <SourceBadge source={result.source} />
-          </div>
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      className="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <IconPlaceholder
+        lucide="Maximize2"
+        hugeicons="ArrowExpand01Icon"
+        remixicon="RiFullscreenLine"
+        className="size-3"
+      />
+    </button>
+  );
+}
 
-          {/* Manufacturer */}
-          {result.manufacturer && (
-            <p className="text-xs text-muted-foreground">
-              {t("by")} {result.manufacturer}
-            </p>
-          )}
-
-          {/* Description */}
-          {result.description && (
-            <p className="text-xs text-muted-foreground line-clamp-2">
-              {result.description}
-            </p>
-          )}
-
-          {/* Model availability indicators */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
-            <ModelIndicator available={result.hasSymbol} label={t("symbolLabel")} />
-            <ModelIndicator available={result.hasFootprint} label={t("footprintLabel")} />
-            <ModelIndicator available={result.has3dModel} label="3D" />
-          </div>
-
-          {/* Links */}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs">
-            {result.detailUrl && (
-              <a
-                href={result.detailUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1 text-primary hover:underline"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <IconPlaceholder
-                  lucide="ExternalLink"
-                  hugeicons="Link01Icon"
-                  remixicon="RiExternalLinkLine"
-                  className="size-3"
-                />
-                {t("viewDetails")}
-              </a>
-            )}
-            {result.datasheetUrl && (
-              <a
-                href={result.datasheetUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1 text-primary hover:underline"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <IconPlaceholder
-                  lucide="FileText"
-                  hugeicons="File02Icon"
-                  remixicon="RiFileTextLine"
-                  className="size-3"
-                />
-                {t("datasheet")}
-              </a>
-            )}
-          </div>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="shrink-0"
-          onClick={() => onUse(result)}
-        >
-          <IconPlaceholder
-            lucide="Download"
-            hugeicons="Download01Icon"
-            remixicon="RiDownloadLine"
-          />
-          {t("useThisPart")}
-        </Button>
-      </CardContent>
-    </Card>
+function MetricBox({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border bg-muted/30 px-2.5 py-2">
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="mt-0.5 font-mono text-xs font-medium">{value}</div>
+    </div>
   );
 }

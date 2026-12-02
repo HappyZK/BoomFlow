@@ -410,6 +410,7 @@ export interface SkillToolItem {
   descriptionKey?: string;
   tags: SkillToolTag[];
   category: SkillToolCategory;
+  categories?: SkillToolCategory[];
   icon: IconNames;
 }
 
@@ -594,6 +595,11 @@ export interface ExternalComponentSearchResult {
   hasSymbol: boolean;
   hasFootprint: boolean;
   has3dModel: boolean;
+  lcscCode?: string;
+  packageName?: string;
+  thumbUrl?: string;
+  price?: number;
+  stock?: number;
 }
 
 export interface ExternalComponentSearchResponse {
@@ -650,6 +656,273 @@ export interface AiRecognitionResult {
   pinCount: number;
   dimensions: AiRecognitionDimensions;
   pins: PinDefinition[];
+}
+
+// ── LCSC / EasyEDA Cadence Library Downloader types ──
+
+export interface LcscRepairItem {
+  severity: "info" | "warning" | string;
+  ruleCode: string;
+  message: string;
+}
+
+export interface LcscSymbolPinIr {
+  number: string;
+  name: string;
+  originalNumber?: string;
+  hotX: number;
+  hotY: number;
+  startX: number;
+  startY: number;
+  side: string;
+  electricalType: number;
+  visible: boolean;
+  nameVisible: boolean;
+  numberVisible: boolean;
+  isClock: boolean;
+  isInverted: boolean;
+}
+
+export type LcscSymbolGraphic =
+  | { kind: "rect"; x1: number; y1: number; x2: number; y2: number; filled: boolean }
+  | { kind: "line"; x1: number; y1: number; x2: number; y2: number }
+  | { kind: "polyline"; points: [number, number][] }
+  | { kind: "polygon"; points: [number, number][]; filled: boolean }
+  | { kind: "ellipse"; x1: number; y1: number; x2: number; y2: number; filled: boolean }
+  | { kind: "text"; x: number; y: number; text: string };
+
+export interface LcscSymbolUnitIr {
+  unitIndex: number;
+  unitLabel: string;
+  bboxMil10: [number, number, number, number];
+  pins: LcscSymbolPinIr[];
+  graphics: LcscSymbolGraphic[];
+}
+
+export interface LcscSymbolIr {
+  isHeterogeneous: boolean;
+  units: LcscSymbolUnitIr[];
+}
+
+export type LcscPadShape =
+  | { kind: "rect" }
+  | { kind: "circle" }
+  | { kind: "oblong" }
+  | { kind: "polygon"; points: [number, number][] };
+
+export interface LcscDrillIr {
+  kind: "circle" | "ovalSlot" | "rectSlot";
+  diameterMm: number;
+  slotLengthMm: number;
+  slotRotationDeg: number;
+  plated: boolean;
+}
+
+export interface LcscPadIr {
+  number: string;
+  originalNumber?: string;
+  layer: "top" | "bottom" | "multi";
+  xMm: number;
+  yMm: number;
+  rotationDeg: number;
+  shape: LcscPadShape;
+  widthMm: number;
+  heightMm: number;
+  drill?: LcscDrillIr | null;
+  soldermaskExpansionMm: number;
+  pastemaskExpansionMm: number;
+  padstackName: string;
+  shapeSymbolName?: string;
+}
+
+export interface LcscHoleIr {
+  xMm: number;
+  yMm: number;
+  diameterMm: number;
+  padstackName: string;
+}
+
+export type LcscFootprintLayer =
+  | "silkTop"
+  | "assemblyTop"
+  | "placeBoundTop"
+  | "boardOutline"
+  | "other";
+
+export type LcscFootprintGraphic =
+  | { kind: "polyline"; layer: LcscFootprintLayer; widthMm: number; points: [number, number][] }
+  | { kind: "circle"; layer: LcscFootprintLayer; cxMm: number; cyMm: number; radiusMm: number; widthMm: number }
+  | { kind: "polygon"; layer: LcscFootprintLayer; points: [number, number][]; filled: boolean };
+
+export interface LcscFootprintDimensions {
+  totalWidthMm: number;
+  totalHeightMm: number;
+  silkWidthMm: number;
+  silkHeightMm: number;
+  typicalPitchMm?: number | null;
+  typicalPadWidthMm?: number | null;
+  typicalPadHeightMm?: number | null;
+  padCount: number;
+  slotPadCount: number;
+  polygonPadCount: number;
+  npthHoleCount: number;
+  bboxMinXMm: number;
+  bboxMinYMm: number;
+  bboxMaxXMm: number;
+  bboxMaxYMm: number;
+}
+
+export interface LcscFootprintIr {
+  originXMm: number;
+  originYMm: number;
+  pads: LcscPadIr[];
+  holes: LcscHoleIr[];
+  graphics: LcscFootprintGraphic[];
+  dimensions: LcscFootprintDimensions;
+}
+
+export interface LcscStepModelIr {
+  uuid: string;
+  title: string;
+  fileName: string;
+  widthMm: number;
+  heightMm: number;
+  modelHeightMm?: number | null;
+  offsetCalibrated?: boolean;
+  offsetXMm: number;
+  offsetYMm: number;
+  offsetZMm: number;
+  rotationXDeg: number;
+  rotationYDeg: number;
+  rotationZDeg: number;
+}
+
+export interface LcscModel3dBounds {
+  min: [number, number, number];
+  max: [number, number, number];
+  center: [number, number, number];
+  size: [number, number, number];
+}
+
+export interface LcscModel3dMesh {
+  verticesB64: string;
+  indicesB64: string;
+  palette: [number, number, number][];
+  triMaterialsB64: string;
+  bounds: LcscModel3dBounds;
+  heightMm: number;
+  vertexCount: number;
+  triangleCount: number;
+}
+
+export interface LcscComponentIr {
+  lcscCode: string;
+  mpn: string;
+  manufacturer: string;
+  description: string;
+  packageRaw: string;
+  footprintName: string;
+  symbolName: string;
+  refdesPrefix: string;
+  thumbUrl: string;
+  productImageUrl: string;
+  datasheetUrl: string;
+  productUrl: string;
+  price?: number | null;
+  stock?: number | null;
+  symbol: LcscSymbolIr;
+  footprint: LcscFootprintIr;
+  stepModel?: LcscStepModelIr | null;
+  repairs: LcscRepairItem[];
+  sourceAttribution: string;
+}
+
+export interface LcscBatchFetchResult {
+  items: LcscComponentIr[];
+  errors: Array<{ lcscCode: string; code: string; message: string; detail: string }>;
+}
+
+export interface LcscGeneratePayload {
+  lcscCodes: string[];
+  libraryName: string;
+  mode: "new" | "append";
+  outputDir: string;
+  appendPaths?: {
+    olbFile?: string;
+    pcbDir?: string;
+    stepDir?: string;
+    devicesDir?: string;
+  };
+  duplicatePolicy: "skip" | "overwrite";
+  options: {
+    generateOlb: boolean;
+    generateAllegro: boolean;
+    downloadStep: boolean;
+    bindStep3d: boolean;
+    stripLcedaLogo: boolean;
+    thermalPasteWindowing: boolean;
+    downloadDatasheet: boolean;
+    generateDevicesTxt: boolean;
+    nameCompat31: boolean;
+  };
+}
+
+export interface LcscPlaceInCaptureResult extends BridgeCommandResult {
+  placed?: boolean;
+  message?: string;
+  olbPath?: string;
+  symbolName?: string;
+}
+
+export interface LcscComponentGenStatus {
+  lcscCode: string;
+  mpn: string;
+  symbolName: string;
+  footprintName: string;
+  olbStatus: string;
+  allegroStatus: string;
+  stepStatus: string;
+  stepLogoRemoved?: number;
+  datasheetStatus: string;
+  draPath?: string | null;
+  psmPath?: string | null;
+  stepPath?: string | null;
+  datasheetPath?: string | null;
+  repairsCount: number;
+  warnings: string[];
+}
+
+export interface LcscGenerateResult {
+  ok: boolean;
+  cadenceVersion: string;
+  outputRoot: string;
+  olbPath?: string | null;
+  olbFallbackEdfPaths: string[];
+  pcbDir?: string | null;
+  stepDir?: string | null;
+  datasheetDir?: string | null;
+  devicesDir?: string | null;
+  summaryTxtPath?: string | null;
+  manifestPath?: string | null;
+  elapsedMs: number;
+  components: LcscComponentGenStatus[];
+  warnings: string[];
+}
+
+export interface LcscCadenceEnv {
+  detected: boolean;
+  version: string;
+  root: string;
+  hasOlbTcl: boolean;
+  hasAllegro: boolean;
+}
+
+export interface LcscProgressEvent {
+  stage: string;
+  current: number;
+  total: number;
+  lcscCode: string;
+  message: string;
 }
 
 // ── Utility aliases ──

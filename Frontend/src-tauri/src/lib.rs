@@ -7,6 +7,7 @@ mod error;
 mod external_search;
 mod footprint;
 mod install;
+mod lcsc;
 mod models;
 mod pad;
 mod resource_update;
@@ -93,7 +94,15 @@ pub fn run() {
             commands::place_component,
             commands::search_external,
             commands::ai_recognize,
-            commands::write_text_file
+            commands::write_text_file,
+            commands::lcsc_fetch_component,
+            commands::lcsc_batch_fetch,
+            commands::lcsc_fetch_3d_mesh,
+            commands::lcsc_generate_cadence_lib,
+            commands::lcsc_open_datasheet,
+            commands::lcsc_place_in_capture,
+            commands::lcsc_get_cadence_env,
+            commands::open_local_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

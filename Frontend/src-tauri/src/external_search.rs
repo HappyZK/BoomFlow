@@ -21,6 +21,16 @@ pub struct ExternalComponentSearchResult {
     pub has_symbol: bool,
     pub has_footprint: bool,
     pub has_3d_model: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lcsc_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumb_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stock: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -210,6 +220,11 @@ fn parse_ultralibrarian_card(
         has_symbol: html_text.contains("model-availability-symbol-active"),
         has_footprint: html_text.contains("model-availability-footprint-active"),
         has_3d_model: html_text.contains("model-availability-threed-active"),
+        lcsc_code: None,
+        package_name: None,
+        thumb_url: None,
+        price: None,
+        stock: None,
     })
 }
 
@@ -282,12 +297,62 @@ fn search_snapeda(query: &str, limit: usize) -> Result<Vec<ExternalComponentSear
                 .and_then(Value::as_i64)
                 .unwrap_or_default()
                 == 1,
+            lcsc_code: None,
+            package_name: None,
+            thumb_url: None,
+            price: None,
+            stock: None,
         });
     }
     Ok(results)
 }
 
 fn search_szlcsc(query: &str, limit: usize) -> Result<Vec<ExternalComponentSearchResult>, String> {
+    // 1. If the user entered one or more space/comma-separated LCSC C-codes (e.g. "C165948 C529580"),
+    //    query each code precisely via pro.lceda.cn API.
+    if let Some(codes) = crate::lcsc::client::extract_lcsc_codes_if_batch(query) {
+        let mut results = Vec::new();
+        for code in codes.into_iter().take(limit.max(20)) {
+            if let Ok(items) = crate::lcsc::client::search_pro_lceda(&code, 5) {
+                let exact = items
+                    .iter()
+                    .find(|m| m.lcsc_code.eq_ignore_ascii_case(&code))
+                    .cloned()
+                    .or_else(|| items.into_iter().next());
+                if let Some(meta) = exact {
+                    results.push(map_pro_lceda_meta(meta));
+                    continue;
+                }
+            }
+            // Fallback stub so user can still attempt direct EasyEDA component fetch
+            results.push(ExternalComponentSearchResult {
+                source: "szlcsc".to_string(),
+                mpn: code.clone(),
+                manufacturer: String::new(),
+                description: format!("立创编号 {code}（可直接点击预览/下载）"),
+                detail_url: format!("https://so.szlcsc.com/global.html?k={code}"),
+                datasheet_url: String::new(),
+                has_symbol: true,
+                has_footprint: true,
+                has_3d_model: false,
+                lcsc_code: Some(code),
+                package_name: None,
+                thumb_url: None,
+                price: None,
+                stock: None,
+            });
+        }
+        return Ok(results);
+    }
+
+    // 2. Primary fast keyword search via pro.lceda.cn JSON API
+    if let Ok(items) = crate::lcsc::client::search_pro_lceda(query, limit) {
+        if !items.is_empty() {
+            return Ok(items.into_iter().map(map_pro_lceda_meta).collect());
+        }
+    }
+
+    // 3. Fallback legacy HTML scrape of so.szlcsc.com
     let client = build_client("BoomFlow/1.0")?;
     let url = format!("{SZLCSC_SEARCH_URL}?k={}", urlencoding::encode(query));
     let html = client
@@ -308,6 +373,26 @@ fn search_szlcsc(query: &str, limit: usize) -> Result<Vec<ExternalComponentSearc
         }
     }
     Ok(results)
+}
+
+fn map_pro_lceda_meta(meta: crate::lcsc::client::SearchProductMeta) -> ExternalComponentSearchResult {
+    let has_cad = meta.has_device || !meta.lcsc_code.is_empty();
+    ExternalComponentSearchResult {
+        source: "szlcsc".to_string(),
+        mpn: meta.mpn,
+        manufacturer: meta.manufacturer,
+        description: meta.description,
+        detail_url: meta.product_url,
+        datasheet_url: meta.datasheet_url,
+        has_symbol: has_cad,
+        has_footprint: has_cad,
+        has_3d_model: has_cad,
+        lcsc_code: (!meta.lcsc_code.is_empty()).then_some(meta.lcsc_code),
+        package_name: (!meta.package_name.is_empty()).then_some(meta.package_name),
+        thumb_url: (!meta.product_image_url.is_empty()).then_some(meta.product_image_url),
+        price: meta.price,
+        stock: meta.stock,
+    }
 }
 
 fn extract_szlcsc_product_list(html: &str) -> Option<Vec<Value>> {
@@ -429,6 +514,19 @@ fn map_szlcsc_product(record: &Value) -> Option<ExternalComponentSearchResult> {
         has_symbol: false,
         has_footprint: false,
         has_3d_model: false,
+        lcsc_code: vo
+            .get("productCode")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().to_uppercase()),
+        package_name: vo
+            .get("encapsulationModel")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().to_string()),
+        thumb_url: None,
+        price: None,
+        stock: None,
     })
 }
 
@@ -507,6 +605,11 @@ fn search_component_search_engine(
             has_symbol: is_released,
             has_footprint: is_released,
             has_3d_model: false,
+            lcsc_code: None,
+            package_name: None,
+            thumb_url: None,
+            price: None,
+            stock: None,
         });
     }
 

@@ -63,7 +63,16 @@ function main() {
     .trim()
     .replace(/^\/+|\/+$/g, "");
   const tag = String(args.tag || process.env.GITHUB_REF_NAME || `v${version}`).trim();
-  const notes = String(args.notes || `BoomFlow ${tag}`).trim();
+  let notes = String(args.notes || "").trim();
+  if (!notes && args["notes-file"]) {
+    const notesPath = path.resolve(projectRoot, args["notes-file"]);
+    if (fs.existsSync(notesPath)) {
+      notes = fs.readFileSync(notesPath, "utf8").trim();
+    }
+  }
+  if (!notes) {
+    notes = `BoomFlow ${tag}`;
+  }
   const nsisDir = path.resolve(
     projectRoot,
     args["nsis-dir"] || path.join("src-tauri", "target", "release", "bundle", "nsis")

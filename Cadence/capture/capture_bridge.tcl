@@ -7309,17 +7309,10 @@ proc ::BoomFlowCapture::parseRouterRequestLine {line} {
 
 # ── Place component from library ──
 # Receives olbPath and partNumber via JSON params.
-# Adds the .olb library and places the part in the active schematic page.
+# Refreshes cached library handle if needed and places the part in the active schematic page.
 proc ::BoomFlowCapture::placeFromLibrary {paramsJson} {
-    set olbPath ""
-    set partNumber ""
-
-    if {[regexp {"olbPath"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"} $paramsJson _ val]} {
-        set olbPath $val
-    }
-    if {[regexp {"partNumber"[ \t\r\n]*:[ \t\r\n]*"([^"]*)"} $paramsJson _ val]} {
-        set partNumber $val
-    }
+    set olbPath [::BoomFlowCapture::jsonGetString $paramsJson "olbPath" ""]
+    set partNumber [::BoomFlowCapture::jsonGetString $paramsJson "partNumber" ""]
 
     if {$olbPath eq ""} {
         error "olbPath is required"
@@ -7328,12 +7321,40 @@ proc ::BoomFlowCapture::placeFromLibrary {paramsJson} {
         error "partNumber is required"
     }
 
-    # Normalize path separators for Tcl
-    regsub -all {\\} $olbPath "/" olbPath
+    # Unescape JSON backslashes and normalize separators for Tcl (preserving leading UNC //)
+    set olbPath [string map [list {\\} / \\ /] $olbPath]
+    if {[string match "//*" $olbPath]} {
+        set rest [string range $olbPath 2 end]
+        regsub -all {//+} $rest "/" rest
+        set olbPath "//$rest"
+    } else {
+        regsub -all {//+} $olbPath "/" olbPath
+    }
 
     # Verify the .olb file exists
     if {![file exists $olbPath]} {
         error "OLB file not found: $olbPath"
+    }
+
+    # Ensure an active schematic page is open before invoking interactive placement
+    set activePageObj ""
+    catch {set activePageObj [::BoomFlowCapture::getActivePageObject]}
+    if {[::BoomFlowCapture::isNullLike $activePageObj]} {
+        error "NO_ACTIVE_PAGE: No active schematic page is open in OrCAD Capture. Please open a schematic page first."
+    }
+
+    # If this .olb was previously cached in DboSession (e.g. before an append),
+    # release the stale handle safely so newly added symbols are visible.
+    catch {
+        if {[info exists ::DboSession_s_pDboSession] && ![::BoomFlowCapture::isNullLike $::DboSession_s_pDboSession]} {
+            set sessionObj $::DboSession_s_pDboSession
+            set status [::BoomFlowCapture::newDboState]
+            set cstrPath [DboTclHelper_sMakeCString $olbPath]
+            set existingLib [$sessionObj GetLib $cstrPath $status]
+            if {![::BoomFlowCapture::isNullLike $existingLib]} {
+                $sessionObj RemoveLib $existingLib
+            }
+        }
     }
 
     ::BoomFlowCapture::debugLog "placeFromLibrary: olb=$olbPath part=$partNumber"
@@ -7345,12 +7366,13 @@ proc ::BoomFlowCapture::placeFromLibrary {paramsJson} {
         # Use PlaceNew for interactive placement (part follows cursor).
         # PlaceNew blocks until the user clicks to place or presses Escape.
         if {[llength [info commands PlaceNew]] > 0} {
-            ::BoomFlowCapture::debugLog "placeFromLibrary: PlaceNew interactive – $olbPath $partNumber"
+            ::BoomFlowCapture::debugLog "placeFromLibrary: PlaceNew interactive - $olbPath $partNumber"
             set placeResult [PlaceNew $olbPath $partNumber]
             if {$placeResult} {
                 set placed 1
                 set resultMsg "Part placed interactively."
             } else {
+                set placed 0
                 set resultMsg "Placement cancelled by user."
             }
         } elseif {[llength [info commands PlacePart]] > 0} {
@@ -7370,10 +7392,11 @@ proc ::BoomFlowCapture::placeFromLibrary {paramsJson} {
         error "placeFromLibrary failed: $errMsg"
     }
 
+    set placedJson [expr {$placed ? "true" : "false"}]
     set escapedMsg [::BoomFlowCapture::jsonEscape $resultMsg]
     set escapedPart [::BoomFlowCapture::jsonEscape $partNumber]
     set escapedPath [::BoomFlowCapture::jsonEscape $olbPath]
-    return "{\"placed\":true,\"partNumber\":\"$escapedPart\",\"olbPath\":\"$escapedPath\",\"message\":\"$escapedMsg\"}"
+    return "{\"placed\":$placedJson,\"partNumber\":\"$escapedPart\",\"olbPath\":\"$escapedPath\",\"message\":\"$escapedMsg\"}"
 }
 
 

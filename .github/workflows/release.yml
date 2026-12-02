@@ -72,6 +72,12 @@ jobs:
           }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $notesFile = "docs/releases/$tag.md"
+          if (Test-Path $notesFile) {
+            "notes_file=$notesFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          } else {
+            "notes_file=" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
 
       - name: Build Windows installer & updater artifacts
         working-directory: Frontend
@@ -87,20 +93,28 @@ jobs:
         shell: pwsh
         run: |
           $notes = "${{ inputs.release_notes }}".Trim()
-          if ($notes -eq "") {
-            $notes = "BoomFlow ${{ steps.meta.outputs.tag }}"
+          $notesFile = "${{ steps.meta.outputs.notes_file }}".Trim()
+          $cliArgs = @(
+            "scripts/generate-github-latest-json.cjs",
+            "--repo", "${{ github.repository }}",
+            "--tag", "${{ steps.meta.outputs.tag }}",
+            "--version", "${{ steps.meta.outputs.version }}"
+          )
+          if ($notes -ne "") {
+            $cliArgs += @("--notes", $notes)
+          } elseif ($notesFile -ne "") {
+            $cliArgs += @("--notes-file", "../$notesFile")
+          } else {
+            $cliArgs += @("--notes", "BoomFlow ${{ steps.meta.outputs.tag }}")
           }
-          node scripts/generate-github-latest-json.cjs `
-            --repo "${{ github.repository }}" `
-            --tag "${{ steps.meta.outputs.tag }}" `
-            --version "${{ steps.meta.outputs.version }}" `
-            --notes "$notes"
+          node @cliArgs
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: BoomFlow ${{ steps.meta.outputs.tag }}
+          body_path: ${{ steps.meta.outputs.notes_file }}
           generate_release_notes: true
           files: |
             Frontend/src-tauri/target/release/bundle/nsis/*-setup.exe

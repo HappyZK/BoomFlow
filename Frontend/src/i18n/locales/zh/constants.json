@@ -33,8 +33,8 @@
       "description": "创建自定义焊盘定义。"
     },
     "libraryCreator": {
-      "title": "库创建器",
-      "description": "从参数创建原理图符号和 PCB 封装。"
+      "title": "一键建库（立创）",
+      "description": "搜索立创编号，直出 .olb、封装与 3D STEP。"
     },
     "captureBom": {
       "title": "Capture BOM",

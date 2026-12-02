@@ -46,6 +46,13 @@ import type {
   MergedExternalSearchResponse,
   AiRecognitionImage,
   AiRecognitionResult,
+  LcscBatchFetchResult,
+  LcscCadenceEnv,
+  LcscComponentIr,
+  LcscGeneratePayload,
+  LcscGenerateResult,
+  LcscModel3dMesh,
+  LcscPlaceInCaptureResult,
   SystemFontFamiliesResult,
   WindowState
 } from "@/features/boomflow/types";
@@ -74,6 +81,7 @@ export interface BoomFlowApi {
   pickExecutable: () => Promise<string | null>;
   pickBmp: () => Promise<string | null>;
   pickDirectory: () => Promise<string | null>;
+  pickOlbFile: () => Promise<string | null>;
   getWindowState: () => Promise<WindowState>;
   setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
   minimizeWindow: () => Promise<void>;
@@ -115,8 +123,22 @@ export interface BoomFlowApi {
   createSymbol: (value: CreateSymbolPayload) => Promise<CreateSymbolResult>;
   searchExternal: (value: ExternalComponentSearchPayload) => Promise<MergedExternalSearchResponse>;
   aiRecognize: (value: { images?: AiRecognitionImage[]; imageBase64?: string; mimeType?: string }) => Promise<AiRecognitionResult>;
+  lcscFetchComponent: (value: { lcscCode: string; forceRefresh?: boolean }) => Promise<LcscComponentIr>;
+  lcscBatchFetch: (value: { lcscCodes: string[]; forceRefresh?: boolean }) => Promise<LcscBatchFetchResult>;
+  lcscFetch3dMesh: (value: { lcscCode: string; modelUuid: string }) => Promise<LcscModel3dMesh>;
+  lcscGenerateCadenceLib: (value: LcscGeneratePayload) => Promise<LcscGenerateResult>;
+  lcscOpenDatasheet: (value: {
+    lcscCode: string;
+    symbolName?: string;
+    datasheetUrl: string;
+    targetDir: string;
+  }) => Promise<{ lcscCode: string; localPath: string }>;
+  lcscPlaceInCapture: (value: { olbPath: string; symbolName: string }) => Promise<LcscPlaceInCaptureResult>;
+  lcscGetCadenceEnv: () => Promise<LcscCadenceEnv>;
+  openLocalPath: (value: { path: string }) => Promise<void>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
+  onLcscProgress: (handler: (entry: unknown) => void) => () => void;
 }
 
 const TAURI_COMMANDS: Record<string, string> = {
@@ -165,7 +187,15 @@ const TAURI_COMMANDS: Record<string, string> = {
   downloadComponentFile: "download_component_file",
   placeComponent: "place_component",
   searchExternal: "search_external",
-  aiRecognize: "ai_recognize"
+  aiRecognize: "ai_recognize",
+  lcscFetchComponent: "lcsc_fetch_component",
+  lcscBatchFetch: "lcsc_batch_fetch",
+  lcscFetch3dMesh: "lcsc_fetch_3d_mesh",
+  lcscGenerateCadenceLib: "lcsc_generate_cadence_lib",
+  lcscOpenDatasheet: "lcsc_open_datasheet",
+  lcscPlaceInCapture: "lcsc_place_in_capture",
+  lcscGetCadenceEnv: "lcsc_get_cadence_env",
+  openLocalPath: "open_local_path"
 };
 
 const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
@@ -198,7 +228,14 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   createFootprint: "payload",
   createSymbol: "payload",
   searchExternal: "payload",
-  aiRecognize: "payload"
+  aiRecognize: "payload",
+  lcscFetchComponent: "payload",
+  lcscBatchFetch: "payload",
+  lcscFetch3dMesh: "payload",
+  lcscGenerateCadenceLib: "payload",
+  lcscOpenDatasheet: "payload",
+  lcscPlaceInCapture: "payload",
+  openLocalPath: "payload"
 };
 
 function isTauriRuntime(): boolean {
@@ -401,6 +438,17 @@ async function pickDirectoryTauri(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+async function pickOlbFileTauri(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      { name: "OrCAD Library", extensions: ["olb"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
 function bindSubscriptionMethod(methodName: string, tauriEventName?: string) {
   return (handler: (entry: unknown) => void): (() => void) => {
     const api = getNativeApi();
@@ -469,6 +517,11 @@ export const boomflowApi: BoomFlowApi = {
     useFallback: true,
     fallbackValue: null,
     tauriFallback: pickDirectoryTauri
+  }),
+  pickOlbFile: bindApiMethod<[], string | null>("pickOlbFile", {
+    useFallback: true,
+    fallbackValue: null,
+    tauriFallback: pickOlbFileTauri
   }),
   getWindowState: bindApiMethod<[], WindowState>("getWindowState", {
     useFallback: true,
@@ -577,6 +630,28 @@ export const boomflowApi: BoomFlowApi = {
   createSymbol: bindApiMethod<[CreateSymbolPayload], CreateSymbolResult>("createSymbol"),
   searchExternal: bindApiMethod<[ExternalComponentSearchPayload], MergedExternalSearchResponse>("searchExternal"),
   aiRecognize: bindApiMethod<[{ images?: AiRecognitionImage[]; imageBase64?: string; mimeType?: string }], AiRecognitionResult>("aiRecognize"),
+  lcscFetchComponent: bindApiMethod<[{ lcscCode: string; forceRefresh?: boolean }], LcscComponentIr>("lcscFetchComponent"),
+  lcscBatchFetch: bindApiMethod<[{ lcscCodes: string[]; forceRefresh?: boolean }], LcscBatchFetchResult>("lcscBatchFetch"),
+  lcscFetch3dMesh: bindApiMethod<[{ lcscCode: string; modelUuid: string }], LcscModel3dMesh>("lcscFetch3dMesh"),
+  lcscGenerateCadenceLib: bindApiMethod<[LcscGeneratePayload], LcscGenerateResult>("lcscGenerateCadenceLib"),
+  lcscOpenDatasheet: bindApiMethod<
+    [
+      {
+        lcscCode: string;
+        symbolName?: string;
+        datasheetUrl: string;
+        targetDir: string;
+      },
+    ],
+    { lcscCode: string; localPath: string }
+  >("lcscOpenDatasheet"),
+  lcscPlaceInCapture: bindApiMethod<[{ olbPath: string; symbolName: string }], LcscPlaceInCaptureResult>("lcscPlaceInCapture"),
+  lcscGetCadenceEnv: bindApiMethod<[], LcscCadenceEnv>("lcscGetCadenceEnv", {
+    useFallback: true,
+    fallbackValue: { detected: false, version: "", root: "", hasOlbTcl: false, hasAllegro: false }
+  }),
+  openLocalPath: bindApiMethod<[{ path: string }], void>("openLocalPath"),
   onLog: bindSubscriptionMethod("onLog", "allegro:log"),
-  onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus", "resource-update:status")
+  onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus", "resource-update:status"),
+  onLcscProgress: bindSubscriptionMethod("onLcscProgress", "lcsc-job-progress")
 };

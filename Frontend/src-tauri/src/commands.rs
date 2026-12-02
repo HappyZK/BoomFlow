@@ -11,7 +11,7 @@ use tauri::{AppHandle, Window};
 use crate::{
     ai_recognizer, bridge, component_cache, edif,
     error::{CommandError, CommandResult},
-    external_search, footprint, install, pad, silk,
+    external_search, footprint, install, lcsc, pad, silk,
     models::{
         AutoDetectPayload, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult, InstallResult,
         SaveTempSilkBmpResult, SelectAllegroBridgePortPayload, SelectCaptureDesignPayload,
@@ -1304,4 +1304,236 @@ pub async fn write_text_file(path: String, content: String) -> CommandResult<()>
         )
     })?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn lcsc_fetch_component(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<lcsc::LcscComponentIr> {
+    run_blocking_command(move || {
+        let code = string_field(&payload, "lcscCode", "");
+        let force_refresh = payload
+            .get("forceRefresh")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        lcsc::fetch_component(&app, &code, force_refresh)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lcsc_batch_fetch(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<lcsc::LcscBatchFetchResult> {
+    run_blocking_command(move || {
+        let codes = payload
+            .get("lcscCodes")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>();
+        let force_refresh = payload
+            .get("forceRefresh")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        lcsc::batch_fetch_components(&app, &codes, force_refresh)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lcsc_fetch_3d_mesh(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<lcsc::LcscModel3dMesh> {
+    run_blocking_command(move || {
+        let code = string_field(&payload, "lcscCode", "");
+        let model_uuid = string_field(&payload, "modelUuid", "");
+        lcsc::fetch_3d_mesh(&app, &code, &model_uuid)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lcsc_generate_cadence_lib(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<lcsc::LcscGenerateResult> {
+    run_blocking_command(move || {
+        let parsed: lcsc::LcscGeneratePayload =
+            serde_json::from_value(payload).map_err(|error| {
+                CommandError::new(
+                    "INVALID_PARAM",
+                    "Invalid LCSC generation payload.",
+                    error.to_string(),
+                )
+            })?;
+        lcsc::generate_cadence_library(&app, parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lcsc_open_datasheet(
+    payload: Value,
+) -> CommandResult<lcsc::LcscOpenDatasheetResult> {
+    run_blocking_command(move || {
+        let code = string_field(&payload, "lcscCode", "");
+        let symbol_name = string_field(&payload, "symbolName", "");
+        let url = string_field(&payload, "datasheetUrl", "");
+        let target_dir = string_field(&payload, "targetDir", "");
+        lcsc::open_datasheet(&code, &symbol_name, &url, &target_dir)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lcsc_place_in_capture(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let olb_path = string_field(&payload, "olbPath", "");
+        let part_number = string_field(&payload, "symbolName", "");
+        if olb_path.is_empty() || !Path::new(&olb_path).is_file() {
+            return Err(CommandError::new(
+                "LCSC_OLB_NOT_FOUND",
+                "Target .olb file does not exist.",
+                olb_path,
+            ));
+        }
+        if part_number.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "Symbol name is required.",
+                String::new(),
+            ));
+        }
+
+        let bridge_result = bridge::capture_command(
+            &app,
+            "placeFromLibrary",
+            json!({
+                "olbPath": olb_path.replace('\\', "/"),
+                "partNumber": part_number
+            }),
+            300_000,
+        )
+        .map_err(|err| {
+            let combined = format!("{} {}", err.message, err.detail);
+            if combined.contains("NO_ACTIVE_PAGE") {
+                CommandError::new(
+                    "CAPTURE_NO_ACTIVE_PAGE",
+                    "OrCAD Capture 当前未打开原理图页面，请先打开目标原理图页面再放置。",
+                    err.detail,
+                )
+            } else {
+                err
+            }
+        })?;
+
+        let parsed_inner = bridge_result.result.as_ref().and_then(|val| {
+            if val.is_object() {
+                Some(val.clone())
+            } else if let Some(s) = val.as_str() {
+                serde_json::from_str::<Value>(s).ok()
+            } else {
+                None
+            }
+        });
+        let placed = parsed_inner
+            .as_ref()
+            .and_then(|v| v.get("placed"))
+            .and_then(Value::as_bool)
+            .unwrap_or(bridge_result.ok);
+        let message = parsed_inner
+            .as_ref()
+            .and_then(|v| v.get("message"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+
+        Ok(json!({
+            "ok": bridge_result.ok,
+            "placed": placed,
+            "message": message,
+            "via": bridge_result.via,
+            "status": bridge_result.status,
+            "result": bridge_result.result,
+            "olbPath": olb_path,
+            "symbolName": part_number
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lcsc_get_cadence_env(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let settings_state = settings::read_settings(&app);
+        let mut hints = Vec::new();
+        if !settings_state.cadence_root.trim().is_empty() {
+            hints.push(settings_state.cadence_root.clone());
+        }
+        if !settings_state.allegro_exe.trim().is_empty() {
+            hints.push(settings_state.allegro_exe.clone());
+        }
+        if !settings_state.capture_exe.trim().is_empty() {
+            hints.push(settings_state.capture_exe.clone());
+        }
+        let installations = system::discover_cadence_installations_from_paths(&hints);
+        let primary = installations.first();
+        let has_olb_tcl = primary
+            .and_then(|inst| {
+                lcsc::olb_builder::locate_capture_tcl_toolchain(Path::new(&inst.root))
+            })
+            .is_some();
+        let has_allegro = primary
+            .and_then(|inst| inst.allegro_exe.as_ref())
+            .is_some()
+            || (!settings_state.allegro_exe.trim().is_empty()
+                && Path::new(&settings_state.allegro_exe).is_file());
+
+        Ok(json!({
+            "detected": primary.is_some(),
+            "version": primary.map(|i| i.version.clone()).unwrap_or_default(),
+            "root": primary.map(|i| i.root.clone()).unwrap_or_default(),
+            "hasOlbTcl": has_olb_tcl,
+            "hasAllegro": has_allegro,
+            "installations": installations,
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn open_local_path(payload: Value) -> CommandResult<()> {
+    run_blocking_command(move || {
+        let target = string_field(&payload, "path", "");
+        if target.is_empty() || !Path::new(&target).exists() {
+            return Err(CommandError::new(
+                "PATH_NOT_FOUND",
+                "Target file or directory does not exist.",
+                target,
+            ));
+        }
+        #[cfg(windows)]
+        {
+            use std::process::Command;
+            Command::new("explorer.exe")
+                .arg(&target)
+                .spawn()
+                .map_err(|error| {
+                    CommandError::new(
+                        "OPEN_PATH_FAILED",
+                        "Failed to open path in Explorer.",
+                        error.to_string(),
+                    )
+                })?;
+        }
+        Ok(())
+    })
+    .await
 }

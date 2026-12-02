@@ -1,0 +1,711 @@
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+use serde_json::json;
+use tauri::{AppHandle, Emitter};
+
+use crate::{
+    edif,
+    error::{CommandError, CommandResult},
+    settings, system,
+};
+
+use super::{
+    allegro_builder, client, fixer,
+    ir::{
+        LcscComponentGenStatus, LcscComponentIr, LcscGeneratePayload, LcscGenerateResult,
+        LcscProgressEvent,
+    },
+    olb_builder, parser_std, step_cleaner,
+};
+
+const PROGRESS_EVENT: &str = "lcsc-job-progress";
+
+pub fn run_generate_job(
+    app: &AppHandle,
+    payload: LcscGeneratePayload,
+) -> CommandResult<LcscGenerateResult> {
+    let started = Instant::now();
+    if payload.lcsc_codes.is_empty() {
+        return Err(CommandError::new(
+            "LCSC_EMPTY_SELECTION",
+            "Please select at least one LCSC component to generate.",
+            String::new(),
+        ));
+    }
+
+    let append_mode = payload.mode.eq_ignore_ascii_case("append");
+    let lib_name = {
+        let trimmed = payload.library_name.trim();
+        if trimmed.is_empty() {
+            format!("JLC-LIB-{}", today_compact_ymd())
+        } else {
+            fixer::sanitize_cadence_identifier(trimmed, 48, "JLC-LIB")
+        }
+    };
+
+    // Resolve output paths
+    let (output_root, target_olb, pcb_dir, step_dir, datasheet_dir, devices_dir) =
+        resolve_output_paths(&payload, &lib_name, append_mode)?;
+
+    fs::create_dir_all(&output_root).map_err(|e| {
+        CommandError::new(
+            "LCSC_OUTPUT_DIR_FAILED",
+            "Failed to create output directory.",
+            e.to_string(),
+        )
+    })?;
+
+    // Resolve local Cadence installation (prefer user configured paths, fallback to auto-discover)
+    let (cadence_root, cadence_version, allegro_exe) = resolve_cadence_env(app);
+    let mut global_warnings: Vec<String> = Vec::new();
+    if cadence_root.is_none() {
+        global_warnings.push(
+            "未检测到本机 Cadence 安装路径：OrCAD 将降级输出 .edf 文件，Allegro 封装无法在无 Cadence 环境下编译。"
+                .to_string(),
+        );
+    }
+
+    // 1. Fetch & parse all selected components
+    let total = payload.lcsc_codes.len();
+    let mut components: Vec<LcscComponentIr> = Vec::new();
+    for (idx, raw_code) in payload.lcsc_codes.iter().enumerate() {
+        let code = client::normalize_lcsc_code(raw_code)?;
+        emit_progress(
+            app,
+            "fetch",
+            idx + 1,
+            total,
+            &code,
+            format!("正在拉取与解析 {code} ({}/{total})", idx + 1),
+        );
+        let bundle = client::fetch_component_raw(app, &code, false)?;
+        let mut ir = parser_std::parse_standard_component(&code, &bundle)?;
+        fixer::normalize_and_repair(&mut ir);
+        super::calibrate_step_model(app, &mut ir);
+        if payload.options.name_compat_31 {
+            fixer::apply_compat_naming(&mut ir, true);
+        }
+        components.push(ir);
+    }
+
+    // 2. Download 3D STEP models & PDF datasheets
+    let mut step_files_by_code: BTreeMap<String, String> = BTreeMap::new();
+    let mut step_paths_by_code: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut step_status_by_code: BTreeMap<String, String> = BTreeMap::new();
+    let mut step_logo_removed_by_code: BTreeMap<String, usize> = BTreeMap::new();
+
+    if payload.options.download_step {
+        fs::create_dir_all(&step_dir).map_err(|e| {
+            CommandError::new(
+                "LCSC_STEP_DIR_FAILED",
+                "Failed to create STEP directory.",
+                e.to_string(),
+            )
+        })?;
+        for (idx, comp) in components.iter().enumerate() {
+            if let Some(step_meta) = &comp.step_model {
+                emit_progress(
+                    app,
+                    "step",
+                    idx + 1,
+                    total,
+                    &comp.lcsc_code,
+                    format!("下载 3D STEP: {}", comp.mpn),
+                );
+                match client::ensure_step_model(app, &comp.lcsc_code, &step_meta.uuid) {
+                    Ok(cached_step) => {
+                        let dest = step_dir.join(&step_meta.file_name);
+                        let skip_copy = append_mode
+                            && dest.is_file()
+                            && payload.duplicate_policy.eq_ignore_ascii_case("skip");
+                        let mut removed_logo_bodies = 0usize;
+                        if !skip_copy {
+                            if payload.options.strip_lceda_logo {
+                                if let Ok(raw_bytes) = fs::read(&cached_step) {
+                                    let (cleaned, report) =
+                                        step_cleaner::clean_lceda_logo_from_step_bytes(&raw_bytes);
+                                    if report.modified {
+                                        removed_logo_bodies = report.removed_bodies;
+                                        let _ = fs::write(&dest, cleaned);
+                                    } else {
+                                        let _ = fs::copy(&cached_step, &dest);
+                                    }
+                                } else {
+                                    let _ = fs::copy(&cached_step, &dest);
+                                }
+                            } else {
+                                let _ = fs::copy(&cached_step, &dest);
+                            }
+                        }
+                        step_files_by_code
+                            .insert(comp.lcsc_code.clone(), step_meta.file_name.clone());
+                        step_paths_by_code.insert(comp.lcsc_code.clone(), dest);
+                        step_logo_removed_by_code
+                            .insert(comp.lcsc_code.clone(), removed_logo_bodies);
+                        step_status_by_code.insert(
+                            comp.lcsc_code.clone(),
+                            if removed_logo_bodies > 0 {
+                                "downloaded_cleaned".to_string()
+                            } else {
+                                "downloaded".to_string()
+                            },
+                        );
+                    }
+                    Err(err) => {
+                        step_status_by_code.insert(comp.lcsc_code.clone(), "failed".to_string());
+                        global_warnings
+                            .push(format!("{} 3D STEP 下载失败: {}", comp.lcsc_code, err.detail));
+                    }
+                }
+            } else {
+                step_status_by_code.insert(comp.lcsc_code.clone(), "unavailable".to_string());
+            }
+        }
+    }
+
+    let mut datasheet_paths_by_code: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut datasheet_status_by_code: BTreeMap<String, String> = BTreeMap::new();
+    if payload.options.download_datasheet {
+        let _ = fs::create_dir_all(&datasheet_dir);
+        for comp in &components {
+            if comp.datasheet_url.is_empty() {
+                datasheet_status_by_code.insert(comp.lcsc_code.clone(), "unavailable".to_string());
+                continue;
+            }
+            let pdf_name = format!("{}_{}.pdf", comp.lcsc_code, comp.symbol_name);
+            let dest = datasheet_dir.join(pdf_name);
+            match client::download_datasheet_pdf_to_path(&dest, &comp.lcsc_code, &comp.datasheet_url)
+            {
+                Ok(saved_pdf) => {
+                    datasheet_paths_by_code.insert(comp.lcsc_code.clone(), saved_pdf);
+                    datasheet_status_by_code
+                        .insert(comp.lcsc_code.clone(), "downloaded".to_string());
+                }
+                Err(_) => {
+                    datasheet_status_by_code.insert(comp.lcsc_code.clone(), "link_only".to_string());
+                }
+            }
+        }
+    }
+
+    // Create isolated temp job workspace
+    let job_stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let work_dir = std::env::temp_dir().join(format!("boomflow_lcsc_job_{job_stamp}"));
+    let _ = fs::create_dir_all(&work_dir);
+
+    // 3. Build OrCAD Capture .olb (via SPB tclsh + XMATIC_XML2OLB, fallback EDIF)
+    let mut olb_path_out: Option<String> = None;
+    let mut olb_status_by_code: BTreeMap<String, String> = BTreeMap::new();
+    let mut fallback_edf_paths: Vec<String> = Vec::new();
+
+    if payload.options.generate_olb {
+        emit_progress(
+            app,
+            "olb",
+            1,
+            1,
+            "",
+            "正在编译 OrCAD Capture 原理图库 (.olb)...",
+        );
+        let tcl_toolchain = cadence_root
+            .as_deref()
+            .and_then(olb_builder::locate_capture_tcl_toolchain);
+
+        if let Some(tc) = tcl_toolchain {
+            match olb_builder::build_or_append_olb(
+                &tc,
+                &target_olb,
+                &components,
+                append_mode,
+                &payload.duplicate_policy,
+                &work_dir.join("olb"),
+            ) {
+                Ok(outcome) => {
+                    olb_path_out = Some(outcome.olb_path.to_string_lossy().to_string());
+                    olb_status_by_code = outcome.per_component_status;
+                    global_warnings.extend(outcome.warnings);
+                }
+                Err(err) => {
+                    global_warnings.push(format!(
+                        "OrCAD .olb 直接编译失败（已降级输出 .edf）: {} {}",
+                        err.message, err.detail
+                    ));
+                    fallback_edf_paths = emit_edif_fallbacks(&components, &output_root);
+                    for comp in &components {
+                        olb_status_by_code
+                            .insert(comp.lcsc_code.clone(), "fallback_edif".to_string());
+                    }
+                }
+            }
+        } else {
+            fallback_edf_paths = emit_edif_fallbacks(&components, &output_root);
+            for comp in &components {
+                olb_status_by_code.insert(comp.lcsc_code.clone(), "fallback_edif".to_string());
+            }
+        }
+    }
+
+    // 4. Build Allegro PCB footprints (.ssm / .pad / .dra / .psm + STEP binding)
+    let mut allegro_outcomes = BTreeMap::new();
+    if payload.options.generate_allegro {
+        if let Some(allegro_path) = &allegro_exe {
+            emit_progress(
+                app,
+                "allegro",
+                1,
+                1,
+                "",
+                format!(
+                    "正在通过 Allegro ({}) 批量编译 {} 个 PCB 封装...",
+                    cadence_version,
+                    components.len()
+                ),
+            );
+            let skip_existing =
+                append_mode && payload.duplicate_policy.eq_ignore_ascii_case("skip");
+            match allegro_builder::build_allegro_batch(
+                allegro_path,
+                &pcb_dir,
+                payload.options.download_step.then_some(step_dir.as_path()),
+                &components,
+                &step_files_by_code,
+                payload.options.bind_step_3d && payload.options.download_step,
+                payload.options.thermal_paste_windowing,
+                skip_existing,
+                &work_dir.join("allegro"),
+            ) {
+                Ok(outcome) => {
+                    allegro_outcomes = outcome.per_component;
+                    global_warnings.extend(outcome.warnings);
+                }
+                Err(err) => {
+                    global_warnings
+                        .push(format!("Allegro 批处理失败: {} {}", err.message, err.detail));
+                }
+            }
+        } else {
+            global_warnings.push("未找到 allegro.exe，跳过 Allegro PCB 封装编译。".to_string());
+        }
+    }
+
+    // Optional devices/*.txt
+    let mut devices_dir_out: Option<String> = None;
+    if payload.options.generate_devices_txt {
+        for comp in &components {
+            let _ = allegro_builder::write_device_txt(&devices_dir, comp);
+        }
+        devices_dir_out = Some(devices_dir.to_string_lossy().to_string());
+    }
+
+    // Assemble per-component summary
+    let mut comp_statuses: Vec<LcscComponentGenStatus> = Vec::new();
+    for comp in &components {
+        let alg = allegro_outcomes.get(&comp.lcsc_code);
+        let mut comp_warnings = Vec::new();
+        if let Some(w) = alg.and_then(|a| a.warning.clone()) {
+            comp_warnings.push(w);
+        }
+        comp_statuses.push(LcscComponentGenStatus {
+            lcsc_code: comp.lcsc_code.clone(),
+            mpn: comp.mpn.clone(),
+            symbol_name: comp.symbol_name.clone(),
+            footprint_name: comp.footprint_name.clone(),
+            olb_status: olb_status_by_code
+                .get(&comp.lcsc_code)
+                .cloned()
+                .unwrap_or_else(|| "disabled".to_string()),
+            allegro_status: alg
+                .map(|a| a.status.clone())
+                .unwrap_or_else(|| {
+                    if payload.options.generate_allegro {
+                        "skipped_no_allegro".to_string()
+                    } else {
+                        "disabled".to_string()
+                    }
+                }),
+            step_status: step_status_by_code
+                .get(&comp.lcsc_code)
+                .cloned()
+                .unwrap_or_else(|| "disabled".to_string()),
+            step_logo_removed: step_logo_removed_by_code
+                .get(&comp.lcsc_code)
+                .copied()
+                .unwrap_or(0),
+            datasheet_status: datasheet_status_by_code
+                .get(&comp.lcsc_code)
+                .cloned()
+                .unwrap_or_else(|| "disabled".to_string()),
+            dra_path: alg
+                .and_then(|a| a.dra_path.as_ref())
+                .map(|p| p.to_string_lossy().to_string()),
+            psm_path: alg
+                .and_then(|a| a.psm_path.as_ref())
+                .map(|p| p.to_string_lossy().to_string()),
+            step_path: step_paths_by_code
+                .get(&comp.lcsc_code)
+                .map(|p| p.to_string_lossy().to_string()),
+            datasheet_path: datasheet_paths_by_code
+                .get(&comp.lcsc_code)
+                .map(|p| p.to_string_lossy().to_string()),
+            repairs_count: comp.repairs.len(),
+            warnings: comp_warnings,
+        });
+    }
+
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+
+    // Write manifest.json and 生成结果.txt
+    let manifest_path = output_root.join("manifest.json");
+    let summary_txt_path = output_root.join("生成结果.txt");
+    let manifest_json = json!({
+        "generatedBy": "BoomFlow",
+        "sourceAttribution": "嘉立创EDA / EasyEDA 官方库 (https://lceda.cn/ · https://easyeda.com)",
+        "cadenceVersion": cadence_version,
+        "libraryName": lib_name,
+        "mode": payload.mode,
+        "olbPath": olb_path_out,
+        "pcbDir": pcb_dir.to_string_lossy(),
+        "stepDir": step_dir.to_string_lossy(),
+        "components": comp_statuses,
+        "warnings": global_warnings,
+    });
+    let _ = fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest_json).unwrap_or_default(),
+    );
+
+    let summary_txt = format_summary_txt(
+        &lib_name,
+        &cadence_version,
+        olb_path_out.as_deref(),
+        &pcb_dir,
+        &step_dir,
+        &comp_statuses,
+        &global_warnings,
+        elapsed_ms,
+    );
+    let _ = fs::write(&summary_txt_path, summary_txt);
+
+    // Clean temp directory if no warnings; keep on warnings for easy debugging
+    if global_warnings.is_empty() {
+        let _ = fs::remove_dir_all(&work_dir);
+    }
+
+    emit_progress(app, "done", total, total, "", "封装库生成完成");
+
+    let all_ok = comp_statuses
+        .iter()
+        .all(|c| c.allegro_status != "failed" && c.olb_status != "failed");
+
+    Ok(LcscGenerateResult {
+        ok: all_ok,
+        cadence_version,
+        output_root: output_root.to_string_lossy().to_string(),
+        olb_path: olb_path_out,
+        olb_fallback_edf_paths: fallback_edf_paths,
+        pcb_dir: payload
+            .options
+            .generate_allegro
+            .then(|| pcb_dir.to_string_lossy().to_string()),
+        step_dir: payload
+            .options
+            .download_step
+            .then(|| step_dir.to_string_lossy().to_string()),
+        datasheet_dir: payload
+            .options
+            .download_datasheet
+            .then(|| datasheet_dir.to_string_lossy().to_string()),
+        devices_dir: devices_dir_out,
+        summary_txt_path: Some(summary_txt_path.to_string_lossy().to_string()),
+        manifest_path: Some(manifest_path.to_string_lossy().to_string()),
+        elapsed_ms,
+        components: comp_statuses,
+        warnings: global_warnings,
+    })
+}
+
+fn resolve_output_paths(
+    payload: &LcscGeneratePayload,
+    lib_name: &str,
+    append_mode: bool,
+) -> CommandResult<(PathBuf, PathBuf, PathBuf, PathBuf, PathBuf, PathBuf)> {
+    if append_mode {
+        let ap = payload.append_paths.as_ref().ok_or_else(|| {
+            CommandError::new(
+                "LCSC_APPEND_PATHS_MISSING",
+                "Append mode requires target library paths.",
+                String::new(),
+            )
+        })?;
+        let base_dir = if !payload.output_dir.trim().is_empty() {
+            PathBuf::from(payload.output_dir.trim())
+        } else if !ap.pcb_dir.trim().is_empty() {
+            PathBuf::from(ap.pcb_dir.trim())
+        } else if !ap.olb_file.trim().is_empty() {
+            PathBuf::from(ap.olb_file.trim())
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."))
+        } else {
+            return Err(CommandError::new(
+                "LCSC_APPEND_PATHS_EMPTY",
+                "Please specify at least an existing .olb file or PCB footprint folder.",
+                String::new(),
+            ));
+        };
+
+        let olb_file = if !ap.olb_file.trim().is_empty() {
+            PathBuf::from(ap.olb_file.trim())
+        } else {
+            base_dir.join(format!("{lib_name}.olb"))
+        };
+        let pcb_dir = if !ap.pcb_dir.trim().is_empty() {
+            PathBuf::from(ap.pcb_dir.trim())
+        } else {
+            base_dir.join("pcb")
+        };
+        let step_dir = if !ap.step_dir.trim().is_empty() {
+            PathBuf::from(ap.step_dir.trim())
+        } else {
+            base_dir.join("3D")
+        };
+        let devices_dir = if !ap.devices_dir.trim().is_empty() {
+            PathBuf::from(ap.devices_dir.trim())
+        } else {
+            base_dir.join("devices")
+        };
+        let datasheet_dir = base_dir.join("Datasheet");
+        Ok((
+            base_dir,
+            olb_file,
+            pcb_dir,
+            step_dir,
+            datasheet_dir,
+            devices_dir,
+        ))
+    } else {
+        let root_base = payload.output_dir.trim();
+        if root_base.is_empty() {
+            return Err(CommandError::new(
+                "LCSC_OUTPUT_DIR_EMPTY",
+                "Please choose an output folder.",
+                String::new(),
+            ));
+        }
+        let output_root = PathBuf::from(root_base).join(lib_name);
+        let cadence_dir = output_root.join("Cadence");
+        let olb_file = cadence_dir.join(format!("{lib_name}.olb"));
+        let pcb_dir = cadence_dir.join("pcb");
+        let devices_dir = cadence_dir.join("devices");
+        let step_dir = output_root.join("3D");
+        let datasheet_dir = output_root.join("Datasheet");
+        Ok((
+            output_root,
+            olb_file,
+            pcb_dir,
+            step_dir,
+            datasheet_dir,
+            devices_dir,
+        ))
+    }
+}
+
+fn resolve_cadence_env(app: &AppHandle) -> (Option<PathBuf>, String, Option<PathBuf>) {
+    let settings_state = settings::read_settings(app);
+    let mut hints = Vec::new();
+    if !settings_state.cadence_root.trim().is_empty() {
+        hints.push(settings_state.cadence_root.clone());
+    }
+    if !settings_state.allegro_exe.trim().is_empty() {
+        hints.push(settings_state.allegro_exe.clone());
+    }
+    if !settings_state.capture_exe.trim().is_empty() {
+        hints.push(settings_state.capture_exe.clone());
+    }
+
+    let installations = system::discover_cadence_installations_from_paths(&hints);
+    if let Some(first) = installations.first() {
+        let allegro = if !settings_state.allegro_exe.trim().is_empty()
+            && Path::new(&settings_state.allegro_exe).is_file()
+        {
+            Some(PathBuf::from(settings_state.allegro_exe))
+        } else {
+            first.allegro_exe.as_ref().map(PathBuf::from)
+        };
+        return (
+            Some(PathBuf::from(&first.root)),
+            first.version.clone(),
+            allegro,
+        );
+    }
+
+    let allegro = (!settings_state.allegro_exe.trim().is_empty()
+        && Path::new(&settings_state.allegro_exe).is_file())
+    .then(|| PathBuf::from(settings_state.allegro_exe));
+    (None, String::new(), allegro)
+}
+
+fn emit_edif_fallbacks(components: &[LcscComponentIr], output_root: &Path) -> Vec<String> {
+    let edf_dir = output_root.join("Cadence").join("edif_fallback");
+    let mut paths = Vec::new();
+    for comp in components {
+        let pins = comp
+            .symbol
+            .units
+            .iter()
+            .flat_map(|u| {
+                u.pins.iter().map(|p| edif::CreateSymbolPin {
+                    pin_number: p.number.clone(),
+                    pin_name: p.name.clone(),
+                    side: p.side.clone(),
+                })
+            })
+            .collect();
+        if let Ok(gen) = edif::generate_edif(edif::CreateSymbolPayload {
+            part_name: comp.symbol_name.clone(),
+            output_path: edf_dir.to_string_lossy().to_string(),
+            package_type: comp.refdes_prefix.clone(),
+            pins,
+        }) {
+            paths.push(gen.edf_path);
+        }
+    }
+    paths
+}
+
+fn emit_progress(
+    app: &AppHandle,
+    stage: &str,
+    current: usize,
+    total: usize,
+    lcsc_code: &str,
+    message: impl Into<String>,
+) {
+    let _ = app.emit(
+        PROGRESS_EVENT,
+        LcscProgressEvent {
+            stage: stage.to_string(),
+            current,
+            total,
+            lcsc_code: lcsc_code.to_string(),
+            message: message.into(),
+        },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_summary_txt(
+    lib_name: &str,
+    cadence_version: &str,
+    olb_path: Option<&str>,
+    pcb_dir: &Path,
+    step_dir: &Path,
+    components: &[LcscComponentGenStatus],
+    warnings: &[String],
+    elapsed_ms: u64,
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "=== BoomFlow 立创商城 Cadence 封装库生成报告 ===");
+    let _ = writeln!(out, "库名称: {lib_name}");
+    let _ = writeln!(
+        out,
+        "本机 Cadence 版本: {}",
+        if cadence_version.is_empty() {
+            "未检测到"
+        } else {
+            cadence_version
+        }
+    );
+    let _ = writeln!(out, "总耗时: {:.2} s", elapsed_ms as f64 / 1000.0);
+    let _ = writeln!(
+        out,
+        "数据来源: 嘉立创EDA / EasyEDA 官方库 (https://lceda.cn/ · https://easyeda.com)"
+    );
+    let _ = writeln!(out);
+    if let Some(olb) = olb_path {
+        let _ = writeln!(out, "[OrCAD Capture 原理图库] {olb}");
+    }
+    let _ = writeln!(out, "[Allegro PCB 封装目录] {}", pcb_dir.display());
+    let _ = writeln!(out, "[3D STEP 模型目录]     {}", step_dir.display());
+    let _ = writeln!(out);
+    let _ = writeln!(out, "--- 元件清单 ({}) ---", components.len());
+    for c in components {
+        let _ = writeln!(
+            out,
+            "- {} | {} | 封装: {} | OLB: {} | Allegro: {} | 3D: {} | 自动修复: {} 项",
+            c.lcsc_code,
+            c.mpn,
+            c.footprint_name,
+            c.olb_status,
+            c.allegro_status,
+            c.step_status,
+            c.repairs_count
+        );
+    }
+    if !warnings.is_empty() {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "--- 提示与告警 ---");
+        for w in warnings {
+            let _ = writeln!(out, "! {w}");
+        }
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(out, "--- Allegro 路径配置指引 ---");
+    let _ = writeln!(
+        out,
+        "1. 在 Allegro 中打开 Setup -> User Preferences -> Paths -> Library："
+    );
+    let _ = writeln!(
+        out,
+        "   - 将 {} 加入 padpath 与 psmpath",
+        pcb_dir.display()
+    );
+    let _ = writeln!(out, "   - 将 {} 加入 steppath", step_dir.display());
+    let _ = writeln!(
+        out,
+        "2. 在 OrCAD Capture 中直接 Place -> Part -> Add Library 选择生成的 .olb 文件即可。"
+    );
+    out
+}
+
+fn today_compact_ymd() -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let mut days = now.div_euclid(86400);
+    let mut year = 1970;
+    loop {
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        let ydays = if leap { 366 } else { 365 };
+        if days < ydays {
+            break;
+        }
+        days -= ydays;
+        year += 1;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let months = if leap {
+        [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    } else {
+        [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    };
+    let mut month = 1;
+    for md in months {
+        if days < md {
+            break;
+        }
+        days -= md;
+        month += 1;
+    }
+    format!("{:04}{:02}{:02}", year, month, days + 1)
+}

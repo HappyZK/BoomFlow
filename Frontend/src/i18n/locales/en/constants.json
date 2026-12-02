@@ -33,8 +33,8 @@
       "description": "Create custom pad definitions."
     },
     "libraryCreator": {
-      "title": "Library Creator",
-      "description": "Create schematic symbols and PCB footprints from parameters."
+      "title": "1-Click Library (LCSC)",
+      "description": "Search LCSC parts to generate .olb, Allegro footprints & 3D STEP."
     },
     "captureBom": {
       "title": "Capture BOM",

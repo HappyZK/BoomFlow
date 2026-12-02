@@ -30,7 +30,9 @@ import {
   TabsTrigger
 } from "@/components/ui/tabs";
 
-const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape", "library-creator"]);
+const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape"]);
+const NEW_TOOL_IDS = new Set(["library-creator"]);
+const HIDDEN_TOOL_IDS = new Set(["component-library"]);
 
 /*
 Temporarily disabled home tag filters. Original imports kept here for quick restore:
@@ -54,6 +56,9 @@ export const HomeView = memo(function HomeView() {
   const filterTools = useCallback(
     (tools: SkillToolItem[]) => {
       return tools.filter((tool) => {
+        if (HIDDEN_TOOL_IDS.has(tool.id)) {
+          return false;
+        }
         const tags = Array.isArray(tool.tags) ? tool.tags : [];
         const translatedTitle = tool.titleKey ? t(tool.titleKey) : tool.title;
         const translatedDesc = tool.descriptionKey ? t(tool.descriptionKey) : tool.description;
@@ -74,12 +79,22 @@ export const HomeView = memo(function HomeView() {
   );
 
   const captureTools = useMemo(
-    () => filterTools(SKILL_TOOL_ITEMS.filter((t) => t.category === "capture")),
+    () =>
+      filterTools(
+        SKILL_TOOL_ITEMS.filter((item) =>
+          item.categories ? item.categories.includes("capture") : item.category === "capture"
+        )
+      ),
     [filterTools]
   );
 
   const allegroTools = useMemo(
-    () => filterTools(SKILL_TOOL_ITEMS.filter((t) => t.category === "allegro")),
+    () =>
+      filterTools(
+        SKILL_TOOL_ITEMS.filter((item) =>
+          item.categories ? item.categories.includes("allegro") : item.category === "allegro"
+        )
+      ),
     [filterTools]
   );
 
@@ -214,6 +229,7 @@ export const HomeView = memo(function HomeView() {
                 {tools.length ? (
                   tools.map((tool) => {
                     const isMaintenanceTool = MAINTENANCE_TOOL_IDS.has(tool.id);
+                    const isNewTool = NEW_TOOL_IDS.has(tool.id);
                     const isToolDisabled = isInteractionLocked || isMaintenanceTool;
 
                     return (
@@ -252,6 +268,10 @@ export const HomeView = memo(function HomeView() {
                               {isMaintenanceTool ? (
                                 <Badge variant="secondary">
                                   {t("maintenanceBadge")}
+                                </Badge>
+                              ) : isNewTool ? (
+                                <Badge variant="default" className="h-5 px-1.5 text-[10px] font-medium">
+                                  New
                                 </Badge>
                               ) : null}
                               <IconPlaceholder className="size-4" lucide="SearchIcon" hugeicons="ArrowRight01Icon" remixicon="RiArrowRightSLine" />
