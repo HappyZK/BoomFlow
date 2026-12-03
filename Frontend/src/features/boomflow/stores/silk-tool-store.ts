@@ -96,12 +96,45 @@ export function isBottomLayerSubclass(subclass: string): boolean {
   return upper === "BOTTOM" || upper.endsWith("_BOTTOM");
 }
 
-export function parseSilkPreviewBuffer(buf: ArrayBuffer): SilkParsedPreview {
-  const dv = new DataView(buf);
+export function parseSilkPreviewBuffer(
+  raw: ArrayBuffer | ArrayBufferView | number[]
+): SilkParsedPreview {
+  let buf: ArrayBuffer;
+  let byteOffset = 0;
+  let byteLength = 0;
+
+  if (raw instanceof ArrayBuffer) {
+    buf = raw;
+    byteLength = raw.byteLength;
+  } else if (ArrayBuffer.isView(raw)) {
+    buf = raw.buffer as ArrayBuffer;
+    byteOffset = raw.byteOffset;
+    byteLength = raw.byteLength;
+  } else if (Array.isArray(raw)) {
+    const bytes = Uint8Array.from(raw);
+    buf = bytes.buffer;
+    byteLength = bytes.byteLength;
+  } else {
+    throw new Error("Invalid binary preview payload from desktop backend.");
+  }
+
+  if (byteLength < 4) {
+    throw new Error("Truncated binary preview payload.");
+  }
+
+  const dv = new DataView(buf, byteOffset, byteLength);
   const jsonLen = dv.getUint32(0, true);
-  const metaText = new TextDecoder().decode(new Uint8Array(buf, 4, jsonLen));
+  if (4 + jsonLen > byteLength) {
+    throw new Error("Corrupted binary preview header length.");
+  }
+  const metaText = new TextDecoder().decode(new Uint8Array(buf, byteOffset + 4, jsonLen));
   const meta = JSON.parse(metaText) as SilkPreviewMeta;
-  const coords = new Float32Array(buf, 4 + jsonLen);
+  const coordsOffset = byteOffset + 4 + jsonLen;
+  const coordsCount = Math.floor((byteLength - 4 - jsonLen) / 4);
+  const coords =
+    coordsOffset % 4 === 0
+      ? new Float32Array(buf, coordsOffset, coordsCount)
+      : new Float32Array(buf.slice(coordsOffset, coordsOffset + coordsCount * 4));
   return { meta, coords };
 }
 
