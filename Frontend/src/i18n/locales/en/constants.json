@@ -1,8 +1,8 @@
 {
   "tools": {
     "silk": {
-      "title": "Silk Import Tool",
-      "description": "Text to BMP or direct BMP import."
+      "title": "Vector Silkscreen",
+      "description": "True-vector text, SVG/image/clipboard & 16 PCB marks with native arcs & MOVE."
     },
     "calculator": {
       "title": "Calculator",

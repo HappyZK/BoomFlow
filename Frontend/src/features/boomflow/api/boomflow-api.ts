@@ -24,7 +24,6 @@ import type {
   DiagnoseResult,
   InstallResult,
   PackageInfo,
-  PlaceSilkPayload,
   QuickExportPayload,
   QuickGridsPayload,
   ReannotatePayload,
@@ -32,6 +31,18 @@ import type {
   ResourceUpdateStatus,
   SaveTempSilkBmpResult,
   SettingsState,
+  SilkAllegroLayer,
+  SilkFontDto,
+  SilkLoadBytesRequest,
+  SilkLoadFileRequest,
+  SilkLogoDto,
+  SilkPasteRequest,
+  SilkPlaceVectorRequest,
+  SilkPlaceVectorResult,
+  SilkRebuildImageRequest,
+  SilkRenderOutputRequest,
+  SilkSelectLogoRequest,
+  SilkTextRequest,
   CreateFootprintPayload,
   CreateFootprintResult,
   CreateSymbolPayload,
@@ -74,6 +85,7 @@ export interface BoomFlowApi {
   getSystemFontFamilies: () => Promise<SystemFontFamiliesResult>;
   pickExecutable: () => Promise<string | null>;
   pickBmp: () => Promise<string | null>;
+  pickSilkImage: () => Promise<string | null>;
   pickDirectory: () => Promise<string | null>;
   pickOlbFile: () => Promise<string | null>;
   getWindowState: () => Promise<WindowState>;
@@ -96,7 +108,18 @@ export interface BoomFlowApi {
   annotateCaptureParts: (value: CapturePartAnnotationPayload) => Promise<CapturePartAnnotationResult>;
   captureReannotate: (value: ReannotatePayload) => Promise<ReannotateResult>;
   createCaptureOffpage: (value: { direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }) => Promise<CaptureOffpageResult>;
-  placeSilk: (value: PlaceSilkPayload) => Promise<void>;
+  silkGetFonts: () => Promise<SilkFontDto[]>;
+  silkGetLogos: () => Promise<SilkLogoDto[]>;
+  silkBuildText: (value: SilkTextRequest) => Promise<ArrayBuffer>;
+  silkLoadImageFile: (value: SilkLoadFileRequest) => Promise<ArrayBuffer>;
+  silkLoadImageBytes: (value: SilkLoadBytesRequest) => Promise<ArrayBuffer>;
+  silkPasteClipboardImage: (value: SilkPasteRequest) => Promise<ArrayBuffer>;
+  silkSelectLogo: (value: SilkSelectLogoRequest) => Promise<ArrayBuffer>;
+  silkRebuildImage: (value: SilkRebuildImageRequest) => Promise<ArrayBuffer>;
+  silkRenderOutput: (value: SilkRenderOutputRequest) => Promise<ArrayBuffer>;
+  silkPlaceVector: (value: SilkPlaceVectorRequest) => Promise<SilkPlaceVectorResult>;
+  silkUndoLast: () => Promise<string>;
+  silkGetAllegroLayers: () => Promise<SilkAllegroLayer[]>;
   autoVia: (value: AutoViaPayload) => Promise<BridgeCommandResult>;
   quickGrids: (value: QuickGridsPayload) => Promise<BridgeCommandResult>;
   quickExport: (value: QuickExportPayload) => Promise<BridgeCommandResult>;
@@ -156,7 +179,18 @@ const TAURI_COMMANDS: Record<string, string> = {
   annotateCaptureParts: "annotate_capture_parts",
   captureReannotate: "capture_reannotate",
   createCaptureOffpage: "create_capture_offpage",
-  placeSilk: "place_silk",
+  silkGetFonts: "silk_get_fonts",
+  silkGetLogos: "silk_get_logos",
+  silkBuildText: "silk_build_text",
+  silkLoadImageFile: "silk_load_image_file",
+  silkLoadImageBytes: "silk_load_image_bytes",
+  silkPasteClipboardImage: "silk_paste_clipboard_image",
+  silkSelectLogo: "silk_select_logo",
+  silkRebuildImage: "silk_rebuild_image",
+  silkRenderOutput: "silk_render_output",
+  silkPlaceVector: "silk_place_vector",
+  silkUndoLast: "silk_undo_last",
+  silkGetAllegroLayers: "silk_get_allegro_layers",
   autoVia: "auto_via",
   quickGrids: "quick_grids",
   quickExport: "quick_export",
@@ -194,7 +228,14 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   annotateCaptureParts: "payload",
   captureReannotate: "payload",
   createCaptureOffpage: "payload",
-  placeSilk: "payload",
+  silkBuildText: "payload",
+  silkLoadImageFile: "payload",
+  silkLoadImageBytes: "payload",
+  silkPasteClipboardImage: "payload",
+  silkSelectLogo: "payload",
+  silkRebuildImage: "payload",
+  silkRenderOutput: "payload",
+  silkPlaceVector: "payload",
   autoVia: "payload",
   quickGrids: "payload",
   quickExport: "payload",
@@ -409,6 +450,20 @@ async function pickBmpTauri(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+async function pickSilkImageTauri(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      {
+        name: "Image / SVG",
+        extensions: ["svg", "png", "jpg", "jpeg", "bmp", "gif", "webp", "ico", "tif", "tiff"]
+      },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
 async function pickDirectoryTauri(): Promise<string | null> {
   const selected = await open({
     directory: true,
@@ -491,6 +546,11 @@ export const boomflowApi: BoomFlowApi = {
     useFallback: true,
     fallbackValue: null,
     tauriFallback: pickBmpTauri
+  }),
+  pickSilkImage: bindApiMethod<[], string | null>("pickSilkImage", {
+    useFallback: true,
+    fallbackValue: null,
+    tauriFallback: pickSilkImageTauri
   }),
   pickDirectory: bindApiMethod<[], string | null>("pickDirectory", {
     useFallback: true,
@@ -582,7 +642,27 @@ export const boomflowApi: BoomFlowApi = {
   annotateCaptureParts: bindApiMethod<[CapturePartAnnotationPayload], CapturePartAnnotationResult>("annotateCaptureParts"),
   captureReannotate: bindApiMethod<[ReannotatePayload], ReannotateResult>("captureReannotate"),
   createCaptureOffpage: bindApiMethod<[{ direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }], CaptureOffpageResult>("createCaptureOffpage"),
-  placeSilk: bindApiMethod<[PlaceSilkPayload], void>("placeSilk"),
+  silkGetFonts: bindApiMethod<[], SilkFontDto[]>("silkGetFonts", {
+    useFallback: true,
+    fallbackValue: []
+  }),
+  silkGetLogos: bindApiMethod<[], SilkLogoDto[]>("silkGetLogos", {
+    useFallback: true,
+    fallbackValue: []
+  }),
+  silkBuildText: bindApiMethod<[SilkTextRequest], ArrayBuffer>("silkBuildText"),
+  silkLoadImageFile: bindApiMethod<[SilkLoadFileRequest], ArrayBuffer>("silkLoadImageFile"),
+  silkLoadImageBytes: bindApiMethod<[SilkLoadBytesRequest], ArrayBuffer>("silkLoadImageBytes"),
+  silkPasteClipboardImage: bindApiMethod<[SilkPasteRequest], ArrayBuffer>("silkPasteClipboardImage"),
+  silkSelectLogo: bindApiMethod<[SilkSelectLogoRequest], ArrayBuffer>("silkSelectLogo"),
+  silkRebuildImage: bindApiMethod<[SilkRebuildImageRequest], ArrayBuffer>("silkRebuildImage"),
+  silkRenderOutput: bindApiMethod<[SilkRenderOutputRequest], ArrayBuffer>("silkRenderOutput"),
+  silkPlaceVector: bindApiMethod<[SilkPlaceVectorRequest], SilkPlaceVectorResult>("silkPlaceVector"),
+  silkUndoLast: bindApiMethod<[], string>("silkUndoLast"),
+  silkGetAllegroLayers: bindApiMethod<[], SilkAllegroLayer[]>("silkGetAllegroLayers", {
+    useFallback: true,
+    fallbackValue: []
+  }),
   autoVia: bindApiMethod<[AutoViaPayload], BridgeCommandResult>("autoVia"),
   quickGrids: bindApiMethod<[QuickGridsPayload], BridgeCommandResult>("quickGrids"),
   quickExport: bindApiMethod<[QuickExportPayload], BridgeCommandResult>("quickExport"),

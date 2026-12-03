@@ -2,8 +2,12 @@ import type { Dispatch, SetStateAction } from "react";
 
 export type AppView = "home" | "settings" | "tool";
 export type ThemeMode = "light" | "dark";
-export type SilkMode = "text" | "bmp";
+export type SilkMode = "text" | "image" | "logo";
 export type SilkPlaceMode = "pick" | "xy";
+export type SilkOutputKind = "shape" | "line" | "knockout";
+export type SilkStructureMode = "auto" | "lines" | "silhouette" | "artwork" | "tone";
+export type SilkTextAlign = "left" | "center" | "right";
+export type SilkUnit = "mm" | "mil";
 export type FontStyleToggle = "bold" | "italic" | "underline";
 export type FontStyleValue = string | FontStyleToggle[] | null | undefined;
 export type LogType = "stderr" | "stdout" | "system";
@@ -22,18 +26,49 @@ export interface AppFormState {
 
 export interface SilkState {
   mode: SilkMode;
+  unit: SilkUnit;
+  // Text mode
   text: string;
-  bmpPath: string;
   font: string;
-  style: string;
+  fontPoints: number | null;
+  sizeMm: number;
+  customWidthMm: string;
+  customHeightMm: string;
+  spacingMm: number;
+  lineSpacingMm: string;
+  align: SilkTextAlign;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  // Image / SVG / Logo mode
+  imageWidthMm: number;
+  imageHeightMm: number;
+  keepRatio: boolean;
+  structureMode: SilkStructureMode;
+  detailStrength: number;
+  autoThreshold: boolean;
+  threshold: number;
+  invert: boolean;
+  denoise: boolean;
+  crop: boolean;
+  subpixel: boolean;
+  epsPx: number;
+  svgErrorMm: number;
+  svgWhiteCutout: boolean;
+  // Output & transform
+  outputKind: SilkOutputKind;
+  strokeWidthMm: number;
+  hatchGapMm: number;
+  mirrorH: boolean;
+  mirrorV: boolean;
+  angle: number;
   layerClass: string;
   layerSubclass: string;
-  picSizeMm: number;
+  autoMirrorBottom: boolean;
   placeMode: SilkPlaceMode;
   xMm: number;
   yMm: number;
-  mirror: boolean;
-  neg: boolean;
+  show1206Ref: boolean;
 }
 
 export interface BridgeStatus {
@@ -169,21 +204,168 @@ export interface SaveTempSilkBmpResult {
   path: string;
 }
 
-export interface PlaceSilkPayload {
-  mode: SilkMode;
-  bmpPath: string;
-  cleanupBmp: boolean;
-  text: string;
-  font: string;
-  style: string;
+export interface SilkFontDto {
+  family: string;
+  english: string;
+  coverage: string;
+}
+
+export interface SilkLogoDto {
+  id: string;
+  name: string;
+  heightMm: number;
+  category: string;
+  thumbnail: string;
+}
+
+export interface SilkAllegroLayer {
   layerClass: string;
   layerSubclass: string;
-  picSizeMm: number;
+}
+
+export interface SilkOutputOptions {
+  kind: SilkOutputKind;
+  strokeWidthMm: number;
+  hatchGapMm: number;
+  curveErrorMm?: number | null;
+  layerSubclass: string;
+  autoMirrorBottom: boolean;
+}
+
+export interface SilkTextRequest {
+  text: string;
+  family: string;
+  sizeMm: number;
+  fontPoints?: number | null;
+  customWidthMm?: number | null;
+  customHeightMm?: number | null;
+  spacingMm: number;
+  lineSpacingMm?: number | null;
+  align: SilkTextAlign;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  mirrorH: boolean;
+  mirrorV: boolean;
+  angle: number;
+  output: SilkOutputOptions;
+}
+
+export interface SilkImageOptions {
+  widthMm: number;
+  heightMm: number;
+  keepRatio: boolean;
+  structureMode: SilkStructureMode;
+  detailStrength: number;
+  autoThreshold: boolean;
+  threshold: number;
+  invert: boolean;
+  denoise: boolean;
+  crop: boolean;
+  subpixel: boolean;
+  epsPx: number;
+  backgroundTolerance?: number;
+  alphaThreshold?: number;
+  alphaOnly?: boolean;
+  svgErrorMm: number;
+  svgWhiteCutout: boolean;
+  mirrorH: boolean;
+  mirrorV: boolean;
+  angle: number;
+}
+
+export interface SilkLoadFileRequest {
+  path: string;
+  opts: SilkImageOptions;
+  output: SilkOutputOptions;
+}
+
+export interface SilkLoadBytesRequest {
+  dataBase64: string;
+  name: string;
+  opts: SilkImageOptions;
+  output: SilkOutputOptions;
+}
+
+export interface SilkPasteRequest {
+  opts: SilkImageOptions;
+  output: SilkOutputOptions;
+}
+
+export interface SilkSelectLogoRequest {
+  idOrName: string;
+  opts: SilkImageOptions;
+  output: SilkOutputOptions;
+}
+
+export interface SilkRebuildImageRequest {
+  opts: SilkImageOptions;
+  output: SilkOutputOptions;
+}
+
+export interface SilkRenderOutputRequest {
+  sourceId: number;
+  output: SilkOutputOptions;
+}
+
+export interface SilkPlaceVectorRequest {
+  sourceId: number;
+  layerClass: string;
+  layerSubclass: string;
+  output: SilkOutputOptions;
   placeMode: SilkPlaceMode;
   xMm: number;
   yMm: number;
-  mirror: boolean;
-  neg: boolean;
+}
+
+export interface SilkPlaceVectorResult {
+  status: "placed" | "cancelled" | string;
+  jobId: string;
+  entities: number;
+  message: string;
+}
+
+export interface SilkCurveSegment {
+  end: [number, number];
+  center?: [number, number];
+  clockwise: boolean;
+}
+
+export interface SilkCurvePath {
+  start: [number, number];
+  segments: SilkCurveSegment[];
+  closed: boolean;
+}
+
+export interface SilkPreviewMeta {
+  w: number;
+  h: number;
+  points: number;
+  sizes: number[];
+  closed: boolean[];
+  lineWidth: number;
+  curveRegions?: SilkCurvePath[][];
+  curveLines?: SilkCurvePath[];
+  nativeArcs?: number;
+  notes?: string[];
+  sourceId: number;
+  convertMs?: number;
+  bottomMirrored?: boolean;
+  thumb?: string;
+  name?: string;
+  vector?: boolean;
+  builtin?: boolean;
+  imgW?: number;
+  imgH?: number;
+  aspect?: number;
+  fitW?: number;
+  fitH?: number;
+  qualityWarnings?: string[];
+}
+
+export interface SilkParsedPreview {
+  meta: SilkPreviewMeta;
+  coords: Float32Array;
 }
 
 export interface AutoViaPayload {

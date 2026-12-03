@@ -11,7 +11,7 @@ use tauri::{AppHandle, Window};
 use crate::{
     ai_recognizer, bridge, edif,
     error::{CommandError, CommandResult},
-    external_search, footprint, install, lcsc, pad, silk,
+    external_search, footprint, install, lcsc, pad,
     models::{
         AutoDetectPayload, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult, InstallResult,
         SaveTempSilkBmpResult, SelectAllegroBridgePortPayload, SelectCaptureDesignPayload,
@@ -505,11 +505,6 @@ pub async fn create_capture_offpage(app: AppHandle, payload: Value) -> CommandRe
 #[tauri::command]
 pub async fn run_install(app: AppHandle) -> CommandResult<InstallResult> {
     run_blocking_command(move || install::run_install(&app)).await
-}
-
-#[tauri::command]
-pub async fn place_silk(app: AppHandle, payload: Value) -> CommandResult<()> {
-    run_blocking_command(move || silk::place_silk(&app, &payload)).await
 }
 
 #[tauri::command]

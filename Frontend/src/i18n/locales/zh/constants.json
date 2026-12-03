@@ -1,8 +1,8 @@
 {
   "tools": {
     "silk": {
-      "title": "丝印导入工具",
-      "description": "文本转 BMP 或直接导入 BMP。"
+      "title": "矢量丝印工具",
+      "description": "真矢量文字、SVG/图片/剪贴板与 16 种常用标牌，原生圆弧与 MOVE 摆放。"
     },
     "calculator": {
       "title": "计算器",

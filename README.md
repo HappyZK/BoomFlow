@@ -52,6 +52,17 @@
 
 ---
 
+## v0.2.1 真矢量丝印引擎升级
+
+> 完整更新说明见 [docs/releases/v0.2.1.md](docs/releases/v0.2.1.md)。
+
+全面升级 Allegro **丝印工具（Vector Silkscreen）**，告别传统 BMP 像素方块堆叠，提供纯 Rust 零外部依赖的真矢量工作流：
+- **真矢量系统字体**：DirectWrite + `ttf-parser` 矢量字形轮廓，支持中英多行、字号预设、自定义宽高/间距、对齐、**真矢量加粗 / 斜体 / 下划线（`B / I / U`）**、**反白文字**，下拉菜单直接以字体本身预览字形。
+- **SVG / 位图 / 16 种 PCB 标牌**：支持 SVG 矢量直导、多格式位图拖拽及 `Ctrl+V` 剪贴板粘贴、5 种单色识别表达与 16 种内置标准认证/警示标牌。
+- **Allegro 原生圆弧与无干扰落板**：输出 `L2A/2` 原生圆弧（`axlPathArcCenter`）、Shape / Line（45° 扫描填充）、背面层自动镜像、实时图层同步、真实尺寸跟手放置框与一键撤销，并自动保留/恢复 Allegro 的 `Application Mode`。
+
+---
+
 ## v0.2.0 立创商城一键建库
 
 > 完整更新说明见 [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md)。
@@ -100,7 +111,7 @@ flowchart LR
 | :--- | :--- |
 | **一键建库（立创）** `New` | 无头编译 `.dra` / `.psm` / `.pad` / `.ssm` + `devices/*.txt` + 自动校准绑定清洗后的 3D STEP 模型 |
 | **Quick Export** | 一键静默批量输出生产资料：钻孔表、5:5 Gerber 光绘（支持负片）、NC 钻孔/铣边、装配图、SMT 钢网/坐标/BOM、PDF、带孔轮廓 DXF 与 IPC-356 测试网表 |
-| **Silk Import** | 任意 Windows 系统字体（**完美支持中文**）转丝印或直接导入 BMP 图像，支持反色、镜像与光标跟随放置 |
+| **Vector Silkscreen** `Upgraded` | 真矢量丝印引擎：DirectWrite 系统字体轮廓（支持中文、B/I/U 样式与反白文字）、SVG 直导、PNG/JPG/BMP/WebP/剪贴板粘贴与 16 种内置 PCB 常用标牌；支持 Shape / Line 扫描填充、原生圆弧、背面层自动镜像、交互放置框点选 / XY 坐标落板（保留 Application Mode）与一键撤销 |
 | **Auto Via** | 在 `ROUTE KEEPIN` 内自动避让走线、焊盘与禁布区，按设定间距与格点批量打 GND 阵列过孔 |
 | **Quick Grids** | `mil` / `mm` 工作格点一键瞬切，自动适配当前设计单位 |
 | **Create Pad** | 可视化参数创建自定义 SMD、通孔（圆/方/椭圆槽孔）及过孔 `.pad` 文件 |
@@ -153,7 +164,7 @@ flowchart TB
 3. **重启 EDA 开始使用**：重新打开 OrCAD Capture / Allegro PCB Editor，底部状态栏显示「已连接」即可使用全部工具。
 
 > [!TIP]
-> 升级到新版本（例如 `v0.2.0`）后，若包含桥接脚本更新，请在 **设置页** 重新执行一次部署并重启已打开的 OrCAD Capture / Allegro。
+> 升级到新版本（例如 `v0.2.1`）后，若包含桥接脚本更新，请在 **设置页** 重新执行一次部署并重启已打开的 OrCAD Capture / Allegro。
 
 ---
 
@@ -222,6 +233,7 @@ BoomFlow/
 <details>
 <summary><strong>深度文档索引</strong></summary>
 
+- [v0.2.1 完整更新日志](docs/releases/v0.2.1.md)
 - [v0.2.0 完整更新日志](docs/releases/v0.2.0.md)
 - [项目 TODO 与 SPB 16.6 兼容评估](TODO.md)
 - [功能扩展路线图](docs/feature-roadmap.md)
@@ -249,6 +261,7 @@ BoomFlow/
 
 - 本项目基于 [MIT License](LICENSE) 开源。
 - 立创商城一键建库功能的公开元器件与 3D 数据来源归属 [嘉立创EDA / EasyEDA](https://lceda.cn/)。
+- 矢量丝印核心引擎（`Frontend/src-tauri/crates/silk-core` 与 `L2A/2` 原生圆弧几何协议）改编自 MIT 开源项目 SilkImport。
 
 <div align="center">
   <br />

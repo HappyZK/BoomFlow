@@ -33,6 +33,7 @@ pub fn run() {
         .manage(resource_update::ResourceUpdateManager::new(env!(
             "CARGO_PKG_VERSION"
         )))
+        .manage(silk::SilkEngineState::new())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -44,6 +45,11 @@ pub fn run() {
             let resource_update_manager = app.state::<resource_update::ResourceUpdateManager>();
             resource_update_manager.initialize(&app.handle());
             telemetry::report_startup(&app.handle());
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -72,7 +78,18 @@ pub fn run() {
             commands::annotate_capture_parts,
             commands::capture_reannotate,
             commands::create_capture_offpage,
-            commands::place_silk,
+            silk::silk_get_fonts,
+            silk::silk_get_logos,
+            silk::silk_build_text,
+            silk::silk_load_image_file,
+            silk::silk_load_image_bytes,
+            silk::silk_paste_clipboard_image,
+            silk::silk_select_logo,
+            silk::silk_rebuild_image,
+            silk::silk_render_output,
+            silk::silk_place_vector,
+            silk::silk_undo_last,
+            silk::silk_get_allegro_layers,
             commands::auto_via,
             commands::quick_grids,
             commands::quick_export,

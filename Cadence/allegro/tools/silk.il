@@ -1,679 +1,707 @@
-procedure( boomflow_Logo_PickFont(curFont @optional curStyle)
-let((tmpRoot tmpTag psfile vbsfile retfile port cmdLine cmdFmt cid runRet okRun tt fontName fontStyle line)
-	tmpRoot = boomflow_bridge_get_tempdir()
-	unless(boundp('boomflow_logo_tmp_counter)
-		boomflow_logo_tmp_counter = 0
-	)
-	boomflow_logo_tmp_counter = boomflow_logo_tmp_counter + 1
-	tmpTag = sprintf(nil "%d" boomflow_logo_tmp_counter)
-	psfile = strcat(tmpRoot "/boomflow_fontpick.ps1")
-	vbsfile = strcat(tmpRoot "/boomflow_fontpick.vbs")
-	retfile = strcat(tmpRoot "/boomflow_fontpick_" tmpTag ".txt")
+;; =====================================================================
+;; BoomFlow Vector Silkscreen Adapter for Cadence Allegro (16.6 / 17.x+)
+;; Combines BoomFlow's proven interactive placement box (axlEnterPoint +
+;; axlAddSimpleMoveDynamics) with true-vector L2A/1 & L2A/2 geometry
+;; (native circular arcs via axlPathArcCenter, DB precision rounding,
+;; curve-preserving non-void partitioning, transactional rollback,
+;; generic grouping with ownership-verified undo, and live layers).
+;;
+;; Encoding: UTF-8 without BOM; executable code strictly ASCII.
+;; Geometry protocol & arc builders adapted from SilkImport (MIT License).
+;; =====================================================================
 
-	when(curFont == nil || curFont == ""
-		curFont = "Arial"
-	)
-	when(curStyle == nil || curStyle == ""
-		curStyle = "Regular"
-	)
+;; [1] Persistent state across bridge reloads (never store dbids across calls)
+unless(boundp('boomflow_silk_job) boomflow_silk_job = nil)
+unless(boundp('boomflow_silk_design) boomflow_silk_design = nil)
+unless(boundp('boomflow_silk_mark) boomflow_silk_mark = nil)
+unless(boundp('boomflow_silk_lastID) boomflow_silk_lastID = nil)
+unless(boundp('boomflow_silk_lastDesign) boomflow_silk_lastDesign = nil)
+unless(boundp('boomflow_silk_lastGroup) boomflow_silk_lastGroup = nil)
+unless(boundp('boomflow_silk_lastCount) boomflow_silk_lastCount = 0)
+unless(boundp('boomflow_silk_groupSeq) boomflow_silk_groupSeq = 0)
+unless(boundp('boomflow_silk_collapsedLines) boomflow_silk_collapsedLines = 0)
 
-	foreach(n0 list(retfile)
-		when(isFile(n0)
-			deleteFile(n0)
+;; Clean up any leftover timer/state from previous experimental builds on reload
+when(boundp('boomflow_silk_timer) && boomflow_silk_timer
+	errset(axlUIWTimerRemove(boomflow_silk_timer) t)
+	boomflow_silk_timer = nil
+)
+when(boundp('boomflow_silk_nativeGroup)
+	boomflow_silk_nativeGroup = nil
+)
+
+;; [2] Pure-data validation for lineread payloads (never eval/load geometry)
+procedure( boomflow_Silk_ValidateFlat(flat minCount)
+	unless(listp(flat) && length(flat) >= minCount && mod(length(flat) 2) == 0
+		error("BoomFlow Silk: invalid point list\n")
+	)
+	foreach(v flat
+		unless(numberp(v) && abs(v) <= 1000000.0
+			error("BoomFlow Silk: invalid coordinate\n")
 		)
 	)
+	t
+)
 
-	; Reuse scripts to reduce IO and startup overhead.
-	unless(isFile(psfile)
-		port = outfile(psfile)
-		fprintf(port "$ErrorActionPreference='Stop'\n")
-		fprintf(port "Add-Type -AssemblyName System.Windows.Forms\n")
-		fprintf(port "Add-Type -AssemblyName System.Drawing\n")
-		fprintf(port "$defaultFont = $args[0]\n")
-		fprintf(port "$defaultStyle = $args[1]\n")
-		fprintf(port "$outFile = $args[2]\n")
-		fprintf(port "$style = [System.Drawing.FontStyle]::Regular\n")
-		fprintf(port "switch($defaultStyle){ 'Bold'{$style=[System.Drawing.FontStyle]::Bold}; 'Italic'{$style=[System.Drawing.FontStyle]::Italic}; 'Underline'{$style=[System.Drawing.FontStyle]::Underline}; 'Strikeout'{$style=[System.Drawing.FontStyle]::Strikeout}; 'Bold, Italic'{$style=[System.Drawing.FontStyle]::Bold -bor [System.Drawing.FontStyle]::Italic}; default{$style=[System.Drawing.FontStyle]::Regular} }\n")
-		fprintf(port "$dlg = New-Object System.Windows.Forms.FontDialog\n")
-		fprintf(port "$dlg.ShowColor = $false\n")
-		fprintf(port "$dlg.ShowEffects = $false\n")
-		fprintf(port "$dlg.AllowVectorFonts = $true\n")
-		fprintf(port "try { $dlg.Font = New-Object System.Drawing.Font($defaultFont,10,$style) } catch {}\n")
-		fprintf(port "$ret = $dlg.ShowDialog()\n")
-		fprintf(port "if($ret -eq [System.Windows.Forms.DialogResult]::OK){ $v = $dlg.Font.Name + '|' + $dlg.Font.Style.ToString(); [System.IO.File]::WriteAllText($outFile,$v,[System.Text.Encoding]::Default) }\n")
-		close(port)
+procedure( boomflow_Silk_ValidateCurve(data)
+let((count previous endpoint centre r1 r2)
+	unless(listp(data) && length(data) == 3
+		error("BoomFlow Silk: invalid curved path\n")
 	)
-
-	unless(isFile(vbsfile)
-		port = outfile(vbsfile)
-		fprintf(port "Set WshShell = CreateObject(%L)\n" "WScript.Shell")
-		fprintf(port "q = Chr(34)\n")
-		fprintf(port "ps = WScript.Arguments(0)\n")
-		fprintf(port "ps1 = WScript.Arguments(1)\n")
-		fprintf(port "f = WScript.Arguments(2)\n")
-		fprintf(port "s = WScript.Arguments(3)\n")
-		fprintf(port "o = WScript.Arguments(4)\n")
-		fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & f & q & \" \" & q & s & q & \" \" & q & o & q\n")
-		fprintf(port "rc = WshShell.Run(cmd, 0, True)\n")
-		close(port)
+	boomflow_Silk_ValidateFlat(list(car(data) cadr(data)) 2)
+	previous = list(car(data) cadr(data))
+	count = 2
+	unless(caddr(data) && listp(caddr(data))
+		error("BoomFlow Silk: empty curve segments\n")
 	)
-
-	okRun = nil
-	cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L" vbsfile "powershell.exe" psfile curFont curStyle retfile)
-	if(boomflow_bridge_function_defined('ipcBeginProcess) && boomflow_bridge_function_defined('ipcWait) then
-		cid = ipcBeginProcess(cmdLine)
-		when(cid
-			ipcWait(cid)
-			okRun = t
+	foreach(seg caddr(data)
+		unless(listp(seg) && ((car(seg) == 'L && length(seg) == 3) || (car(seg) == 'A && length(seg) == 6))
+			error("BoomFlow Silk: invalid curve segment\n")
 		)
-	)
-	unless(okRun
-		when(boundp('axlRunBatchDBProgram)
-			cmdFmt = strcat(cmdLine " \"%s\"")
-			runRet = axlRunBatchDBProgram("boomflow_fontpick" cmdFmt)
-			when(runRet == t
-				okRun = t
+		endpoint = list(cadr(seg) caddr(seg))
+		boomflow_Silk_ValidateFlat(endpoint 2)
+		when(car(seg) == 'A
+			centre = list(nth(3 seg) nth(4 seg))
+			boomflow_Silk_ValidateFlat(centre 2)
+			unless(nth(5 seg) == t || nth(5 seg) == nil
+				error("BoomFlow Silk: invalid arc direction\n")
+			)
+			r1 = sqrt(expt(car(previous) - car(centre) 2) + expt(cadr(previous) - cadr(centre) 2))
+			r2 = sqrt(expt(car(endpoint) - car(centre) 2) + expt(cadr(endpoint) - cadr(centre) 2))
+			unless(r1 > 0 && abs(r1 - r2) <= max(0.00000001 r1 * 0.000001)
+				error("BoomFlow Silk: inconsistent arc radius\n")
 			)
 		)
+		previous = endpoint
+		count = count + 6
 	)
-	unless(okRun
-		; Last fallback for old environments (may flash cmd on some versions).
-		if(boundp('sh) then
-			sh(cmdLine)
-		else
-			shell(cmdLine)
-		)
-		okRun = t
-	)
-
-	fontName = nil
-	fontStyle = nil
-	when(okRun && isFile(retfile)
-		port = infile(retfile)
-		when(gets(line port)
-			tt = parseString(line "|")
-			when(tt
-				fontName = car(tt)
-				fontStyle = cadr(tt)
-			)
-		)
-		close(port)
-	)
-	when(isFile(retfile)
-		deleteFile(retfile)
-	)
-	if(fontName then
-		list(fontName fontStyle)
-	else
-		nil
-	)
+	count
 )
 )
 
-procedure( boomflow_Logo_ReadBmpFile(bmpFile)
-let((bmpsize port bmpdate)
-	unless(isFile(bmpFile)
-		printf(">>BMP file not found: %L\n" bmpFile)
-		return(nil)
+procedure( boomflow_Silk_ValidateJob(job)
+let((count)
+	unless(listp(job) && ((car(job) == "L2A/1" && (length(job) == 7 || length(job) == 8)) ||
+		(car(job) == "L2A/2" && length(job) == 10))
+		error("BoomFlow Silk: incompatible geometry protocol\n")
 	)
-	bmpsize = fileLength(bmpFile)
-	unless(numberp(bmpsize) && bmpsize > 62
-		printf(">>Invalid BMP file: %L\n" bmpFile)
-		return(nil)
-	)
-	when(numberp(boomflow_logo_max_bmp_bytes) && bmpsize > boomflow_logo_max_bmp_bytes
-		printf(">>BMP file too large (max %L bytes): %L\n" boomflow_logo_max_bmp_bytes bmpFile)
-		return(nil)
-	)
-	port = infile(bmpFile)
-	declare(bmpdate[bmpsize])
-	for(i 0 bmpsize-1
-		bmpdate[i] = charToInt(getc(port))
-	)
-	close(port)
-	list(bmpsize bmpdate)
-)
-)
-
-procedure( boomflow_Logo_addshape_core(bmpdate bmpsize pic_size neg layerclass layersubclass pickxy @optional mirror)
-prog((tt number num i row rowbyte j byteval bit col srcCol srcByte srcBit x y offset width height Grid imagesize path polys symbolid targetLayer processDenom polyDenom rowBase runStart runEnd runWidth max_column)
-	offset = (bmpdate[13] << 24) + (bmpdate[12] << 16) + (bmpdate[11] << 8) + bmpdate[10]
-	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
-	height = (bmpdate[25] << 24) + (bmpdate[24] << 16) + (bmpdate[23] << 8) + bmpdate[22]
-	imagesize = bmpsize - offset
-	targetLayer = strcat(layerclass "/" layersubclass)
-	unless(axlIsLayer(targetLayer)
-		printf(">>Layer not found: %L\n" targetLayer)
-		return(nil)
-	)
-	unless(numberp(height) && height > 0
-		printf(">>Invalid BMP height.\n")
-		return(nil)
-	)
-	unless(numberp(width) && width > 0
-		printf(">>Invalid BMP width.\n")
-		return(nil)
-	)
-	unless(numberp(imagesize) && imagesize > 0
-		printf(">>Invalid BMP image data.\n")
-		return(nil)
-	)
-	max_column = (imagesize / height) << 3
-	unless(numberp(max_column) && max_column > 0
-		printf(">>Invalid BMP row stride.\n")
-		return(nil)
-	)
-	rowbyte = max_column >> 3
-	tt = pic_size
-	when(stringp(tt)
-		tt = atof(tt)
-	)
-	unless(numberp(tt) && tt > 0
-		tt = 1.0
-	)
-	Grid = axlMKS2UU(sprintf(nil "%L mm" tt)) / height
-	when(stringp(mirror)
-		mirror = member(lowerCase(mirror) list("t" "true" "1" "yes" "y"))
-	)
-	polys = '()
-	; Create shapes directly on board layer to avoid hidden symbol-container issues.
-	symbolid = nil
-	axlMeterCreate("\275\370\263\314\326\320" "" t)
-	processDenom = max(1 height-1)
-	for(row 0 height-1
-		tt = fix((50*row) / processDenom)
-		when(tt == 12 || tt == 25 || tt == 37 || tt == 50
-			axlMeterUpdate(tt sprintf(nil "\315\352\263\311\266\310 :%d / %d" row processDenom))
+	when(length(job) >= 8
+		unless(stringp(nth(7 job))
+			error("BoomFlow Silk: invalid target design identity\n")
 		)
-		y = Grid * row + cadr(pickxy)
-		rowBase = offset + row * rowbyte
-		runStart = nil
-		for(col 0 width-1
-			if(mirror then
-				srcCol = width - 1 - col
-			else
-				srcCol = col
+	)
+	unless(stringp(nth(1 job)) && stringp(nth(2 job))
+		error("BoomFlow Silk: invalid job ID or layer\n")
+	)
+	unless(numberp(nth(3 job)) && nth(3 job) >= 0.0
+		error("BoomFlow Silk: invalid stroke width\n")
+	)
+	count = 0
+	foreach(group nth(4 job)
+		unless(listp(group) && group
+			error("BoomFlow Silk: invalid polygon\n")
+		)
+		foreach(ring group
+			boomflow_Silk_ValidateFlat(ring 6)
+			count = count + length(ring)
+		)
+	)
+	foreach(line nth(5 job)
+		boomflow_Silk_ValidateFlat(line 4)
+		count = count + length(line)
+	)
+	foreach(ring nth(6 job)
+		boomflow_Silk_ValidateFlat(ring 6)
+		count = count + length(ring)
+	)
+	when(car(job) == "L2A/2"
+		foreach(group nth(8 job)
+			unless(group && listp(group)
+				error("BoomFlow Silk: invalid curved region\n")
 			)
-			srcByte = srcCol >> 3
-			srcBit = srcCol - (srcByte << 3)
-			byteval = bmpdate[rowBase + srcByte]
-			bit = bitfield1(byteval (7 - srcBit))
-			when(neg
-				bit = abs(bit-1)
-			)
-			if(zerop(bit) then
-				unless(runStart
-					runStart = col
-				)
-			else
-				when(runStart != nil
-					runEnd = col
-					x = Grid * runStart + car(pickxy)
-					runWidth = Grid * (runEnd - runStart + 0.1)
-					path = axlPathStart(list(x:y))
-					axlPathLine(path 0.0 x:(y+1.1*Grid))
-					axlPathLine(path 0.0 (x+runWidth):(y+1.1*Grid))
-					axlPathLine(path 0.0 (x+runWidth):y)
-					axlPathLine(path 0.0 x:y)
-					polys = append(axlPolyFromDB(path) polys)
-					runStart = nil
-				)
+			foreach(path group
+				count = count + boomflow_Silk_ValidateCurve(path)
 			)
 		)
-		when(runStart != nil
-			runEnd = width
-			x = Grid * runStart + car(pickxy)
-			runWidth = Grid * (runEnd - runStart + 0.1)
-			path = axlPathStart(list(x:y))
-			axlPathLine(path 0.0 x:(y+1.1*Grid))
-			axlPathLine(path 0.0 (x+runWidth):(y+1.1*Grid))
-			axlPathLine(path 0.0 (x+runWidth):y)
-			axlPathLine(path 0.0 x:y)
-			polys = append(axlPolyFromDB(path) polys)
+		foreach(path nth(9 job)
+			count = count + boomflow_Silk_ValidateCurve(path)
 		)
 	)
-	unless(polys
-		axlMeterDestroy()
-		printf(">>No drawable pixels found in BMP.\n")
-		return(nil)
+	unless(count > 0 && count <= 2000000
+		error("BoomFlow Silk: geometry budget exceeded\n")
 	)
-	if(cdr(polys) then
-		polys = axlPolyOperation(car(polys) cdr(polys) 'OR)
-	else
-		polys = list(car(polys))
-	)
-	num = 1
-	polyDenom = max(1 length(polys))
-	foreach(n0 polys
-		tt = fix((50*num) / polyDenom) + 50
-		when(tt == 62 || tt == 75 || tt == 87 || tt == 100
-			axlMeterUpdate(tt sprintf(nil "\315\352\263\311\266\310 :%d / %d" num polyDenom))
-		)
-		tt = axlDBCreateShape(n0 t targetLayer nil symbolid)
-		when(tt
-			errset(axlCustomColorObject(car(tt) 0) t)
-		)
-		num++
-	)
-	axlMeterDestroy()
-	axlVisibleUpdate(t)
 	t
 )
 )
 
-procedure( boomflow_Logo_TextToBmpCore(textval fontname fontstyle size_mm @optional previewMaxW previewMaxH)
-let((fontpx txtfile bmpfile previewfile psfile vbsfile port cmdLine cmdFmt cid runRet tmpTag tmpRoot okRun includePreview)
-	when(textval == nil || textval == ""
-		printf(">>Please input text first.\n")
-		return(nil)
+;; [3] Coordinate conversion, bounding box & database quantization
+procedure( boomflow_Silk_PerMM()
+let((k)
+	k = axlMKSConvert(1.0 "MILLIMETERS")
+	unless(k && k > 0.0
+		error("BoomFlow Silk: design units unavailable\n")
 	)
-	when(fontname == nil || fontname == ""
-		fontname = "Arial"
-	)
-	when(fontstyle == nil || fontstyle == ""
-		fontstyle = "Regular"
-	)
-	when(stringp(size_mm)
-		size_mm = atof(size_mm)
-	)
-	unless(numberp(size_mm) && size_mm > 0
-		size_mm = 1.0
-	)
-	includePreview = (numberp(previewMaxW) && previewMaxW > 0 && numberp(previewMaxH) && previewMaxH > 0)
+	k
+)
+)
 
-	; High-res source for placement quality. Preview uses a separate scaled bmp.
-	fontpx = fix(min(600 max(120 size_mm * 40)))
-
-	; Keep all temp artifacts under system temp directory.
-	tmpRoot = boomflow_bridge_get_tempdir()
-	unless(boundp('boomflow_logo_tmp_counter)
-		boomflow_logo_tmp_counter = 0
+procedure( boomflow_Silk_JobBounds(k)
+let((all minX minY maxX maxY rest x y halfW hasLines)
+	all = nth(5 boomflow_silk_job)
+	foreach(group nth(4 boomflow_silk_job)
+		all = append(group all)
 	)
-	boomflow_logo_tmp_counter = boomflow_logo_tmp_counter + 1
-	tmpTag = sprintf(nil "%d" boomflow_logo_tmp_counter)
-	txtfile = strcat(tmpRoot "/boomflow_logo_" tmpTag ".txt")
-	bmpfile = strcat(tmpRoot "/boomflow_logo_" tmpTag "_src.bmp")
-	previewfile = when(includePreview strcat(tmpRoot "/boomflow_logo_" tmpTag "_preview.bmp"))
-	psfile = strcat(tmpRoot "/boomflow_logo_" tmpTag ".ps1")
-	vbsfile = strcat(tmpRoot "/boomflow_logo_" tmpTag ".vbs")
-
-	foreach(n0 remove(nil list(txtfile bmpfile previewfile psfile vbsfile))
-		when(isFile(n0)
-			deleteFile(n0)
+	when(car(boomflow_silk_job) == "L2A/2"
+		all = append(nth(6 boomflow_silk_job) all)
+	)
+	foreach(flat all
+		rest = flat
+		while(rest
+			x = car(rest) * k
+			y = cadr(rest) * k
+			minX = if(minX min(minX x) x)
+			maxX = if(maxX max(maxX x) x)
+			minY = if(minY min(minY y) y)
+			maxY = if(maxY max(maxY y) y)
+			rest = cddr(rest)
 		)
 	)
-
-	port = outfile(txtfile)
-	fprintf(port "%s" textval)
-	close(port)
-
-	; Write PowerShell script for text-to-BMP conversion.
-	port = outfile(psfile)
-	fprintf(port "$ErrorActionPreference='Stop'\n")
-	fprintf(port "Add-Type -AssemblyName System.Drawing\n")
-	fprintf(port "$textFile = $args[0]\n")
-	fprintf(port "$outBmp = $args[1]\n")
-	fprintf(port "$fontName = $args[2]\n")
-	fprintf(port "[single]$fontSize = [single]$args[3]\n")
-	fprintf(port "$fontStyleName = $args[4]\n")
-	when(includePreview
-		fprintf(port "$previewBmp = $args[5]\n")
-		fprintf(port "$previewMaxW = [int]$args[6]\n")
-		fprintf(port "$previewMaxH = [int]$args[7]\n")
+	unless(minX
+		error("BoomFlow Silk: empty geometry\n")
 	)
-	fprintf(port "$style = [System.Drawing.FontStyle]::Regular\n")
-	fprintf(port "switch($fontStyleName){ 'Bold'{$style=[System.Drawing.FontStyle]::Bold}; 'Italic'{$style=[System.Drawing.FontStyle]::Italic}; 'Underline'{$style=[System.Drawing.FontStyle]::Underline}; 'Strikeout'{$style=[System.Drawing.FontStyle]::Strikeout}; 'Bold, Italic'{$style=[System.Drawing.FontStyle]::Bold -bor [System.Drawing.FontStyle]::Italic}; default{$style=[System.Drawing.FontStyle]::Regular} }\n")
-	fprintf(port "$text = [System.IO.File]::ReadAllText($textFile, [System.Text.Encoding]::Default)\n")
-	fprintf(port "$bmpMeasure = New-Object System.Drawing.Bitmap 1,1\n")
-	fprintf(port "$gMeasure = [System.Drawing.Graphics]::FromImage($bmpMeasure)\n")
-	fprintf(port "$font = New-Object System.Drawing.Font($fontName,$fontSize,$style,[System.Drawing.GraphicsUnit]::Pixel)\n")
-	fprintf(port "$gMeasure.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit\n")
-	fprintf(port "$margin = [Math]::Max(12,[int][Math]::Ceiling($fontSize*0.30))\n")
-	fprintf(port "$size = $gMeasure.MeasureString($text,$font)\n")
-	fprintf(port "$w = [Math]::Max(1,[int][Math]::Ceiling($size.Width)+$margin*2)\n")
-	fprintf(port "$h = [Math]::Max(1,[int][Math]::Ceiling($size.Height)+$margin*2)\n")
-	fprintf(port "$fmt24 = [System.Drawing.Imaging.PixelFormat]::Format24bppRgb\n")
-	fprintf(port "$bmp24 = New-Object System.Drawing.Bitmap($w,$h,$fmt24)\n")
-	fprintf(port "$g = [System.Drawing.Graphics]::FromImage($bmp24)\n")
-	fprintf(port "$g.Clear([System.Drawing.Color]::White)\n")
-	fprintf(port "$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::SingleBitPerPixelGridFit\n")
-	fprintf(port "$g.DrawString($text,$font,[System.Drawing.Brushes]::Black,[single]$margin,[single]$margin)\n")
-	fprintf(port "$rect = New-Object System.Drawing.Rectangle(0,0,$w,$h)\n")
-	fprintf(port "$fmt1 = [System.Drawing.Imaging.PixelFormat]::Format1bppIndexed\n")
-	fprintf(port "$bmp1 = $bmp24.Clone($rect,$fmt1)\n")
-	fprintf(port "$bmp1.Save($outBmp,[System.Drawing.Imaging.ImageFormat]::Bmp)\n")
-	when(includePreview
-		fprintf(port "if($previewBmp -and $previewMaxW -gt 0 -and $previewMaxH -gt 0){$ratio = [Math]::Min([double]$previewMaxW/[double]$w,[double]$previewMaxH/[double]$h); if($ratio -gt 1){$ratio = 1}; $pw = [Math]::Max(1,[int][Math]::Floor($w*$ratio)); $ph = [Math]::Max(1,[int][Math]::Floor($h*$ratio)); $preview = New-Object System.Drawing.Bitmap($pw,$ph,$fmt24); $gp = [System.Drawing.Graphics]::FromImage($preview); $gp.Clear([System.Drawing.Color]::White); $gp.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor; $gp.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half; $gp.DrawImage($bmp24,0,0,$pw,$ph); $preview.Save($previewBmp,[System.Drawing.Imaging.ImageFormat]::Bmp); $gp.Dispose(); $preview.Dispose()}\n")
-	)
-	fprintf(port "$bmp1.Dispose(); $g.Dispose(); $bmp24.Dispose(); $gMeasure.Dispose(); $bmpMeasure.Dispose(); $font.Dispose()\n")
-	close(port)
+	hasLines = (nth(5 boomflow_silk_job) != nil) ||
+		(car(boomflow_silk_job) == "L2A/2" && nth(9 boomflow_silk_job) != nil)
+	halfW = if(hasLines (nth(3 boomflow_silk_job) * k) / 2.0 0.0)
+	list(list(minX - halfW minY - halfW) list(maxX + halfW maxY + halfW))
+)
+)
 
-	; Write VBS wrapper to run PowerShell without visible console window.
-	port = outfile(vbsfile)
-	fprintf(port "Set WshShell = CreateObject(%L)\n" "WScript.Shell")
-	fprintf(port "q = Chr(34)\n")
-	fprintf(port "ps = WScript.Arguments(0)\n")
-	fprintf(port "ps1 = WScript.Arguments(1)\n")
-	fprintf(port "txt = WScript.Arguments(2)\n")
-	fprintf(port "bmp = WScript.Arguments(3)\n")
-	fprintf(port "font = WScript.Arguments(4)\n")
-	fprintf(port "style = WScript.Arguments(5)\n")
-	fprintf(port "px = WScript.Arguments(6)\n")
-	if(includePreview then
-		fprintf(port "preview = WScript.Arguments(7)\n")
-		fprintf(port "maxw = WScript.Arguments(8)\n")
-		fprintf(port "maxh = WScript.Arguments(9)\n")
-		fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & txt & q & \" \" & q & bmp & q & \" \" & q & font & q & \" \" & q & px & q & \" \" & q & style & q & \" \" & q & preview & q & \" \" & q & maxw & q & \" \" & q & maxh & q\n")
-	else
-		fprintf(port "cmd = q & ps & q & \" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \" & q & ps1 & q & \" \" & q & txt & q & \" \" & q & bmp & q & \" \" & q & font & q & \" \" & q & px & q & \" \" & q & style & q\n")
-	)
-	fprintf(port "rc = WshShell.Run(cmd, 0, True)\n")
-	close(port)
-
-	; Execute via best available method.
-	okRun = nil
-	if(includePreview then
-		cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx) previewfile sprintf(nil "%d" previewMaxW) sprintf(nil "%d" previewMaxH))
-	else
-		cmdLine = sprintf(nil "wscript.exe //B //Nologo %L %L %L %L %L %L %L %L" vbsfile "powershell.exe" psfile txtfile bmpfile fontname fontstyle sprintf(nil "%d" fontpx))
-	)
-	if(boomflow_bridge_function_defined('ipcBeginProcess) && boomflow_bridge_function_defined('ipcWait) then
-		cid = ipcBeginProcess(cmdLine)
-		when(cid
-			ipcWait(cid)
-			okRun = t
+procedure( boomflow_Silk_Points(flat k origin quantize)
+let((out rest x y units dbu)
+	out = nil
+	rest = flat
+	when(quantize
+		units = axlDBGetDesignUnits()
+		dbu = nth(2 units)
+		unless(numberp(dbu) && dbu > 0
+			quantize = nil
 		)
 	)
-	unless(okRun
-		when(boundp('axlRunBatchDBProgram)
-			cmdFmt = strcat(cmdLine " \"%s\"")
-			runRet = axlRunBatchDBProgram("boomflow_text2bmp" cmdFmt)
-			when(runRet == t
-				okRun = t
+	while(rest
+		x = car(origin) + car(rest) * k
+		y = cadr(origin) + cadr(rest) * k
+		when(quantize
+			x = round(x * dbu) / float(dbu)
+			y = round(y * dbu) / float(dbu)
+		)
+		unless(out && equal(car(out) list(x y))
+			out = cons(list(x y) out)
+		)
+		rest = cddr(rest)
+	)
+	reverse(out)
+)
+)
+
+procedure( boomflow_Silk_Path(flat k origin closed quantize)
+let((pts path)
+	pts = boomflow_Silk_Points(flat k origin quantize)
+	unless(length(pts) >= if(closed 3 2)
+		error("BoomFlow Silk: collapsed geometry\n")
+	)
+	path = axlPathStart(list(car(pts)))
+	foreach(pt cdr(pts)
+		path = axlPathLine(path 0.0 pt)
+	)
+	when(closed
+		path = axlPathLine(path 0.0 car(pts))
+	)
+	unless(path
+		error("BoomFlow Silk: path construction failed\n")
+	)
+	path
+)
+)
+
+procedure( boomflow_Silk_CurvePath(data k origin @optional width)
+let((path)
+	unless(width width = 0.0)
+	path = axlPathStart(list(list(car(origin) + car(data) * k cadr(origin) + cadr(data) * k)))
+	foreach(seg caddr(data)
+		if(car(seg) == 'L then
+			path = axlPathLine(path width list(car(origin) + cadr(seg) * k cadr(origin) + caddr(seg) * k))
+		else
+			path = axlPathArcCenter(
+				path
+				width
+				list(car(origin) + cadr(seg) * k cadr(origin) + caddr(seg) * k)
+				nth(5 seg)
+				list(car(origin) + nth(3 seg) * k cadr(origin) + nth(4 seg) * k)
 			)
 		)
-	)
-	unless(okRun
-		if(boundp('sh) then
-			sh(cmdLine)
-		else
-			shell(cmdLine)
+		unless(path
+			error("BoomFlow Silk: native curve rejected at PCB precision\n")
 		)
-		okRun = t
 	)
+	path
+)
+)
 
-	; Cleanup temp scripts
-	when(isFile(vbsfile)
-		deleteFile(vbsfile)
-	)
-	when(isFile(psfile)
-		deleteFile(psfile)
-	)
-	when(isFile(txtfile)
-		deleteFile(txtfile)
-	)
-
-	; Return list(bmpfile previewfile) or nil
-	if(okRun && isFile(bmpfile) && fileLength(bmpfile) > 62 then
-		if(includePreview && previewfile && isFile(previewfile) && fileLength(previewfile) > 62 then
-			list(bmpfile previewfile)
+procedure( boomflow_Silk_RoundedLine(flat k origin @optional units)
+let((out point x y dbu step dx dy)
+	unless(units units = axlDBGetDesignUnits())
+	dbu = nth(2 units)
+	foreach(point boomflow_Silk_Points(flat k origin nil)
+		if(numberp(dbu) && dbu > 0 then
+			x = round(car(point) * dbu) / float(dbu)
+			y = round(cadr(point) * dbu) / float(dbu)
 		else
-			when(previewfile && isFile(previewfile)
-				deleteFile(previewfile)
+			x = axlMKS2UU(sprintf(nil "%.12f" car(point)))
+			y = axlMKS2UU(sprintf(nil "%.12f" cadr(point)))
+		)
+		unless(numberp(x) && numberp(y)
+			error("BoomFlow Silk: coordinate rounding failed\n")
+		)
+		unless(out && equal(car(out) list(x y))
+			out = cons(list(x y) out)
+		)
+	)
+	out = reverse(out)
+	when(length(out) == 1 && length(flat) == 4
+		if(numberp(dbu) && dbu > 0 then
+			step = 1.0 / dbu
+		else
+			unless(integerp(cadr(units))
+				error("BoomFlow Silk: database accuracy unavailable\n")
 			)
-			list(bmpfile nil)
+			step = expt(10.0 -cadr(units))
 		)
+		dx = nth(2 flat) - car(flat)
+		dy = nth(3 flat) - cadr(flat)
+		point = car(out)
+		out = list(
+			point
+			if(abs(dx) >= abs(dy) then
+				list(car(point) + if(dx >= 0 step -step) cadr(point))
+			else
+				list(car(point) cadr(point) + if(dy >= 0 step -step))
+			)
+		)
+		boomflow_silk_collapsedLines = boomflow_silk_collapsedLines + 1
+	)
+	out
+)
+)
+
+;; [4] Database geometry builders (Shapes, native Arcs, Lines)
+procedure( boomflow_Silk_Filled(group layer origin k)
+let((polys cuts converted result created drc)
+	polys = axlPolyFromDB(boomflow_Silk_Path(car(group) k origin t t))
+	unless(polys
+		error("BoomFlow Silk: outer polygon conversion failed\n")
+	)
+	when(cdr(group)
+		foreach(hole cdr(group)
+			converted = axlPolyFromDB(boomflow_Silk_Path(hole k origin t t))
+			unless(converted
+				error("BoomFlow Silk: hole polygon conversion failed\n")
+			)
+			cuts = append(converted cuts)
+		)
+		polys = axlPolyOperation(polys cuts 'ANDNOT)
+		unless(polys
+			error("BoomFlow Silk: native polygon difference failed\n")
+		)
+	)
+	foreach(poly polys
+		result = axlDBCreateShape(poly t layer nil nil)
+		unless(result && car(result)
+			error("BoomFlow Silk: filled shape creation failed\n")
+		)
+		created = cons(car(result) created)
+		when(cadr(result) drc = t)
+	)
+	list(created drc)
+)
+)
+
+procedure( boomflow_Silk_CurveFilled(group layer origin k)
+let((polys cuts result created pending poly hole box mid rect left right n)
+	polys = axlPolyFromDB(boomflow_Silk_CurvePath(car(group) k origin))
+	unless(polys
+		error("BoomFlow Silk: curve polygon conversion failed\n")
+	)
+	foreach(path cdr(group)
+		cuts = append(axlPolyFromDB(boomflow_Silk_CurvePath(path k origin)) cuts)
+	)
+	when(cuts
+		polys = axlPolyOperation(polys cuts 'ANDNOT)
+	)
+	unless(polys
+		error("BoomFlow Silk: curved region difference failed\n")
+	)
+	pending = polys
+	polys = nil
+	n = 0
+	while(pending
+		poly = car(pending)
+		pending = cdr(pending)
+		n = n + 1
+		when(n > 20000
+			error("BoomFlow Silk: curved hole partition budget exceeded\n")
+		)
+		if(poly->holes && !axlOK2Void(layer) then
+			hole = car(poly->holes)
+			box = poly->bBox
+			mid = (caar(hole->bBox) + caadr(hole->bBox)) / 2.0
+			rect = axlPathStart(list(
+				list(caar(box) - k cadar(box) - k)
+				list(mid cadar(box) - k)
+				list(mid cadadr(box) + k)
+				list(caar(box) - k cadadr(box) + k)
+				list(caar(box) - k cadar(box) - k)
+			))
+			left = axlPolyFromDB(rect)
+			right = axlPolyOperation(list(poly) left 'ANDNOT)
+			left = axlPolyOperation(list(poly) left 'AND)
+			unless(left && right
+				error("BoomFlow Silk: curve-preserving partition failed\n")
+			)
+			pending = append(left append(right pending))
+		else
+			polys = cons(poly polys)
+		)
+	)
+	foreach(poly polys
+		result = axlDBCreateShape(poly t layer nil nil)
+		unless(result && car(result)
+			error("BoomFlow Silk: native curved shape creation failed\n")
+		)
+		created = cons(car(result) created)
+	)
+	list(created nil)
+)
+)
+
+procedure( boomflow_Silk_CreateGeometry(origin k)
+let((layer groups result count drc width created group points units)
+	layer = nth(2 boomflow_silk_job)
+	count = 0
+	drc = nil
+	boomflow_silk_collapsedLines = 0
+	groups = if(car(boomflow_silk_job) == "L2A/2" nil nth(4 boomflow_silk_job))
+	unless(axlOK2Void(layer) || car(boomflow_silk_job) == "L2A/2"
+		groups = nil
+		foreach(ring nth(6 boomflow_silk_job)
+			groups = cons(list(ring) groups)
+		)
+	)
+	foreach(group groups
+		result = boomflow_Silk_Filled(group layer origin k)
+		created = append(car(result) created)
+		when(cadr(result) drc = t)
+		count = count + length(car(result))
+	)
+	when(car(boomflow_silk_job) == "L2A/2"
+		foreach(group nth(8 boomflow_silk_job)
+			result = boomflow_Silk_CurveFilled(group layer origin k)
+			created = append(car(result) created)
+			count = count + length(car(result))
+		)
+	)
+	width = nth(3 boomflow_silk_job) * k
+	units = axlDBGetDesignUnits()
+	foreach(line nth(5 boomflow_silk_job)
+		unless(width > 0.0
+			error("BoomFlow Silk: zero line width\n")
+		)
+		points = boomflow_Silk_RoundedLine(line k origin units)
+		unless(length(points) >= 2
+			error("BoomFlow Silk: line collapses at PCB precision; increase artwork size or use Shape\n")
+		)
+		result = axlDBCreateLine(points width layer 'line nil)
+		unless(result && car(result)
+			error("BoomFlow Silk: drawing line creation failed\n")
+		)
+		when(result && car(result)
+			count = count + length(car(result))
+			created = append(car(result) created)
+			when(cadr(result) drc = t)
+		)
+	)
+	when(car(boomflow_silk_job) == "L2A/2"
+		foreach(path nth(9 boomflow_silk_job)
+			result = axlDBCreatePath(boomflow_Silk_CurvePath(path k origin width) layer nil nil)
+			unless(result && car(result)
+				error("BoomFlow Silk: native curved line rejected\n")
+			)
+			created = append(car(result) created)
+			count = count + length(car(result))
+		)
+	)
+	unless(count > 0
+		error("BoomFlow Silk: no entities created\n")
+	)
+	list(count drc created)
+)
+)
+
+procedure( boomflow_Silk_Create(origin k)
+let((result count drc created tagged group groupName)
+	;; Create shapes/lines directly on the board layer (avoiding symbol-container quirks)
+	;; and wrap them in a generic group tagged for ownership-verified Undo.
+	result = boomflow_Silk_CreateGeometry(origin k)
+	count = car(result)
+	drc = cadr(result)
+	created = caddr(result)
+	unless(axlDBGetPropDictEntry("BOOMFLOW_SILK_JOB")
+		unless(axlDBCreatePropDictEntry("BOOMFLOW_SILK_JOB" "string" t)
+			error("BoomFlow Silk: cannot register ownership property\n")
+		)
+	)
+	tagged = axlDBAddProp(created list("BOOMFLOW_SILK_JOB" nth(1 boomflow_silk_job)))
+	unless(tagged && length(car(tagged)) == length(created)
+		error("BoomFlow Silk: cannot tag all imported entities\n")
+	)
+	boomflow_silk_groupSeq = boomflow_silk_groupSeq + 1
+	groupName = sprintf(nil "BFSILK_%d_%d" ipcGetPid() boomflow_silk_groupSeq)
+	group = axlDBCreateGroup(groupName "generic" created)
+	unless(group
+		error("BoomFlow Silk: cannot create import group\n")
+	)
+	list(count drc created group->name)
+)
+)
+
+;; [5] Cursor placement box (BoomFlow original proven interaction)
+procedure( boomflow_Silk_PickOriginFromCursor(jobBox)
+let((minX minY maxX maxY w h box pick)
+	minX = caar(jobBox)
+	minY = cadar(jobBox)
+	maxX = caadr(jobBox)
+	maxY = cadadr(jobBox)
+	w = max(0.0 maxX - minX)
+	h = max(0.0 maxY - minY)
+	box = list(list(0.0 0.0) list(w h))
+	axlClearDynamics()
+	axlAddSimpleMoveDynamics(0:0 axlPathStart(box) "box" ?ref_point 0:0)
+	axlMsgPut("BoomFlow Silk: Pick placement point (Esc or right-click Cancel to cancel).")
+	pick = axlEnterPoint()
+	axlClearDynamics()
+	if(pick then
+		list(car(pick) - minX cadr(pick) - minY)
 	else
-		when(previewfile && isFile(previewfile)
-			deleteFile(previewfile)
-		)
-		when(isFile(bmpfile)
-			deleteFile(bmpfile)
-		)
 		nil
 	)
 )
 )
 
-; Form-based wrapper: extracts params from form, generates BMP with preview.
-; Removed with the old Allegro local form UI.
-; Standalone wrapper: direct parameters, no preview.
-procedure( boomflow_Logo_TextToBmp_NoForm(textval @optional fontname fontstyle size_mm)
-let((result)
-	result = boomflow_Logo_TextToBmpCore(textval fontname fontstyle size_mm)
-	when(result
-		car(result)
-	)
-)
-)
-
-procedure( boomflow_Logo_PickPointFromCursor(bmpdate pic_size_mm)
-let((width height tt pixel_size box pick)
-	pick = nil
-	width = (bmpdate[21] << 24) + (bmpdate[20] << 16) + (bmpdate[19] << 8) + bmpdate[18]
-	height = (bmpdate[25] << 24) + (bmpdate[24] << 16) + (bmpdate[23] << 8) + bmpdate[22]
-	when(numberp(width) && width > 0 && numberp(height) && height > 0
-		tt = pic_size_mm
-		when(stringp(tt)
-			tt = atof(tt)
+procedure( boomflow_Silk_FindGroup(name)
+let((found rest)
+	rest = axlDBGetDesign()->groups
+	while(rest && !found
+		when(car(rest)->name == name
+			found = car(rest)
 		)
-		unless(numberp(tt) && tt > 0
-			tt = 1.0
+		rest = cdr(rest)
+	)
+	found
+)
+)
+
+procedure( boomflow_Silk_SaveAndSuspendAppMode()
+let((prev res)
+	prev = nil
+	when(getd('axlUIAppMode)
+		res = errset(axlUIAppMode('mode) t)
+		when(res && stringp(car(res)) && car(res) != ""
+			prev = car(res)
+			errset(axlUIAppMode('none) t)
 		)
-		pixel_size = axlMKS2UU(sprintf(nil "%L mm" tt)) / height
-		box = list(list(0 0) list(width*pixel_size height*pixel_size))
-		axlClearDynamics()
-		axlAddSimpleMoveDynamics(0:0 axlPathStart(box) "box" ?ref_point 0:0)
-		pick = axlEnterPoint()
-		axlClearDynamics()
 	)
-	pick
+	prev
 )
 )
 
-procedure( boomflow_Logo_CleanupFile(filePath)
-	when(filePath && filePath != "" && isFile(filePath)
-		deleteFile(filePath)
+procedure( boomflow_Silk_RestoreAppMode(prev)
+	when(prev && stringp(prev) && prev != "" && getd('axlUIAppMode)
+		errset(axlUIAppMode('set prev) t)
 	)
+	t
 )
 
-procedure( boomflow_Logo_QueueBridgePlace(@optional window timerId elapsedTime)
-let((pending ret)
-	pending = nil
-	when(boundp('boomflow_global)
-		pending = boomflow_global->LogoPickPending
+;; [6] BoomFlow TCP Bridge entry points (synchronous, zero polling/status files)
+procedure( boomflow_Silk_SubmitVector(geomFile placeMode xMm yMm)
+prog((port data attempt k jobBox origin created layer modeText minX minY prevAppMode)
+	unless(axlDBGetDesign()
+		when(isFile(geomFile) deleteFile(geomFile))
+		return("ERROR:NO_DESIGN:No open PCB design in Allegro.")
 	)
-	when(pending
-		axlShell("noappmode")
-		ret = errset(boomflow_Logo_BridgePlace() t)
+	unless(isFile(geomFile)
+		return("ERROR:FILE_NOT_FOUND:Geometry file not found.")
 	)
-)
-)
+	port = infile(geomFile)
+	unless(port
+		return("ERROR:FILE_OPEN_FAILED:Cannot open geometry file.")
+	)
+	attempt = errset(data = car(lineread(port)) t)
+	close(port)
+	deleteFile(geomFile)
+	unless(attempt && data
+		return("ERROR:PAYLOAD_PARSE:Failed to read vector geometry payload.")
+	)
+	attempt = errset(boomflow_Silk_ValidateJob(data) t)
+	unless(attempt
+		return("ERROR:PAYLOAD_INVALID:Vector geometry payload failed validation.")
+	)
+	layer = nth(2 data)
+	unless(axlIsLayer(layer)
+		return(sprintf(nil "ERROR:LAYER_NOT_FOUND:%s" layer))
+	)
 
-procedure( boomflow_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile @optional cleanupBmpFile mirror)
-let((pending result)
-	result = "PENDING"
-	unless(boundp('boomflow_global)
-		defvar(boomflow_global ncons(nil))
+	boomflow_silk_job = data
+	boomflow_silk_design = sprintf(nil "%L" axlDBGetDesign())
+
+	attempt = errset(progn(
+		k = boomflow_Silk_PerMM()
+		jobBox = boomflow_Silk_JobBounds(k)
+		t
+	) t)
+	unless(attempt
+		boomflow_silk_job = nil
+		return("ERROR:GEOMETRY_BOUNDS:Failed to compute vector geometry bounds.")
 	)
-	if(boomflow_global->LogoPickPending then
-		boomflow_Logo_CleanupFile(cleanupBmpFile)
+
+	axlVisibleLayer(layer t)
+	prevAppMode = nil
+
+	modeText = lowerCase(sprintf(nil "%s" or(placeMode "pick")))
+	if(equal(modeText "xy") then
+		when(stringp(xMm) xMm = atof(xMm))
+		when(stringp(yMm) yMm = atof(yMm))
+		unless(numberp(xMm) xMm = 0.0)
+		unless(numberp(yMm) yMm = 0.0)
+		minX = caar(jobBox)
+		minY = cadar(jobBox)
+		origin = list(xMm * k - minX yMm * k - minY)
 	else
-		pending = ncons(nil)
-		pending->layerclass = layerclass
-		pending->layersubclass = layersubclass
-		pending->pic_size_mm = pic_size_mm
-		pending->neg = neg
-		pending->mirror = mirror
-		pending->bmpFile = bmpFile
-		pending->cleanupBmpFile = cleanupBmpFile
-		boomflow_global->LogoPickPending = pending
-		boomflow_global->LogoPickTimerId = axlUIWTimerAdd(nil 80 t 'boomflow_Logo_QueueBridgePlace)
+		prevAppMode = boomflow_Silk_SaveAndSuspendAppMode()
+		origin = boomflow_Silk_PickOriginFromCursor(jobBox)
+		unless(origin
+			boomflow_silk_job = nil
+			boomflow_Silk_RestoreAppMode(prevAppMode)
+			axlMsgPut("BoomFlow Silk: placement cancelled.")
+			return("CANCEL")
+		)
 	)
-	result
+
+	boomflow_silk_mark = nil
+	attempt = errset(progn(
+		unless(boomflow_silk_design == sprintf(nil "%L" axlDBGetDesign())
+			error("BoomFlow Silk: active design changed\n")
+		)
+		boomflow_silk_mark = axlDBTransactionStart()
+		unless(boomflow_silk_mark
+			error("BoomFlow Silk: transaction start failed\n")
+		)
+		created = boomflow_Silk_Create(origin k)
+		unless(created
+			error("BoomFlow Silk: vector creation returned nil\n")
+		)
+		unless(axlDBTransactionCommit(boomflow_silk_mark)
+			error("BoomFlow Silk: commit failed\n")
+		)
+		boomflow_silk_mark = nil
+		boomflow_silk_lastID = nth(1 data)
+		boomflow_silk_lastGroup = nth(3 created)
+		boomflow_silk_lastCount = length(caddr(created))
+		boomflow_silk_lastDesign = boomflow_silk_design
+		boomflow_silk_job = nil
+		axlVisibleUpdate(t)
+		axlMsgPut("BoomFlow Silk: placed %d entities on %s." car(created) layer)
+		t
+	) t)
+	if(attempt then
+		boomflow_Silk_RestoreAppMode(prevAppMode)
+		return(sprintf(nil "PLACED|%d|%L|%d" car(created) cadr(created) boomflow_silk_collapsedLines))
+	else
+		when(boomflow_silk_mark
+			errset(axlDBTransactionRollback(boomflow_silk_mark) t)
+			boomflow_silk_mark = nil
+		)
+		boomflow_silk_job = nil
+		boomflow_Silk_RestoreAppMode(prevAppMode)
+		return("ERROR:PLACE_FAILED:Failed to create vector silkscreen in Allegro; rolled back.")
+	)
 )
 )
 
-procedure( boomflow_Logo_BridgePlace()
-let((pending tt pickxy ret targetLayer result)
-	result = "NO_PENDING"
-	when(boundp('boomflow_global)
-		pending = boomflow_global->LogoPickPending
-		boomflow_global->LogoPickPending = nil
-		when(pending
-			targetLayer = strcat(pending->layerclass "/" pending->layersubclass)
-			if(!axlIsLayer(targetLayer) then
-				boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
-				result = nil
-			else
-				axlShell("noappmode")
-				axlVisibleLayer(targetLayer t)
-				tt = boomflow_Logo_ReadBmpFile(pending->bmpFile)
-				if(!tt then
-					boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
-					result = nil
-				else
-					pickxy = boomflow_Logo_PickPointFromCursor(cadr(tt) pending->pic_size_mm)
-					if(pickxy then
-						ret = errset(axlDBCloak(boomflow_Logo_addshape_core(cadr(tt) car(tt) pending->pic_size_mm pending->neg pending->layerclass pending->layersubclass pickxy pending->mirror) 'shape) t)
-						boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
-						if(ret then
-							result = "PLACED"
-						else
-							result = nil
-						)
-					else
-						boomflow_Logo_CleanupFile(pending->cleanupBmpFile)
-						result = "CANCEL"
-					)
+procedure( boomflow_Silk_UndoLast()
+prog((mark attempt ids group)
+	unless(boomflow_silk_lastGroup
+		return("ERROR:NO_LAST:No recent BoomFlow silk placement to undo.")
+	)
+	unless(axlDBGetDesign() && boomflow_silk_lastDesign == sprintf(nil "%L" axlDBGetDesign())
+		return("ERROR:DESIGN_MISMATCH:Last silk placement belongs to another design.")
+	)
+	attempt = errset(progn(
+		group = boomflow_Silk_FindGroup(boomflow_silk_lastGroup)
+		unless(group
+			error("BoomFlow Silk: last import group no longer exists\n")
+		)
+		ids = group->groupMembers
+		unless(length(ids) == boomflow_silk_lastCount
+			error("BoomFlow Silk: import group members changed; undo aborted\n")
+		)
+		foreach(obj ids
+			unless(cadr(assoc('BOOMFLOW_SILK_JOB axlDBGetProperties(obj))) == boomflow_silk_lastID
+				error("BoomFlow Silk: ownership mismatch; undo aborted\n")
+			)
+		)
+		mark = axlDBTransactionStart()
+		unless(mark
+			error("BoomFlow Silk: undo transaction failed\n")
+		)
+		unless(axlDBDisbandGroup(group)
+			error("BoomFlow Silk: cannot disband import group\n")
+		)
+		unless(axlDeleteObject(ids)
+			error("BoomFlow Silk: cannot remove imported objects\n")
+		)
+		unless(axlDBTransactionCommit(mark)
+			error("BoomFlow Silk: undo commit failed\n")
+		)
+		mark = nil
+		boomflow_silk_lastGroup = nil
+		boomflow_silk_lastID = nil
+		boomflow_silk_lastCount = 0
+		axlVisibleUpdate(t)
+		axlMsgPut("BoomFlow Silk: latest silkscreen placement removed.")
+		t
+	) t)
+	if(attempt then
+		return("UNDONE")
+	else
+		when(mark errset(axlDBTransactionRollback(mark) t))
+		return("ERROR:UNDO_FAILED:Could not undo last silk placement (it may have been edited or deleted).")
+	)
+)
+)
+
+procedure( boomflow_Silk_GetLayers()
+let((layers group)
+	layers = nil
+	when(axlDBGetDesign()
+		foreach(class list("BOARD GEOMETRY" "PACKAGE GEOMETRY" "ETCH" "BOUNDARY" "DRAWING FORMAT" "MANUFACTURING")
+			group = axlGetParam(strcat("paramLayerGroup:" class))
+			when(group
+				foreach(sub group->groupMembers
+					layers = cons(strcat(class "/" sub) layers)
 				)
 			)
 		)
 	)
-	result
+	if(layers then buildString(reverse(layers) "|") else "")
 )
 )
-
-procedure( boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile mirror)
-let((tt pickxy targetLayer placeMode ret result)
-	result = nil
-	when(layerclass == nil || layerclass == ""
-		layerclass = "BOARD GEOMETRY"
-	)
-	when(layersubclass == nil || layersubclass == ""
-		layersubclass = "DIMENSION"
-	)
-	when(stringp(pic_size_mm)
-		pic_size_mm = atof(pic_size_mm)
-	)
-	unless(numberp(pic_size_mm) && pic_size_mm > 0
-		pic_size_mm = 1.0
-	)
-	when(stringp(x_mm)
-		x_mm = atof(x_mm)
-	)
-	unless(numberp(x_mm)
-		x_mm = 0.0
-	)
-	when(stringp(y_mm)
-		y_mm = atof(y_mm)
-	)
-	unless(numberp(y_mm)
-		y_mm = 0.0
-	)
-	when(stringp(neg)
-		neg = member(lowerCase(neg) list("t" "true" "1" "yes" "y"))
-	)
-	when(stringp(mirror)
-		mirror = member(lowerCase(mirror) list("t" "true" "1" "yes" "y"))
-	)
-	placeMode = "pick"
-	when(place_mode != nil
-		if(stringp(place_mode) then
-			placeMode = lowerCase(place_mode)
-		else
-			placeMode = lowerCase(sprintf(nil "%L" place_mode))
-		)
-	)
-	when(!member(placeMode list("pick" "xy"))
-		placeMode = "pick"
-	)
-	targetLayer = strcat(layerclass "/" layersubclass)
-	if(!axlIsLayer(targetLayer) then
-		printf(">>Layer not found: %L\n" targetLayer)
-		boomflow_Logo_CleanupFile(cleanupBmpFile)
-		result = nil
-	else
-		if(equal(placeMode "pick") then
-			result = boomflow_Logo_StartPickPlacement(layerclass layersubclass pic_size_mm neg bmpFile cleanupBmpFile mirror)
-		else
-			axlShell("noappmode")
-			axlVisibleLayer(targetLayer t)
-			tt = boomflow_Logo_ReadBmpFile(bmpFile)
-			if(!tt then
-				boomflow_Logo_CleanupFile(cleanupBmpFile)
-				result = nil
-			else
-				pickxy = list(
-					axlMKS2UU(sprintf(nil "%L mm" x_mm))
-					axlMKS2UU(sprintf(nil "%L mm" y_mm))
-				)
-				ret = errset(axlDBCloak(boomflow_Logo_addshape_core(cadr(tt) car(tt) pic_size_mm neg layerclass layersubclass pickxy mirror) 'shape) t)
-				boomflow_Logo_CleanupFile(cleanupBmpFile)
-				if(ret then
-					result = "PLACED"
-				else
-					result = nil
-				)
-			)
-		)
-	)
-	result
-)
-)
-
-procedure( boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode mirror)
-let((bmpFile ret)
-	ret = nil
-	when(logo_font == nil || logo_font == ""
-		logo_font = "Arial"
-	)
-	when(logo_style == nil || logo_style == ""
-		logo_style = "Regular"
-	)
-	bmpFile = boomflow_Logo_TextToBmp_NoForm(logo_text logo_font logo_style pic_size_mm)
-	if(!bmpFile then
-		printf(">>Text to BMP failed.\n")
-		ret = nil
-	else
-		ret = boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode bmpFile mirror)
-	)
-	ret
-)
-)
-
-; Silk naming aliases for Electron/Desktop flow.
-procedure( boomflow_Silk_PlaceBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile @optional place_mode cleanupBmpFile mirror)
-let((result)
-	result = boomflow_Logo_ApplyBmp(layerclass layersubclass pic_size_mm neg x_mm y_mm bmpFile place_mode cleanupBmpFile mirror)
-	; "PENDING" is returned by ApplyBmp when pick mode is used via timer.
-	; Complete the placement synchronously for bridge callers.
-	when(equal(result "PENDING")
-		result = boomflow_Logo_BridgePlace()
-	)
-	result
-)
-)
-
-procedure( boomflow_Silk_PlaceText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text @optional logo_font logo_style place_mode mirror)
-	boomflow_Logo_ApplyText(layerclass layersubclass pic_size_mm neg x_mm y_mm logo_text logo_font logo_style place_mode mirror)
-)
-
-unless(boundp('boomflow_logo_bridge_cmd_registered)
-	axlCmdRegister("boomflow_Logo_BridgePlace" 'boomflow_Logo_BridgePlace ?cmdType "interactive")
-	boomflow_logo_bridge_cmd_registered = t
-)
-unless(boundp('boomflow_silk_bridge_cmd_registered)
-	axlCmdRegister("boomflow_Silk_BridgePlace" 'boomflow_Logo_BridgePlace ?cmdType "interactive")
-	boomflow_silk_bridge_cmd_registered = t
-)
+t
