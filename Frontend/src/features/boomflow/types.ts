@@ -14,7 +14,6 @@ export interface AppFormState {
   cadenceRoot: string;
   allegroExe: string;
   captureExe: string;
-  componentLibraryUrl: string;
   aiProvider: AiProvider;
   aiBaseUrl: string;
   aiApiKey: string;
@@ -425,68 +424,6 @@ export interface IconNames {
   lucide: string;
   hugeicons: string;
   remixicon: string;
-}
-
-// ── Component Library types ──
-
-export interface LibraryComponent {
-  id: number;
-  partNumber: string;
-  description: string;
-  categoryId?: number | null;
-  category?: { id: number; name: string } | null;
-  manufacturer: string;
-  packageType: string;
-  value: string;
-  datasheetUrl: string;
-  status: string;
-  files?: LibraryComponentFile[];
-  params?: Record<string, string>;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface LibraryComponentFile {
-  id: number;
-  componentId: number;
-  fileType: "olb" | "dra" | "pad" | "psm" | "bsm";
-  originalName: string;
-  fileSize: number;
-  sha256: string;
-  uploadedAt: string;
-}
-
-export interface LibraryCategory {
-  id: number;
-  name: string;
-  parentId?: number | null;
-  sortOrder: number;
-}
-
-export interface ComponentSearchParams {
-  query?: string;
-  categoryId?: number;
-  manufacturer?: string;
-  status?: string;
-  page?: number;
-  perPage?: number;
-}
-
-export interface ComponentSearchResult {
-  items: LibraryComponent[];
-  total: number;
-  page: number;
-  perPage: number;
-}
-
-export interface PlaceComponentPayload {
-  componentId: number;
-  fileId: number;
-  partNumber: string;
-}
-
-export interface PlaceComponentResult extends BridgeCommandResult {
-  localPath?: string;
 }
 
 // ── Library Creator types ──

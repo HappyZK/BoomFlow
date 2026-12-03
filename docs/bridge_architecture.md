@@ -189,7 +189,7 @@ node Cadence/test_tcp_bridge.js
 ```
 
 ### 详细文档
-参见 `Doc/tcp_bridge.md` 获取完整的使用指南和故障排查方法。
+参见 `docs/tcp_bridge.md` 获取完整的使用指南和故障排查方法。
 
 ## 文件清单
 
@@ -199,10 +199,7 @@ Cadence/
 ├── boomflow_bridge.il        # SKILL Bridge 实现
 └── test_tcp_bridge.js         # 测试脚本
 
-Frontend/electron/
-└── main.cjs                   # Electron 客户端（包含 runViaBridge）
-
-Doc/
+docs/
 └── tcp_bridge.md              # 详细文档
 ```
 

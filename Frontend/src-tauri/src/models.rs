@@ -11,7 +11,6 @@ pub struct SettingsState {
     pub cadence_root: String,
     pub allegro_exe: String,
     pub capture_exe: String,
-    pub component_library_url: String,
     #[serde(default = "default_ai_provider")]
     pub ai_provider: String,
     pub ai_base_url: String,
@@ -25,7 +24,6 @@ impl Default for SettingsState {
             cadence_root: String::new(),
             allegro_exe: String::new(),
             capture_exe: String::new(),
-            component_library_url: String::new(),
             ai_provider: default_ai_provider(),
             ai_base_url: String::new(),
             ai_api_key: String::new(),
@@ -40,7 +38,6 @@ pub struct SettingsPatch {
     pub cadence_root: Option<String>,
     pub allegro_exe: Option<String>,
     pub capture_exe: Option<String>,
-    pub component_library_url: Option<String>,
     pub ai_provider: Option<String>,
     pub ai_base_url: Option<String>,
     pub ai_api_key: Option<String>,
@@ -57,9 +54,6 @@ impl SettingsState {
         }
         if let Some(value) = patch.capture_exe {
             self.capture_exe = value.trim().to_string();
-        }
-        if let Some(value) = patch.component_library_url {
-            self.component_library_url = value.trim().to_string();
         }
         if let Some(value) = patch.ai_provider {
             let normalized = value.trim().to_lowercase();

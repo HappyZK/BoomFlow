@@ -13,8 +13,8 @@
 
 #### 文档整合
 - ✅ 合并 5 个分散的文档为 2 个统一文档：
-  - `Doc/tcp_bridge.md` - 使用指南和故障排查
-  - `Doc/bridge_architecture.md` - 架构说明和设计决策
+  - `docs/tcp_bridge.md` - 使用指南和故障排查
+  - `docs/bridge_architecture.md` - 架构说明和设计决策
 - ✅ 删除过时文档：
   - `ipc_bridge_testing.md` - 旧架构测试文档
   - `ipc_bridge_v2_design.md` - 设计草案（已实现）
@@ -57,7 +57,7 @@
 ### 4. 文档结构
 
 ```
-Doc/
+docs/
 ├── tcp_bridge.md              # 使用指南（面向用户）
 │   ├── 架构概览
 │   ├── 通信流程
@@ -127,8 +127,8 @@ node Cadence/test_tcp_bridge.js
 - `Cadence/test_tcp_bridge.js` - 测试脚本（已重建）
 
 ### 文档
-- `Doc/tcp_bridge.md` - 使用指南（新建）
-- `Doc/bridge_architecture.md` - 架构说明（新建）
+- `docs/tcp_bridge.md` - 使用指南（新建）
+- `docs/bridge_architecture.md` - 架构说明（新建）
 
 ### 实验代码
 - `experiments/ipc-tcp-bridge/` - 早期实验代码（保留）

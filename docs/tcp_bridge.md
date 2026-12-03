@@ -282,7 +282,7 @@ set BOOMFLOW_TCP_PORT=54321
 - `Cadence/test_tcp_bridge.js` - 独立测试脚本
 
 ### 文档
-- `Doc/tcp_bridge.md` - 本文档（统一文档）
+- `docs/tcp_bridge.md` - 本文档（统一文档）
 
 ### 运行时文件
 - `%TEMP%\boomflow_bridge\bridge.ready` - 端口信息文件（仅在启动时写入一次）

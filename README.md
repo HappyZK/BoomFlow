@@ -199,10 +199,7 @@ BoomFlow/
 │  ├─ scripts/                   # 开源构建、GitHub latest.json 生成、私有加密/发布脚本
 │  └─ docs/                      # OTA 与 CI 文档
 ├─ Backend/                      # 可选私有自托管 OTA 服务端（Go + Docker / 1Panel）
-├─ ComponentLibrary/             # 可选共享元器件库服务端（Go + MySQL）
-├─ Landing/                      # 官网着陆页（Next.js）
-├─ docs/                         # 发版日志、设计方案、路线图与头图源码（docs/assets/hero.html）
-├─ Doc/                          # 桥接架构与 Cadence API 实战参考资料
+├─ docs/                         # 发版日志、设计方案、路线图、桥接架构文档、Cadence 参考手册（references/）与头图源码
 └─ TODO.md                       # 近期计划与 SPB 16.6 兼容评估备忘
 ```
 
@@ -228,8 +225,8 @@ BoomFlow/
 - [v0.2.0 完整更新日志](docs/releases/v0.2.0.md)
 - [项目 TODO 与 SPB 16.6 兼容评估](TODO.md)
 - [功能扩展路线图](docs/feature-roadmap.md)
-- [Bridge 双向通信架构说明](Doc/bridge_architecture.md)
-- [PDF 方框图矢量重绘到 OrCAD Capture 实战流程](Doc/orcad-capture-pdf-vector-redraw.md)
+- [Bridge 双向通信架构说明](docs/bridge_architecture.md)
+- [PDF 方框图矢量重绘到 OrCAD Capture 实战流程](docs/orcad-capture-pdf-vector-redraw.md)
 - [Desktop OTA 与私有部署指南](Frontend/docs/resource-ota.md)
 - [CI / Release 自动化发版配置](Frontend/docs/ota-ci.md)
 

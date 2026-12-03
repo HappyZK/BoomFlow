@@ -109,7 +109,7 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
     // ── 初始状态 ──
     bridgeAvailable: isNativeBridgeAvailable(),
-    form: { cadenceRoot: "", allegroExe: "", captureExe: "", componentLibraryUrl: "", aiProvider: "claude", aiBaseUrl: "", aiApiKey: "", aiModel: "" },
+    form: { cadenceRoot: "", allegroExe: "", captureExe: "", aiProvider: "claude", aiBaseUrl: "", aiApiKey: "", aiModel: "" },
     busy: false,
     alwaysOnTop: false,
     logs: [],
@@ -141,7 +141,6 @@ export const useAppStore = create<AppState>((set, get) => {
         cadenceRoot: settings.cadenceRoot || "",
         allegroExe: settings.allegroExe || "",
         captureExe: settings.captureExe || "",
-        componentLibraryUrl: settings.componentLibraryUrl || "",
         aiProvider: ["claude","openai","doubao","qwen","zhipu","custom"].includes(settings.aiProvider) ? settings.aiProvider : "claude",
         aiBaseUrl: settings.aiBaseUrl || "",
         aiApiKey: settings.aiApiKey || "",
@@ -156,7 +155,6 @@ export const useAppStore = create<AppState>((set, get) => {
         cadenceRoot: form.cadenceRoot.trim(),
         allegroExe: form.allegroExe.trim(),
         captureExe: form.captureExe.trim(),
-        componentLibraryUrl: form.componentLibraryUrl.trim(),
         aiProvider: form.aiProvider,
         aiBaseUrl: form.aiBaseUrl.trim(),
         aiApiKey: form.aiApiKey.trim(),

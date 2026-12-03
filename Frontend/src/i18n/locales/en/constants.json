@@ -40,10 +40,6 @@
       "title": "Capture BOM",
       "description": "Read and export BOM from OrCAD Capture bridge."
     },
-    "componentLibrary": {
-      "title": "Component Library",
-      "description": "Search and place components from the shared library."
-    },
     "captureReannotate": {
       "title": "Capture Reannotate",
       "description": "Re-annotate reference designators by schematic page."

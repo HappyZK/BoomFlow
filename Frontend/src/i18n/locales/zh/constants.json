@@ -40,10 +40,6 @@
       "title": "Capture BOM",
       "description": "从 OrCAD Capture 桥接读取并导出 BOM。"
     },
-    "componentLibrary": {
-      "title": "元器件库",
-      "description": "从共享库搜索和放置元器件。"
-    },
     "captureReannotate": {
       "title": "Capture 重新标注",
       "description": "按原理图页面重新标注位号。"

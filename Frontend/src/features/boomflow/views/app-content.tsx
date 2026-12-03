@@ -19,7 +19,6 @@ import { CaptureBomView } from "@/features/boomflow/views/capture-bom-view";
 import { CaptureOffpageView } from "@/features/boomflow/views/capture-offpage-view";
 import { CapturePartAnnotationView } from "@/features/boomflow/views/capture-part-annotation-view";
 import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannotate-view";
-import { ComponentLibraryView } from "@/features/boomflow/views/component-library-view";
 import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/library-creator-view";
 
 interface AppContentProps {
@@ -79,10 +78,6 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "capture-part-annotation") {
       return <CapturePartAnnotationView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "component-library") {
-      return <ComponentLibraryView />;
     }
 
     if (currentView === "tool" && selectedToolId === "capture-reannotate") {

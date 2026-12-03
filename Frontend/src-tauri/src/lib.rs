@@ -1,7 +1,6 @@
 mod ai_recognizer;
 mod bridge;
 mod commands;
-mod component_cache;
 mod edif;
 mod error;
 mod external_search;
@@ -85,13 +84,8 @@ pub fn run() {
             commands::install_package,
             commands::uninstall_package,
             commands::update_package,
-            commands::get_component_categories,
-            commands::search_library_components,
-            commands::get_library_component,
             commands::create_footprint,
             commands::create_symbol,
-            commands::download_component_file,
-            commands::place_component,
             commands::search_external,
             commands::ai_recognize,
             commands::write_text_file,

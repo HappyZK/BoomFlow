@@ -5,8 +5,6 @@
   "allegroExecutable": "Allegro executable",
   "autoDetect": "Auto Detect",
   "captureExecutable": "OrCAD Capture executable",
-  "componentLibraryServer": "Component Library Server",
-  "componentLibraryServerDesc": "URL of the component library server for searching and placing parts.",
   "bridgeInstallation": "Bridge Installation",
   "bridgeInstallationDesc": "Install SKILL bridge startup entries so Allegro and Capture can communicate with BoomFlow.",
   "installBridge": "Install Bridge",

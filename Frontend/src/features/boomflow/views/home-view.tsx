@@ -32,7 +32,6 @@ import {
 
 const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape"]);
 const NEW_TOOL_IDS = new Set(["library-creator"]);
-const HIDDEN_TOOL_IDS = new Set(["component-library"]);
 
 /*
 Temporarily disabled home tag filters. Original imports kept here for quick restore:
@@ -56,9 +55,6 @@ export const HomeView = memo(function HomeView() {
   const filterTools = useCallback(
     (tools: SkillToolItem[]) => {
       return tools.filter((tool) => {
-        if (HIDDEN_TOOL_IDS.has(tool.id)) {
-          return false;
-        }
         const tags = Array.isArray(tool.tags) ? tool.tags : [];
         const translatedTitle = tool.titleKey ? t(tool.titleKey) : tool.title;
         const translatedDesc = tool.descriptionKey ? t(tool.descriptionKey) : tool.description;

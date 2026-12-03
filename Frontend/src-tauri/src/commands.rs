@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Window};
 
 use crate::{
-    ai_recognizer, bridge, component_cache, edif,
+    ai_recognizer, bridge, edif,
     error::{CommandError, CommandResult},
     external_search, footprint, install, lcsc, pad, silk,
     models::{
@@ -1017,44 +1017,6 @@ pub async fn update_package(app: AppHandle, payload: Value) -> CommandResult<()>
 }
 
 #[tauri::command]
-pub async fn get_component_categories(payload: Value) -> CommandResult<Value> {
-    run_blocking_command(move || {
-        let server_url = string_field(&payload, "serverUrl", "");
-        component_cache::get_categories(&server_url)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn search_library_components(payload: Value) -> CommandResult<Value> {
-    run_blocking_command(move || {
-        let server_url = string_field(&payload, "serverUrl", "");
-        let params = payload.get("params").cloned().unwrap_or_else(|| json!({}));
-        component_cache::search_components(&server_url, &params)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn get_library_component(payload: Value) -> CommandResult<Value> {
-    run_blocking_command(move || {
-        let server_url = string_field(&payload, "serverUrl", "");
-        let component_id = payload
-            .get("componentId")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| {
-                CommandError::new(
-                    "COMPLIB_NO_COMPONENT_ID",
-                    "Component ID is required.",
-                    String::new(),
-                )
-            })?;
-        component_cache::get_component(&server_url, component_id)
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn create_footprint(app: AppHandle, payload: Value) -> CommandResult<Value> {
     run_blocking_command(move || footprint::create_footprint(&app, &payload)).await
 }
@@ -1112,121 +1074,6 @@ pub async fn create_symbol(payload: Value) -> CommandResult<Value> {
           "status": "OK",
           "filePath": generated.edf_path,
           "message": "EDIF file generated. Import in Capture: File -> Import -> EDIF"
-        }))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn download_component_file(app: AppHandle, payload: Value) -> CommandResult<Value> {
-    run_blocking_command(move || {
-        let server_url = string_field(&payload, "serverUrl", "");
-        let file_id = payload
-            .get("fileId")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| {
-                CommandError::new("COMPLIB_NO_FILE_ID", "File ID is required.", String::new())
-            })?;
-        let component_id = payload
-            .get("componentId")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| {
-                CommandError::new(
-                    "COMPLIB_NO_COMPONENT_ID",
-                    "Component ID is required.",
-                    String::new(),
-                )
-            })?;
-        let part_number = string_field(&payload, "partNumber", "");
-        if server_url.is_empty() {
-            return Err(CommandError::new(
-                "COMPLIB_NO_SERVER",
-                "Component library server URL is not configured.",
-                String::new(),
-            ));
-        }
-        if part_number.is_empty() {
-            return Err(CommandError::new(
-                "COMPLIB_NO_PART_NUMBER",
-                "Part number is required.",
-                String::new(),
-            ));
-        }
-
-        let cached = component_cache::ensure_cached(
-            &app,
-            &server_url,
-            file_id,
-            component_id,
-            &format!("{part_number}.olb"),
-        )?;
-        Ok(json!({
-          "localPath": cached.local_path,
-          "sha256": cached.sha256
-        }))
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn place_component(app: AppHandle, payload: Value) -> CommandResult<Value> {
-    run_blocking_command(move || {
-        let server_url = string_field(&payload, "serverUrl", "");
-        let file_id = payload
-            .get("fileId")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| {
-                CommandError::new("COMPLIB_NO_FILE_ID", "File ID is required.", String::new())
-            })?;
-        let component_id = payload
-            .get("componentId")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| {
-                CommandError::new(
-                    "COMPLIB_NO_COMPONENT_ID",
-                    "Component ID is required.",
-                    String::new(),
-                )
-            })?;
-        let part_number = string_field(&payload, "partNumber", "");
-        if server_url.is_empty() {
-            return Err(CommandError::new(
-                "COMPLIB_NO_SERVER",
-                "Component library server URL is not configured.",
-                String::new(),
-            ));
-        }
-        if part_number.is_empty() {
-            return Err(CommandError::new(
-                "COMPLIB_NO_PART_NUMBER",
-                "Part number is required.",
-                String::new(),
-            ));
-        }
-
-        let cached = component_cache::ensure_cached(
-            &app,
-            &server_url,
-            file_id,
-            component_id,
-            &format!("{part_number}.olb"),
-        )?;
-        let bridge_result = bridge::capture_command(
-            &app,
-            "placeFromLibrary",
-            json!({
-              "olbPath": cached.local_path.replace('\\', "/"),
-              "partNumber": part_number
-            }),
-            300_000,
-        )?;
-
-        Ok(json!({
-          "ok": bridge_result.ok,
-          "via": bridge_result.via,
-          "status": bridge_result.status,
-          "result": bridge_result.result,
-          "localPath": cached.local_path
         }))
     })
     .await

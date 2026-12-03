@@ -5,8 +5,6 @@
   "allegroExecutable": "Allegro 可执行文件",
   "autoDetect": "自动检测",
   "captureExecutable": "OrCAD Capture 可执行文件",
-  "componentLibraryServer": "元器件库服务器",
-  "componentLibraryServerDesc": "用于搜索和放置元器件的元器件库服务器 URL。",
   "bridgeInstallation": "桥接安装",
   "bridgeInstallationDesc": "安装 SKILL 桥接启动项，使 Allegro 和 Capture 能够与 BoomFlow 通信。",
   "installBridge": "安装桥接",

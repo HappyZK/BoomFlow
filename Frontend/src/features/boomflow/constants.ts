@@ -153,16 +153,6 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "ReceiptText", hugeicons: "Invoice01Icon", remixicon: "RiReceiptLine" }
   },
   {
-    id: "component-library",
-    title: "Component Library",
-    titleKey: "constants:tools.componentLibrary.title",
-    description: "Search and place components from the shared library.",
-    descriptionKey: "constants:tools.componentLibrary.description",
-    tags: ["schematic", "management", "import"],
-    category: "capture",
-    icon: { lucide: "LibraryBig", hugeicons: "Book01Icon", remixicon: "RiBookShelfLine" }
-  },
-  {
     id: "capture-reannotate",
     title: "Capture Reannotate",
     titleKey: "constants:tools.captureReannotate.title",
