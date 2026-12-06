@@ -52,6 +52,36 @@ fn number_field(payload: &Value, key: &str, default: f64) -> f64 {
     payload.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
 
+fn bool_field(payload: &Value, key: &str, default: bool) -> bool {
+    payload.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+fn parse_skill_json_result(result: &crate::models::BridgeCommandResult) -> Result<Value, String> {
+    let Some(raw) = result.result.as_ref() else {
+        return Err("Allegro returned an empty result.".to_string());
+    };
+    if bridge::is_skill_nil_like(raw) {
+        return Err("Allegro returned nil.".to_string());
+    }
+    if raw.is_object() {
+        return Ok(raw.clone());
+    }
+    let normalized = bridge::normalize_skill_result_text(raw);
+    if let Ok(parsed) = serde_json::from_str::<Value>(&normalized) {
+        if parsed.is_object() {
+            return Ok(parsed);
+        }
+    }
+    if let Some(raw_str) = raw.as_str() {
+        if let Ok(parsed) = serde_json::from_str::<Value>(raw_str.trim()) {
+            if parsed.is_object() {
+                return Ok(parsed);
+            }
+        }
+    }
+    Err(format!("Unexpected Allegro response: {}", normalized))
+}
+
 fn validate_bmp_bytes(bytes: &[u8]) -> CommandResult<()> {
     if bytes.len() < 62 {
         return Err(CommandError::new(
@@ -574,6 +604,664 @@ pub async fn auto_via(
             ));
         }
         Ok(result)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn diff_via_keepout_get_context(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_DiffViaKeepout_GetContext",
+            vec![],
+            Some("diff_via_keepout"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "DIFF_VIA_KEEPOUT_CONTEXT_INVALID",
+                "Failed to read differential via context from Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to read board context in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "DIFF_VIA_KEEPOUT_CONTEXT_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn diff_via_keepout_start_pick(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let expand_val = number_field(&payload, "expandValue", 6.0);
+        let unit_raw = string_field(&payload, "unit", "mil");
+        let unit = if unit_raw.eq_ignore_ascii_case("mm") {
+            "mm"
+        } else {
+            "mil"
+        };
+        let layers = payload
+            .get("layers")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_else(|| string_field(&payload, "layers", "ALL"));
+        let allow_vias = bool_field(&payload, "allowVias", true);
+        let allow_routes = bool_field(&payload, "allowRoutes", true);
+        let auto_update_shape = bool_field(&payload, "autoUpdateShape", true);
+
+        if expand_val < 0.0 || !expand_val.is_finite() {
+            return Err(CommandError::new(
+                "DIFF_VIA_KEEPOUT_EXPAND_INVALID",
+                "Expand clearance must be a non-negative number.",
+                String::new(),
+            ));
+        }
+        if layers.is_empty() {
+            return Err(CommandError::new(
+                "DIFF_VIA_KEEPOUT_LAYERS_EMPTY",
+                "Please select at least one ROUTE KEEPOUT layer.",
+                String::new(),
+            ));
+        }
+
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_DiffViaKeepout_StartPick",
+            vec![
+                json!(expand_val),
+                Value::String(unit.to_string()),
+                Value::String(layers),
+                Value::Bool(allow_vias),
+                Value::Bool(allow_routes),
+                Value::Bool(auto_update_shape),
+            ],
+            Some("diff_via_keepout"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "DIFF_VIA_KEEPOUT_PICK_INVALID",
+                "Failed to start interactive diff via keepout mode in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to start interactive pick mode in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "DIFF_VIA_KEEPOUT_PICK_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn diff_via_keepout_batch(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let expand_val = number_field(&payload, "expandValue", 6.0);
+        let max_pitch_val = number_field(&payload, "maxPitch", 60.0);
+        let unit_raw = string_field(&payload, "unit", "mil");
+        let unit = if unit_raw.eq_ignore_ascii_case("mm") {
+            "mm"
+        } else {
+            "mil"
+        };
+        let layers = payload
+            .get("layers")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_else(|| string_field(&payload, "layers", "ALL"));
+        let allow_vias = bool_field(&payload, "allowVias", true);
+        let allow_routes = bool_field(&payload, "allowRoutes", true);
+        let auto_update_shape = bool_field(&payload, "autoUpdateShape", true);
+        let skip_existing = bool_field(&payload, "skipExisting", true);
+        let diff_pair_filter = payload
+            .get("diffPairs")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_else(|| string_field(&payload, "diffPairFilter", ""));
+
+        if expand_val < 0.0 || !expand_val.is_finite() {
+            return Err(CommandError::new(
+                "DIFF_VIA_KEEPOUT_EXPAND_INVALID",
+                "Expand clearance must be a non-negative number.",
+                String::new(),
+            ));
+        }
+        if max_pitch_val <= 0.0 || !max_pitch_val.is_finite() {
+            return Err(CommandError::new(
+                "DIFF_VIA_KEEPOUT_PITCH_INVALID",
+                "Max pair pitch must be greater than 0.",
+                String::new(),
+            ));
+        }
+        if layers.is_empty() {
+            return Err(CommandError::new(
+                "DIFF_VIA_KEEPOUT_LAYERS_EMPTY",
+                "Please select at least one ROUTE KEEPOUT layer.",
+                String::new(),
+            ));
+        }
+
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_DiffViaKeepout_Batch",
+            vec![
+                json!(expand_val),
+                Value::String(unit.to_string()),
+                Value::String(layers),
+                json!(max_pitch_val),
+                Value::Bool(allow_vias),
+                Value::Bool(allow_routes),
+                Value::Bool(auto_update_shape),
+                Value::Bool(skip_existing),
+                Value::String(diff_pair_filter),
+            ],
+            Some("diff_via_keepout"),
+            false,
+            180_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "DIFF_VIA_KEEPOUT_BATCH_INVALID",
+                "Failed to execute batch diff via keepout in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Batch diff via keepout failed in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "DIFF_VIA_KEEPOUT_BATCH_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn color_preset_get_context(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_ColorPreset_GetContext",
+            vec![],
+            Some("color_preset"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "COLOR_PRESET_CONTEXT_INVALID",
+                "Failed to read color preset context from Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to read board context in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "COLOR_PRESET_CONTEXT_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn color_preset_apply(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let preset_id = string_field(&payload, "presetId", "ad").to_lowercase();
+        if !matches!(
+            preset_id.as_str(),
+            "ad" | "kicad" | "lceda" | "pads-green" | "pads-red" | "allegro-soft" | "klj"
+        ) {
+            return Err(CommandError::new(
+                "COLOR_PRESET_ID_INVALID",
+                "Unsupported color preset identifier.",
+                preset_id,
+            ));
+        }
+        let highlight_gnd = bool_field(&payload, "highlightGnd", true);
+        let gnd_color = (number_field(&payload, "gndColor", 0.0).round() as i64).clamp(0, 192);
+        let global_alpha =
+            (number_field(&payload, "transparencyGlobal", 179.0).round() as i64).clamp(0, 255);
+        let shape_alpha =
+            (number_field(&payload, "transparencyShape", 128.0).round() as i64).clamp(0, 255);
+        let reset_palette = bool_field(&payload, "resetPalette", true);
+
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_ColorPreset_Apply",
+            vec![
+                Value::String(preset_id),
+                Value::Bool(highlight_gnd),
+                json!(gnd_color),
+                json!(global_alpha),
+                json!(shape_alpha),
+                Value::Bool(reset_palette),
+            ],
+            Some("color_preset"),
+            false,
+            60_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "COLOR_PRESET_APPLY_INVALID",
+                "Failed to apply color preset in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to apply color preset in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "COLOR_PRESET_APPLY_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn color_preset_restore_backup(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_ColorPreset_RestoreBackup",
+            vec![],
+            Some("color_preset"),
+            false,
+            60_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "COLOR_PRESET_RESTORE_INVALID",
+                "Failed to restore previous board colors in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("No backup snapshot available.")
+                .to_string();
+            return Err(CommandError::new(
+                "COLOR_PRESET_RESTORE_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn color_preset_capture_board(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_ColorPreset_CaptureBoard",
+            vec![],
+            Some("color_preset"),
+            false,
+            60_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "COLOR_PRESET_CAPTURE_INVALID",
+                "Failed to capture current board colors from Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to capture board colors.")
+                .to_string();
+            return Err(CommandError::new(
+                "COLOR_PRESET_CAPTURE_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn color_preset_apply_custom(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let entries = string_field(&payload, "entries", "");
+        if entries.is_empty() {
+            return Err(CommandError::new(
+                "COLOR_PRESET_ENTRIES_EMPTY",
+                "Custom color scheme has no layer entries.",
+                String::new(),
+            ));
+        }
+        let global_alpha =
+            (number_field(&payload, "transparencyGlobal", 179.0).round() as i64).clamp(0, 255);
+        let shape_alpha =
+            (number_field(&payload, "transparencyShape", 128.0).round() as i64).clamp(0, 255);
+
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_ColorPreset_ApplyCustom",
+            vec![
+                Value::String(entries),
+                json!(global_alpha),
+                json!(shape_alpha),
+            ],
+            Some("color_preset"),
+            false,
+            60_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "COLOR_PRESET_CUSTOM_INVALID",
+                "Failed to apply custom color scheme in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to apply custom color scheme.")
+                .to_string();
+            return Err(CommandError::new(
+                "COLOR_PRESET_CUSTOM_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+fn is_valid_lib_path_var(name: &str) -> bool {
+    matches!(name, "psmpath" | "padpath" | "steppath" | "devpath")
+}
+
+#[tauri::command]
+pub async fn lib_path_get_all(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_LibPath_GetAll",
+            vec![],
+            Some("lib_path"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "LIB_PATH_GET_INVALID",
+                "Failed to read library paths from Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to read library paths in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "LIB_PATH_GET_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lib_path_set_var(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let var_name = string_field(&payload, "varName", "").to_lowercase();
+        if !is_valid_lib_path_var(&var_name) {
+            return Err(CommandError::new(
+                "LIB_PATH_VAR_INVALID",
+                "Unsupported library path variable name.",
+                var_name,
+            ));
+        }
+        let persist_env = bool_field(&payload, "persistEnv", true);
+        let paths_encoded = payload
+            .get("paths")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.replace(['|', '\r', '\n'], "").trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("|")
+            })
+            .unwrap_or_default();
+
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_LibPath_SetVar",
+            vec![
+                Value::String(var_name),
+                Value::String(paths_encoded),
+                Value::Bool(persist_env),
+            ],
+            Some("lib_path"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "LIB_PATH_SET_INVALID",
+                "Failed to update library path in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to update library path in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "LIB_PATH_SET_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lib_path_add_to_vars(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let dir_path = string_field(&payload, "dirPath", "")
+            .replace(['|', '\r', '\n'], "")
+            .trim()
+            .to_string();
+        if dir_path.is_empty() {
+            return Err(CommandError::new(
+                "LIB_PATH_DIR_EMPTY",
+                "Directory path cannot be empty.",
+                String::new(),
+            ));
+        }
+        let vars: Vec<String> = payload
+            .get("vars")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|s| s.trim().to_lowercase())
+                    .filter(|s| is_valid_lib_path_var(s))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if vars.is_empty() {
+            return Err(CommandError::new(
+                "LIB_PATH_VARS_EMPTY",
+                "Please select at least one target path variable.",
+                String::new(),
+            ));
+        }
+        let persist_env = bool_field(&payload, "persistEnv", true);
+        let pos_raw = string_field(&payload, "position", "prepend").to_lowercase();
+        let position = if pos_raw == "append" {
+            "append"
+        } else {
+            "prepend"
+        };
+
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_LibPath_AddToVars",
+            vec![
+                Value::String(dir_path),
+                Value::String(vars.join(",")),
+                Value::Bool(persist_env),
+                Value::String(position.to_string()),
+            ],
+            Some("lib_path"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "LIB_PATH_ADD_INVALID",
+                "Failed to add library path in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to add library path in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "LIB_PATH_ADD_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lib_path_restore_backup(app: AppHandle, payload: Value) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let persist_env = bool_field(&payload, "persistEnv", true);
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_LibPath_RestoreBackup",
+            vec![Value::Bool(persist_env)],
+            Some("lib_path"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "LIB_PATH_RESTORE_INVALID",
+                "Failed to restore previous library paths in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("No library path backup available.")
+                .to_string();
+            return Err(CommandError::new(
+                "LIB_PATH_RESTORE_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
     })
     .await
 }

@@ -1,6 +1,7 @@
 mod ai_recognizer;
 mod bridge;
 mod commands;
+mod custom_skill;
 mod edif;
 mod error;
 mod external_search;
@@ -93,6 +94,18 @@ pub fn run() {
             silk::silk_undo_last,
             silk::silk_get_allegro_layers,
             commands::auto_via,
+            commands::diff_via_keepout_get_context,
+            commands::diff_via_keepout_start_pick,
+            commands::diff_via_keepout_batch,
+            commands::color_preset_get_context,
+            commands::color_preset_apply,
+            commands::color_preset_restore_backup,
+            commands::color_preset_capture_board,
+            commands::color_preset_apply_custom,
+            commands::lib_path_get_all,
+            commands::lib_path_set_var,
+            commands::lib_path_add_to_vars,
+            commands::lib_path_restore_backup,
             commands::quick_grids,
             commands::quick_export,
             commands::add_dyn_shape,
@@ -115,7 +128,17 @@ pub fn run() {
             commands::lcsc_open_datasheet,
             commands::lcsc_place_in_capture,
             commands::lcsc_get_cadence_env,
-            commands::open_local_path
+            commands::open_local_path,
+            custom_skill::custom_skill_list,
+            custom_skill::custom_skill_import,
+            custom_skill::custom_skill_import_demo,
+            custom_skill::custom_skill_delete,
+            custom_skill::custom_skill_update_meta,
+            custom_skill::custom_skill_read_source,
+            custom_skill::custom_skill_preview_static_form,
+            custom_skill::custom_skill_launch,
+            custom_skill::custom_skill_dispatch_event,
+            custom_skill::custom_skill_close_form
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -10,6 +10,9 @@ import enHome from "./locales/en/home.json";
 import enSilkTool from "./locales/en/silk-tool.json";
 import enCalculator from "./locales/en/calculator.json";
 import enAutoVia from "./locales/en/auto-via.json";
+import enDiffViaKeepout from "./locales/en/diff-via-keepout.json";
+import enColorPreset from "./locales/en/color-preset.json";
+import enLibPath from "./locales/en/lib-path.json";
 import enQuickGrids from "./locales/en/quick-grids.json";
 import enQuickExport from "./locales/en/quick-export.json";
 import enAddDynShape from "./locales/en/add-dyn-shape.json";
@@ -20,6 +23,7 @@ import enCaptureOffpage from "./locales/en/capture-offpage.json";
 import enCaptureReannotate from "./locales/en/capture-reannotate.json";
 import enCapturePartAnnotation from "./locales/en/capture-part-annotation.json";
 import enLibraryCreator from "./locales/en/library-creator.json";
+import enCustomSkill from "./locales/en/custom-skill.json";
 import enOta from "./locales/en/ota.json";
 import enErrors from "./locales/en/errors.json";
 
@@ -32,6 +36,9 @@ import zhHome from "./locales/zh/home.json";
 import zhSilkTool from "./locales/zh/silk-tool.json";
 import zhCalculator from "./locales/zh/calculator.json";
 import zhAutoVia from "./locales/zh/auto-via.json";
+import zhDiffViaKeepout from "./locales/zh/diff-via-keepout.json";
+import zhColorPreset from "./locales/zh/color-preset.json";
+import zhLibPath from "./locales/zh/lib-path.json";
 import zhQuickGrids from "./locales/zh/quick-grids.json";
 import zhQuickExport from "./locales/zh/quick-export.json";
 import zhAddDynShape from "./locales/zh/add-dyn-shape.json";
@@ -42,6 +49,7 @@ import zhCaptureOffpage from "./locales/zh/capture-offpage.json";
 import zhCaptureReannotate from "./locales/zh/capture-reannotate.json";
 import zhCapturePartAnnotation from "./locales/zh/capture-part-annotation.json";
 import zhLibraryCreator from "./locales/zh/library-creator.json";
+import zhCustomSkill from "./locales/zh/custom-skill.json";
 import zhOta from "./locales/zh/ota.json";
 import zhErrors from "./locales/zh/errors.json";
 
@@ -79,6 +87,9 @@ i18n.use(initReactI18next).init({
       "silk-tool": enSilkTool,
       calculator: enCalculator,
       "auto-via": enAutoVia,
+      "diff-via-keepout": enDiffViaKeepout,
+      "color-preset": enColorPreset,
+      "lib-path": enLibPath,
       "quick-grids": enQuickGrids,
       "quick-export": enQuickExport,
       "add-dyn-shape": enAddDynShape,
@@ -89,6 +100,7 @@ i18n.use(initReactI18next).init({
       "capture-reannotate": enCaptureReannotate,
       "capture-part-annotation": enCapturePartAnnotation,
       "library-creator": enLibraryCreator,
+      "custom-skill": enCustomSkill,
       ota: enOta,
       errors: enErrors,
     },
@@ -102,6 +114,9 @@ i18n.use(initReactI18next).init({
       "silk-tool": zhSilkTool,
       calculator: zhCalculator,
       "auto-via": zhAutoVia,
+      "diff-via-keepout": zhDiffViaKeepout,
+      "color-preset": zhColorPreset,
+      "lib-path": zhLibPath,
       "quick-grids": zhQuickGrids,
       "quick-export": zhQuickExport,
       "add-dyn-shape": zhAddDynShape,
@@ -112,6 +127,7 @@ i18n.use(initReactI18next).init({
       "capture-reannotate": zhCaptureReannotate,
       "capture-part-annotation": zhCapturePartAnnotation,
       "library-creator": zhLibraryCreator,
+      "custom-skill": zhCustomSkill,
       ota: zhOta,
       errors: zhErrors,
     },

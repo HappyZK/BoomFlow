@@ -328,32 +328,52 @@ export function AppFooter() {
                 </Badge>
               </Button>
             </HoverCardTrigger>
-            <HoverCardContent side="top" collisionPadding={16} className="w-72">
-              <p className="text-xs font-medium mb-2">{t("selectDsnFile")}</p>
+            <HoverCardContent
+              side="top"
+              align="start"
+              collisionPadding={16}
+              className="w-72 max-w-[calc(100vw-2rem)] overflow-hidden"
+            >
+              <p className="mb-2 text-xs font-medium">{t("selectDsnFile")}</p>
               <RadioGroup
-                className="gap-2"
+                className="flex w-full min-w-0 flex-col gap-2"
                 value={selectedCaptureDesign ?? undefined}
                 onValueChange={(value) => void handleSelectCaptureDesign(value)}
               >
                 {captureDesigns.map((design: CaptureDesignSession) => {
                   const radioId = `capture-design-${design.path}`;
+                  const designName = resolveCaptureDesignName(design);
+                  const designDesc = resolveCaptureDesignDescription(design);
 
                   return (
                     <FieldLabel
                       key={design.path}
                       htmlFor={radioId}
-                      className="cursor-pointer"
+                      className="w-full min-w-0 max-w-full cursor-pointer overflow-hidden"
                     >
-                      <Field orientation="horizontal">
-                        <FieldContent className="min-w-0">
-                          <FieldTitle className="w-full min-w-0 truncate text-xs font-medium">
-                            {resolveCaptureDesignName(design)}
+                      <Field
+                        orientation="horizontal"
+                        className="w-full min-w-0 items-center gap-2"
+                      >
+                        <FieldContent className="min-w-0 flex-1 overflow-hidden">
+                          <FieldTitle
+                            title={designName}
+                            className="block w-full min-w-0 truncate text-xs font-medium"
+                          >
+                            {designName}
                           </FieldTitle>
-                          <FieldDescription className="w-full min-w-0 truncate text-[10px] text-muted-foreground">
-                            {resolveCaptureDesignDescription(design)}
+                          <FieldDescription
+                            title={design.path || designDesc}
+                            className="block w-full min-w-0 truncate text-[10px] text-muted-foreground"
+                          >
+                            {designDesc}
                           </FieldDescription>
                         </FieldContent>
-                        <RadioGroupItem value={design.path} id={radioId} />
+                        <RadioGroupItem
+                          value={design.path}
+                          id={radioId}
+                          className="shrink-0"
+                        />
                       </Field>
                     </FieldLabel>
                   );
@@ -382,32 +402,52 @@ export function AppFooter() {
                 </Badge>
               </Button>
             </HoverCardTrigger>
-            <HoverCardContent side="top" collisionPadding={16}>
-              <p className="text-xs font-medium mb-2">{t("selectAllegroSession")}</p>
+            <HoverCardContent
+              side="top"
+              align="end"
+              collisionPadding={16}
+              className="w-72 max-w-[calc(100vw-2rem)] overflow-hidden"
+            >
+              <p className="mb-2 text-xs font-medium">{t("selectAllegroSession")}</p>
               <RadioGroup
-                className="gap-2"
+                className="flex w-full min-w-0 flex-col gap-2"
                 value={selectedAllegroPort ? String(selectedAllegroPort) : undefined}
                 onValueChange={(value) => void handleSelectAllegroSession(value)}
               >
                 {allegroSessions.map((session: AllegroBridgeSession) => {
                   const radioId = `allegro-session-${session.port}`;
+                  const sessionTitle = session.designName || "unnamed.brd";
+                  const sessionDesc = resolveAllegroSessionDescription(session);
 
                   return (
                     <FieldLabel
                       key={session.port}
                       htmlFor={radioId}
-                      className="cursor-pointer"
+                      className="w-full min-w-0 max-w-full cursor-pointer overflow-hidden"
                     >
-                      <Field orientation="horizontal">
-                        <FieldContent>
-                          <FieldTitle className="min-w-0 truncate text-xs font-medium">
-                            {session.designName || "unnamed.brd"}
+                      <Field
+                        orientation="horizontal"
+                        className="w-full min-w-0 items-center gap-2"
+                      >
+                        <FieldContent className="min-w-0 flex-1 overflow-hidden">
+                          <FieldTitle
+                            title={sessionTitle}
+                            className="block w-full min-w-0 truncate text-xs font-medium"
+                          >
+                            {sessionTitle}
                           </FieldTitle>
-                          <FieldDescription className="text-[10px] text-muted-foreground">
-                            {resolveAllegroSessionDescription(session)}
+                          <FieldDescription
+                            title={sessionDesc}
+                            className="block w-full min-w-0 truncate text-[10px] text-muted-foreground"
+                          >
+                            {sessionDesc}
                           </FieldDescription>
                         </FieldContent>
-                        <RadioGroupItem value={String(session.port)} id={radioId} />
+                        <RadioGroupItem
+                          value={String(session.port)}
+                          id={radioId}
+                          className="shrink-0"
+                        />
                       </Field>
                     </FieldLabel>
                   );

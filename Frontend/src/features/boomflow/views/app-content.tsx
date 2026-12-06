@@ -11,6 +11,9 @@ import { SilkToolView } from "@/features/boomflow/views/silk-tool-view";
 import { CalculatorView } from "@/features/boomflow/views/calculator-view";
 import { ExportSymbolView } from "@/features/boomflow/views/export-symbol-view";
 import { AutoViaView } from "@/features/boomflow/views/auto-via-view";
+import { DiffViaKeepoutView } from "@/features/boomflow/views/diff-via-keepout-view";
+import { ColorPresetView } from "@/features/boomflow/views/color-preset-view";
+import { LibPathView } from "@/features/boomflow/views/lib-path-view";
 import { QuickGridsView } from "@/features/boomflow/views/quick-grids-view";
 import { QuickExportView } from "@/features/boomflow/views/quick-export-view";
 import { AddDynShapeView } from "@/features/boomflow/views/add-dyn-shape-view";
@@ -20,6 +23,13 @@ import { CaptureOffpageView } from "@/features/boomflow/views/capture-offpage-vi
 import { CapturePartAnnotationView } from "@/features/boomflow/views/capture-part-annotation-view";
 import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannotate-view";
 import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/library-creator-view";
+import { CustomSkillView } from "@/features/boomflow/views/custom-skill-view";
+
+const FLEX_FILL_TOOL_IDS = new Set([
+  "lib-path",
+  "export-symbol",
+  "capture-bom"
+]);
 
 interface AppContentProps {
   currentView: AppView;
@@ -33,6 +43,7 @@ export function AppContent({
   const selectedTool = SKILL_TOOL_ITEMS.find((tool) => tool.id === selectedToolId) || null;
 
   const shouldRenderHome = currentView === "home";
+  const isFlexFill = currentView === "tool" && FLEX_FILL_TOOL_IDS.has(selectedToolId);
   const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
 
   const renderToolBody = () => {
@@ -50,6 +61,18 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "auto-via") {
       return <AutoViaView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "diff-via-keepout") {
+      return <DiffViaKeepoutView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "color-preset") {
+      return <ColorPresetView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "lib-path") {
+      return <LibPathView />;
     }
 
     if (currentView === "tool" && selectedToolId === "quick-grids") {
@@ -70,6 +93,10 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "library-creator") {
       return <LibraryCreatorView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "custom-skill") {
+      return <CustomSkillView />;
     }
 
     if (currentView === "tool" && selectedToolId === "capture-bom") {
@@ -97,13 +124,15 @@ export function AppContent({
 
   return (
     <div className="relative h-full">
-      {/* Keep home mounted so scroll position is preserved. */}
-      <div className={cn("absolute inset-0", !shouldRenderHome && "pointer-events-none")}>
-        <ScrollArea className="h-full">
-          <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
-            <HomeView />
-          </div>
-        </ScrollArea>
+      {/* Keep home mounted in an isolated stacking context so scroll position is preserved and nothing leaks over tool views. */}
+      <div
+        className={cn(
+          "absolute inset-0 z-0 isolate",
+          !shouldRenderHome && "pointer-events-none"
+        )}
+        aria-hidden={!shouldRenderHome}
+      >
+        <HomeView />
       </div>
       {/* Non-home view uses an isolated scroll container with transition animation. */}
       <AnimatePresence initial={false}>
@@ -123,8 +152,20 @@ export function AppContent({
             }}
             className="absolute inset-0 z-10 bg-background"
           >
-            <ScrollArea className="h-full">
-              <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
+            <ScrollArea
+              className={cn(
+                "h-full",
+                isFlexFill
+                  ? "[&_[data-slot=scroll-area-viewport]>div]:!flex [&_[data-slot=scroll-area-viewport]>div]:h-full [&_[data-slot=scroll-area-viewport]>div]:flex-col"
+                  : "[&_[data-slot=scroll-area-viewport]>div]:!block"
+              )}
+            >
+              <div
+                className={cn(
+                  "mx-auto w-full max-w-5xl p-4",
+                  isFlexFill ? "flex min-h-0 flex-1 flex-col gap-4" : "space-y-4"
+                )}
+              >
                 {renderToolBody()}
               </div>
             </ScrollArea>

@@ -6,6 +6,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -72,6 +77,7 @@ export function LcscGenerateDialog({
   const [prefs, setPrefs] = useState<LcscPersistedPrefs>(loadLcscPrefs);
   const [libraryName, setLibraryName] = useState(defaultLcscLibName);
   const [autoPlace, setAutoPlace] = useState(autoPlaceAfterGenerate);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<LcscProgressEvent | null>(null);
   const [result, setResult] = useState<LcscGenerateResult | null>(null);
@@ -263,323 +269,270 @@ export function LcscGenerateDialog({
               {lcscCodes.length} 个器件
             </Badge>
           </DialogTitle>
-          <DialogDescription className="text-xs leading-relaxed">
+          <DialogDescription className="text-xs">
             {prefs.encryptedEnvMode
-              ? "编译 OrCAD 原理图库 (.olb) 并通过可见 Allegro 窗口生成 PCB 封装 (.dra/.psm/.pad/.ssm)，兼容透明加密软件环境。"
-              : "后台无头编译 OrCAD 原理图库 (.olb) 与 Allegro PCB 封装 (.dra/.psm/.pad/.ssm)，并自动校准绑定 3D STEP。"}
+              ? "已启用加密环境可见窗口模式编译 OrCAD / Allegro 封装与 3D STEP。"
+              : "后台无头编译 OrCAD 原理图库、Allegro 封装与 3D STEP 模型。"}
           </DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           {!result ? (
-            <div className="space-y-4 py-1">
-            {effectiveCadenceEnv && !effectiveCadenceEnv.detected ? (
-              <Alert variant="destructive">
-                <AlertDescription className="text-xs">
-                  未检测到本机 Cadence 安装路径，请先在设置页配置路径；否则仅可降级输出 EDIF 文件。
-                </AlertDescription>
-              </Alert>
-            ) : effectiveCadenceEnv?.detected ? (
-              <div className={cn("border bg-muted/30 p-2.5 space-y-2 text-xs", SHADCN_ITEM_RADIUS)}>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="font-medium text-foreground">编译版本</span>
-                    <Badge variant="secondary" className="font-mono text-[11px] font-medium">
-                      {effectiveCadenceEnv.version || "Custom"}
-                    </Badge>
-                    {installations.length > 1 && (
-                      <Badge variant="outline" className="text-[10px] font-normal">
-                        共 {installations.length} 个版本
+            <div className="space-y-3 py-0.5">
+              {effectiveCadenceEnv && !effectiveCadenceEnv.detected ? (
+                <Alert variant="destructive">
+                  <AlertDescription className="text-xs">
+                    未检测到本机 Cadence 安装路径，请先在设置页配置路径；否则仅可降级输出 EDIF 文件。
+                  </AlertDescription>
+                </Alert>
+              ) : effectiveCadenceEnv?.detected ? (
+                <div
+                  className={cn(
+                    "flex items-center justify-between gap-2 border bg-muted/30 px-2.5 py-1.5 text-xs",
+                    SHADCN_ITEM_RADIUS
+                  )}
+                >
+                  <span className="shrink-0 font-medium text-muted-foreground">Cadence</span>
+                  {installations.length > 1 ? (
+                    <Select
+                      value={effectiveCadenceEnv.root}
+                      onValueChange={(value) => void handleSwitchCadenceVersion(value)}
+                      disabled={busy || cadenceEnvLoading}
+                    >
+                      <SelectTrigger className="h-7 min-w-0 flex-1 text-xs">
+                        <SelectValue placeholder="选择 Cadence 版本" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {installations.map((inst) => (
+                            <SelectItem key={inst.root} value={inst.root}>
+                              <div className="flex items-center gap-1.5 text-xs">
+                                <span className="font-medium">{inst.version}</span>
+                                {inst.isSystemDefault && (
+                                  <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">
+                                    CDSROOT
+                                  </Badge>
+                                )}
+                                <span className="truncate font-mono text-[10px] text-muted-foreground">
+                                  {inst.root}
+                                </span>
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <Badge variant="secondary" className="shrink-0 font-mono text-[10px] font-medium">
+                        {effectiveCadenceEnv.version || "Custom"}
                       </Badge>
-                    )}
-                  </div>
+                      <span
+                        className="truncate font-mono text-[11px] text-muted-foreground"
+                        title={effectiveCadenceEnv.root}
+                      >
+                        {effectiveCadenceEnv.root}
+                      </span>
+                    </div>
+                  )}
                   <Button
                     type="button"
-                    size="xs"
+                    size="icon-xs"
                     variant="ghost"
-                    className="h-6 px-1.5 text-[11px]"
+                    className="shrink-0"
                     disabled={busy || cadenceEnvLoading}
                     onClick={() => void refreshCadenceEnv()}
-                    title="重新扫描本机 Cadence 多版本安装"
+                    title={
+                      installations.length > 1
+                        ? `已识别 ${installations.length} 个版本（编译自动隔离 CDSROOT/PATH）· 点击重新扫描`
+                        : "重新扫描本机 Cadence 多版本安装"
+                    }
                   >
                     <IconPlaceholder
                       lucide="RefreshCw"
                       hugeicons="Refresh01Icon"
                       remixicon="RiRefreshLine"
-                      className={`size-3 ${cadenceEnvLoading ? "animate-spin" : ""}`}
+                      className={cn("size-3.5", cadenceEnvLoading && "animate-spin")}
                     />
-                    <span>扫描</span>
                   </Button>
                 </div>
+              ) : null}
 
-                {installations.length > 1 ? (
-                  <Select
-                    value={effectiveCadenceEnv.root}
-                    onValueChange={(value) => void handleSwitchCadenceVersion(value)}
-                    disabled={busy || cadenceEnvLoading}
-                  >
-                    <SelectTrigger className="h-8 w-full text-xs">
-                      <SelectValue placeholder="选择编译使用的 Cadence 版本" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {installations.map((inst) => (
-                          <SelectItem key={inst.root} value={inst.root}>
-                            <div className="flex items-center gap-2 text-xs">
-                              <span className="font-medium">{inst.version}</span>
-                              {inst.isSystemDefault && (
-                                <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">
-                                  CDSROOT
-                                </Badge>
-                              )}
-                              <span className="truncate font-mono text-[10px] text-muted-foreground">
-                                {inst.root}
-                              </span>
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <p className="truncate font-mono text-[11px] text-muted-foreground" title={effectiveCadenceEnv.root}>
-                    {effectiveCadenceEnv.root}
+              {/* Mode Switch using standard shadcn Tabs */}
+              <Tabs
+                value={prefs.mode}
+                onValueChange={(v) => !busy && patch("mode", v as "new" | "append")}
+              >
+                <TabsList className="grid w-full grid-cols-2">
+                  <TabsTrigger value="new" disabled={busy}>
+                    新建封装库目录
+                  </TabsTrigger>
+                  <TabsTrigger value="append" disabled={busy}>
+                    追加到已有封装库
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+
+              {prefs.mode === "new" ? (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="lcsc-lib-name" className="text-xs">
+                      库名称
+                    </Label>
+                    <Input
+                      id="lcsc-lib-name"
+                      value={libraryName}
+                      onChange={(e) => setLibraryName(e.target.value)}
+                      disabled={busy}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="lcsc-out-dir" className="text-xs">
+                      输出根目录
+                    </Label>
+                    <div className="flex gap-1.5">
+                      <Input
+                        id="lcsc-out-dir"
+                        value={prefs.outputDir}
+                        onChange={(e) => patch("outputDir", e.target.value)}
+                        placeholder="选择输出文件夹..."
+                        disabled={busy}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => pickDir("outputDir")}
+                        disabled={busy}
+                      >
+                        浏览
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className={cn("space-y-2.5 border p-2.5", SHADCN_PANEL_RADIUS)}>
+                  <p className="text-[11px] text-muted-foreground">
+                    追加前自动备份原 .olb（生成 .olb.bak），默认跳过同名已有器件。
                   </p>
-                )}
+                  <div className="space-y-1">
+                    <Label className="text-xs">OrCAD 原理图库 (.olb)</Label>
+                    <div className="flex gap-1.5">
+                      <Input
+                        value={prefs.appendOlbFile}
+                        onChange={(e) => patch("appendOlbFile", e.target.value)}
+                        placeholder="选择已有 .olb 文件..."
+                        disabled={busy}
+                      />
+                      <Button type="button" variant="outline" onClick={pickOlb} disabled={busy}>
+                        浏览
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Allegro PCB 封装目录</Label>
+                    <div className="flex gap-1.5">
+                      <Input
+                        value={prefs.appendPcbDir}
+                        onChange={(e) => patch("appendPcbDir", e.target.value)}
+                        placeholder="选择已有 Allegro 封装文件夹..."
+                        disabled={busy}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => pickDir("appendPcbDir")}
+                        disabled={busy}
+                      >
+                        浏览
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">3D STEP 模型目录（可选）</Label>
+                    <div className="flex gap-1.5">
+                      <Input
+                        value={prefs.appendStepDir}
+                        onChange={(e) => patch("appendStepDir", e.target.value)}
+                        placeholder="留空则自动建 3D 子目录"
+                        disabled={busy}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => pickDir("appendStepDir")}
+                        disabled={busy}
+                      >
+                        浏览
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
+                    <span className="text-muted-foreground">同名冲突策略</span>
+                    <div className="flex gap-1.5">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={prefs.duplicatePolicy === "skip" ? "secondary" : "ghost"}
+                        onClick={() => patch("duplicatePolicy", "skip")}
+                        disabled={busy}
+                      >
+                        跳过已有
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={prefs.duplicatePolicy === "overwrite" ? "secondary" : "ghost"}
+                        onClick={() => patch("duplicatePolicy", "overwrite")}
+                        disabled={busy}
+                      >
+                        覆盖更新
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
-                {installations.length > 1 && (
-                  <p className="text-[11px] leading-snug text-muted-foreground">
-                    多版本并存时将自动隔离目标版本的 CDSROOT 与 PATH，避免跨版本 DLL 冲突 (0xC000007B)。
-                  </p>
-                )}
-              </div>
-            ) : null}
-
-            {/* Mode Switch using standard shadcn Tabs */}
-            <Tabs
-              value={prefs.mode}
-              onValueChange={(v) => !busy && patch("mode", v as "new" | "append")}
-            >
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="new" disabled={busy}>
-                  新建封装库目录
-                </TabsTrigger>
-                <TabsTrigger value="append" disabled={busy}>
-                  追加到已有封装库
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-
-            {prefs.mode === "new" ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="lcsc-lib-name">库名称</Label>
-                  <Input
-                    id="lcsc-lib-name"
-                    value={libraryName}
-                    onChange={(e) => setLibraryName(e.target.value)}
-                    disabled={busy}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="lcsc-out-dir">输出根目录</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="lcsc-out-dir"
-                      value={prefs.outputDir}
-                      onChange={(e) => patch("outputDir", e.target.value)}
-                      placeholder="选择输出文件夹..."
-                      disabled={busy}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => pickDir("outputDir")}
-                      disabled={busy}
-                    >
-                      浏览
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className={cn("space-y-3 border p-3", SHADCN_PANEL_RADIUS)}>
-                <p className="text-xs text-muted-foreground">
-                  追加前自动备份原 .olb 文件（生成 .olb.bak），默认跳过同名已有器件。
-                </p>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">OrCAD 原理图库 (.olb)</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={prefs.appendOlbFile}
-                      onChange={(e) => patch("appendOlbFile", e.target.value)}
-                      placeholder="选择已有 .olb 文件..."
-                      disabled={busy}
-                    />
-                    <Button type="button" variant="outline" onClick={pickOlb} disabled={busy}>
-                      浏览
-                    </Button>
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Allegro PCB 封装目录</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={prefs.appendPcbDir}
-                      onChange={(e) => patch("appendPcbDir", e.target.value)}
-                      placeholder="选择已有 Allegro 封装文件夹..."
-                      disabled={busy}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => pickDir("appendPcbDir")}
-                      disabled={busy}
-                    >
-                      浏览
-                    </Button>
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">3D STEP 模型目录（可选）</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={prefs.appendStepDir}
-                      onChange={(e) => patch("appendStepDir", e.target.value)}
-                      placeholder="留空则自动建 3D 子目录"
-                      disabled={busy}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => pickDir("appendStepDir")}
-                      disabled={busy}
-                    >
-                      浏览
-                    </Button>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                  <span className="text-muted-foreground">同名冲突策略</span>
-                  <div className="flex gap-1.5">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant={prefs.duplicatePolicy === "skip" ? "secondary" : "ghost"}
-                      onClick={() => patch("duplicatePolicy", "skip")}
-                      disabled={busy}
-                    >
-                      跳过已有
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant={prefs.duplicatePolicy === "overwrite" ? "secondary" : "ghost"}
-                      onClick={() => patch("duplicatePolicy", "overwrite")}
-                      disabled={busy}
-                    >
-                      覆盖更新
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Output Options */}
-            <div className={cn("border p-3 space-y-2.5", SHADCN_PANEL_RADIUS)}>
-              <p className="text-xs font-medium">输出内容与选项</p>
-              <div className="grid gap-2 sm:grid-cols-2 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox
-                    checked={prefs.generateOlb}
-                    onCheckedChange={(v) => patch("generateOlb", Boolean(v))}
-                    disabled={busy}
-                  />
-                  <span>OrCAD Capture 原理图库 (.olb)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox
-                    checked={prefs.generateAllegro}
-                    onCheckedChange={(v) => patch("generateAllegro", Boolean(v))}
-                    disabled={busy}
-                  />
-                  <span>Allegro PCB 封装 (.dra/.psm/.pad/.ssm)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox
-                    checked={prefs.downloadStep}
-                    onCheckedChange={(v) => patch("downloadStep", Boolean(v))}
-                    disabled={busy}
-                  />
-                  <span>下载 3D STEP 模型 (.step)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox
-                    checked={prefs.bindStep3d}
-                    onCheckedChange={(v) => patch("bindStep3d", Boolean(v))}
-                    disabled={busy || !prefs.downloadStep || !prefs.generateAllegro}
-                  />
-                  <span>Allegro 自动绑定 3D STEP (axlStepSet)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox
-                    checked={prefs.stripLcedaLogo}
-                    onCheckedChange={(v) => patch("stripLcedaLogo", Boolean(v))}
-                    disabled={busy || !prefs.downloadStep}
-                  />
-                  <span>自动去除 3D 中的 LCEDA / EasyEDA Logo</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox
-                    checked={prefs.thermalPasteWindowing}
-                    onCheckedChange={(v) => patch("thermalPasteWindowing", Boolean(v))}
-                    disabled={busy || !prefs.generateAllegro}
-                  />
-                  <span>大散热焊盘钢网分窗开孔 (~65%)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox
-                    checked={prefs.downloadDatasheet}
-                    onCheckedChange={(v) => patch("downloadDatasheet", Boolean(v))}
-                    disabled={busy}
-                  />
-                  <span>同步下载 PDF 数据手册</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <Checkbox
-                    checked={prefs.generateDevicesTxt}
-                    onCheckedChange={(v) => patch("generateDevicesTxt", Boolean(v))}
-                    disabled={busy}
-                  />
-                  <span>导出 devices/*.txt 描述文件</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer sm:col-span-2">
-                  <Checkbox
-                    checked={prefs.nameCompat31}
-                    onCheckedChange={(v) => patch("nameCompat31", Boolean(v))}
-                    disabled={busy}
-                  />
-                  <span>31 字符经典封装名兼容模式（兼容 Cadence 16.6 老工程）</span>
-                </label>
-                <div className="space-y-1 border-t pt-2 sm:col-span-2">
-                  <label className="flex items-start gap-2 cursor-pointer">
+              {/* Core Output Options (compact 2-col grid) */}
+              <div className={cn("space-y-2 border p-2.5", SHADCN_PANEL_RADIUS)}>
+                <p className="text-xs font-medium">输出内容</p>
+                <div className="grid grid-cols-2 gap-x-2 gap-y-2 text-xs">
+                  <label className="flex items-center gap-2 cursor-pointer">
                     <Checkbox
-                      className="mt-0.5"
-                      checked={prefs.encryptedEnvMode}
-                      onCheckedChange={(v) => patch("encryptedEnvMode", Boolean(v))}
-                      disabled={busy || !prefs.generateAllegro}
+                      checked={prefs.generateOlb}
+                      onCheckedChange={(v) => patch("generateOlb", Boolean(v))}
+                      disabled={busy}
                     />
-                    <span className={!prefs.generateAllegro ? "text-muted-foreground" : "font-medium"}>
-                      加密环境兼容模式（以可见 Allegro 窗口编译，规避加密软件无头报错）
-                    </span>
+                    <span className="truncate">OrCAD 原理图 (.olb)</span>
                   </label>
-                  <p className="pl-6 text-[11px] leading-snug text-muted-foreground">
-                    适用于安装了透明加密软件导致无头模式崩溃 (0xC0000005) 的电脑；开启后将保留真实 HOME 并弹出 Allegro 窗口自动执行编译后关闭，若仍失败会保留一键脚本供手动运行。
-                  </p>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <Checkbox
+                      checked={prefs.generateAllegro}
+                      onCheckedChange={(v) => patch("generateAllegro", Boolean(v))}
+                      disabled={busy}
+                    />
+                    <span className="truncate">Allegro PCB 封装</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <Checkbox
+                      checked={prefs.downloadStep}
+                      onCheckedChange={(v) => patch("downloadStep", Boolean(v))}
+                      disabled={busy}
+                    />
+                    <span className="truncate">3D STEP 模型</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <Checkbox
+                      checked={prefs.downloadDatasheet}
+                      onCheckedChange={(v) => patch("downloadDatasheet", Boolean(v))}
+                      disabled={busy}
+                    />
+                    <span className="truncate">PDF 数据手册</span>
+                  </label>
                 </div>
+
                 {lcscCodes.length === 1 && prefs.generateOlb && (
                   <label
-                    className="flex items-center gap-2 cursor-pointer border-t pt-2 sm:col-span-2"
+                    className="flex items-center gap-2 border-t pt-2 text-xs cursor-pointer"
                     title={
                       captureBridgeReady
                         ? undefined
@@ -592,32 +545,108 @@ export function LcscGenerateDialog({
                       disabled={busy || !captureBridgeReady}
                     />
                     <span className={!captureBridgeReady ? "text-muted-foreground" : "font-medium"}>
-                      生成后直接放入当前 OrCAD Capture 原理图
-                      {!captureBridgeReady ? "（Capture 未连接）" : ""}
+                      生成后直接放入当前 Capture 原理图
+                      {!captureBridgeReady ? "（未连接）" : ""}
                     </span>
                   </label>
                 )}
               </div>
-            </div>
 
-            {busy && progress && (
-              <div className={cn("border bg-muted/40 p-3 space-y-1.5", SHADCN_ITEM_RADIUS)}>
-                <div className="flex items-center gap-2 text-xs font-medium">
-                  <IconPlaceholder
-                    lucide="Loader2"
-                    hugeicons="Loading01Icon"
-                    remixicon="RiLoader4Line"
-                    className="size-3.5 animate-spin text-primary"
-                  />
-                  <span>{progress.message}</span>
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  阶段：{progress.stage} ({progress.current}/{progress.total})
-                </p>
-              </div>
-            )}
-          </div>
-        ) : (
+              {/* Advanced & Compatibility Options (Collapsible) */}
+              <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                <CollapsibleTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full justify-between text-xs font-normal"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="font-medium">高级与兼容选项</span>
+                      {prefs.encryptedEnvMode && (
+                        <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">
+                          加密兼容
+                        </Badge>
+                      )}
+                      {prefs.nameCompat31 && (
+                        <Badge variant="outline" className="h-4 px-1 text-[10px] font-normal">
+                          16.6 兼容
+                        </Badge>
+                      )}
+                    </span>
+                    <IconPlaceholder
+                      lucide={advancedOpen ? "ChevronDown" : "ChevronRight"}
+                      hugeicons={advancedOpen ? "ArrowDown01Icon" : "ArrowRight01Icon"}
+                      remixicon={advancedOpen ? "RiArrowDownSLine" : "RiArrowRightSLine"}
+                      className="size-3.5 text-muted-foreground"
+                    />
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent
+                  className={cn("mt-2 space-y-2 border bg-muted/20 p-2.5 text-xs", SHADCN_PANEL_RADIUS)}
+                >
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <Checkbox
+                      checked={prefs.bindStep3d}
+                      onCheckedChange={(v) => patch("bindStep3d", Boolean(v))}
+                      disabled={busy || !prefs.downloadStep || !prefs.generateAllegro}
+                    />
+                    <span>Allegro 自动绑定 3D STEP (axlStepSet)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <Checkbox
+                      checked={prefs.stripLcedaLogo}
+                      onCheckedChange={(v) => patch("stripLcedaLogo", Boolean(v))}
+                      disabled={busy || !prefs.downloadStep}
+                    />
+                    <span>自动去除 3D 中的 LCEDA / EasyEDA Logo</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <Checkbox
+                      checked={prefs.thermalPasteWindowing}
+                      onCheckedChange={(v) => patch("thermalPasteWindowing", Boolean(v))}
+                      disabled={busy || !prefs.generateAllegro}
+                    />
+                    <span>大散热焊盘钢网分窗开孔 (~65%)</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <Checkbox
+                      checked={prefs.generateDevicesTxt}
+                      onCheckedChange={(v) => patch("generateDevicesTxt", Boolean(v))}
+                      disabled={busy}
+                    />
+                    <span>导出 devices/*.txt 描述文件</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <Checkbox
+                      checked={prefs.nameCompat31}
+                      onCheckedChange={(v) => patch("nameCompat31", Boolean(v))}
+                      disabled={busy}
+                    />
+                    <span>31 字符封装名兼容（Cadence 16.6 老工程）</span>
+                  </label>
+                  <div className="space-y-0.5 border-t pt-2">
+                    <label
+                      className="flex items-center gap-2 cursor-pointer"
+                      title="适用于安装了透明加密软件导致无头模式崩溃 (0xC0000005) 的电脑；开启后将保留真实 HOME 并弹出 Allegro 窗口自动执行编译后关闭，若仍失败会保留一键脚本供手动运行。"
+                    >
+                      <Checkbox
+                        checked={prefs.encryptedEnvMode}
+                        onCheckedChange={(v) => patch("encryptedEnvMode", Boolean(v))}
+                        disabled={busy || !prefs.generateAllegro}
+                      />
+                      <span className={!prefs.generateAllegro ? "text-muted-foreground" : "font-medium"}>
+                        加密环境兼容模式（可见 Allegro 窗口）
+                      </span>
+                    </label>
+                    <p className="pl-6 text-[11px] text-muted-foreground">
+                      规避透明加密软件无头崩溃 (0xC0000005)，失败自动保留脚本。
+                    </p>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            </div>
+          ) : (
           /* Result View */
           <div className="min-w-0 space-y-3 py-1">
             {/* Compact Summary Banner */}
@@ -754,6 +783,26 @@ export function LcscGenerateDialog({
           </div>
         )}
         </div>
+
+        {/* Pinned live progress bar: always visible above footer without scrolling */}
+        {!result && busy && progress && (
+          <div className={cn("shrink-0 border bg-muted/40 px-3 py-2 space-y-1", SHADCN_ITEM_RADIUS)}>
+            <div className="flex items-center justify-between gap-2 text-xs font-medium">
+              <div className="flex min-w-0 items-center gap-2">
+                <IconPlaceholder
+                  lucide="Loader2"
+                  hugeicons="Loading01Icon"
+                  remixicon="RiLoader4Line"
+                  className="size-3.5 shrink-0 animate-spin text-primary"
+                />
+                <span className="truncate">{progress.message}</span>
+              </div>
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                {progress.current}/{progress.total}
+              </span>
+            </div>
+          </div>
+        )}
 
         <DialogFooter className="shrink-0 flex-row justify-end gap-2">
           {result ? (

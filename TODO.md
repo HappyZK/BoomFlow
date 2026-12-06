@@ -35,6 +35,13 @@
 
 ## 🚀 近期计划（Planned）
 
+- [ ] **自定义 SKILL 托管平台进阶（Custom SKILL Host）**
+  - **独立悬浮小窗口（Pop-out Floating Window）**：支持将任意已托管的 `.il` 虚拟表单弹出为独立的 Tauri 置顶小窗（Always-on-Top），贴边悬浮在 Allegro 画布旁操作不遮挡 PCB 视口
+  - **加密 SKILL 支持（`.ile` / `.eil`）**：实测目标 Allegro 版本对 `axlForm*` 写保护解除能力，探索无源码运行时全局 Hook 接管加密脚本
+  - **高级控件与交互补齐**：支持 `GRID`（表格）、`TREEVIEW`（树形控件）、`THUMBNAIL`，以及画布点选（`axlSelect` / `axlEnterPoint`）的异步解耦与提示协同
+  - **参数记忆与多套预设（Presets）**：自动记住每个自定义 `.il` 上次填写的表单字段值，支持保存/切换多套参数模板与非侵入式字段中英文翻译
+  - **多文件 SKILL 工具包导入**：支持 ZIP / 文件夹打包导入（自动关联外部 `.form`、子 `.il`、图标资源）
+  - **桥接事件流升级**：将 [boomflow_bridge.il](Cadence/allegro/boomflow_bridge.il) 的单槽请求升级为 FIFO 队列，并在 [main.go](Native/cadence_bridge_server/main.go) 中增加 `EVENT:` 主动推送通道
 - [ ] **Allegro 效率工具扩展**
   - 泪滴（Teardrops）一键添加/移除管理
   - 差分对按命名规则自动识别与创建

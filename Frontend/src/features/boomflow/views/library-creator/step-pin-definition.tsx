@@ -113,7 +113,7 @@ export function StepPinDefinition() {
 
       {/* Pin table */}
       {pins.length > 0 && (
-        <ScrollArea className={cn("h-[min(400px,50vh)] overflow-hidden border", SHADCN_ITEM_RADIUS)}>
+        <ScrollArea className={cn("h-[clamp(240px,55vh,720px)] overflow-hidden border", SHADCN_ITEM_RADIUS)}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left">

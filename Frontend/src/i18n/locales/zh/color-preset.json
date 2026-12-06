@@ -1,0 +1,73 @@
+{
+  "title": "PCB 配色复用",
+  "refreshBoard": "刷新",
+  "refreshing": "读取中...",
+  "boardNotLoaded": "未读取当前板级信息",
+  "bridgeNotAvailable": "Allegro 桥接未连接，请先启动 Allegro 并加载 BoomFlow Bridge。",
+  "layerCountBadge": "{{count}} 层板",
+  "gndCountBadge": "{{count}} GND",
+  "tabBuiltin": "内置方案",
+  "tabCustom": "我的方案",
+  "presets": {
+    "ad": {
+      "name": "Altium 经典",
+      "desc": "顶红底蓝 · 黄丝印"
+    },
+    "kicad": {
+      "name": "KiCad 现代",
+      "desc": "珊瑚红 · 钴蓝 · 暖黄"
+    },
+    "lceda": {
+      "name": "嘉立创 EDA",
+      "desc": "亮红天蓝 · 紫板框"
+    },
+    "pads-green": {
+      "name": "PADS 经典绿",
+      "desc": "绿顶红底 · 白丝印"
+    },
+    "pads-red": {
+      "name": "PADS 暗红",
+      "desc": "红顶绿底 · 白丝印"
+    },
+    "allegro-soft": {
+      "name": "Allegro 护眼",
+      "desc": "柔光低饱和 · 护眼"
+    }
+  },
+  "swatchLabels": {
+    "top": "TOP",
+    "bottom": "BOTTOM",
+    "inner1": "内层 1",
+    "inner2": "内层 2",
+    "silk": "丝印",
+    "gnd": "板框"
+  },
+  "optionsTitle": "显示与着色选项",
+  "highlightGnd": "GND 网络着色",
+  "highlightGndHint": "为引脚数 > 2 的 GND* 网络自动分配专属颜色。",
+  "resetPalette": "复位 192 色盘",
+  "resetPaletteHint": "应用前调用 axlColorLoad(nil) 复位系统默认 192 色调色板。",
+  "globalAlpha": "全局亮度",
+  "shapeAlpha": "铜皮透明度",
+  "applyButton": "应用选中配色",
+  "restoreButton": "还原上次",
+  "customNamePlaceholder": "输入方案名称（如：6层高速板配色）",
+  "captureButton": "提取当前板配色",
+  "capturing": "提取中...",
+  "customEmptyTitle": "暂无已保存的个人配色方案",
+  "customEmptyHint": "打开任意已调好配色的 .brd 文件，点击「提取当前板配色」即可跨板一键复用。",
+  "customLayersMeta": "{{count}} 项子层 · 来自 {{design}}",
+  "applyCustom": "应用",
+  "deleteCustom": "删除",
+  "contextLoadedToast": "已同步板级信息：{{design}}",
+  "contextFailedToast": "读取板级信息失败",
+  "applySuccessToast": "配色已应用（更新 {{layers}} 个子层）",
+  "applySuccessWithGnd": "已同步着色 {{gnd}} 个 GND 网络，支持一键还原上次配色。",
+  "applyFailedToast": "应用配色失败",
+  "restoreSuccessToast": "已还原应用前配色（恢复 {{layers}} 个子层）",
+  "restoreFailedToast": "还原配色失败",
+  "captureSuccessToast": "已保存配色方案「{{name}}」",
+  "captureFailedToast": "提取当前板配色失败",
+  "deletedToast": "已删除配色方案「{{name}}」",
+  "lastBackupNote": "每次应用前自动备份当前会话的板层颜色，可随时点「还原上次」回退。"
+}

@@ -555,7 +555,7 @@ export function SearchFlow() {
                 )}
 
                 {!loading && results.length > 0 && (
-                  <div className="max-h-[260px] space-y-2 overflow-y-auto pr-0.5 lg:max-h-[440px]">
+                  <div className="max-h-[clamp(240px,36vh,560px)] space-y-2 overflow-y-auto pr-0.5 lg:max-h-[clamp(360px,58vh,760px)]">
                     {results.map((result, idx) => {
                       const code = result.lcscCode?.toUpperCase() || "";
                       const inQueue = Boolean(code && queueCodeSet.has(code));
@@ -676,7 +676,7 @@ export function SearchFlow() {
                       </Button>
                     </div>
 
-                    <div className="max-h-[220px] space-y-1.5 overflow-y-auto pr-0.5 lg:max-h-[390px]">
+                    <div className="max-h-[clamp(220px,34vh,520px)] space-y-1.5 overflow-y-auto pr-0.5 lg:max-h-[clamp(340px,54vh,720px)]">
                       {queue.map((item) => {
                         const cached = previewCache[item.lcscCode];
                         const isSelected = activePreviewCode === item.lcscCode;

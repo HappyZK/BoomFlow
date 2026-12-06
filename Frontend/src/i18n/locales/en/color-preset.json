@@ -1,0 +1,73 @@
+{
+  "title": "PCB Color Reuse",
+  "refreshBoard": "Refresh",
+  "refreshing": "Loading...",
+  "boardNotLoaded": "Board context not loaded",
+  "bridgeNotAvailable": "Allegro bridge is not connected. Launch Allegro with BoomFlow Bridge first.",
+  "layerCountBadge": "{{count}}-layer",
+  "gndCountBadge": "{{count}} GND",
+  "tabBuiltin": "Built-in",
+  "tabCustom": "My Schemes",
+  "presets": {
+    "ad": {
+      "name": "Altium Classic",
+      "desc": "Red/Blue · Yellow silk"
+    },
+    "kicad": {
+      "name": "KiCad Modern",
+      "desc": "Coral/Cobalt · Cream"
+    },
+    "lceda": {
+      "name": "EasyEDA Pro",
+      "desc": "Red/Sky · Magenta edge"
+    },
+    "pads-green": {
+      "name": "PADS Green",
+      "desc": "Green/Red · White silk"
+    },
+    "pads-red": {
+      "name": "PADS Crimson",
+      "desc": "Red/Green · White silk"
+    },
+    "allegro-soft": {
+      "name": "Allegro Soft",
+      "desc": "Low-fatigue pastel"
+    }
+  },
+  "swatchLabels": {
+    "top": "TOP",
+    "bottom": "BOTTOM",
+    "inner1": "Inner 1",
+    "inner2": "Inner 2",
+    "silk": "Silk",
+    "gnd": "Outline"
+  },
+  "optionsTitle": "Display & Coloring Options",
+  "highlightGnd": "Color GND Nets",
+  "highlightGndHint": "Assign a dedicated custom color to GND* nets with > 2 pins.",
+  "resetPalette": "Reset 192 Palette",
+  "resetPaletteHint": "Run axlColorLoad(nil) before applying layer color indices.",
+  "globalAlpha": "Global Opacity",
+  "shapeAlpha": "Shape Opacity",
+  "applyButton": "Apply Selected Theme",
+  "restoreButton": "Restore",
+  "customNamePlaceholder": "Scheme name (e.g. 6L High-Speed)",
+  "captureButton": "Capture Current Board",
+  "capturing": "Capturing...",
+  "customEmptyTitle": "No saved custom schemes yet",
+  "customEmptyHint": "Open a configured .brd in Allegro and click Capture Current Board to reuse its colors anywhere.",
+  "customLayersMeta": "{{count}} layers · from {{design}}",
+  "applyCustom": "Apply",
+  "deleteCustom": "Delete",
+  "contextLoadedToast": "Synced board context: {{design}}",
+  "contextFailedToast": "Failed to read board context",
+  "applySuccessToast": "Theme applied ({{layers}} layers updated)",
+  "applySuccessWithGnd": "Colored {{gnd}} GND net(s). Use Restore anytime to undo.",
+  "applyFailedToast": "Failed to apply color theme",
+  "restoreSuccessToast": "Restored previous colors ({{layers}} layers)",
+  "restoreFailedToast": "Failed to restore previous colors",
+  "captureSuccessToast": "Saved color scheme \"{{name}}\"",
+  "captureFailedToast": "Failed to capture board colors",
+  "deletedToast": "Deleted color scheme \"{{name}}\"",
+  "lastBackupNote": "Previous layer colors are backed up automatically before each apply."
+}

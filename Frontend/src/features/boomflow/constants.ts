@@ -62,10 +62,13 @@ export const SHADCN_CONTROL_RADIUS =
   "rounded-md style-vega:rounded-md style-nova:rounded-lg style-lyra:rounded-none style-maia:rounded-xl style-mira:rounded-md style-luma:rounded-xl";
 
 export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
+  // 1. Library & Preparation
   {
     id: "library-creator",
     title: "1-Click Library (LCSC)",
     titleKey: "constants:tools.libraryCreator.title",
+    keyword: ".olb · Footprints · 3D",
+    keywordKey: "constants:tools.libraryCreator.keyword",
     description: "Search LCSC parts to generate .olb, Allegro footprints & 3D STEP.",
     descriptionKey: "constants:tools.libraryCreator.description",
     tags: ["management", "schematic", "import"],
@@ -74,49 +77,36 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "CircuitBoard", hugeicons: "ChipIcon", remixicon: "RiCpuLine" }
   },
   {
-    id: "silk",
-    title: "Silk Import Tool",
-    titleKey: "constants:tools.silk.title",
-    description: "Text to BMP or direct BMP import.",
-    descriptionKey: "constants:tools.silk.description",
-    tags: ["import", "graphics"],
+    id: "lib-path",
+    title: "Library Paths",
+    titleKey: "constants:tools.libPath.title",
+    keyword: "psm · pad · step",
+    keywordKey: "constants:tools.libPath.keyword",
+    description: "Manage Allegro psmpath, padpath, steppath & devpath with priority ordering, missing-dir detection, and session/env modes.",
+    descriptionKey: "constants:tools.libPath.description",
+    tags: ["management"],
     category: "allegro",
-    icon: { lucide: "Stamp", hugeicons: "StampIcon", remixicon: "RiInkBottleLine" }
+    icon: { lucide: "FolderCog", hugeicons: "FolderManagementIcon", remixicon: "RiFolderSettingsLine" }
   },
+  // 2. Board Setup & Calculation
   {
-    id: "calculator",
-    title: "Calculator",
-    titleKey: "constants:tools.calculator.title",
-    description: "Quick PCB-related calculations.",
-    descriptionKey: "constants:tools.calculator.description",
-    tags: ["utility"],
+    id: "color-preset",
+    title: "PCB Color Reuse",
+    titleKey: "constants:tools.colorPreset.title",
+    keyword: "AD · PADS · KiCad",
+    keywordKey: "constants:tools.colorPreset.keyword",
+    description: "One-click KiCad / AD / PADS / custom 192-color PCB themes with GND highlighting, transparency, board capture and rollback.",
+    descriptionKey: "constants:tools.colorPreset.description",
+    tags: ["graphics", "utility"],
     category: "allegro",
-    icon: { lucide: "Calculator", hugeicons: "Calculator01Icon", remixicon: "RiCalculatorLine" }
-  },
-  {
-    id: "export-symbol",
-    title: "Export Symbol",
-    titleKey: "constants:tools.exportSymbol.title",
-    description: "Export symbols from Allegro.",
-    descriptionKey: "constants:tools.exportSymbol.description",
-    tags: ["import", "management"],
-    category: "allegro",
-    icon: { lucide: "FileOutput", hugeicons: "FileUploadIcon", remixicon: "RiFileTransferLine" }
-  },
-  {
-    id: "auto-via",
-    title: "Auto Via",
-    titleKey: "constants:tools.autoVia.title",
-    description: "Automatically place vias on nets.",
-    descriptionKey: "constants:tools.autoVia.description",
-    tags: ["automation"],
-    category: "allegro",
-    icon: { lucide: "Route", hugeicons: "Route02Icon", remixicon: "RiRouteLine" }
+    icon: { lucide: "Palette", hugeicons: "PaintBoardIcon", remixicon: "RiPaletteLine" }
   },
   {
     id: "quick-grids",
     title: "Quick Grids",
     titleKey: "constants:tools.quickGrids.title",
+    keyword: "mil / mm Presets",
+    keywordKey: "constants:tools.quickGrids.keyword",
     description: "Quickly switch the working grid.",
     descriptionKey: "constants:tools.quickGrids.description",
     tags: ["utility"],
@@ -124,29 +114,75 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "Grid3x3", hugeicons: "GridIcon", remixicon: "RiGridLine" }
   },
   {
+    id: "calculator",
+    title: "Calculator",
+    titleKey: "constants:tools.calculator.title",
+    keyword: "Trace · Via Math",
+    keywordKey: "constants:tools.calculator.keyword",
+    description: "Quick PCB-related calculations.",
+    descriptionKey: "constants:tools.calculator.description",
+    tags: ["utility"],
+    category: "allegro",
+    icon: { lucide: "Calculator", hugeicons: "Calculator01Icon", remixicon: "RiCalculatorLine" }
+  },
+  // 3. Routing, Vias & Copper
+  {
+    id: "diff-via-keepout",
+    title: "Diff Via Keepout",
+    titleKey: "constants:tools.diffViaKeepout.title",
+    keyword: "Anti-Pad · Batch",
+    keywordKey: "constants:tools.diffViaKeepout.keyword",
+    description: "Create rounded anti-pad route keepouts for differential vias (click or board-wide batch).",
+    descriptionKey: "constants:tools.diffViaKeepout.description",
+    tags: ["automation"],
+    category: "allegro",
+    icon: { lucide: "Layers", hugeicons: "Layers01Icon", remixicon: "RiStackLine" }
+  },
+  // 4. Silkscreen & Finishing
+  {
+    id: "silk",
+    title: "Silk Import Tool",
+    titleKey: "constants:tools.silk.title",
+    keyword: "Text · SVG · Marks",
+    keywordKey: "constants:tools.silk.keyword",
+    description: "Text to BMP or direct BMP import.",
+    descriptionKey: "constants:tools.silk.description",
+    tags: ["import", "graphics"],
+    category: "allegro",
+    icon: { lucide: "Stamp", hugeicons: "StampIcon", remixicon: "RiInkBottleLine" }
+  },
+  // 5. Manufacturing Output
+  {
     id: "quick-export",
-    title: "Quick Export",
+    title: "1-Click Gerber Export",
     titleKey: "constants:tools.quickExport.title",
+    keyword: "Gerber · Drill · SMT",
+    keywordKey: "constants:tools.quickExport.keyword",
     description: "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs.",
     descriptionKey: "constants:tools.quickExport.description",
     tags: ["export", "manufacturing"],
     category: "allegro",
     icon: { lucide: "FileDown", hugeicons: "FileExportIcon", remixicon: "RiFileDownloadLine" }
   },
+  // 6. Low-Frequency, Maintenance & Extension
   {
-    id: "add-dyn-shape",
-    title: "Add Dynamic Shape",
-    titleKey: "constants:tools.addDynShape.title",
-    description: "Add dynamic copper shapes.",
-    descriptionKey: "constants:tools.addDynShape.description",
-    tags: ["automation", "graphics"],
+    id: "auto-via",
+    title: "Auto Via",
+    titleKey: "constants:tools.autoVia.title",
+    keyword: "Net Via Matrix",
+    keywordKey: "constants:tools.autoVia.keyword",
+    description: "Automatically place vias on nets.",
+    descriptionKey: "constants:tools.autoVia.description",
+    tags: ["automation"],
     category: "allegro",
-    icon: { lucide: "Shapes", hugeicons: "ShapesIcon", remixicon: "RiShapesLine" }
+    icon: { lucide: "Route", hugeicons: "Route02Icon", remixicon: "RiRouteLine" }
   },
   {
     id: "create-pad",
     title: "Create Pad",
     titleKey: "constants:tools.createPad.title",
+    keyword: "Custom Padstack",
+    keywordKey: "constants:tools.createPad.keyword",
     description: "Create custom pad definitions.",
     descriptionKey: "constants:tools.createPad.description",
     tags: ["management"],
@@ -154,9 +190,47 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "Package", hugeicons: "PackageIcon", remixicon: "RiInboxArchiveLine" }
   },
   {
+    id: "export-symbol",
+    title: "Export Symbol",
+    titleKey: "constants:tools.exportSymbol.title",
+    keyword: "Symbols & Pads",
+    keywordKey: "constants:tools.exportSymbol.keyword",
+    description: "Export symbols from Allegro.",
+    descriptionKey: "constants:tools.exportSymbol.description",
+    tags: ["import", "management"],
+    category: "allegro",
+    icon: { lucide: "FileOutput", hugeicons: "FileUploadIcon", remixicon: "RiFileTransferLine" }
+  },
+  {
+    id: "add-dyn-shape",
+    title: "Add Dynamic Shape",
+    titleKey: "constants:tools.addDynShape.title",
+    keyword: "Dynamic Copper",
+    keywordKey: "constants:tools.addDynShape.keyword",
+    description: "Add dynamic copper shapes.",
+    descriptionKey: "constants:tools.addDynShape.description",
+    tags: ["automation", "graphics"],
+    category: "allegro",
+    icon: { lucide: "Shapes", hugeicons: "ShapesIcon", remixicon: "RiShapesLine" }
+  },
+  {
+    id: "custom-skill",
+    title: "Custom SKILL Host",
+    titleKey: "constants:tools.customSkill.title",
+    keyword: ".il UI Host",
+    keywordKey: "constants:tools.customSkill.keyword",
+    description: "Upload personal .il scripts to render axlForm UI in BoomFlow and execute live in Allegro.",
+    descriptionKey: "constants:tools.customSkill.description",
+    tags: ["automation", "management", "import"],
+    category: "allegro",
+    icon: { lucide: "Terminal", hugeicons: "ComputerTerminal01Icon", remixicon: "RiTerminalBoxLine" }
+  },
+  {
     id: "capture-bom",
-    title: "Capture BOM",
+    title: "BOM Tool",
     titleKey: "constants:tools.captureBom.title",
+    keyword: "Inspect & Export",
+    keywordKey: "constants:tools.captureBom.keyword",
     description: "Read and export BOM from OrCAD Capture bridge.",
     descriptionKey: "constants:tools.captureBom.description",
     tags: ["schematic", "management"],
@@ -165,8 +239,10 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   },
   {
     id: "capture-reannotate",
-    title: "Capture Reannotate",
+    title: "RefDes Reannotate",
     titleKey: "constants:tools.captureReannotate.title",
+    keyword: "By Schematic Page",
+    keywordKey: "constants:tools.captureReannotate.keyword",
     description: "Re-annotate reference designators by schematic page.",
     descriptionKey: "constants:tools.captureReannotate.description",
     tags: ["schematic", "automation"],
@@ -175,8 +251,10 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   },
   {
     id: "capture-offpage",
-    title: "Capture Off-Page",
+    title: "Off-Page",
     titleKey: "constants:tools.captureOffpage.title",
+    keyword: "Off-Page · Labels",
+    keywordKey: "constants:tools.captureOffpage.keyword",
     description: "Add Off-Page connectors or wire + net labels for selected nets.",
     descriptionKey: "constants:tools.captureOffpage.description",
     tags: ["schematic", "automation"],
@@ -185,8 +263,10 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   },
   {
     id: "capture-part-annotation",
-    title: "Capture DNP / NC",
+    title: "DNP / NC",
     titleKey: "constants:tools.capturePartAnnotation.title",
+    keyword: "BOM & Display Props",
+    keywordKey: "constants:tools.capturePartAnnotation.keyword",
     description: "Mark selected parts as DNP or NC with BOM properties and display props.",
     descriptionKey: "constants:tools.capturePartAnnotation.description",
     tags: ["schematic", "automation"],

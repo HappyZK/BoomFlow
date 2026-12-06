@@ -1,5 +1,5 @@
 {
-  "quickExportConfiguration": "Quick Export",
+  "quickExportConfiguration": "1-Click Gerber Export",
   "quickExportConfigurationDescription": "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs from the current board.",
   "outlineClass": "Board outline class",
   "outlineClassOutline": "OUTLINE",

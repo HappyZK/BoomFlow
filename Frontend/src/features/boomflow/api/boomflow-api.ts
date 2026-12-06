@@ -6,6 +6,21 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddDynShapePayload,
   AutoViaPayload,
+  DiffViaKeepoutBatchPayload,
+  DiffViaKeepoutBatchResult,
+  DiffViaKeepoutContext,
+  DiffViaKeepoutPickPayload,
+  DiffViaKeepoutPickResult,
+  ColorPresetApplyCustomPayload,
+  ColorPresetApplyCustomResult,
+  ColorPresetApplyPayload,
+  ColorPresetApplyResult,
+  ColorPresetCaptureResult,
+  ColorPresetContext,
+  ColorPresetRestoreResult,
+  LibPathAddToVarsPayload,
+  LibPathSetVarPayload,
+  LibPathSnapshot,
   BomDataResult,
   BridgeCommandResult,
   CaptureBridgeStatus,
@@ -59,7 +74,16 @@ import type {
   LcscModel3dMesh,
   LcscPlaceInCaptureResult,
   SystemFontFamiliesResult,
-  WindowState
+  WindowState,
+  CustomSkillEntry,
+  CustomSkillImportPayload,
+  CustomSkillUpdateMetaPayload,
+  CustomSkillLaunchPayload,
+  CustomSkillDispatchPayload,
+  CustomSkillCloseFormPayload,
+  CustomSkillSourceView,
+  VirtualFormSchema,
+  SkillHostResponse
 } from "@/features/boomflow/types";
 
 type ApiMethod = (...args: unknown[]) => unknown;
@@ -90,6 +114,7 @@ export interface BoomFlowApi {
   pickSilkImage: () => Promise<string | null>;
   pickDirectory: () => Promise<string | null>;
   pickOlbFile: () => Promise<string | null>;
+  pickSkillFile: () => Promise<string | null>;
   getWindowState: () => Promise<WindowState>;
   setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
   minimizeWindow: () => Promise<void>;
@@ -123,6 +148,18 @@ export interface BoomFlowApi {
   silkUndoLast: () => Promise<string>;
   silkGetAllegroLayers: () => Promise<SilkAllegroLayer[]>;
   autoVia: (value: AutoViaPayload) => Promise<BridgeCommandResult>;
+  diffViaKeepoutGetContext: () => Promise<DiffViaKeepoutContext>;
+  diffViaKeepoutStartPick: (value: DiffViaKeepoutPickPayload) => Promise<DiffViaKeepoutPickResult>;
+  diffViaKeepoutBatch: (value: DiffViaKeepoutBatchPayload) => Promise<DiffViaKeepoutBatchResult>;
+  colorPresetGetContext: () => Promise<ColorPresetContext>;
+  colorPresetApply: (value: ColorPresetApplyPayload) => Promise<ColorPresetApplyResult>;
+  colorPresetRestoreBackup: () => Promise<ColorPresetRestoreResult>;
+  colorPresetCaptureBoard: () => Promise<ColorPresetCaptureResult>;
+  colorPresetApplyCustom: (value: ColorPresetApplyCustomPayload) => Promise<ColorPresetApplyCustomResult>;
+  libPathGetAll: () => Promise<LibPathSnapshot>;
+  libPathSetVar: (value: LibPathSetVarPayload) => Promise<LibPathSnapshot>;
+  libPathAddToVars: (value: LibPathAddToVarsPayload) => Promise<LibPathSnapshot>;
+  libPathRestoreBackup: (value: { persistEnv: boolean }) => Promise<LibPathSnapshot>;
   quickGrids: (value: QuickGridsPayload) => Promise<BridgeCommandResult>;
   quickExport: (value: QuickExportPayload) => Promise<BridgeCommandResult>;
   addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
@@ -150,6 +187,16 @@ export interface BoomFlowApi {
   lcscPlaceInCapture: (value: { olbPath: string; symbolName: string }) => Promise<LcscPlaceInCaptureResult>;
   lcscGetCadenceEnv: () => Promise<LcscCadenceEnv>;
   openLocalPath: (value: { path: string }) => Promise<void>;
+  customSkillList: () => Promise<CustomSkillEntry[]>;
+  customSkillImport: (value: CustomSkillImportPayload) => Promise<CustomSkillEntry>;
+  customSkillImportDemo: () => Promise<CustomSkillEntry>;
+  customSkillDelete: (value: { skillId: string }) => Promise<void>;
+  customSkillUpdateMeta: (value: CustomSkillUpdateMetaPayload) => Promise<CustomSkillEntry>;
+  customSkillReadSource: (value: { skillId: string }) => Promise<CustomSkillSourceView>;
+  customSkillPreviewStaticForm: (value: { skillId: string }) => Promise<VirtualFormSchema | null>;
+  customSkillLaunch: (value: CustomSkillLaunchPayload) => Promise<SkillHostResponse>;
+  customSkillDispatchEvent: (value: CustomSkillDispatchPayload) => Promise<SkillHostResponse>;
+  customSkillCloseForm: (value: CustomSkillCloseFormPayload) => Promise<SkillHostResponse>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
   onLcscProgress: (handler: (entry: unknown) => void) => () => void;
@@ -196,6 +243,18 @@ const TAURI_COMMANDS: Record<string, string> = {
   silkUndoLast: "silk_undo_last",
   silkGetAllegroLayers: "silk_get_allegro_layers",
   autoVia: "auto_via",
+  diffViaKeepoutGetContext: "diff_via_keepout_get_context",
+  diffViaKeepoutStartPick: "diff_via_keepout_start_pick",
+  diffViaKeepoutBatch: "diff_via_keepout_batch",
+  colorPresetGetContext: "color_preset_get_context",
+  colorPresetApply: "color_preset_apply",
+  colorPresetRestoreBackup: "color_preset_restore_backup",
+  colorPresetCaptureBoard: "color_preset_capture_board",
+  colorPresetApplyCustom: "color_preset_apply_custom",
+  libPathGetAll: "lib_path_get_all",
+  libPathSetVar: "lib_path_set_var",
+  libPathAddToVars: "lib_path_add_to_vars",
+  libPathRestoreBackup: "lib_path_restore_backup",
   quickGrids: "quick_grids",
   quickExport: "quick_export",
   addDynShape: "add_dyn_shape",
@@ -217,7 +276,17 @@ const TAURI_COMMANDS: Record<string, string> = {
   lcscOpenDatasheet: "lcsc_open_datasheet",
   lcscPlaceInCapture: "lcsc_place_in_capture",
   lcscGetCadenceEnv: "lcsc_get_cadence_env",
-  openLocalPath: "open_local_path"
+  openLocalPath: "open_local_path",
+  customSkillList: "custom_skill_list",
+  customSkillImport: "custom_skill_import",
+  customSkillImportDemo: "custom_skill_import_demo",
+  customSkillDelete: "custom_skill_delete",
+  customSkillUpdateMeta: "custom_skill_update_meta",
+  customSkillReadSource: "custom_skill_read_source",
+  customSkillPreviewStaticForm: "custom_skill_preview_static_form",
+  customSkillLaunch: "custom_skill_launch",
+  customSkillDispatchEvent: "custom_skill_dispatch_event",
+  customSkillCloseForm: "custom_skill_close_form"
 };
 
 const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
@@ -242,6 +311,13 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   silkRenderOutput: "payload",
   silkPlaceVector: "payload",
   autoVia: "payload",
+  diffViaKeepoutStartPick: "payload",
+  diffViaKeepoutBatch: "payload",
+  colorPresetApply: "payload",
+  colorPresetApplyCustom: "payload",
+  libPathSetVar: "payload",
+  libPathAddToVars: "payload",
+  libPathRestoreBackup: "payload",
   quickGrids: "payload",
   quickExport: "payload",
   addDynShape: "payload",
@@ -260,7 +336,15 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   lcscGenerateCadenceLib: "payload",
   lcscOpenDatasheet: "payload",
   lcscPlaceInCapture: "payload",
-  openLocalPath: "payload"
+  openLocalPath: "payload",
+  customSkillImport: "payload",
+  customSkillDelete: "payload",
+  customSkillUpdateMeta: "payload",
+  customSkillReadSource: "payload",
+  customSkillPreviewStaticForm: "payload",
+  customSkillLaunch: "payload",
+  customSkillDispatchEvent: "payload",
+  customSkillCloseForm: "payload"
 };
 
 function isTauriRuntime(): boolean {
@@ -488,6 +572,17 @@ async function pickOlbFileTauri(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+async function pickSkillFileTauri(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      { name: "Allegro SKILL Script", extensions: ["il"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
 function bindSubscriptionMethod(methodName: string, tauriEventName?: string) {
   return (handler: (entry: unknown) => void): (() => void) => {
     const api = getNativeApi();
@@ -583,6 +678,11 @@ export const boomflowApi: BoomFlowApi = {
     useFallback: true,
     fallbackValue: null,
     tauriFallback: pickOlbFileTauri
+  }),
+  pickSkillFile: bindApiMethod<[], string | null>("pickSkillFile", {
+    useFallback: true,
+    fallbackValue: null,
+    tauriFallback: pickSkillFileTauri
   }),
   getWindowState: bindApiMethod<[], WindowState>("getWindowState", {
     useFallback: true,
@@ -686,6 +786,29 @@ export const boomflowApi: BoomFlowApi = {
     fallbackValue: []
   }),
   autoVia: bindApiMethod<[AutoViaPayload], BridgeCommandResult>("autoVia"),
+  diffViaKeepoutGetContext: bindApiMethod<[], DiffViaKeepoutContext>("diffViaKeepoutGetContext"),
+  diffViaKeepoutStartPick: bindApiMethod<[DiffViaKeepoutPickPayload], DiffViaKeepoutPickResult>(
+    "diffViaKeepoutStartPick"
+  ),
+  diffViaKeepoutBatch: bindApiMethod<[DiffViaKeepoutBatchPayload], DiffViaKeepoutBatchResult>(
+    "diffViaKeepoutBatch"
+  ),
+  colorPresetGetContext: bindApiMethod<[], ColorPresetContext>("colorPresetGetContext"),
+  colorPresetApply: bindApiMethod<[ColorPresetApplyPayload], ColorPresetApplyResult>(
+    "colorPresetApply"
+  ),
+  colorPresetRestoreBackup: bindApiMethod<[], ColorPresetRestoreResult>("colorPresetRestoreBackup"),
+  colorPresetCaptureBoard: bindApiMethod<[], ColorPresetCaptureResult>("colorPresetCaptureBoard"),
+  colorPresetApplyCustom: bindApiMethod<
+    [ColorPresetApplyCustomPayload],
+    ColorPresetApplyCustomResult
+  >("colorPresetApplyCustom"),
+  libPathGetAll: bindApiMethod<[], LibPathSnapshot>("libPathGetAll"),
+  libPathSetVar: bindApiMethod<[LibPathSetVarPayload], LibPathSnapshot>("libPathSetVar"),
+  libPathAddToVars: bindApiMethod<[LibPathAddToVarsPayload], LibPathSnapshot>("libPathAddToVars"),
+  libPathRestoreBackup: bindApiMethod<[{ persistEnv: boolean }], LibPathSnapshot>(
+    "libPathRestoreBackup"
+  ),
   quickGrids: bindApiMethod<[QuickGridsPayload], BridgeCommandResult>("quickGrids"),
   quickExport: bindApiMethod<[QuickExportPayload], BridgeCommandResult>("quickExport"),
   addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape"),
@@ -739,6 +862,35 @@ export const boomflowApi: BoomFlowApi = {
     }
   }),
   openLocalPath: bindApiMethod<[{ path: string }], void>("openLocalPath"),
+  customSkillList: bindApiMethod<[], CustomSkillEntry[]>("customSkillList", {
+    useFallback: true,
+    fallbackValue: []
+  }),
+  customSkillImport: bindApiMethod<[CustomSkillImportPayload], CustomSkillEntry>("customSkillImport"),
+  customSkillImportDemo: bindApiMethod<[], CustomSkillEntry>("customSkillImportDemo"),
+  customSkillDelete: bindApiMethod<[{ skillId: string }], void>("customSkillDelete"),
+  customSkillUpdateMeta: bindApiMethod<[CustomSkillUpdateMetaPayload], CustomSkillEntry>(
+    "customSkillUpdateMeta"
+  ),
+  customSkillReadSource: bindApiMethod<[{ skillId: string }], CustomSkillSourceView>(
+    "customSkillReadSource"
+  ),
+  customSkillPreviewStaticForm: bindApiMethod<[{ skillId: string }], VirtualFormSchema | null>(
+    "customSkillPreviewStaticForm",
+    {
+      useFallback: true,
+      fallbackValue: null
+    }
+  ),
+  customSkillLaunch: bindApiMethod<[CustomSkillLaunchPayload], SkillHostResponse>(
+    "customSkillLaunch"
+  ),
+  customSkillDispatchEvent: bindApiMethod<[CustomSkillDispatchPayload], SkillHostResponse>(
+    "customSkillDispatchEvent"
+  ),
+  customSkillCloseForm: bindApiMethod<[CustomSkillCloseFormPayload], SkillHostResponse>(
+    "customSkillCloseForm"
+  ),
   onLog: bindSubscriptionMethod("onLog", "allegro:log"),
   onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus", "resource-update:status"),
   onLcscProgress: bindSubscriptionMethod("onLcscProgress", "lcsc-job-progress")

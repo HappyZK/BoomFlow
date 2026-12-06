@@ -1211,7 +1211,7 @@ export function SilkToolView() {
             <TabsContent value="logo" className="mt-0 min-w-0">
               <FieldGroup className="min-w-0 gap-4">
                 <FieldDescription>{t("logoHint")}</FieldDescription>
-                <ScrollArea className={`h-56 w-full border ${PANEL_RADIUS}`}>
+                <ScrollArea className={`h-[clamp(224px,34vh,440px)] w-full border ${PANEL_RADIUS}`}>
                   <div className="space-y-3 p-3">
                     {groupedLogos.map(([cat, items]) => (
                       <div key={cat} className="space-y-1.5">

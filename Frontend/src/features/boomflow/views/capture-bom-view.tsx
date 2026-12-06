@@ -7,6 +7,8 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
 
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
+import { cn } from "@/lib/utils";
 import { invoke } from "@tauri-apps/api/core";
 import type { BomItem, BomDataResult, ColumnMappingEntry, ColumnCategory } from "@/features/boomflow/types";
 import { BOM_FIXED_FIELDS } from "@/features/boomflow/types";
@@ -249,15 +251,15 @@ export function CaptureBomView() {
   }, [format, outputDir, defaultOutputDir, pickDirectory, columnMappings, groupedItems, bomData]);
 
   return (
-    <div className="w-full min-w-0 max-w-full space-y-4">
-      <Card className="w-full min-w-0 max-w-full">
-        <CardHeader className="min-w-0">
+    <div className="flex min-h-0 w-full max-w-full flex-1 flex-col gap-4">
+      <Card className="flex min-h-0 w-full max-w-full flex-1 flex-col overflow-hidden">
+        <CardHeader className="min-w-0 shrink-0">
           <CardTitle>{t("title")}</CardTitle>
           <CardDescription className="break-words">
             {t("description")}
           </CardDescription>
         </CardHeader>
-        <CardContent className="w-full min-w-0 max-w-full space-y-4">
+        <CardContent className="flex min-h-0 w-full max-w-full flex-1 flex-col gap-4">
           <div className="flex min-w-0 gap-2">
             <Button
               type="button"
@@ -333,7 +335,7 @@ export function CaptureBomView() {
 
           {normalizedItems.length > 0 ? (
             <div className="min-w-0 space-y-2">
-              <div className="w-full max-w-full overflow-x-auto border [contain:inline-size] style-vega:rounded-lg style-nova:rounded-lg style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl">
+              <div className={cn("w-full max-w-full overflow-x-auto border [contain:inline-size]", SHADCN_PANEL_RADIUS)}>
                 <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
                   <Table className="min-w-[400px]">
                     <TableHeader className="bg-muted">
@@ -436,8 +438,8 @@ export function CaptureBomView() {
             </div>
           ) : null}
 
-          <div className="w-full min-w-0 max-w-full overflow-hidden border [contain:inline-size] style-vega:rounded-lg style-nova:rounded-lg style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl">
-            <div className="max-h-[min(520px,55vh)] w-full max-w-full overflow-auto">
+          <div className={cn("flex min-h-[220px] w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden border [contain:inline-size]", SHADCN_PANEL_RADIUS)}>
+            <div className="min-h-0 w-full max-w-full flex-1 overflow-auto">
               <table data-slot="table" className="cn-table w-max min-w-full">
               <TableHeader className="sticky top-0 z-10 bg-muted">
                 <TableRow>

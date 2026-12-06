@@ -118,16 +118,16 @@ export function ExportSymbolView() {
   }, [bridgeAvailable, selectedSymbols, pickDirectory, runToolAction, t]);
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader>
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-4">
+      <Card className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
+        <CardHeader className="shrink-0">
           <CardTitle>{t("symbolList")}</CardTitle>
           <CardDescription>
             {t("symbolListDescription")}
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex gap-2">
+        <CardContent className="flex min-h-0 flex-1 flex-col gap-4">
+          <div className="flex shrink-0 flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -155,8 +155,8 @@ export function ExportSymbolView() {
             </Button>
           </div>
 
-          <div className={cn("border", SHADCN_PANEL_RADIUS)}>
-            <ScrollArea className="h-[400px]">
+          <div className={cn("flex min-h-[240px] flex-1 flex-col overflow-hidden border", SHADCN_PANEL_RADIUS)}>
+            <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
               {loading ? (
                 <div className="flex h-full items-center justify-center p-8 text-muted-foreground">
                   <p>{t("loadingSymbols")}</p>

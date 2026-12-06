@@ -1,5 +1,5 @@
 {
-  "quickExportConfiguration": "快速导出",
+  "quickExportConfiguration": "Gerber一键导出",
   "quickExportConfigurationDescription": "从当前 PCB 一键批量导出 Gerber、NC 钻孔、装配图、SMT、PDF、DXF 和 IPC 文件。",
   "outlineClass": "板框所在 Class",
   "outlineClassOutline": "OUTLINE",

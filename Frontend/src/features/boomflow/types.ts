@@ -587,6 +587,8 @@ export interface SkillToolItem {
   id: string;
   title: string;
   titleKey?: string;
+  keyword?: string;
+  keywordKey?: string;
   description: string;
   descriptionKey?: string;
   tags: SkillToolTag[];
@@ -1063,6 +1065,367 @@ export interface LcscProgressEvent {
   total: number;
   lcscCode: string;
   message: string;
+}
+
+// ── Custom SKILL Virtual Form Host ──
+
+export interface SkillCommandEntry {
+  command: string;
+  function: string;
+}
+
+export interface CustomSkillEntry {
+  id: string;
+  name: string;
+  description: string;
+  originalFileName: string;
+  originalPath: string;
+  sourceDir: string;
+  storedPath: string;
+  rewrittenPath: string;
+  detectedCommands: SkillCommandEntry[];
+  detectedProcedures: string[];
+  callableProcedures?: string[];
+  entryFunction: string;
+  entryUserSelected?: boolean;
+  analyzerVersion?: number;
+  hasFormCalls: boolean;
+  rewrittenCallCount: number;
+  riskWarnings: string[];
+  isDemo: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CustomSkillImportPayload {
+  filePath?: string;
+  fileName?: string;
+  content?: string;
+  name?: string;
+  description?: string;
+}
+
+export interface CustomSkillUpdateMetaPayload {
+  skillId: string;
+  name?: string;
+  description?: string;
+  entryFunction?: string;
+}
+
+export interface CustomSkillLaunchPayload {
+  skillId: string;
+  entryFunction?: string;
+}
+
+export interface CustomSkillDispatchPayload {
+  formId: string;
+  curField?: string | null;
+  curValue: unknown;
+  curValueInt?: number | null;
+  doneState?: number;
+  allFields: Record<string, unknown>;
+  listSelections: Record<string, string[]>;
+}
+
+export interface CustomSkillCloseFormPayload {
+  formId: string;
+  allFields?: Record<string, unknown>;
+  listSelections?: Record<string, string[]>;
+}
+
+export interface CustomSkillSourceView {
+  skillId: string;
+  originalSource: string;
+  rewrittenSource: string;
+  rewrittenCallCount: number;
+}
+
+export interface FormPopupOption {
+  label: string;
+  value: string;
+}
+
+export interface FormTabDef {
+  index: number;
+  title: string;
+  tabsetName: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface FormGroupDef {
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tabIndex?: number | null;
+}
+
+export interface FormTextDef {
+  text: string;
+  name?: string | null;
+  x: number;
+  y: number;
+  bold: boolean;
+  tabIndex?: number | null;
+}
+
+export interface FormFieldDef {
+  name: string;
+  kind:
+    | "strfillin"
+    | "intfillin"
+    | "realfillin"
+    | "textedit"
+    | "button"
+    | "checkbox"
+    | "radio"
+    | "popup"
+    | "list"
+    | "slider"
+    | "progress"
+    | "color"
+    | "text"
+    | "unsupported"
+    | "unknown";
+  rawType: string;
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maxLen?: number | null;
+  decimal?: number | null;
+  min?: number | null;
+  max?: number | null;
+  defaultValue: unknown;
+  radioGroup?: string | null;
+  popupName?: string | null;
+  multiselect: boolean;
+  disabled: boolean;
+  info?: string | null;
+  tabIndex?: number | null;
+}
+
+export interface VirtualFormSchema {
+  title: string;
+  width: number;
+  height: number;
+  tabs: FormTabDef[];
+  groups: FormGroupDef[];
+  texts: FormTextDef[];
+  fields: FormFieldDef[];
+  popups: Record<string, FormPopupOption[]>;
+  unsupportedFields: string[];
+  rawFormText: string;
+}
+
+export interface VirtualFormInstance {
+  formId: string;
+  formFile: string;
+  title: string;
+  displayed: boolean;
+  closed: boolean;
+  statusMessage: string;
+  defaultButton?: string | null;
+  activeTab?: string | null;
+  schema: VirtualFormSchema;
+  values: Record<string, unknown>;
+  editable: Record<string, boolean>;
+  visible: Record<string, boolean>;
+  decimals?: Record<string, number>;
+  dynamicPopups: Record<string, FormPopupOption[]>;
+  lists: Record<string, string[]>;
+  listSelections: Record<string, string[]>;
+}
+
+export interface SkillHostNotice {
+  level: string;
+  message: string;
+}
+
+export interface SkillHostResponse {
+  ok: boolean;
+  error?: string | null;
+  elapsedMs: number;
+  activeFormId?: string | null;
+  forms: VirtualFormInstance[];
+  registeredCommands: SkillCommandEntry[];
+  notices: SkillHostNotice[];
+}
+
+// ── Differential Via Keepout types ──
+
+export interface DiffViaKeepoutLayer {
+  name: string;
+  isEtch: boolean;
+  layerType: "ALL" | "PLANE" | "CONDUCTOR" | "OTHER" | string;
+}
+
+export interface DiffViaKeepoutDiffPair {
+  name: string;
+  net1: string;
+  net2: string;
+  viaCount1: number;
+  viaCount2: number;
+}
+
+export interface DiffViaKeepoutContext {
+  ok: boolean;
+  designName: string;
+  units: "mil" | "mm" | string;
+  layers: DiffViaKeepoutLayer[];
+  diffPairCount: number;
+  diffPairs: DiffViaKeepoutDiffPair[];
+}
+
+export interface DiffViaKeepoutPickPayload {
+  expandValue: number;
+  unit: "mil" | "mm";
+  layers: string[];
+  allowVias: boolean;
+  allowRoutes: boolean;
+  autoUpdateShape: boolean;
+}
+
+export interface DiffViaKeepoutPickResult {
+  ok: boolean;
+  mode: "pick";
+  layerCount: number;
+  layers: string;
+}
+
+export interface DiffViaKeepoutBatchPayload {
+  expandValue: number;
+  maxPitch: number;
+  unit: "mil" | "mm";
+  layers: string[];
+  allowVias: boolean;
+  allowRoutes: boolean;
+  autoUpdateShape: boolean;
+  skipExisting: boolean;
+  diffPairs?: string[];
+}
+
+export interface DiffViaKeepoutBatchResult {
+  ok: boolean;
+  mode: "batch";
+  diffPairsScanned: number;
+  viaPairsMatched: number;
+  shapesCreated: number;
+  shapesSkipped: number;
+  shapesError: number;
+}
+
+// ── PCB Color Preset & Reuse types ──
+
+export type BuiltinColorPresetId =
+  | "ad"
+  | "kicad"
+  | "lceda"
+  | "pads-green"
+  | "pads-red"
+  | "allegro-soft";
+
+export interface ColorPresetContext {
+  ok: boolean;
+  designName: string;
+  etchLayers: string[];
+  layerCount: number;
+  transparencyGlobal: number;
+  transparencyShape: number;
+  gndNetCount: number;
+  hasBackup: boolean;
+}
+
+export interface ColorPresetApplyPayload {
+  presetId: BuiltinColorPresetId;
+  highlightGnd: boolean;
+  gndColor?: number;
+  transparencyGlobal: number;
+  transparencyShape: number;
+  resetPalette: boolean;
+}
+
+export interface ColorPresetApplyResult {
+  ok: boolean;
+  presetId: string;
+  layersUpdated: number;
+  gndNetsColored: number;
+  hasBackup: boolean;
+}
+
+export interface ColorPresetRestoreResult {
+  ok: boolean;
+  layersRestored: number;
+}
+
+export interface ColorPresetCaptureResult {
+  ok: boolean;
+  designName: string;
+  layerCount: number;
+  entries: string;
+  swatches: string[];
+  transparencyGlobal: number;
+  transparencyShape: number;
+}
+
+export interface ColorPresetApplyCustomPayload {
+  entries: string;
+  transparencyGlobal: number;
+  transparencyShape: number;
+}
+
+export interface ColorPresetApplyCustomResult {
+  ok: boolean;
+  layersUpdated: number;
+  hasBackup: boolean;
+}
+
+export interface SavedCustomColorPreset {
+  id: string;
+  name: string;
+  sourceDesign: string;
+  layerCount: number;
+  entries: string;
+  swatches: string[];
+  transparencyGlobal: number;
+  transparencyShape: number;
+  createdAt: number;
+}
+
+// ── Allegro Library Path Manager types ──
+
+export type LibPathVarName = "psmpath" | "padpath" | "steppath" | "devpath";
+
+export interface LibPathEntry {
+  path: string;
+  exists: boolean;
+  isRelative: boolean;
+}
+
+export interface LibPathSnapshot {
+  ok: boolean;
+  designName: string;
+  envFile: string;
+  hasBackup: boolean;
+  paths: Record<LibPathVarName, LibPathEntry[]>;
+}
+
+export interface LibPathSetVarPayload {
+  varName: LibPathVarName;
+  paths: string[];
+  persistEnv: boolean;
+}
+
+export interface LibPathAddToVarsPayload {
+  dirPath: string;
+  vars: LibPathVarName[];
+  persistEnv: boolean;
+  position?: "prepend" | "append";
 }
 
 // ── Utility aliases ──

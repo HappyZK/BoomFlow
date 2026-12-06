@@ -2,54 +2,87 @@
   "tools": {
     "silk": {
       "title": "Vector Silkscreen",
+      "keyword": "Text · SVG · Marks",
       "description": "True-vector text, SVG/image/clipboard & 16 PCB marks with native arcs & MOVE."
     },
     "calculator": {
       "title": "Calculator",
+      "keyword": "Trace · Via Math",
       "description": "Quick PCB-related calculations."
     },
     "exportSymbol": {
       "title": "Export Symbol",
+      "keyword": "Symbols & Pads",
       "description": "Export symbols from Allegro."
     },
     "autoVia": {
       "title": "Auto Via",
+      "keyword": "Net Via Matrix",
       "description": "Automatically place vias on nets."
+    },
+    "diffViaKeepout": {
+      "title": "Diff Via Keepout",
+      "keyword": "Anti-Pad · Batch",
+      "description": "Create capsule anti-pad route keepouts for differential vias (click or board-wide batch)."
+    },
+    "colorPreset": {
+      "title": "PCB Color Reuse",
+      "keyword": "AD · PADS · KiCad",
+      "description": "One-click KiCad / AD / PADS / custom 192-color PCB themes with GND highlighting, transparency, board capture and rollback."
+    },
+    "libPath": {
+      "title": "Library Paths",
+      "keyword": "psm · pad · step",
+      "description": "Manage Allegro psmpath, padpath, steppath & devpath with priority ordering, missing-dir detection, and session/env persistence."
     },
     "quickGrids": {
       "title": "Quick Grids",
+      "keyword": "mil / mm Presets",
       "description": "Quickly switch the working grid."
     },
     "quickExport": {
-      "title": "Quick Export",
+      "title": "1-Click Gerber Export",
+      "keyword": "Gerber · Drill · SMT",
       "description": "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs."
     },
     "addDynShape": {
       "title": "Add Dynamic Shape",
+      "keyword": "Dynamic Copper",
       "description": "Add dynamic copper shapes."
     },
     "createPad": {
       "title": "Create Pad",
+      "keyword": "Custom Padstack",
       "description": "Create custom pad definitions."
     },
     "libraryCreator": {
       "title": "1-Click Library (LCSC)",
+      "keyword": ".olb · Footprints · 3D",
       "description": "Search LCSC parts to generate .olb, Allegro footprints & 3D STEP."
     },
+    "customSkill": {
+      "title": "Custom SKILL Host",
+      "keyword": ".il UI Host",
+      "description": "Upload personal .il scripts to render axlForm UI in BoomFlow and execute live in Allegro."
+    },
     "captureBom": {
-      "title": "Capture BOM",
+      "title": "BOM Tool",
+      "keyword": "Inspect & Export",
       "description": "Read and export BOM from OrCAD Capture bridge."
     },
     "captureReannotate": {
-      "title": "Capture Reannotate",
+      "title": "RefDes Reannotate",
+      "keyword": "By Schematic Page",
       "description": "Re-annotate reference designators by schematic page."
     },
     "captureOffpage": {
-      "title": "Capture Off-Page",
+      "title": "Off-Page",
+      "keyword": "Off-Page · Labels",
       "description": "Add Off-Page connectors or wire + net labels for selected nets."
     },
     "capturePartAnnotation": {
-      "title": "Capture DNP / NC",
+      "title": "DNP / NC",
+      "keyword": "BOM & Display Props",
       "description": "Mark selected parts as DNP or NC with BOM properties and display props."
     }
   },
