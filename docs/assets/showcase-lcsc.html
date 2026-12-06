@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BoomFlow — LCSC 1-Click Library Creator (SY8368)</title>
+  <style>
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 500;
+      src: url("../../Frontend/node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 600;
+      src: url("../../Frontend/node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      font-style: normal;
+      font-weight: 500;
+      src: url("../../Frontend/node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      font-style: normal;
+      font-weight: 600;
+      src: url("../../Frontend/node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2") format("woff2");
+    }
+
+    :root {
+      --font-sans: "Inter", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --background: oklch(1 0 0);
+      --foreground: oklch(0.145 0 0);
+      --secondary: oklch(0.965 0 0);
+      --muted-foreground: oklch(0.556 0 0);
+      --border: oklch(0.922 0 0);
+      --surface-subtle: oklch(0.982 0 0);
+      --emerald: oklch(0.627 0.17 152);
+      --grid-line: oklch(0.89 0 0 / 65%);
+      --window-border: rgba(15, 23, 42, 0.12);
+      --window-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.05),
+        0 20px 48px -14px rgba(0, 0, 0, 0.14);
+    }
+
+    .dark {
+      --background: oklch(0.145 0 0);
+      --foreground: oklch(0.985 0 0);
+      --secondary: oklch(0.245 0 0);
+      --muted-foreground: oklch(0.708 0 0);
+      --border: oklch(1 0 0 / 10%);
+      --surface-subtle: oklch(0.175 0 0);
+      --emerald: oklch(0.723 0.175 152);
+      --grid-line: oklch(1 0 0 / 6.5%);
+      --window-border: rgba(255, 255, 255, 0.12);
+      --window-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.38),
+        0 26px 56px -14px rgba(0, 0, 0, 0.72);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 1200px;
+      height: 848px;
+      overflow: hidden;
+      background: transparent;
+      color: var(--foreground);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .canvas {
+      width: 1200px;
+      height: 848px;
+      background: var(--background);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .top-bar {
+      height: 62px;
+      padding: 0 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .top-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--secondary);
+      color: var(--foreground);
+    }
+
+    .pill .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--emerald);
+    }
+
+    .bar-title {
+      font-size: 15.5px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .bar-meta {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted-foreground);
+    }
+
+    .stage {
+      flex: 1;
+      padding: 24px 36px 26px;
+      background-color: var(--surface-subtle);
+      background-image: radial-gradient(var(--grid-line) 1px, transparent 1px);
+      background-size: 20px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .window-frame {
+      width: 1016px;
+      border-radius: 13px;
+      overflow: hidden;
+      border: 1px solid var(--window-border);
+      box-shadow: var(--window-shadow);
+      background: var(--background);
+      line-height: 0;
+    }
+
+    .window-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <header class="top-bar">
+      <div class="top-left">
+        <span class="pill"><span class="dot"></span>SY8368 · C207642</span>
+        <span class="bar-title">立创商城一键建库 · 宽屏双栏四宫格实机预览</span>
+      </div>
+      <span class="bar-meta">QFN-12(3×3) · 3 异形多边形焊盘 · WebGL 3D · STEP 去标</span>
+    </header>
+    <main class="stage">
+      <div class="window-frame">
+        <img id="shot-wide" alt="BoomFlow 立创一键建库 SY8368 宽屏四宫格实机界面" />
+      </div>
+    </main>
+  </div>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const theme = params.get("theme") === "dark" ? "dark" : "light";
+    if (theme === "dark") document.documentElement.classList.add("dark");
+    const screens = params.get("screens") || "./screens";
+    document.getElementById("shot-wide").src = `${screens}/lcsc-sy8368-wide-${theme}.png`;
+  </script>
+</body>
+</html>

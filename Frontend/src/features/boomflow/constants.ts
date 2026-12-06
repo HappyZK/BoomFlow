@@ -91,7 +91,7 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   // 2. Board Setup & Calculation
   {
     id: "color-preset",
-    title: "PCB Color Reuse",
+    title: "PCB Color Tool",
     titleKey: "constants:tools.colorPreset.title",
     keyword: "AD · PADS · KiCad",
     keywordKey: "constants:tools.colorPreset.keyword",
@@ -137,6 +137,18 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     tags: ["automation"],
     category: "allegro",
     icon: { lucide: "Layers", hugeicons: "Layers01Icon", remixicon: "RiStackLine" }
+  },
+  {
+    id: "pad-corner-void",
+    title: "Pad Corner Void",
+    titleKey: "constants:tools.padCornerVoid.title",
+    keyword: "Corner Cutout · Pick",
+    keywordKey: "constants:tools.padCornerVoid.keyword",
+    description: "Cut rounded rectangular voids or keepouts at the 4 corners of clicked or box-selected component pads (default 10×10 mil, R2.5 mil).",
+    descriptionKey: "constants:tools.padCornerVoid.description",
+    tags: ["automation"],
+    category: "allegro",
+    icon: { lucide: "Crop", hugeicons: "CropIcon", remixicon: "RiCropLine" }
   },
   // 4. Silkscreen & Finishing
   {

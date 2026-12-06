@@ -1,5 +1,10 @@
 {
   "somethingWentWrong": "Something went wrong",
   "unexpectedError": "An unexpected error occurred.",
-  "tryAgain": "Try Again"
+  "tryAgain": "Try Again",
+  "sessionAmbiguous": "Multiple Allegro sessions are online. Please select a target session under \"Allegro\" in the bottom-right footer.",
+  "sessionAmbiguousWithPorts": "Multiple Allegro sessions are online (ports: {{ports}}). Please select a target session under \"Allegro\" in the bottom-right footer.",
+  "sessionNotFound": "The selected Allegro session is offline. Please pick an active session under \"Allegro\" in the bottom-right footer.",
+  "noActiveAllegro": "Allegro is not running. Please start Allegro and open a design first.",
+  "sessionBridgeOffline": "Allegro is running, but the bridge is offline. Please load the BoomFlow bridge script in Allegro."
 }

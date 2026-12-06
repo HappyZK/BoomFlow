@@ -39,7 +39,7 @@ import {
   SkillFormRenderer,
   type SkillFormDispatchEvent
 } from "@/features/boomflow/components/skill-form-renderer";
-import { resolveError } from "@/features/boomflow/utils";
+import { formatResolvedError, resolveError } from "@/features/boomflow/utils";
 import type { CustomSkillEntry, CustomSkillSourceView } from "@/features/boomflow/types";
 
 const TOP_LEVEL_ENTRY = "__top_level__";
@@ -79,12 +79,20 @@ export function CustomSkillView() {
   const [dragOver, setDragOver] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [formClosedManually, setFormClosedManually] = useState(false);
+  const [lastErrorCode, setLastErrorCode] = useState<string | null>(null);
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
   const [sourceView, setSourceView] = useState<CustomSkillSourceView | null>(null);
   const [loadingSource, setLoadingSource] = useState(false);
 
   const autoLaunchTrackerRef = useRef<string | null>(null);
   const allegroOnline = Boolean(bridgeAvailable && bridgeStatus?.bridgeReady);
+  const selectedAllegroPort = bridgeStatus?.selectedPort ?? null;
+  const isSessionSelectionError =
+    lastErrorCode === "SESSION_AMBIGUOUS" || lastErrorCode === "SESSION_NOT_FOUND";
+  const isBridgeConnectionError =
+    isSessionSelectionError ||
+    lastErrorCode === "NO_ACTIVE_ALLEGRO" ||
+    lastErrorCode === "SESSION_BRIDGE_OFFLINE";
 
   useEffect(() => {
     if (!loaded && bridgeAvailable) {
@@ -190,6 +198,7 @@ export function CustomSkillView() {
       setWorking(true);
       setFormClosedManually(false);
       setLastError(null);
+      setLastErrorCode(null);
       appendLog("info", t("logLaunching", { name: skill.name, entry: targetEntry }));
 
       try {
@@ -225,9 +234,10 @@ export function CustomSkillView() {
         }
       } catch (error) {
         const resolved = resolveError(error, "CUSTOM_SKILL_LAUNCH_FAILED");
-        const detail = resolved.detail || resolved.message;
-        setLastError(detail);
-        appendLog("error", detail);
+        const formatted = formatResolvedError(resolved);
+        setLastErrorCode(resolved.code);
+        setLastError(formatted);
+        appendLog("error", formatted);
         appendGlobalLog(`[custom-skill][${resolved.code}] ${resolved.message}`);
       } finally {
         setWorking(false);
@@ -252,8 +262,12 @@ export function CustomSkillView() {
     if (!currentSkill || !bridgeAvailable) return;
     selectSkill(currentSkill.id);
 
-    const launchKey = `${currentSkill.id}:${allegroOnline ? "on" : "off"}`;
-    if (isCurrentSessionReady && (allegroOnline ? activeForms.length > 0 : true)) {
+    const launchKey = `${currentSkill.id}:${allegroOnline ? "on" : "off"}:${selectedAllegroPort ?? "none"}`;
+    if (
+      isCurrentSessionReady &&
+      (allegroOnline ? activeForms.length > 0 : true) &&
+      (autoLaunchTrackerRef.current === null || autoLaunchTrackerRef.current === launchKey)
+    ) {
       autoLaunchTrackerRef.current = launchKey;
       return;
     }
@@ -269,6 +283,7 @@ export function CustomSkillView() {
     currentSkill,
     bridgeAvailable,
     allegroOnline,
+    selectedAllegroPort,
     isCurrentSessionReady,
     activeForms.length,
     selectSkill,
@@ -309,7 +324,7 @@ export function CustomSkillView() {
     } catch (error) {
       const resolved = resolveError(error, "CUSTOM_SKILL_IMPORT_FAILED");
       appendLog("error", `${resolved.message}${resolved.detail ? ` — ${resolved.detail}` : ""}`);
-      toast.error(t("importFailed"), { description: resolved.detail || resolved.message });
+      toast.error(t("importFailed"), { description: formatResolvedError(resolved) });
     } finally {
       setWorking(false);
     }
@@ -329,7 +344,7 @@ export function CustomSkillView() {
       openSkillRunMode(entry.id);
     } catch (error) {
       const resolved = resolveError(error, "CUSTOM_SKILL_DEMO_FAILED");
-      toast.error(t("importFailed"), { description: resolved.detail || resolved.message });
+      toast.error(t("importFailed"), { description: formatResolvedError(resolved) });
     } finally {
       setWorking(false);
     }
@@ -366,7 +381,7 @@ export function CustomSkillView() {
         openSkillRunMode(entry.id);
       } catch (error) {
         const resolved = resolveError(error, "CUSTOM_SKILL_DROP_IMPORT_FAILED");
-        toast.error(t("importFailed"), { description: resolved.detail || resolved.message });
+        toast.error(t("importFailed"), { description: formatResolvedError(resolved) });
       } finally {
         setWorking(false);
       }
@@ -389,7 +404,7 @@ export function CustomSkillView() {
         toast.success(t("deleteSuccess", { name: skill.name }));
       } catch (error) {
         const resolved = resolveError(error, "CUSTOM_SKILL_DELETE_FAILED");
-        toast.error(t("deleteFailed"), { description: resolved.detail || resolved.message });
+        toast.error(t("deleteFailed"), { description: formatResolvedError(resolved) });
       } finally {
         setWorking(false);
       }
@@ -439,7 +454,7 @@ export function CustomSkillView() {
       } catch (error) {
         const resolved = resolveError(error, "CUSTOM_SKILL_DISPATCH_FAILED");
         appendLog("error", `${resolved.message}${resolved.detail ? ` — ${resolved.detail}` : ""}`);
-        toast.error(t("dispatchFailed"), { description: resolved.detail || resolved.message });
+        toast.error(t("dispatchFailed"), { description: formatResolvedError(resolved) });
       } finally {
         setWorking(false);
       }
@@ -675,15 +690,29 @@ export function CustomSkillView() {
           </Card>
         ) : null}
 
-        {/* Compact inline error banner (doesn't obscure form if form still opened) */}
+        {/* Compact inline error / session-selection banner (doesn't obscure form if form still opened) */}
         {lastError && currentSkill ? (
-          <div className={cn("flex flex-wrap items-center justify-between gap-2 border border-destructive/40 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive", SHADCN_PANEL_RADIUS)}>
-            <div className="min-w-0 flex-1 break-all">
-              <span className="font-medium">{t("launchFailed")}：</span>
-              {lastError}
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-2 border px-3.5 py-2.5 text-xs",
+              SHADCN_PANEL_RADIUS,
+              isSessionSelectionError
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                : "border-destructive/40 bg-destructive/5 text-destructive"
+            )}
+          >
+            <div className="min-w-0 flex-1 break-words">
+              {isSessionSelectionError ? (
+                <span>{lastError}</span>
+              ) : (
+                <>
+                  <span className="font-medium">{t("launchFailed")}：</span>
+                  {lastError}
+                </>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {!showAdvanced ? (
+              {!showAdvanced && !isBridgeConnectionError ? (
                 <Button
                   type="button"
                   size="sm"

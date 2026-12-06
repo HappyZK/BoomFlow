@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BoomFlow v0.3.0 — Core Features Showcase</title>
+  <style>
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 400;
+      src: url("../../Frontend/node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 500;
+      src: url("../../Frontend/node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 600;
+      src: url("../../Frontend/node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Inter";
+      font-style: normal;
+      font-weight: 700;
+      src: url("../../Frontend/node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      font-style: normal;
+      font-weight: 500;
+      src: url("../../Frontend/node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      font-style: normal;
+      font-weight: 600;
+      src: url("../../Frontend/node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2") format("woff2");
+    }
+
+    :root {
+      --font-sans: "Inter", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --background: oklch(1 0 0);
+      --foreground: oklch(0.145 0 0);
+      --primary: oklch(0.205 0 0);
+      --primary-foreground: oklch(0.985 0 0);
+      --secondary: oklch(0.965 0 0);
+      --muted-foreground: oklch(0.556 0 0);
+      --border: oklch(0.922 0 0);
+      --surface-subtle: oklch(0.982 0 0);
+      --emerald: oklch(0.627 0.17 152);
+      --grid-line: oklch(0.89 0 0 / 65%);
+      --window-border: rgba(15, 23, 42, 0.12);
+      --window-shadow:
+        0 2px 4px rgba(0, 0, 0, 0.04),
+        0 14px 32px -10px rgba(0, 0, 0, 0.12);
+    }
+
+    .dark {
+      --background: oklch(0.145 0 0);
+      --foreground: oklch(0.985 0 0);
+      --primary: oklch(0.922 0 0);
+      --primary-foreground: oklch(0.205 0 0);
+      --secondary: oklch(0.245 0 0);
+      --muted-foreground: oklch(0.708 0 0);
+      --border: oklch(1 0 0 / 10%);
+      --surface-subtle: oklch(0.175 0 0);
+      --emerald: oklch(0.723 0.175 152);
+      --grid-line: oklch(1 0 0 / 6.5%);
+      --window-border: rgba(255, 255, 255, 0.12);
+      --window-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.35),
+        0 20px 42px -12px rgba(0, 0, 0, 0.65);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 1280px;
+      height: 856px;
+      overflow: hidden;
+      background: transparent;
+      color: var(--foreground);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .canvas {
+      width: 1280px;
+      height: 856px;
+      background: var(--background);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .top-bar {
+      height: 64px;
+      padding: 0 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--background);
+      flex-shrink: 0;
+    }
+
+    .top-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 10px;
+      border-radius: 9999px;
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--foreground);
+      background: var(--secondary);
+    }
+
+    .pill .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--emerald);
+    }
+
+    .bar-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .bar-meta {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--muted-foreground);
+    }
+
+    .stage {
+      flex: 1;
+      padding: 20px 26px 24px;
+      background-color: var(--surface-subtle);
+      background-image: radial-gradient(var(--grid-line) 1px, transparent 1px);
+      background-size: 20px 20px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 20px;
+      align-items: start;
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .caption {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 0 2px;
+    }
+
+    .cap-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .cap-title-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .cap-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted-foreground);
+    }
+
+    .cap-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tag {
+      height: 18px;
+      padding: 0 7px;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .tag.new {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+
+    .cap-desc {
+      font-size: 11.5px;
+      color: var(--muted-foreground);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .shot-frame {
+      width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--window-border);
+      box-shadow: var(--window-shadow);
+      background: var(--background);
+      line-height: 0;
+    }
+
+    .shot-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <header class="top-bar">
+      <div class="top-left">
+        <span class="pill"><span class="dot"></span>v0.3.0 HIGHLIGHT</span>
+        <span class="bar-title">四大核心效率工具 · 实机界面预览</span>
+      </div>
+      <span class="bar-meta">4 × Real UI Captures · Live LCSC &amp; Allegro Verified</span>
+    </header>
+
+    <main class="stage">
+      <article class="col">
+        <div class="caption">
+          <div class="cap-row">
+            <div class="cap-title-group">
+              <span class="cap-num">01</span>
+              <span class="cap-title">一键建库（立创）</span>
+            </div>
+            <span class="tag new">New</span>
+          </div>
+          <div class="cap-desc">SY8368 · 实物 / 3D / 符号 / 异形封装</div>
+        </div>
+        <div class="shot-frame">
+          <img id="shot-lcsc" alt="一键建库（立创）SY8368 实机 UI" />
+        </div>
+      </article>
+
+      <article class="col">
+        <div class="caption">
+          <div class="cap-row">
+            <div class="cap-title-group">
+              <span class="cap-num">02</span>
+              <span class="cap-title">差分过孔挖空</span>
+            </div>
+            <span class="tag new">New</span>
+          </div>
+          <div class="cap-desc">单击自动配对 · 多对框选 · 全板批量</div>
+        </div>
+        <div class="shot-frame">
+          <img id="shot-dvk" alt="差分过孔挖空实机 UI" />
+        </div>
+      </article>
+
+      <article class="col">
+        <div class="caption">
+          <div class="cap-row">
+            <div class="cap-title-group">
+              <span class="cap-num">03</span>
+              <span class="cap-title">PCB 配色复用</span>
+            </div>
+            <span class="tag new">New</span>
+          </div>
+          <div class="cap-desc">6 套实测校准主题 · 70% 亮度 · 跨板提取</div>
+        </div>
+        <div class="shot-frame">
+          <img id="shot-cp" alt="PCB 配色复用实机 UI" />
+        </div>
+      </article>
+
+      <article class="col">
+        <div class="caption">
+          <div class="cap-row">
+            <div class="cap-title-group">
+              <span class="cap-num">04</span>
+              <span class="cap-title">封装库路径管理</span>
+            </div>
+            <span class="tag new">New</span>
+          </div>
+          <div class="cap-desc">空格路径 · 失效清理 · 永久/会话切换</div>
+        </div>
+        <div class="shot-frame">
+          <img id="shot-lp" alt="封装库路径管理实机 UI" />
+        </div>
+      </article>
+    </main>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const theme = params.get("theme") === "dark" ? "dark" : "light";
+    if (theme === "dark") document.documentElement.classList.add("dark");
+    const screens = params.get("screens") || "./screens";
+    document.getElementById("shot-lcsc").src = `${screens}/lcsc-sy8368-905-${theme}.png`;
+    document.getElementById("shot-dvk").src = `${screens}/diff-via-keepout-905-${theme}.png`;
+    document.getElementById("shot-cp").src = `${screens}/color-preset-905-${theme}.png`;
+    document.getElementById("shot-lp").src = `${screens}/lib-path-905-${theme}.png`;
+  </script>
+</body>
+</html>

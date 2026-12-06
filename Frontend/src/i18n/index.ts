@@ -11,6 +11,7 @@ import enSilkTool from "./locales/en/silk-tool.json";
 import enCalculator from "./locales/en/calculator.json";
 import enAutoVia from "./locales/en/auto-via.json";
 import enDiffViaKeepout from "./locales/en/diff-via-keepout.json";
+import enPadCornerVoid from "./locales/en/pad-corner-void.json";
 import enColorPreset from "./locales/en/color-preset.json";
 import enLibPath from "./locales/en/lib-path.json";
 import enQuickGrids from "./locales/en/quick-grids.json";
@@ -37,6 +38,7 @@ import zhSilkTool from "./locales/zh/silk-tool.json";
 import zhCalculator from "./locales/zh/calculator.json";
 import zhAutoVia from "./locales/zh/auto-via.json";
 import zhDiffViaKeepout from "./locales/zh/diff-via-keepout.json";
+import zhPadCornerVoid from "./locales/zh/pad-corner-void.json";
 import zhColorPreset from "./locales/zh/color-preset.json";
 import zhLibPath from "./locales/zh/lib-path.json";
 import zhQuickGrids from "./locales/zh/quick-grids.json";
@@ -88,6 +90,7 @@ i18n.use(initReactI18next).init({
       calculator: enCalculator,
       "auto-via": enAutoVia,
       "diff-via-keepout": enDiffViaKeepout,
+      "pad-corner-void": enPadCornerVoid,
       "color-preset": enColorPreset,
       "lib-path": enLibPath,
       "quick-grids": enQuickGrids,
@@ -115,6 +118,7 @@ i18n.use(initReactI18next).init({
       calculator: zhCalculator,
       "auto-via": zhAutoVia,
       "diff-via-keepout": zhDiffViaKeepout,
+      "pad-corner-void": zhPadCornerVoid,
       "color-preset": zhColorPreset,
       "lib-path": zhLibPath,
       "quick-grids": zhQuickGrids,

@@ -25,8 +25,13 @@
       "keyword": "Anti-Pad · Batch",
       "description": "Create capsule anti-pad route keepouts for differential vias (click or board-wide batch)."
     },
+    "padCornerVoid": {
+      "title": "Pad Corner Void",
+      "keyword": "Corner Cutout · Pick",
+      "description": "Click or box-select component pads to cut rounded square voids (default 10×10 mil, R2.5 mil) at all four corners."
+    },
     "colorPreset": {
-      "title": "PCB Color Reuse",
+      "title": "PCB Color Tool",
       "keyword": "AD · PADS · KiCad",
       "description": "One-click KiCad / AD / PADS / custom 192-color PCB themes with GND highlighting, transparency, board capture and rollback."
     },

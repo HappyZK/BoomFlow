@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import {
   DEFAULT_FONT_FAMILY_OPTIONS,
   FONT_STYLE_TOGGLE_ORDER
@@ -238,6 +239,35 @@ export function toFileUrl(filePath: string): string {
   return encodeURI(`file:///${normalized}`);
 }
 
+const FRIENDLY_BRIDGE_ERROR_CODES = new Set([
+  "SESSION_AMBIGUOUS",
+  "SESSION_NOT_FOUND",
+  "NO_ACTIVE_ALLEGRO",
+  "SESSION_BRIDGE_OFFLINE"
+]);
+
+function localizeKnownErrorMessage(
+  code: string,
+  rawMessage: string,
+  detail: string
+): string {
+  const trimmedDetail = detail.trim();
+  switch (code) {
+    case "SESSION_AMBIGUOUS":
+      return trimmedDetail
+        ? i18n.t("errors:sessionAmbiguousWithPorts", { ports: trimmedDetail })
+        : i18n.t("errors:sessionAmbiguous");
+    case "SESSION_NOT_FOUND":
+      return i18n.t("errors:sessionNotFound");
+    case "NO_ACTIVE_ALLEGRO":
+      return i18n.t("errors:noActiveAllegro");
+    case "SESSION_BRIDGE_OFFLINE":
+      return i18n.t("errors:sessionBridgeOffline");
+    default:
+      return rawMessage;
+  }
+}
+
 export function resolveError(
   error: unknown,
   fallbackCode = "UNKNOWN_ERROR"
@@ -246,12 +276,26 @@ export function resolveError(
     meta?: Partial<ApiError["meta"]>;
   };
   const meta = unknownError.meta;
+  const code = meta?.code ?? fallbackCode;
+  const rawMessage = meta?.message ?? unknownError.message ?? "Unknown error";
+  const detail = meta?.detail ?? "";
 
   return {
-    code: meta?.code ?? fallbackCode,
-    message: meta?.message ?? unknownError.message ?? "Unknown error",
-    detail: meta?.detail ?? ""
+    code,
+    message: localizeKnownErrorMessage(code, rawMessage, detail),
+    detail
   };
+}
+
+export function formatResolvedError(resolved: ResolvedError): string {
+  const message = resolved.message.trim();
+  const detail = resolved.detail.trim();
+  if (FRIENDLY_BRIDGE_ERROR_CODES.has(resolved.code)) {
+    return message || detail;
+  }
+  if (!detail) return message;
+  if (!message || detail.includes(message)) return detail;
+  return `${message} (${detail})`;
 }
 
 export function normalizeLogEntry(entry: unknown): LogEntry {

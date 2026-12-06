@@ -833,6 +833,231 @@ pub async fn diff_via_keepout_batch(app: AppHandle, payload: Value) -> CommandRe
     .await
 }
 
+fn parse_pad_corner_void_args(payload: &Value) -> CommandResult<Vec<Value>> {
+    let width_val = number_field(payload, "widthValue", 10.0);
+    let height_val = number_field(payload, "heightValue", 10.0);
+    let radius_val = number_field(payload, "radiusValue", 2.5);
+    let offset_x = number_field(payload, "offsetX", 0.0);
+    let offset_y = number_field(payload, "offsetY", 0.0);
+
+    if !width_val.is_finite() || width_val <= 0.0 || !height_val.is_finite() || height_val <= 0.0 {
+        return Err(CommandError::new(
+            "PAD_CORNER_VOID_SIZE_INVALID",
+            "Void width and height must be positive numbers.",
+            String::new(),
+        ));
+    }
+    if !radius_val.is_finite() || radius_val < 0.0 {
+        return Err(CommandError::new(
+            "PAD_CORNER_VOID_RADIUS_INVALID",
+            "Corner radius must be a non-negative number.",
+            String::new(),
+        ));
+    }
+    if !offset_x.is_finite() || !offset_y.is_finite() {
+        return Err(CommandError::new(
+            "PAD_CORNER_VOID_OFFSET_INVALID",
+            "Offset values must be valid numbers.",
+            String::new(),
+        ));
+    }
+
+    let unit_raw = string_field(payload, "unit", "mil");
+    let unit = if unit_raw.eq_ignore_ascii_case("mm") {
+        "mm"
+    } else {
+        "mil"
+    };
+
+    let align_raw = string_field(payload, "alignMode", "center");
+    let align_mode = match align_raw.to_ascii_lowercase().as_str() {
+        "outer" => "outer",
+        "inner" => "inner",
+        _ => "center",
+    };
+
+    let method_raw = string_field(payload, "voidMethod", "void");
+    let void_method = if method_raw.eq_ignore_ascii_case("keepout") {
+        "keepout"
+    } else {
+        "void"
+    };
+
+    let layer_mode_raw = string_field(payload, "layerMode", "auto");
+    let layer_mode = if layer_mode_raw.eq_ignore_ascii_case("manual") {
+        "manual"
+    } else {
+        "auto"
+    };
+
+    let layers = payload
+        .get("layers")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .unwrap_or_else(|| string_field(payload, "layers", ""));
+
+    if layer_mode == "manual" && layers.is_empty() {
+        return Err(CommandError::new(
+            "PAD_CORNER_VOID_LAYERS_EMPTY",
+            "Please select at least one target layer in manual mode.",
+            String::new(),
+        ));
+    }
+
+    let net_scope_raw = string_field(payload, "netScope", "all");
+    let net_scope = if net_scope_raw.eq_ignore_ascii_case("same") {
+        "same"
+    } else {
+        "all"
+    };
+
+    let allow_pins = bool_field(payload, "allowPins", true);
+    let allow_vias = bool_field(payload, "allowVias", true);
+    let allow_routes = bool_field(payload, "allowRoutes", true);
+    let auto_update_shape = bool_field(payload, "autoUpdateShape", true);
+    let skip_existing = bool_field(payload, "skipExisting", true);
+
+    Ok(vec![
+        json!(width_val),
+        json!(height_val),
+        json!(radius_val),
+        Value::String(unit.to_string()),
+        Value::String(align_mode.to_string()),
+        json!(offset_x),
+        json!(offset_y),
+        Value::String(void_method.to_string()),
+        Value::String(layer_mode.to_string()),
+        Value::String(layers),
+        Value::String(net_scope.to_string()),
+        Value::Bool(allow_pins),
+        Value::Bool(allow_vias),
+        Value::Bool(allow_routes),
+        Value::Bool(auto_update_shape),
+        Value::Bool(skip_existing),
+    ])
+}
+
+#[tauri::command]
+pub async fn pad_corner_void_get_context(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_PadCornerVoid_GetContext",
+            vec![],
+            Some("pad_corner_void"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "PAD_CORNER_VOID_CONTEXT_INVALID",
+                "Failed to read pad corner void context from Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to read board context in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "PAD_CORNER_VOID_CONTEXT_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pad_corner_void_start_pick(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let params = parse_pad_corner_void_args(&payload)?;
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_PadCornerVoid_StartPick",
+            params,
+            Some("pad_corner_void"),
+            false,
+            30_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "PAD_CORNER_VOID_PICK_INVALID",
+                "Failed to start interactive pad corner void mode in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to start interactive pad corner void mode in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "PAD_CORNER_VOID_PICK_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pad_corner_void_apply_selected(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let params = parse_pad_corner_void_args(&payload)?;
+        let result = bridge::execute_allegro_command(
+            &app,
+            "boomflow_PadCornerVoid_ApplySelected",
+            params,
+            Some("pad_corner_void"),
+            false,
+            120_000,
+        )?;
+        let parsed = parse_skill_json_result(&result).map_err(|detail| {
+            CommandError::new(
+                "PAD_CORNER_VOID_APPLY_INVALID",
+                "Failed to apply pad corner voiding in Allegro.",
+                detail,
+            )
+        })?;
+        if !parsed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+            let err_msg = parsed
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Failed to void corners on selected pads in Allegro.")
+                .to_string();
+            return Err(CommandError::new(
+                "PAD_CORNER_VOID_APPLY_FAILED",
+                err_msg.clone(),
+                err_msg,
+            ));
+        }
+        Ok(parsed)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn color_preset_get_context(app: AppHandle) -> CommandResult<Value> {
     run_blocking_command(move || {

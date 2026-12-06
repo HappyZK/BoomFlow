@@ -10,7 +10,7 @@
   "myCustomSkills": "My Custom SKILLs",
   "myCustomSkillsHint": "Uploaded personal .il scripts — click to open and run inside BoomFlow",
   "manageCustomSkills": "Upload / Manage",
-  "hoverHint": "Hover any tool to preview its full description",
+  "hoverHint": "Hover any tool for details · Drag to reorder",
   "resetOrder": "Reset order",
   "resetOrderTitle": "Restore default card order for this tab",
   "draggingHint": "Drag to reorder cards — layout saves automatically"

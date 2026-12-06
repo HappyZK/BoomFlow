@@ -25,8 +25,13 @@
       "keyword": "反焊盘 · 批量挖空",
       "description": "为差分过孔生成胶囊形反焊盘（ROUTE KEEPOUT），支持点击与全板批量。"
     },
+    "padCornerVoid": {
+      "title": "焊盘四角挖空",
+      "keyword": "圆角避铜 · 点选/框选",
+      "description": "点选或框选器件焊盘，自动在四角铺铜挖除圆角小方块（默认 10×10 mil，R2.5 mil），支持 Manual Void 与 Keepout。"
+    },
     "colorPreset": {
-      "title": "PCB 配色复用",
+      "title": "PCB 配色工具",
       "keyword": "AD · PADS · KiCad",
       "description": "一键切换 KiCad / AD / PADS / 自定义 192 色板层主题，支持 GND 着色、透明度调节、跨板提取与一键还原。"
     },

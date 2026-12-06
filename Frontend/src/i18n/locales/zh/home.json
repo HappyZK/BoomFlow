@@ -10,7 +10,7 @@
   "myCustomSkills": "我的自定义 SKILL",
   "myCustomSkillsHint": "已上传的个人 .il 工具，点击直接在 BoomFlow 中启动",
   "manageCustomSkills": "上传 / 管理",
-  "hoverHint": "悬停任意工具查看完整功能说明",
+  "hoverHint": "悬停任意工具查看完整功能说明 · 支持拖拽排序",
   "resetOrder": "重置排序",
   "resetOrderTitle": "恢复当前页面默认卡片顺序",
   "draggingHint": "拖动调整卡片顺序，松开后自动保存"

@@ -11,6 +11,10 @@ import type {
   DiffViaKeepoutContext,
   DiffViaKeepoutPickPayload,
   DiffViaKeepoutPickResult,
+  PadCornerVoidApplyResult,
+  PadCornerVoidContext,
+  PadCornerVoidPayload,
+  PadCornerVoidPickResult,
   ColorPresetApplyCustomPayload,
   ColorPresetApplyCustomResult,
   ColorPresetApplyPayload,
@@ -151,6 +155,9 @@ export interface BoomFlowApi {
   diffViaKeepoutGetContext: () => Promise<DiffViaKeepoutContext>;
   diffViaKeepoutStartPick: (value: DiffViaKeepoutPickPayload) => Promise<DiffViaKeepoutPickResult>;
   diffViaKeepoutBatch: (value: DiffViaKeepoutBatchPayload) => Promise<DiffViaKeepoutBatchResult>;
+  padCornerVoidGetContext: () => Promise<PadCornerVoidContext>;
+  padCornerVoidStartPick: (value: PadCornerVoidPayload) => Promise<PadCornerVoidPickResult>;
+  padCornerVoidApplySelected: (value: PadCornerVoidPayload) => Promise<PadCornerVoidApplyResult>;
   colorPresetGetContext: () => Promise<ColorPresetContext>;
   colorPresetApply: (value: ColorPresetApplyPayload) => Promise<ColorPresetApplyResult>;
   colorPresetRestoreBackup: () => Promise<ColorPresetRestoreResult>;
@@ -246,6 +253,9 @@ const TAURI_COMMANDS: Record<string, string> = {
   diffViaKeepoutGetContext: "diff_via_keepout_get_context",
   diffViaKeepoutStartPick: "diff_via_keepout_start_pick",
   diffViaKeepoutBatch: "diff_via_keepout_batch",
+  padCornerVoidGetContext: "pad_corner_void_get_context",
+  padCornerVoidStartPick: "pad_corner_void_start_pick",
+  padCornerVoidApplySelected: "pad_corner_void_apply_selected",
   colorPresetGetContext: "color_preset_get_context",
   colorPresetApply: "color_preset_apply",
   colorPresetRestoreBackup: "color_preset_restore_backup",
@@ -313,6 +323,8 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   autoVia: "payload",
   diffViaKeepoutStartPick: "payload",
   diffViaKeepoutBatch: "payload",
+  padCornerVoidStartPick: "payload",
+  padCornerVoidApplySelected: "payload",
   colorPresetApply: "payload",
   colorPresetApplyCustom: "payload",
   libPathSetVar: "payload",
@@ -792,6 +804,13 @@ export const boomflowApi: BoomFlowApi = {
   ),
   diffViaKeepoutBatch: bindApiMethod<[DiffViaKeepoutBatchPayload], DiffViaKeepoutBatchResult>(
     "diffViaKeepoutBatch"
+  ),
+  padCornerVoidGetContext: bindApiMethod<[], PadCornerVoidContext>("padCornerVoidGetContext"),
+  padCornerVoidStartPick: bindApiMethod<[PadCornerVoidPayload], PadCornerVoidPickResult>(
+    "padCornerVoidStartPick"
+  ),
+  padCornerVoidApplySelected: bindApiMethod<[PadCornerVoidPayload], PadCornerVoidApplyResult>(
+    "padCornerVoidApplySelected"
   ),
   colorPresetGetContext: bindApiMethod<[], ColorPresetContext>("colorPresetGetContext"),
   colorPresetApply: bindApiMethod<[ColorPresetApplyPayload], ColorPresetApplyResult>(

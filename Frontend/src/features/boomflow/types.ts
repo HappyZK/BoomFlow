@@ -1320,6 +1320,70 @@ export interface DiffViaKeepoutBatchResult {
   shapesError: number;
 }
 
+// ── Pad Corner Voiding types ──
+
+export type PadCornerVoidAlignMode = "center" | "outer" | "inner";
+export type PadCornerVoidMethod = "void" | "keepout";
+export type PadCornerVoidLayerMode = "auto" | "manual";
+export type PadCornerVoidNetScope = "all" | "same";
+
+export interface PadCornerVoidEtchLayer {
+  name: string;
+  layerType: "PLANE" | "CONDUCTOR" | string;
+  dynamicShapes: number;
+  staticShapes: number;
+}
+
+export interface PadCornerVoidContext {
+  ok: boolean;
+  designName: string;
+  units: "mil" | "mm" | string;
+  etchLayers: PadCornerVoidEtchLayer[];
+  keepoutLayers: DiffViaKeepoutLayer[];
+  selectedPinCount: number;
+}
+
+export interface PadCornerVoidPayload {
+  widthValue: number;
+  heightValue: number;
+  radiusValue: number;
+  unit: "mil" | "mm";
+  alignMode: PadCornerVoidAlignMode;
+  offsetX: number;
+  offsetY: number;
+  voidMethod: PadCornerVoidMethod;
+  layerMode: PadCornerVoidLayerMode;
+  layers: string[];
+  netScope: PadCornerVoidNetScope;
+  allowPins: boolean;
+  allowVias: boolean;
+  allowRoutes: boolean;
+  autoUpdateShape: boolean;
+  skipExisting: boolean;
+}
+
+export interface PadCornerVoidPickResult {
+  ok: boolean;
+  mode: "pick";
+  voidMethod: PadCornerVoidMethod;
+  layerMode: PadCornerVoidLayerMode;
+  layers: string;
+}
+
+export interface PadCornerVoidApplyResult {
+  ok: boolean;
+  mode: "selected";
+  voidMethod: PadCornerVoidMethod;
+  pinsProcessed: number;
+  cornersTarget: number;
+  cornersVoided: number;
+  cornersSkipped: number;
+  cornersNoCopper: number;
+  cornersError: number;
+  shapesModified: number;
+  keepoutsCreated: number;
+}
+
 // ── PCB Color Preset & Reuse types ──
 
 export type BuiltinColorPresetId =

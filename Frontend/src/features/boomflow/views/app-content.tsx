@@ -12,6 +12,7 @@ import { CalculatorView } from "@/features/boomflow/views/calculator-view";
 import { ExportSymbolView } from "@/features/boomflow/views/export-symbol-view";
 import { AutoViaView } from "@/features/boomflow/views/auto-via-view";
 import { DiffViaKeepoutView } from "@/features/boomflow/views/diff-via-keepout-view";
+import { PadCornerVoidView } from "@/features/boomflow/views/pad-corner-void-view";
 import { ColorPresetView } from "@/features/boomflow/views/color-preset-view";
 import { LibPathView } from "@/features/boomflow/views/lib-path-view";
 import { QuickGridsView } from "@/features/boomflow/views/quick-grids-view";
@@ -65,6 +66,10 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "diff-via-keepout") {
       return <DiffViaKeepoutView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "pad-corner-void") {
+      return <PadCornerVoidView />;
     }
 
     if (currentView === "tool" && selectedToolId === "color-preset") {
