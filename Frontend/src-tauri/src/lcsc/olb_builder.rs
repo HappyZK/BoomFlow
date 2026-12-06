@@ -409,24 +409,9 @@ fn run_cadence_tclsh(
     toolchain: &CaptureTclToolchain,
     script_path: &Path,
 ) -> CommandResult<std::process::Output> {
-    let tools_bin = toolchain.cadence_root.join("tools").join("bin");
-    let libutil_bin = toolchain
-        .cadence_root
-        .join("tools")
-        .join("libutil")
-        .join("bin");
-    let capture_dir = toolchain.cadence_root.join("tools").join("capture");
-    let existing_path = std::env::var("PATH").unwrap_or_default();
-    let merged_path = format!(
-        "{};{};{};{}",
-        tools_bin.display(),
-        libutil_bin.display(),
-        capture_dir.display(),
-        existing_path
-    );
-
     let mut cmd = Command::new(&toolchain.tclsh_exe);
-    cmd.arg(script_path).env("PATH", merged_path);
+    cmd.arg(script_path);
+    crate::system::apply_cadence_process_env(&mut cmd, &toolchain.cadence_root);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 

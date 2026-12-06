@@ -29,6 +29,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -138,6 +139,8 @@ export function SettingsView() {
   const setForm = useAppStore((s) => s.setForm);
   const busy = useAppStore((s) => s.busy);
   const bridgeAvailable = useAppStore((s) => s.bridgeAvailable);
+  const cadenceEnv = useAppStore((s) => s.cadenceEnv);
+  const cadenceEnvLoading = useAppStore((s) => s.cadenceEnvLoading);
   const resourceUpdateStatus = useResourceUpdateStore((s) => s.resourceUpdateStatus);
   const resourceUpdateBusy = useResourceUpdateStore((s) => s.resourceUpdateBusy);
   const loadResourceUpdateStatus = useResourceUpdateStore((s) => s.loadResourceUpdateStatus);
@@ -147,8 +150,11 @@ export function SettingsView() {
   const [bridgeChecks, setBridgeChecks] = useState<DiagnoseCheck[]>([]);
   const {
     setupBridge,
-    pickDirectory
+    pickDirectory,
+    refreshCadenceEnv,
+    switchCadenceVersion
   } = useAppStore.getState();
+  const installations = cadenceEnv?.installations ?? [];
 
   const { t, i18n } = useTranslation(["settings", "common"]);
 
@@ -183,6 +189,22 @@ export function SettingsView() {
       setBridgeChecks(Array.isArray(result.checks) ? result.checks : []);
     }).catch(() => { });
   };
+  const handleSwitchCadenceVersion = async (root: string) => {
+    if (!root || root === cadenceEnv?.root) return;
+    try {
+      const nextEnv = await switchCadenceVersion(root);
+      if (nextEnv) {
+        toast.success(t("cadenceVersionSwitched", { version: nextEnv.version || nextEnv.root }));
+      }
+    } catch (error) {
+      const resolved = resolveError(error, "SWITCH_CADENCE_VERSION_ERROR");
+      toast.error(t("cadenceVersionSwitchFailed"), {
+        description: resolved.message || t("checkProcessLog")
+      });
+    } finally {
+      refreshBridgeChecks();
+    }
+  };
   const handleSetupBridge = async () => {
     try {
       const result = await setupBridge();
@@ -210,7 +232,10 @@ export function SettingsView() {
         type="multiple"
         className="[&_[data-slot=accordion-content]>div]:!h-auto style-vega:gap-2 style-nova:gap-2 style-lyra:gap-2"
         onValueChange={(value) => {
-          if (value.includes("runtime")) refreshBridgeChecks();
+          if (value.includes("runtime")) {
+            refreshBridgeChecks();
+            void refreshCadenceEnv({ silent: true });
+          }
         }}>
 
         {/* ── Cadence 连接设置 ── */}
@@ -256,6 +281,84 @@ export function SettingsView() {
                   ) : (
                     <FieldDescription className="text-muted-foreground">
                       {t("bridgeNotInstalled")}
+                    </FieldDescription>
+                  )}
+                </Field>
+
+                {/* Cadence 多版本自动识别与切换 */}
+                <Field>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel>{t("cadenceVersion")}</FieldLabel>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => void refreshCadenceEnv()}
+                      disabled={actionDisabled || cadenceEnvLoading}
+                    >
+                      <IconPlaceholder
+                        lucide="RefreshCw"
+                        hugeicons="Refresh01Icon"
+                        remixicon="RiRefreshLine"
+                        className={`size-3 ${cadenceEnvLoading ? "animate-spin" : ""}`}
+                      />
+                      {t("cadenceVersionRescan")}
+                    </Button>
+                  </div>
+                  {installations.length > 0 ? (
+                    <>
+                      <Select
+                        value={cadenceEnv?.root || undefined}
+                        onValueChange={(value) => void handleSwitchCadenceVersion(value)}
+                        disabled={actionDisabled || cadenceEnvLoading}
+                      >
+                        <SelectTrigger className="h-auto! w-full">
+                          <SelectValue placeholder={t("cadenceVersionPlaceholder")} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {installations.map((inst) => {
+                              const caps = [
+                                inst.hasAllegro ? "Allegro" : null,
+                                inst.hasCapture ? "Capture" : null,
+                                inst.hasOlbTcl ? "OLB" : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ");
+                              return (
+                                <SelectItem key={inst.root} value={inst.root}>
+                                  <Item size="xs" className="w-full p-0">
+                                    <ItemContent className="gap-0 normal-case">
+                                      <ItemTitle className="flex items-center gap-1.5 font-sans">
+                                        <span>{inst.version}</span>
+                                        {inst.isSystemDefault ? (
+                                          <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">
+                                            {t("cadenceVersionSystemDefault")}
+                                          </Badge>
+                                        ) : null}
+                                      </ItemTitle>
+                                      <ItemDescription className="truncate font-mono text-[11px] font-normal tracking-normal">
+                                        {inst.root}
+                                        {caps ? ` (${caps})` : ""}
+                                      </ItemDescription>
+                                    </ItemContent>
+                                  </Item>
+                                </SelectItem>
+                              );
+                            })}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      {installations.length > 1 ? (
+                        <FieldDescription className="text-xs">
+                          {t("cadenceVersionMultiHint", { count: installations.length })}
+                        </FieldDescription>
+                      ) : null}
+                    </>
+                  ) : (
+                    <FieldDescription className="text-muted-foreground">
+                      {t("cadenceVersionNone")}
                     </FieldDescription>
                   )}
                 </Field>

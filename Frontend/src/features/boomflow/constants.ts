@@ -50,6 +50,17 @@ export const BRIDGE_STATUS_REFRESH_MS = 30_000;
 export const BRIDGE_STATUS_REFRESH_FAST_MS = 3_000;
 export const BRIDGE_STATUS_REFRESH_IDLE_MS = 15_000;
 
+/**
+ * Official 6-style shadcn radius tokens matching Frontend/src/styles/style-*.css
+ * (vega / nova / lyra / maia / mira / luma) for bordered sub-panels, items & controls.
+ */
+export const SHADCN_PANEL_RADIUS =
+  "rounded-lg style-vega:rounded-lg style-nova:rounded-lg style-lyra:rounded-none style-maia:rounded-2xl style-mira:rounded-lg style-luma:rounded-2xl";
+export const SHADCN_ITEM_RADIUS =
+  "rounded-md style-vega:rounded-md style-nova:rounded-lg style-lyra:rounded-none style-maia:rounded-2xl style-mira:rounded-md style-luma:rounded-2xl";
+export const SHADCN_CONTROL_RADIUS =
+  "rounded-md style-vega:rounded-md style-nova:rounded-lg style-lyra:rounded-none style-maia:rounded-xl style-mira:rounded-md style-luma:rounded-xl";
+
 export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   {
     id: "library-creator",

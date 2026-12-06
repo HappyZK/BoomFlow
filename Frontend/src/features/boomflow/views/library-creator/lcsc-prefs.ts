@@ -19,6 +19,7 @@ export interface LcscPersistedPrefs {
   downloadDatasheet: boolean;
   generateDevicesTxt: boolean;
   nameCompat31: boolean;
+  encryptedEnvMode: boolean;
 }
 
 export const DEFAULT_LCSC_PREFS: LcscPersistedPrefs = {
@@ -38,6 +39,7 @@ export const DEFAULT_LCSC_PREFS: LcscPersistedPrefs = {
   downloadDatasheet: false,
   generateDevicesTxt: false,
   nameCompat31: false,
+  encryptedEnvMode: false,
 };
 
 export function defaultLcscLibName(): string {
@@ -143,6 +145,7 @@ export function buildQuickPlaceGeneratePayload(
       downloadDatasheet: prefs.downloadDatasheet,
       generateDevicesTxt: prefs.generateDevicesTxt,
       nameCompat31: prefs.nameCompat31,
+      encryptedEnvMode: prefs.encryptedEnvMode,
     },
   };
 }
@@ -151,7 +154,8 @@ export function buildLcscGeneratePayload(
   lcscCodes: string[],
   libraryName: string,
   prefs: LcscPersistedPrefs,
-  overrides?: Partial<LcscGeneratePayload["options"]>
+  overrides?: Partial<LcscGeneratePayload["options"]>,
+  cadenceRoot?: string
 ): LcscGeneratePayload {
   return {
     lcscCodes,
@@ -168,6 +172,7 @@ export function buildLcscGeneratePayload(
           }
         : undefined,
     duplicatePolicy: prefs.duplicatePolicy,
+    ...(cadenceRoot?.trim() ? { cadenceRoot: cadenceRoot.trim() } : {}),
     options: {
       generateOlb: prefs.generateOlb,
       generateAllegro: prefs.generateAllegro,
@@ -178,6 +183,7 @@ export function buildLcscGeneratePayload(
       downloadDatasheet: prefs.downloadDatasheet,
       generateDevicesTxt: prefs.generateDevicesTxt,
       nameCompat31: prefs.nameCompat31,
+      encryptedEnvMode: prefs.encryptedEnvMode,
       ...overrides,
     },
   };

@@ -15,9 +15,23 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import {
+  SHADCN_ITEM_RADIUS,
+  SHADCN_PANEL_RADIUS,
+} from "@/features/boomflow/constants";
 import { useAppStore } from "@/features/boomflow/store";
+import { resolveError } from "@/features/boomflow/utils";
+import { cn } from "@/lib/utils";
 import type {
   LcscCadenceEnv,
   LcscGenerateResult,
@@ -49,6 +63,12 @@ export function LcscGenerateDialog({
   const captureBridgeReady = useAppStore(
     (s) => Boolean(s.captureBridgeStatus?.bridgeReady)
   );
+  const storeCadenceEnv = useAppStore((s) => s.cadenceEnv);
+  const cadenceEnvLoading = useAppStore((s) => s.cadenceEnvLoading);
+  const refreshCadenceEnv = useAppStore((s) => s.refreshCadenceEnv);
+  const switchCadenceVersion = useAppStore((s) => s.switchCadenceVersion);
+  const effectiveCadenceEnv = storeCadenceEnv ?? cadenceEnv;
+  const installations = effectiveCadenceEnv?.installations ?? [];
   const [prefs, setPrefs] = useState<LcscPersistedPrefs>(loadLcscPrefs);
   const [libraryName, setLibraryName] = useState(defaultLcscLibName);
   const [autoPlace, setAutoPlace] = useState(autoPlaceAfterGenerate);
@@ -66,8 +86,9 @@ export function LcscGenerateDialog({
       setAutoPlace(autoPlaceAfterGenerate && captureBridgeReady);
       setResult(null);
       setProgress(null);
+      void refreshCadenceEnv({ silent: true });
     }
-  }, [open, autoPlaceAfterGenerate, captureBridgeReady]);
+  }, [open, autoPlaceAfterGenerate, captureBridgeReady, refreshCadenceEnv]);
 
   useEffect(() => {
     saveLcscPrefs(prefs);
@@ -126,6 +147,24 @@ export function LcscGenerateDialog({
     []
   );
 
+  const handleSwitchCadenceVersion = useCallback(
+    async (root: string) => {
+      if (!root || root === effectiveCadenceEnv?.root) return;
+      try {
+        const nextEnv = await switchCadenceVersion(root);
+        if (nextEnv) {
+          toast.success(`已切换 Cadence 版本：${nextEnv.version || nextEnv.root}`);
+        }
+      } catch (err: unknown) {
+        const resolved = resolveError(err, "SWITCH_CADENCE_VERSION_ERROR");
+        toast.error("切换 Cadence 版本失败", {
+          description: resolved.message,
+        });
+      }
+    },
+    [effectiveCadenceEnv?.root, switchCadenceVersion]
+  );
+
   const handleGenerate = useCallback(async () => {
     if (lcscCodes.length === 0) {
       toast.warning("请先勾选至少一个立创器件。");
@@ -154,7 +193,13 @@ export function LcscGenerateDialog({
       message: "准备生成任务...",
     });
 
-    const payload = buildLcscGeneratePayload(lcscCodes, libraryName, prefs);
+    const payload = buildLcscGeneratePayload(
+      lcscCodes,
+      libraryName,
+      prefs,
+      undefined,
+      effectiveCadenceEnv?.root
+    );
 
     try {
       const res = await boomflowApi.lcscGenerateCadenceLib(payload);
@@ -187,7 +232,15 @@ export function LcscGenerateDialog({
     } finally {
       setBusy(false);
     }
-  }, [lcscCodes, libraryName, prefs, autoPlace, captureBridgeReady, handlePlaceInCapture]);
+  }, [
+    lcscCodes,
+    libraryName,
+    prefs,
+    effectiveCadenceEnv?.root,
+    autoPlace,
+    captureBridgeReady,
+    handlePlaceInCapture,
+  ]);
 
   const handleOpenFolder = useCallback(async (targetPath?: string | null) => {
     if (!targetPath) return;
@@ -202,8 +255,8 @@ export function LcscGenerateDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-lg max-h-[88vh] overflow-x-hidden overflow-y-auto p-4 sm:p-5">
-        <DialogHeader className="min-w-0 pr-6 text-left">
+      <DialogContent className="flex max-h-[88vh] w-[calc(100vw-1.5rem)] max-w-lg flex-col overflow-hidden">
+        <DialogHeader className="min-w-0 shrink-0 pr-6 text-left">
           <DialogTitle className="flex flex-wrap items-center gap-2 text-base">
             <span>生成 Cadence 封装库</span>
             <Badge variant="secondary" className="font-normal">
@@ -211,19 +264,96 @@ export function LcscGenerateDialog({
             </Badge>
           </DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
-            后台无头编译 OrCAD 原理图库 (.olb) 与 Allegro PCB 封装 (.dra/.psm/.pad/.ssm)，并自动校准绑定 3D STEP。
+            {prefs.encryptedEnvMode
+              ? "编译 OrCAD 原理图库 (.olb) 并通过可见 Allegro 窗口生成 PCB 封装 (.dra/.psm/.pad/.ssm)，兼容透明加密软件环境。"
+              : "后台无头编译 OrCAD 原理图库 (.olb) 与 Allegro PCB 封装 (.dra/.psm/.pad/.ssm)，并自动校准绑定 3D STEP。"}
           </DialogDescription>
         </DialogHeader>
 
-        {!result ? (
-          <div className="space-y-4 py-1">
-            {cadenceEnv && !cadenceEnv.detected && (
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          {!result ? (
+            <div className="space-y-4 py-1">
+            {effectiveCadenceEnv && !effectiveCadenceEnv.detected ? (
               <Alert variant="destructive">
                 <AlertDescription className="text-xs">
                   未检测到本机 Cadence 安装路径，请先在设置页配置路径；否则仅可降级输出 EDIF 文件。
                 </AlertDescription>
               </Alert>
-            )}
+            ) : effectiveCadenceEnv?.detected ? (
+              <div className={cn("border bg-muted/30 p-2.5 space-y-2 text-xs", SHADCN_ITEM_RADIUS)}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="font-medium text-foreground">编译版本</span>
+                    <Badge variant="secondary" className="font-mono text-[11px] font-medium">
+                      {effectiveCadenceEnv.version || "Custom"}
+                    </Badge>
+                    {installations.length > 1 && (
+                      <Badge variant="outline" className="text-[10px] font-normal">
+                        共 {installations.length} 个版本
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="h-6 px-1.5 text-[11px]"
+                    disabled={busy || cadenceEnvLoading}
+                    onClick={() => void refreshCadenceEnv()}
+                    title="重新扫描本机 Cadence 多版本安装"
+                  >
+                    <IconPlaceholder
+                      lucide="RefreshCw"
+                      hugeicons="Refresh01Icon"
+                      remixicon="RiRefreshLine"
+                      className={`size-3 ${cadenceEnvLoading ? "animate-spin" : ""}`}
+                    />
+                    <span>扫描</span>
+                  </Button>
+                </div>
+
+                {installations.length > 1 ? (
+                  <Select
+                    value={effectiveCadenceEnv.root}
+                    onValueChange={(value) => void handleSwitchCadenceVersion(value)}
+                    disabled={busy || cadenceEnvLoading}
+                  >
+                    <SelectTrigger className="h-8 w-full text-xs">
+                      <SelectValue placeholder="选择编译使用的 Cadence 版本" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {installations.map((inst) => (
+                          <SelectItem key={inst.root} value={inst.root}>
+                            <div className="flex items-center gap-2 text-xs">
+                              <span className="font-medium">{inst.version}</span>
+                              {inst.isSystemDefault && (
+                                <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">
+                                  CDSROOT
+                                </Badge>
+                              )}
+                              <span className="truncate font-mono text-[10px] text-muted-foreground">
+                                {inst.root}
+                              </span>
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="truncate font-mono text-[11px] text-muted-foreground" title={effectiveCadenceEnv.root}>
+                    {effectiveCadenceEnv.root}
+                  </p>
+                )}
+
+                {installations.length > 1 && (
+                  <p className="text-[11px] leading-snug text-muted-foreground">
+                    多版本并存时将自动隔离目标版本的 CDSROOT 与 PATH，避免跨版本 DLL 冲突 (0xC000007B)。
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             {/* Mode Switch using standard shadcn Tabs */}
             <Tabs
@@ -273,7 +403,7 @@ export function LcscGenerateDialog({
                 </div>
               </div>
             ) : (
-              <div className="space-y-3 rounded-lg border p-3">
+              <div className={cn("space-y-3 border p-3", SHADCN_PANEL_RADIUS)}>
                 <p className="text-xs text-muted-foreground">
                   追加前自动备份原 .olb 文件（生成 .olb.bak），默认跳过同名已有器件。
                 </p>
@@ -356,7 +486,7 @@ export function LcscGenerateDialog({
             )}
 
             {/* Output Options */}
-            <div className="rounded-md border p-3 space-y-2.5">
+            <div className={cn("border p-3 space-y-2.5", SHADCN_PANEL_RADIUS)}>
               <p className="text-xs font-medium">输出内容与选项</p>
               <div className="grid gap-2 sm:grid-cols-2 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -431,6 +561,22 @@ export function LcscGenerateDialog({
                   />
                   <span>31 字符经典封装名兼容模式（兼容 Cadence 16.6 老工程）</span>
                 </label>
+                <div className="space-y-1 border-t pt-2 sm:col-span-2">
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <Checkbox
+                      className="mt-0.5"
+                      checked={prefs.encryptedEnvMode}
+                      onCheckedChange={(v) => patch("encryptedEnvMode", Boolean(v))}
+                      disabled={busy || !prefs.generateAllegro}
+                    />
+                    <span className={!prefs.generateAllegro ? "text-muted-foreground" : "font-medium"}>
+                      加密环境兼容模式（以可见 Allegro 窗口编译，规避加密软件无头报错）
+                    </span>
+                  </label>
+                  <p className="pl-6 text-[11px] leading-snug text-muted-foreground">
+                    适用于安装了透明加密软件导致无头模式崩溃 (0xC0000005) 的电脑；开启后将保留真实 HOME 并弹出 Allegro 窗口自动执行编译后关闭，若仍失败会保留一键脚本供手动运行。
+                  </p>
+                </div>
                 {lcscCodes.length === 1 && prefs.generateOlb && (
                   <label
                     className="flex items-center gap-2 cursor-pointer border-t pt-2 sm:col-span-2"
@@ -455,7 +601,7 @@ export function LcscGenerateDialog({
             </div>
 
             {busy && progress && (
-              <div className="rounded-md border bg-muted/40 p-3 space-y-1.5">
+              <div className={cn("border bg-muted/40 p-3 space-y-1.5", SHADCN_ITEM_RADIUS)}>
                 <div className="flex items-center gap-2 text-xs font-medium">
                   <IconPlaceholder
                     lucide="Loader2"
@@ -475,11 +621,12 @@ export function LcscGenerateDialog({
           /* Result View */
           <div className="min-w-0 space-y-3 py-1">
             {/* Compact Summary Banner */}
-            <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
+            <div className={cn("space-y-2 border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs", SHADCN_PANEL_RADIUS)}>
               <div className="flex items-center justify-between gap-2">
                 <p className="min-w-0 truncate font-semibold text-emerald-700 dark:text-emerald-400">
                   生成完成 · {result.components.length} 个器件 ·{" "}
                   {(result.elapsedMs / 1000).toFixed(1)}s
+                  {result.cadenceVersion ? ` · ${result.cadenceVersion}` : ""}
                 </p>
                 <Button
                   type="button"
@@ -514,7 +661,7 @@ export function LcscGenerateDialog({
               {result.components.map((c) => (
                 <div
                   key={c.lcscCode}
-                  className="space-y-2 rounded-lg border bg-card p-2.5 text-xs"
+                  className={cn("space-y-2 border bg-card p-2.5 text-xs", SHADCN_ITEM_RADIUS)}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -579,8 +726,24 @@ export function LcscGenerateDialog({
             </div>
 
             {result.warnings.length > 0 && (
-              <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
-                <p className="font-medium text-amber-700 dark:text-amber-400">提示与告警</p>
+              <div className={cn("space-y-1.5 border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs", SHADCN_PANEL_RADIUS)}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-medium text-amber-700 dark:text-amber-400">提示与告警</p>
+                  {result.allegroScriptPath && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      className="h-6 bg-background/80 text-[11px]"
+                      onClick={() => {
+                        const scriptDir = result.allegroScriptPath?.replace(/[\\/][^\\/]+$/, "");
+                        void handleOpenFolder(scriptDir || result.pcbDir || result.outputRoot);
+                      }}
+                    >
+                      打开编译脚本目录
+                    </Button>
+                  )}
+                </div>
                 {result.warnings.map((w, i) => (
                   <p key={i} className="break-words text-[11px] leading-relaxed text-muted-foreground">
                     · {w}
@@ -590,8 +753,9 @@ export function LcscGenerateDialog({
             )}
           </div>
         )}
+        </div>
 
-        <DialogFooter className="flex-row justify-end gap-2">
+        <DialogFooter className="shrink-0 flex-row justify-end gap-2">
           {result ? (
             <>
               <Button type="button" size="sm" variant="outline" onClick={() => setResult(null)}>
@@ -641,11 +805,12 @@ function StatusPill({ prefix, status }: { prefix: string; status: string }) {
   };
   const info = map[status] ?? { label: status, cls: "bg-muted text-muted-foreground" };
   return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-medium ${info.cls}`}
+    <Badge
+      variant="secondary"
+      className={cn("h-auto shrink-0 gap-1 px-1.5 py-0.5 text-[10px] font-medium", info.cls)}
     >
       <span className="opacity-70">{prefix}</span>
       <span>{info.label}</span>
-    </span>
+    </Badge>
   );
 }

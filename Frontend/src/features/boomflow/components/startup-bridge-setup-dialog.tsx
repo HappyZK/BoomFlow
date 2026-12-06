@@ -149,11 +149,6 @@ export function StartupBridgeSetupDialog({ ready }: StartupBridgeSetupDialogProp
           return;
         }
 
-        if (isPromptDismissedForVersion()) {
-          appendLog("[setup] First launch bridge setup prompt is dismissed for this version.");
-          return;
-        }
-
         const [allegroResult, captureResult] = await Promise.all([
           autoDetectAllegro({ silent: true, persist: false }),
           autoDetectCapture({ silent: true, persist: false }),
@@ -165,7 +160,10 @@ export function StartupBridgeSetupDialog({ ready }: StartupBridgeSetupDialogProp
 
         if (detectFound(allegroResult) || detectFound(captureResult)) {
           appendLog("[setup] Cadence detected on first launch; installing bridge.");
-          const result = await setupBridge();
+          const result = await setupBridge({
+            allegroExe: allegroResult?.path,
+            captureExe: captureResult?.path,
+          });
           if (!cancelled && result) {
             rememberBridgeChecked();
             forgetPromptDismissed();
@@ -173,6 +171,11 @@ export function StartupBridgeSetupDialog({ ready }: StartupBridgeSetupDialogProp
               description: formatInstallResult(result, t),
             });
           }
+          return;
+        }
+
+        if (isPromptDismissedForVersion()) {
+          appendLog("[setup] First launch bridge setup prompt is dismissed for this version.");
           return;
         }
 
@@ -234,7 +237,7 @@ export function StartupBridgeSetupDialog({ ready }: StartupBridgeSetupDialogProp
     }));
 
     try {
-      const result = await setupBridge();
+      const result = await setupBridge({ cadenceRoot });
       if (result) {
         rememberBridgeChecked();
         toast.success(t("settings:installCompleted"), {

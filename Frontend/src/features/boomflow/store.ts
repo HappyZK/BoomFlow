@@ -10,6 +10,7 @@ import type {
   BridgeStatus,
   CaptureBridgeStatus,
   InstallResult,
+  LcscCadenceEnv,
   LogEntry,
   LogType,
   ResolvedError
@@ -50,9 +51,15 @@ interface AppState {
   bridgeStatus: BridgeStatus | null;
   captureBridgeStatus: CaptureBridgeStatus | null;
 
+  // Cadence 多版本环境状态
+  cadenceEnv: LcscCadenceEnv | null;
+  cadenceEnvLoading: boolean;
+
   // ── Actions ──
   loadSettings: () => Promise<AppFormState>;
   saveSettings: () => Promise<void>;
+  refreshCadenceEnv: (opts?: { silent?: boolean }) => Promise<LcscCadenceEnv | null>;
+  switchCadenceVersion: (root: string) => Promise<LcscCadenceEnv | null>;
   loadWindowState: () => Promise<void>;
   closeWindow: () => Promise<void>;
   minimizeWindow: () => Promise<void>;
@@ -75,7 +82,7 @@ interface AppState {
   setCaptureBridgeStatus: (s: CaptureBridgeStatus | null) => void;
 
   // Settings 页面操作
-  setupBridge: () => Promise<InstallResult | null>;
+  setupBridge: (opts?: { cadenceRoot?: string; allegroExe?: string; captureExe?: string }) => Promise<InstallResult | null>;
 
 }
 
@@ -87,6 +94,28 @@ function createBridgeUnavailableError(actionLabel: string): ResolvedError {
     message: `${actionLabel} requires the BoomFlow desktop bridge.`,
     detail: "Run this UI inside the BoomFlow desktop app."
   };
+}
+
+function normalizeOptionalPath(value: string | null | undefined): string {
+  return String(value || "").trim();
+}
+
+function deriveCadenceRootFromExecutable(executablePath: string): string {
+  const normalized = normalizeOptionalPath(executablePath).replace(/\\/g, "/");
+  if (!normalized) return "";
+
+  const parts = normalized.split("/");
+  const spbIndex = parts.findIndex((part) => /^SPB[_-]?\d+(?:\.\d+)?$/i.test(part));
+  if (spbIndex >= 0) {
+    return parts.slice(0, spbIndex + 1).join("\\");
+  }
+
+  const toolsIndex = parts.findIndex((part) => part.toLowerCase() === "tools");
+  if (toolsIndex > 0) {
+    return parts.slice(0, toolsIndex).join("\\");
+  }
+
+  return parts.length > 1 ? parts.slice(0, -1).join("\\") : "";
 }
 
 // ── Store 创建 ──
@@ -115,6 +144,8 @@ export const useAppStore = create<AppState>((set, get) => {
     logs: [],
     bridgeStatus: null,
     captureBridgeStatus: null,
+    cadenceEnv: null,
+    cadenceEnvLoading: false,
 
     // ── Setters ──
     setForm: (updater) =>
@@ -147,7 +178,51 @@ export const useAppStore = create<AppState>((set, get) => {
         aiModel: settings.aiModel || ""
       };
       set({ form });
+      void get().refreshCadenceEnv({ silent: true });
       return form;
+    },
+    refreshCadenceEnv: async ({ silent = false } = {}) => {
+      if (!get().bridgeAvailable) return null;
+      set({ cadenceEnvLoading: true });
+      try {
+        const env = await boomflowApi.getCadenceEnv();
+        set({ cadenceEnv: env });
+        return env;
+      } catch (error) {
+        if (!silent) {
+          logError(resolveError(error, "CADENCE_ENV_ERROR"));
+        }
+        return null;
+      } finally {
+        set({ cadenceEnvLoading: false });
+      }
+    },
+    switchCadenceVersion: async (root) => {
+      if (!ensureBridgeOrNotify("Switch Cadence version")) return null;
+      const trimmed = normalizeOptionalPath(root);
+      if (!trimmed) return null;
+      set({ cadenceEnvLoading: true });
+      try {
+        const env = await boomflowApi.switchCadenceVersion({ root: trimmed });
+        set((s) => ({
+          cadenceEnv: env,
+          form: {
+            ...s.form,
+            cadenceRoot: env.root || trimmed,
+            allegroExe: env.allegroExe || "",
+            captureExe: env.captureExe || ""
+          }
+        }));
+        get().appendLog(`[cadence] Switched active Cadence version to ${env.version || env.root} (${env.root})`);
+        void get().refreshBridgeStatus({ silent: true });
+        return env;
+      } catch (error) {
+        const resolved = resolveError(error, "SWITCH_CADENCE_VERSION_ERROR");
+        logError(resolved);
+        throw resolved;
+      } finally {
+        set({ cadenceEnvLoading: false });
+      }
     },
     saveSettings: async () => {
       const { form } = get();
@@ -343,35 +418,34 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
-    setupBridge: async () => {
+    setupBridge: async (opts = {}) => {
       if (!ensureBridgeOrNotify("Setup bridge")) return null;
-      const { form, autoDetectAllegro, autoDetectCapture, appendLog } = get();
+      const { autoDetectAllegro, autoDetectCapture, appendLog } = get();
       set({ busy: true });
       try {
+        const form = get().form;
+        const requestedCadenceRoot = normalizeOptionalPath(opts.cadenceRoot) || form.cadenceRoot.trim();
+        const requestedAllegroExe = normalizeOptionalPath(opts.allegroExe) || form.allegroExe.trim();
+        const requestedCaptureExe = normalizeOptionalPath(opts.captureExe) || form.captureExe.trim();
+
         // 1. 用 cadenceRoot 作为 preferredPath 自动检测
-        const preferredPath = form.cadenceRoot.trim();
+        const allegroPreferredPath = requestedCadenceRoot || requestedAllegroExe;
+        const capturePreferredPath = requestedCadenceRoot || requestedCaptureExe;
         const [allegroResult, captureResult] = await Promise.all([
-          autoDetectAllegro({ silent: true, persist: false, preferredPath }),
-          autoDetectCapture({ silent: true, persist: false, preferredPath })
+          autoDetectAllegro({ silent: true, persist: false, preferredPath: allegroPreferredPath }),
+          autoDetectCapture({ silent: true, persist: false, preferredPath: capturePreferredPath })
         ]);
 
         // 2. 更新 form 中的路径
-        const allegroExe = allegroResult?.found && allegroResult.path ? allegroResult.path : form.allegroExe;
-        const captureExe = captureResult?.found && captureResult.path ? captureResult.path : form.captureExe;
+        const allegroExe = allegroResult?.found && allegroResult.path ? allegroResult.path : requestedAllegroExe;
+        const captureExe = captureResult?.found && captureResult.path ? captureResult.path : requestedCaptureExe;
 
         // 3. 从检测到的路径提取 Cadence 根目录
-        let cadenceRoot = form.cadenceRoot.trim();
-        if (!cadenceRoot && allegroResult?.found && allegroResult.path) {
-          // F:\Cadence\SPB_17.4\tools\bin\allegro.exe → F:\Cadence\SPB_17.4
-          // F:\Cadence\SPB_17.4\allegro.exe → F:\Cadence\SPB_17.4
-          const parts = allegroResult.path.replace(/\\/g, "/").split("/");
-          const toolsIdx = parts.findIndex((p) => p.toLowerCase() === "tools");
-          if (toolsIdx >= 2) {
-            cadenceRoot = parts.slice(0, toolsIdx - 1).join("\\");
-          } else if (parts.length >= 2) {
-            cadenceRoot = parts.slice(0, -1).join("\\");
-          }
-        }
+        const cadenceRoot =
+          requestedCadenceRoot ||
+          deriveCadenceRootFromExecutable(allegroExe) ||
+          deriveCadenceRootFromExecutable(captureExe) ||
+          form.cadenceRoot.trim();
 
         set((s) => ({ form: { ...s.form, cadenceRoot, allegroExe, captureExe } }));
 
@@ -382,10 +456,15 @@ export const useAppStore = create<AppState>((set, get) => {
         if (cadenceRoot) appendLog(`[setup] Cadence root: ${cadenceRoot}`);
 
         // 4. 保存设置
-        await get().saveSettings();
+        await boomflowApi.saveSettings({
+          cadenceRoot,
+          allegroExe,
+          captureExe
+        });
 
         // 5. 安装桥接
         const installResult = await boomflowApi.runInstall();
+        await get().refreshCadenceEnv({ silent: true });
         return installResult;
       } catch (error) {
         const resolved = resolveError(error, "SETUP_BRIDGE_ERROR");

@@ -328,6 +328,8 @@ pub struct LcscGenerateOptions {
     pub generate_devices_txt: bool,
     #[serde(default)]
     pub name_compat_31: bool,
+    #[serde(default)]
+    pub encrypted_env_mode: bool,
 }
 
 fn default_true() -> bool {
@@ -346,6 +348,7 @@ impl Default for LcscGenerateOptions {
             download_datasheet: false,
             generate_devices_txt: false,
             name_compat_31: false,
+            encrypted_env_mode: false,
         }
     }
 }
@@ -366,6 +369,8 @@ pub struct LcscGeneratePayload {
     /// "skip" | "overwrite"
     #[serde(default = "default_duplicate_skip")]
     pub duplicate_policy: String,
+    #[serde(default)]
+    pub cadence_root: Option<String>,
     #[serde(default)]
     pub options: LcscGenerateOptions,
 }
@@ -413,6 +418,8 @@ pub struct LcscGenerateResult {
     pub devices_dir: Option<String>,
     pub summary_txt_path: Option<String>,
     pub manifest_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allegro_script_path: Option<String>,
     pub elapsed_ms: u64,
     pub components: Vec<LcscComponentGenStatus>,
     pub warnings: Vec<String>,

@@ -973,6 +973,7 @@ export interface LcscGeneratePayload {
     devicesDir?: string;
   };
   duplicatePolicy: "skip" | "overwrite";
+  cadenceRoot?: string;
   options: {
     generateOlb: boolean;
     generateAllegro: boolean;
@@ -983,6 +984,7 @@ export interface LcscGeneratePayload {
     downloadDatasheet: boolean;
     generateDevicesTxt: boolean;
     nameCompat31: boolean;
+    encryptedEnvMode: boolean;
   };
 }
 
@@ -1023,17 +1025,36 @@ export interface LcscGenerateResult {
   devicesDir?: string | null;
   summaryTxtPath?: string | null;
   manifestPath?: string | null;
+  allegroScriptPath?: string | null;
   elapsedMs: number;
   components: LcscComponentGenStatus[];
   warnings: string[];
+}
+
+export interface CadenceInstallation {
+  version: string;
+  root: string;
+  allegroExe?: string | null;
+  captureExe?: string | null;
+  hasAllegro: boolean;
+  hasCapture: boolean;
+  hasOlbTcl: boolean;
+  isSystemDefault: boolean;
+  isActive: boolean;
 }
 
 export interface LcscCadenceEnv {
   detected: boolean;
   version: string;
   root: string;
+  allegroExe?: string;
+  captureExe?: string;
   hasOlbTcl: boolean;
   hasAllegro: boolean;
+  hasCapture?: boolean;
+  activeRoot?: string;
+  systemDefaultRoot?: string;
+  installations?: CadenceInstallation[];
 }
 
 export interface LcscProgressEvent {

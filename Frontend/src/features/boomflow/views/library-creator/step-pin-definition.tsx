@@ -8,7 +8,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { SHADCN_ITEM_RADIUS } from "@/features/boomflow/constants";
 import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
+import { cn } from "@/lib/utils";
 import { inferPins, parsePinCsv } from "@/features/boomflow/data/pin-inference";
 import type { PinDefinition, PinFunction, PinSide } from "@/features/boomflow/types";
 
@@ -111,7 +113,7 @@ export function StepPinDefinition() {
 
       {/* Pin table */}
       {pins.length > 0 && (
-        <ScrollArea className="h-[min(400px,50vh)] overflow-hidden rounded-md border">
+        <ScrollArea className={cn("h-[min(400px,50vh)] overflow-hidden border", SHADCN_ITEM_RADIUS)}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left">

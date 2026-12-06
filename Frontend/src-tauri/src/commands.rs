@@ -13,9 +13,10 @@ use crate::{
     error::{CommandError, CommandResult},
     external_search, footprint, install, lcsc, pad,
     models::{
-        AutoDetectPayload, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult, InstallResult,
-        SaveTempSilkBmpResult, SelectAllegroBridgePortPayload, SelectCaptureDesignPayload,
-        SettingsPatch, SettingsState, SystemFontFamiliesResult, WindowState,
+        AutoDetectPayload, CadenceEnvStatus, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult,
+        InstallResult, SaveTempSilkBmpResult, SelectAllegroBridgePortPayload,
+        SelectCaptureDesignPayload, SettingsPatch, SettingsState, SwitchCadenceVersionPayload,
+        SystemFontFamiliesResult, WindowState,
     },
     settings, system,
 };
@@ -1312,40 +1313,61 @@ pub async fn lcsc_place_in_capture(app: AppHandle, payload: Value) -> CommandRes
 }
 
 #[tauri::command]
-pub async fn lcsc_get_cadence_env(app: AppHandle) -> CommandResult<Value> {
+pub async fn get_cadence_env(app: AppHandle) -> CommandResult<CadenceEnvStatus> {
     run_blocking_command(move || {
         let settings_state = settings::read_settings(&app);
-        let mut hints = Vec::new();
-        if !settings_state.cadence_root.trim().is_empty() {
-            hints.push(settings_state.cadence_root.clone());
-        }
-        if !settings_state.allegro_exe.trim().is_empty() {
-            hints.push(settings_state.allegro_exe.clone());
-        }
-        if !settings_state.capture_exe.trim().is_empty() {
-            hints.push(settings_state.capture_exe.clone());
-        }
-        let installations = system::discover_cadence_installations_from_paths(&hints);
-        let primary = installations.first();
-        let has_olb_tcl = primary
-            .and_then(|inst| {
-                lcsc::olb_builder::locate_capture_tcl_toolchain(Path::new(&inst.root))
-            })
-            .is_some();
-        let has_allegro = primary
-            .and_then(|inst| inst.allegro_exe.as_ref())
-            .is_some()
-            || (!settings_state.allegro_exe.trim().is_empty()
-                && Path::new(&settings_state.allegro_exe).is_file());
+        Ok(system::resolve_cadence_env(&settings_state, None))
+    })
+    .await
+}
 
-        Ok(json!({
-            "detected": primary.is_some(),
-            "version": primary.map(|i| i.version.clone()).unwrap_or_default(),
-            "root": primary.map(|i| i.root.clone()).unwrap_or_default(),
-            "hasOlbTcl": has_olb_tcl,
-            "hasAllegro": has_allegro,
-            "installations": installations,
-        }))
+#[tauri::command]
+pub async fn switch_cadence_version(
+    app: AppHandle,
+    payload: SwitchCadenceVersionPayload,
+) -> CommandResult<CadenceEnvStatus> {
+    run_blocking_command(move || {
+        let requested_root = system::normalize_windows_path(&payload.root);
+        if requested_root.is_empty() || !system::is_existing_directory(&requested_root) {
+            return Err(CommandError::new(
+                "CADENCE_VERSION_NOT_FOUND",
+                "Selected Cadence installation directory does not exist.",
+                requested_root,
+            ));
+        }
+
+        let settings_state = settings::read_settings(&app);
+        let env_for_target = system::resolve_cadence_env(&settings_state, Some(&requested_root));
+        let matched = env_for_target
+            .installations
+            .iter()
+            .find(|inst| system::paths_equal_ignore_case(&inst.root, &requested_root))
+            .cloned()
+            .ok_or_else(|| {
+                CommandError::new(
+                    "CADENCE_VERSION_INVALID",
+                    "Selected directory does not contain a valid Cadence installation.",
+                    requested_root.clone(),
+                )
+            })?;
+
+        let patch = SettingsPatch {
+            cadence_root: Some(matched.root.clone()),
+            allegro_exe: Some(matched.allegro_exe.unwrap_or_default()),
+            capture_exe: Some(matched.capture_exe.unwrap_or_default()),
+            ..SettingsPatch::default()
+        };
+        let saved = settings::save_settings(&app, patch)?;
+        Ok(system::resolve_cadence_env(&saved, None))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lcsc_get_cadence_env(app: AppHandle) -> CommandResult<CadenceEnvStatus> {
+    run_blocking_command(move || {
+        let settings_state = settings::read_settings(&app);
+        Ok(system::resolve_cadence_env(&settings_state, None))
     })
     .await
 }

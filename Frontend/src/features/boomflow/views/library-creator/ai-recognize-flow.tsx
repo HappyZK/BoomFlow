@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { SHADCN_ITEM_RADIUS, SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
 import { findTemplateByPackageHint } from "@/features/boomflow/data/package-templates";
 import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
 import type {
@@ -241,7 +242,8 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
       {!result && (
         <div
           className={cn(
-            "flex flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-6 transition-colors",
+            "flex flex-col items-center justify-center gap-3 border-2 border-dashed p-6 transition-colors",
+            SHADCN_PANEL_RADIUS,
             dragOver
               ? "border-primary bg-primary/5"
               : "border-muted-foreground/25 hover:border-muted-foreground/50",
@@ -257,7 +259,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
               <div className="flex flex-wrap gap-3 justify-center">
                 {files.map((f, i) => (
                   <div key={`${f.name}-${i}`} className="relative group">
-                    <div className="w-28 h-28 rounded-md border bg-background flex items-center justify-center overflow-hidden">
+                    <div className={cn("w-28 h-28 border bg-background flex items-center justify-center overflow-hidden", SHADCN_ITEM_RADIUS)}>
                       {previews[i] ? (
                         <img
                           src={previews[i]}
@@ -274,14 +276,16 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                       )}
                     </div>
                     {/* Delete button */}
-                    <button
+                    <Button
                       type="button"
+                      variant="destructive"
+                      size="icon-xs"
                       onClick={() => handleRemoveFile(i)}
-                      className="absolute -top-1.5 -right-1.5 hidden group-hover:flex items-center justify-center size-5 rounded-full bg-destructive text-destructive-foreground text-xs"
+                      className="absolute -top-1.5 -right-1.5 hidden size-5 group-hover:inline-flex"
                       title="Remove"
                     >
                       &times;
-                    </button>
+                    </Button>
                     <p className="mt-1 w-28 truncate text-center text-[10px] text-muted-foreground" title={f.name}>
                       {f.name}
                     </p>

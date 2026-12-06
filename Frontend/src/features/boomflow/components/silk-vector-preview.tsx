@@ -10,14 +10,14 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
+import { SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
 import type {
   SilkCurvePath,
   SilkParsedPreview,
   SilkUnit
 } from "@/features/boomflow/types";
 
-const PANEL_RADIUS =
-  "rounded-lg style-lyra:rounded-none style-maia:rounded-xl style-luma:rounded-2xl";
+const PANEL_RADIUS = SHADCN_PANEL_RADIUS;
 
 const MM_PER_MIL = 0.0254;
 // 1206 SMD reference footprint (mm): body 3.2 x 1.6, pad 1.0 x 1.6, pitch 2.8

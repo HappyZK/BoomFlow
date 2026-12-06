@@ -8,8 +8,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import {
+  SHADCN_CONTROL_RADIUS,
+  SHADCN_ITEM_RADIUS,
+  SHADCN_PANEL_RADIUS
+} from "@/features/boomflow/constants";
 import { useToolAction } from "@/features/boomflow/hooks/use-tool-action";
 import { useAppStore } from "@/features/boomflow/store";
+import { cn } from "@/lib/utils";
 
 export function ExportSymbolView() {
   const { t } = useTranslation("export-symbol");
@@ -149,7 +155,7 @@ export function ExportSymbolView() {
             </Button>
           </div>
 
-          <div className="rounded-lg border">
+          <div className={cn("border", SHADCN_PANEL_RADIUS)}>
             <ScrollArea className="h-[400px]">
               {loading ? (
                 <div className="flex h-full items-center justify-center p-8 text-muted-foreground">
@@ -166,7 +172,7 @@ export function ExportSymbolView() {
                   {symbols.map((symbol) => (
                     <div
                       key={symbol}
-                      className="flex items-center space-x-2 rounded-md p-2 hover:bg-muted"
+                      className={cn("flex items-center space-x-2 p-2 hover:bg-muted", SHADCN_CONTROL_RADIUS)}
                     >
                       <Checkbox
                         id={`symbol-${symbol}`}
@@ -189,7 +195,7 @@ export function ExportSymbolView() {
             </ScrollArea>
           </div>
 
-          <div className="flex items-center justify-between rounded-lg bg-muted p-3">
+          <div className={cn("flex items-center justify-between bg-muted p-3", SHADCN_ITEM_RADIUS)}>
             <span className="text-sm font-medium">
               {t("selectedCount", { selected: selectedSymbols.size, total: symbols.length })}
             </span>

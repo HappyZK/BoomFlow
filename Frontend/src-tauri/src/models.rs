@@ -96,6 +96,33 @@ pub struct CadenceInstallation {
     pub root: String,
     pub allegro_exe: Option<String>,
     pub capture_exe: Option<String>,
+    pub has_allegro: bool,
+    pub has_capture: bool,
+    pub has_olb_tcl: bool,
+    pub is_system_default: bool,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CadenceEnvStatus {
+    pub detected: bool,
+    pub version: String,
+    pub root: String,
+    pub allegro_exe: String,
+    pub capture_exe: String,
+    pub has_olb_tcl: bool,
+    pub has_allegro: bool,
+    pub has_capture: bool,
+    pub active_root: String,
+    pub system_default_root: String,
+    pub installations: Vec<CadenceInstallation>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitchCadenceVersionPayload {
+    pub root: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

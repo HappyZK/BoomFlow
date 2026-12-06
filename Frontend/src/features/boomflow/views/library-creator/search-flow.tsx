@@ -35,11 +35,14 @@ import {
 } from "@/components/ui/input-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import {
+  SHADCN_ITEM_RADIUS,
+  SHADCN_PANEL_RADIUS,
+} from "@/features/boomflow/constants";
 import { useAppStore } from "@/features/boomflow/store";
 import { cn } from "@/lib/utils";
 import type {
   ExternalComponentSearchResult,
-  LcscCadenceEnv,
   LcscComponentIr,
   LcscModel3dMesh,
 } from "@/features/boomflow/types";
@@ -69,7 +72,8 @@ export function SearchFlow() {
   const captureBridgeReady = useAppStore((s) =>
     Boolean(s.captureBridgeStatus?.bridgeReady)
   );
-  const [cadenceEnv, setCadenceEnv] = useState<LcscCadenceEnv | null>(null);
+  const cadenceEnv = useAppStore((s) => s.cadenceEnv);
+  const refreshCadenceEnv = useAppStore((s) => s.refreshCadenceEnv);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ExternalComponentSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -102,11 +106,8 @@ export function SearchFlow() {
   const [pdfLoading, setPdfLoading] = useState(false);
 
   useEffect(() => {
-    boomflowApi
-      .lcscGetCadenceEnv()
-      .then((env) => setCadenceEnv(env))
-      .catch(() => {});
-  }, []);
+    void refreshCadenceEnv({ silent: true });
+  }, [refreshCadenceEnv]);
 
   const loadPreview = useCallback(
     async (lcscCode: string, forceRefresh = false) => {
@@ -573,7 +574,8 @@ export function SearchFlow() {
                             }
                           }}
                           className={cn(
-                            "rounded-lg border p-2.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            "border p-2.5 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            SHADCN_ITEM_RADIUS,
                             isSelected
                               ? "border-primary/50 bg-accent/40"
                               : "border-border/80 hover:bg-muted/40"
@@ -683,7 +685,8 @@ export function SearchFlow() {
                             key={item.lcscCode}
                             onClick={() => void loadPreview(item.lcscCode)}
                             className={cn(
-                              "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 transition-colors",
+                              "flex cursor-pointer items-center gap-2 border px-2.5 py-2 transition-colors",
+                              SHADCN_ITEM_RADIUS,
                               isSelected
                                 ? "border-primary/50 bg-accent/40"
                                 : "border-border/70 hover:bg-muted/40"
@@ -901,7 +904,7 @@ export function SearchFlow() {
                   {/* 2x2 Preview Grid */}
                   <div className="grid grid-cols-2 gap-2.5">
                     {/* Q1: Product Photo */}
-                    <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+                    <div className={cn("flex flex-col overflow-hidden border bg-card", SHADCN_PANEL_RADIUS)}>
                       <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
                         <span>实物图</span>
                         {activePreviewIr.productImageUrl && (
@@ -924,7 +927,7 @@ export function SearchFlow() {
                     </div>
 
                     {/* Q2: Interactive 3D Model */}
-                    <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+                    <div className={cn("flex flex-col overflow-hidden border bg-card", SHADCN_PANEL_RADIUS)}>
                       <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
                         <span>3D 模型</span>
                         {active3dMesh && (
@@ -973,7 +976,7 @@ export function SearchFlow() {
                     </div>
 
                     {/* Q3: Schematic Symbol */}
-                    <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+                    <div className={cn("flex flex-col overflow-hidden border bg-card", SHADCN_PANEL_RADIUS)}>
                       <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
                         <span className="truncate">
                           原理图{" "}
@@ -995,7 +998,7 @@ export function SearchFlow() {
                     </div>
 
                     {/* Q4: PCB Footprint */}
-                    <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
+                    <div className={cn("flex flex-col overflow-hidden border bg-card", SHADCN_PANEL_RADIUS)}>
                       <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
                         <span>PCB 封装</span>
                         <ExpandIconButton
@@ -1010,7 +1013,7 @@ export function SearchFlow() {
                   </div>
 
                   {/* Compact Specs Summary */}
-                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 px-3 py-2 text-xs">
+                  <div className={cn("grid grid-cols-2 gap-2 bg-muted/40 px-3 py-2 text-xs", SHADCN_ITEM_RADIUS)}>
                     <div className="min-w-0">
                       <span className="text-muted-foreground">符号名</span>
                       <p className="truncate font-mono text-[11px]">
@@ -1027,7 +1030,7 @@ export function SearchFlow() {
 
                   {/* Auto-repair notes */}
                   {activePreviewIr.repairs.length > 0 && (
-                    <div className="space-y-1 rounded-lg border bg-muted/20 px-3 py-2 text-xs">
+                    <div className={cn("space-y-1 border bg-muted/20 px-3 py-2 text-xs", SHADCN_ITEM_RADIUS)}>
                       <p className="font-medium text-foreground">
                         已自动规范 ({activePreviewIr.repairs.length})
                       </p>
@@ -1090,7 +1093,7 @@ export function SearchFlow() {
           </DialogHeader>
 
           {activePreviewIr && expandedPreview === "photo" && (
-            <div className="flex h-[380px] items-center justify-center overflow-hidden rounded-lg border bg-white sm:h-[440px]">
+            <div className={cn("flex h-[380px] items-center justify-center overflow-hidden border bg-white sm:h-[440px]", SHADCN_PANEL_RADIUS)}>
               {activePreviewIr.productImageUrl ? (
                 <LcscPhotoPreview
                   src={activePreviewIr.productImageUrl}
@@ -1104,7 +1107,7 @@ export function SearchFlow() {
 
           {activePreviewIr?.stepModel && active3dMesh && expandedPreview === "model3d" && (
             <div className="space-y-3">
-              <div className="h-[360px] overflow-hidden rounded-lg border sm:h-[420px]">
+              <div className={cn("h-[360px] overflow-hidden border sm:h-[420px]", SHADCN_PANEL_RADIUS)}>
                 <LcscModel3dPreview
                   mesh={active3dMesh}
                   rotationDeg={[
@@ -1137,7 +1140,7 @@ export function SearchFlow() {
 
           {activePreviewIr && expandedPreview === "symbol" && (
             <div className="space-y-3">
-              <div className="h-[380px] overflow-hidden rounded-lg border sm:h-[440px]">
+              <div className={cn("h-[380px] overflow-hidden border sm:h-[440px]", SHADCN_PANEL_RADIUS)}>
                 <LcscSymbolPreviewSvg
                   symbol={activePreviewIr.symbol}
                   partName={activePreviewIr.symbolName}
@@ -1156,7 +1159,7 @@ export function SearchFlow() {
 
           {activePreviewIr && expandedPreview === "footprint" && (
             <div className="space-y-3">
-              <div className="h-[380px] overflow-hidden rounded-lg border sm:h-[440px]">
+              <div className={cn("h-[380px] overflow-hidden border sm:h-[440px]", SHADCN_PANEL_RADIUS)}>
                 <LcscFootprintPreviewSvg footprint={activePreviewIr.footprint} />
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1217,12 +1220,14 @@ function ExpandIconButton({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
+      size="icon-xs"
       title={title}
       aria-label={title}
       onClick={onClick}
-      className="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      className="size-5 text-muted-foreground hover:text-foreground"
     >
       <IconPlaceholder
         lucide="Maximize2"
@@ -1230,13 +1235,13 @@ function ExpandIconButton({
         remixicon="RiFullscreenLine"
         className="size-3"
       />
-    </button>
+    </Button>
   );
 }
 
 function MetricBox({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border bg-muted/30 px-2.5 py-2">
+    <div className={cn("border bg-muted/30 px-2.5 py-2", SHADCN_ITEM_RADIUS)}>
       <div className="text-[11px] text-muted-foreground">{label}</div>
       <div className="mt-0.5 font-mono text-xs font-medium">{value}</div>
     </div>

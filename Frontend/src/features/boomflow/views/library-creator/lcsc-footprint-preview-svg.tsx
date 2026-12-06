@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Button } from "@/components/ui/button";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import type { LcscFootprintIr, LcscPadIr } from "@/features/boomflow/types";
 import { cn } from "@/lib/utils";
@@ -124,11 +125,13 @@ export function LcscFootprintPreviewSvg({
   return (
     <div className={cn("relative h-full w-full select-none", className)}>
       {isTransformed && (
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="icon-xs"
           onClick={reset}
           title="重置视图"
-          className="absolute bottom-1.5 right-1.5 z-10 inline-flex size-6 items-center justify-center rounded-md border border-white/15 bg-zinc-900/80 text-zinc-200 backdrop-blur hover:bg-zinc-800 hover:text-white"
+          className="absolute bottom-1.5 right-1.5 z-10 border-white/15 bg-zinc-900/80 text-zinc-200 backdrop-blur hover:bg-zinc-800 hover:text-white"
         >
           <IconPlaceholder
             lucide="RotateCcw"
@@ -136,7 +139,7 @@ export function LcscFootprintPreviewSvg({
             remixicon="RiRefreshLine"
             className="size-3.5"
           />
-        </button>
+        </Button>
       )}
 
       <svg

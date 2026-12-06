@@ -6,7 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { SHADCN_ITEM_RADIUS } from "@/features/boomflow/constants";
 import { useLibraryCreatorStore } from "@/features/boomflow/stores/library-creator-store";
+import { cn } from "@/lib/utils";
 import { useAppStore } from "@/features/boomflow/store";
 import { FootprintPreviewSvg } from "./footprint-preview-svg";
 import { SymbolPreviewSvg } from "./symbol-preview-svg";
@@ -56,7 +58,7 @@ export function StepPreviewGenerate() {
         <Card>
           <CardContent className="p-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">{t("footprintPreview")}</p>
-            <div className="flex aspect-square items-center justify-center rounded-md border bg-muted/10">
+            <div className={cn("flex aspect-square items-center justify-center border bg-muted/10", SHADCN_ITEM_RADIUS)}>
               <FootprintPreviewSvg
                 bodyLengthMm={bodyLengthMm}
                 bodyWidthMm={bodyWidthMm}
@@ -77,7 +79,7 @@ export function StepPreviewGenerate() {
         <Card>
           <CardContent className="p-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">{t("symbolPreview")}</p>
-            <div className="flex aspect-square items-center justify-center rounded-md border bg-muted/10">
+            <div className={cn("flex aspect-square items-center justify-center border bg-muted/10", SHADCN_ITEM_RADIUS)}>
               {pins.length > 0 ? (
                 <SymbolPreviewSvg pins={pins} partName={partName || undefined} />
               ) : (

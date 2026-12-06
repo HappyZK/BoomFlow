@@ -256,12 +256,14 @@ mod spb_e2e_tests {
         step_map.insert("C165948".to_string(), step_file_name);
         let alg_res = allegro_builder::build_allegro_batch(
             &allegro_exe,
+            Some(cadence_root),
             &pcb_dir,
             Some(&step_dir),
             &[ir],
             &step_map,
             true,
             true,
+            false,
             false,
             &work_dir.join("allegro"),
         )
@@ -523,12 +525,14 @@ mod spb_e2e_tests {
         step_map.insert("C207642".to_string(), c207642_step_name);
         let alg_res = allegro_builder::build_allegro_batch(
             &allegro_exe,
+            Some(cadence_root),
             &pcb_dir,
             Some(&step_dir),
             &[ir_c165948, ir_c207642.clone(), ir_thermal],
             &step_map,
             true,
             true,
+            false,
             false,
             &work_dir.join("allegro"),
         )
@@ -604,12 +608,14 @@ mod spb_e2e_tests {
 
         let alg_res = allegro_builder::build_allegro_batch(
             &allegro_exe,
+            Some(cadence_root),
             &pcb_dir,
             None,
             &[ir],
             &BTreeMap::new(),
             false,
             true,
+            false,
             false,
             &work_dir,
         )

@@ -76,6 +76,8 @@ type CallApiOptions<T> = {
 export interface BoomFlowApi {
   getSettings: () => Promise<SettingsState>;
   saveSettings: (value: Partial<SettingsState>) => Promise<void>;
+  getCadenceEnv: () => Promise<LcscCadenceEnv>;
+  switchCadenceVersion: (value: { root: string }) => Promise<LcscCadenceEnv>;
   autoDetectAllegro: (
     value: AutoDetectAllegroOptions
   ) => Promise<AutoDetectAllegroResult>;
@@ -156,6 +158,8 @@ export interface BoomFlowApi {
 const TAURI_COMMANDS: Record<string, string> = {
   getSettings: "get_settings",
   saveSettings: "save_settings",
+  getCadenceEnv: "get_cadence_env",
+  switchCadenceVersion: "switch_cadence_version",
   autoDetectAllegro: "auto_detect_allegro",
   autoDetectCapture: "auto_detect_capture",
   getSystemFontFamilies: "get_system_font_families",
@@ -218,6 +222,7 @@ const TAURI_COMMANDS: Record<string, string> = {
 
 const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   saveSettings: "patch",
+  switchCadenceVersion: "payload",
   autoDetectAllegro: "payload",
   autoDetectCapture: "payload",
   setAlwaysOnTop: "value",
@@ -524,6 +529,23 @@ export const boomflowApi: BoomFlowApi = {
     fallbackValue: { cadenceRoot: "", allegroExe: "", captureExe: "", aiProvider: "claude" as const, aiBaseUrl: "", aiApiKey: "", aiModel: "" }
   }),
   saveSettings: bindApiMethod<[Partial<SettingsState>], void>("saveSettings"),
+  getCadenceEnv: bindApiMethod<[], LcscCadenceEnv>("getCadenceEnv", {
+    useFallback: true,
+    fallbackValue: {
+      detected: false,
+      version: "",
+      root: "",
+      allegroExe: "",
+      captureExe: "",
+      hasOlbTcl: false,
+      hasAllegro: false,
+      hasCapture: false,
+      activeRoot: "",
+      systemDefaultRoot: "",
+      installations: []
+    }
+  }),
+  switchCadenceVersion: bindApiMethod<[{ root: string }], LcscCadenceEnv>("switchCadenceVersion"),
   autoDetectAllegro: bindApiMethod<[AutoDetectAllegroOptions], AutoDetectAllegroResult>(
     "autoDetectAllegro"
   ),
@@ -702,7 +724,19 @@ export const boomflowApi: BoomFlowApi = {
   lcscPlaceInCapture: bindApiMethod<[{ olbPath: string; symbolName: string }], LcscPlaceInCaptureResult>("lcscPlaceInCapture"),
   lcscGetCadenceEnv: bindApiMethod<[], LcscCadenceEnv>("lcscGetCadenceEnv", {
     useFallback: true,
-    fallbackValue: { detected: false, version: "", root: "", hasOlbTcl: false, hasAllegro: false }
+    fallbackValue: {
+      detected: false,
+      version: "",
+      root: "",
+      allegroExe: "",
+      captureExe: "",
+      hasOlbTcl: false,
+      hasAllegro: false,
+      hasCapture: false,
+      activeRoot: "",
+      systemDefaultRoot: "",
+      installations: []
+    }
   }),
   openLocalPath: bindApiMethod<[{ path: string }], void>("openLocalPath"),
   onLog: bindSubscriptionMethod("onLog", "allegro:log"),

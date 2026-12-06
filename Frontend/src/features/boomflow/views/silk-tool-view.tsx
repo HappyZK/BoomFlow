@@ -36,6 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { SHADCN_ITEM_RADIUS, SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
 import { SilkVectorPreview } from "@/features/boomflow/components/silk-vector-preview";
 import { useAppStore } from "@/features/boomflow/store";
 import {
@@ -57,10 +58,8 @@ import type {
 import { resolveCanvasFontFamilyStyle } from "@/features/boomflow/utils";
 
 const MM_PER_MIL = 0.0254;
-const PANEL_RADIUS =
-  "rounded-lg style-lyra:rounded-none style-maia:rounded-xl style-luma:rounded-2xl";
-const ITEM_RADIUS =
-  "rounded-md style-lyra:rounded-none style-maia:rounded-lg style-luma:rounded-xl";
+const PANEL_RADIUS = SHADCN_PANEL_RADIUS;
+const ITEM_RADIUS = SHADCN_ITEM_RADIUS;
 const CATEGORY_ORDER = [
   "常用标识",
   "欧盟标识",

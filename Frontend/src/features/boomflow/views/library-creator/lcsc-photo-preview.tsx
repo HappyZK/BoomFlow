@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { cn } from "@/lib/utils";
 
@@ -155,15 +156,17 @@ export function LcscPhotoPreview({
       )}
     >
       {isTransformed && (
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="icon-xs"
           onClick={(e) => {
             e.stopPropagation();
             reset();
           }}
           onPointerDown={(e) => e.stopPropagation()}
           title="重置视图"
-          className="absolute bottom-1.5 right-1.5 z-10 inline-flex size-6 items-center justify-center rounded-md border bg-background/85 text-muted-foreground backdrop-blur hover:bg-background hover:text-foreground"
+          className="absolute bottom-1.5 right-1.5 z-10 bg-background/85 text-muted-foreground backdrop-blur hover:bg-background hover:text-foreground"
         >
           <IconPlaceholder
             lucide="RotateCcw"
@@ -171,7 +174,7 @@ export function LcscPhotoPreview({
             remixicon="RiRefreshLine"
             className="size-3.5"
           />
-        </button>
+        </Button>
       )}
 
       <div

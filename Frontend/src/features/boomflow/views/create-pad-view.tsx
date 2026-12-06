@@ -10,9 +10,11 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { SHADCN_ITEM_RADIUS, SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
 import { useToolAction } from "@/features/boomflow/hooks/use-tool-action";
 import { useAppStore } from "@/features/boomflow/store";
 import { toFiniteNumber } from "@/features/boomflow/utils";
+import { cn } from "@/lib/utils";
 
 export function CreatePadView() {
   const { t } = useTranslation("create-pad");
@@ -167,8 +169,8 @@ export function CreatePadView() {
         </CardHeader>
         <CardContent className="space-y-4">
           {showPreview && (
-            <div className="flex h-36 items-center justify-center rounded-lg border bg-muted/20">
-              <div className="relative flex size-28 items-center justify-center rounded-md border border-dashed border-muted-foreground/40">
+            <div className={cn("flex h-36 items-center justify-center border bg-muted/20", SHADCN_PANEL_RADIUS)}>
+              <div className={cn("relative flex size-28 items-center justify-center border border-dashed border-muted-foreground/40", SHADCN_ITEM_RADIUS)}>
                 <div
                   className={
                     padShape === "circle"

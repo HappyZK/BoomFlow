@@ -55,6 +55,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
+            commands::get_cadence_env,
+            commands::switch_cadence_version,
             commands::auto_detect_allegro,
             commands::auto_detect_capture,
             commands::get_system_font_families,

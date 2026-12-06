@@ -10,7 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { SHADCN_ITEM_RADIUS } from "@/features/boomflow/constants";
 import { useAppStore } from "@/features/boomflow/store";
+import { cn } from "@/lib/utils";
 import type {
   CapturePartAnnotationAction,
   CapturePartAnnotationMarker,
@@ -146,15 +148,15 @@ export function CapturePartAnnotationView() {
           ) : null}
 
           <div className="grid gap-3 md:grid-cols-3">
-            <div className="flex items-center justify-between rounded-md border px-3 py-2">
+            <div className={cn("flex items-center justify-between border px-3 py-2", SHADCN_ITEM_RADIUS)}>
               <Label htmlFor="update-value">{t("valuePrefixSwitch")}</Label>
               <Switch id="update-value" checked={updateValue} onCheckedChange={setUpdateValue} disabled={disabled} />
             </div>
-            <div className="flex items-center justify-between rounded-md border px-3 py-2">
+            <div className={cn("flex items-center justify-between border px-3 py-2", SHADCN_ITEM_RADIUS)}>
               <Label htmlFor="display-prop">{t("displayProp")}</Label>
               <Switch id="display-prop" checked={showDisplayProp} onCheckedChange={setShowDisplayProp} disabled={disabled} />
             </div>
-            <div className="flex items-center justify-between rounded-md border px-3 py-2">
+            <div className={cn("flex items-center justify-between border px-3 py-2", SHADCN_ITEM_RADIUS)}>
               <Label htmlFor="grey-part">{t("greyPart")}</Label>
               <Switch id="grey-part" checked={greyPart} onCheckedChange={setGreyPart} disabled={disabled} />
             </div>
@@ -192,19 +194,19 @@ export function CapturePartAnnotationView() {
             <CardDescription>{lastResult.message}</CardDescription>
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <div className="rounded-md border bg-muted/20 px-3 py-2">
+            <div className={cn("border bg-muted/20 px-3 py-2", SHADCN_ITEM_RADIUS)}>
               <div className="text-xs text-muted-foreground">{t("processed")}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{lastResult.processedCount}</div>
             </div>
-            <div className="rounded-md border bg-muted/20 px-3 py-2">
+            <div className={cn("border bg-muted/20 px-3 py-2", SHADCN_ITEM_RADIUS)}>
               <div className="text-xs text-muted-foreground">{t("marked")}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{lastResult.markedCount}</div>
             </div>
-            <div className="rounded-md border bg-muted/20 px-3 py-2">
+            <div className={cn("border bg-muted/20 px-3 py-2", SHADCN_ITEM_RADIUS)}>
               <div className="text-xs text-muted-foreground">{t("cleared")}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{lastResult.clearedCount}</div>
             </div>
-            <div className="rounded-md border bg-muted/20 px-3 py-2">
+            <div className={cn("border bg-muted/20 px-3 py-2", SHADCN_ITEM_RADIUS)}>
               <div className="text-xs text-muted-foreground">{t("failed")}</div>
               <div className="mt-1 text-lg font-semibold tabular-nums">{lastResult.failedCount}</div>
             </div>

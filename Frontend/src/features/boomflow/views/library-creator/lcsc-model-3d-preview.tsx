@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { SHADCN_CONTROL_RADIUS } from "@/features/boomflow/constants";
 import type { LcscModel3dMesh } from "@/features/boomflow/types";
 import { cn } from "@/lib/utils";
 
@@ -545,19 +547,26 @@ export function LcscModel3dPreview({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
       />
-      <div className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-zinc-100">
+      <div
+        className={cn(
+          "pointer-events-none absolute bottom-1 left-1 bg-black/55 px-1.5 py-0.5 text-[9px] text-zinc-100",
+          SHADCN_CONTROL_RADIUS
+        )}
+      >
         {compact
           ? `拖拽旋转 · 高 ${mesh.heightMm.toFixed(2)}mm`
           : `拖拽旋转 · 滚轮缩放 · ${mesh.bounds.size[0].toFixed(2)}×${mesh.bounds.size[1].toFixed(2)}×${mesh.heightMm.toFixed(2)} mm`}
       </div>
       {!compact && (
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="xs"
           onClick={handleResetView}
-          className="absolute top-2 right-2 rounded border border-border/60 bg-background/80 px-2 py-0.5 text-[10px] text-foreground backdrop-blur hover:bg-background"
+          className="absolute top-2 right-2 h-6 bg-background/80 px-2 text-[10px] backdrop-blur hover:bg-background"
         >
           重置视角
-        </button>
+        </Button>
       )}
     </div>
   );

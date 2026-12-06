@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import type { LcscSymbolIr, LcscSymbolUnitIr } from "@/features/boomflow/types";
 import { cn } from "@/lib/utils";
@@ -76,29 +77,28 @@ export function LcscSymbolPreviewSvg({
       {symbol.units.length > 1 && (
         <div className="absolute left-1.5 top-1.5 z-10 flex gap-1">
           {symbol.units.map((u, i) => (
-            <button
+            <Button
               key={u.unitIndex}
               type="button"
+              size="xs"
+              variant={i === safeIdx ? "default" : "secondary"}
               onClick={() => setUnitIndex(i)}
-              className={cn(
-                "rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors",
-                i === safeIdx
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted/90 text-muted-foreground hover:bg-muted"
-              )}
+              className="h-5 px-1.5 text-[10px]"
             >
               Part {u.unitLabel}
-            </button>
+            </Button>
           ))}
         </div>
       )}
 
       {isTransformed && (
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="icon-xs"
           onClick={reset}
           title="重置视图"
-          className="absolute bottom-1.5 right-1.5 z-10 inline-flex size-6 items-center justify-center rounded-md border bg-background/85 text-muted-foreground backdrop-blur hover:bg-background hover:text-foreground"
+          className="absolute bottom-1.5 right-1.5 z-10 bg-background/85 text-muted-foreground backdrop-blur hover:bg-background hover:text-foreground"
         >
           <IconPlaceholder
             lucide="RotateCcw"
@@ -106,7 +106,7 @@ export function LcscSymbolPreviewSvg({
             remixicon="RiRefreshLine"
             className="size-3.5"
           />
-        </button>
+        </Button>
       )}
 
       <svg

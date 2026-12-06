@@ -26,6 +26,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub struct AllegroBatchOutcome {
     pub per_component: BTreeMap<String, AllegroComponentOutcome>,
     pub warnings: Vec<String>,
+    pub retained_script_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +47,7 @@ struct ShapeDef {
 #[allow(clippy::too_many_arguments)]
 pub fn build_allegro_batch(
     allegro_exe: &Path,
+    cadence_root: Option<&Path>,
     pcb_out_dir: &Path,
     step_dir: Option<&Path>,
     components: &[LcscComponentIr],
@@ -53,6 +55,7 @@ pub fn build_allegro_batch(
     bind_step_3d: bool,
     thermal_paste_windowing: bool,
     skip_existing: bool,
+    encrypted_env_mode: bool,
     work_dir: &Path,
 ) -> CommandResult<AllegroBatchOutcome> {
     fs::create_dir_all(pcb_out_dir).map_err(|e| {
@@ -113,6 +116,7 @@ pub fn build_allegro_batch(
         return Ok(AllegroBatchOutcome {
             per_component,
             warnings: Vec::new(),
+            retained_script_path: None,
         });
     }
 
@@ -230,43 +234,106 @@ pub fn build_allegro_batch(
         )
     })?;
 
-    // Isolate Allegro's HOME/pcbenv, prefer `-safe -product <base_license>` so Allegro itself
-    // NEVER reads/writes user UI layout (`allegro.ini`, `.geo`, `.mru`, or Qt `dockState`/`windowState`),
-    // and wrap with a recursive Windows Registry UI guard as an extra safety net.
-    let isolated_home = work_dir.join("isolated_home");
-    let isolated_pcbenv = isolated_home.join("pcbenv");
-    let _ = fs::create_dir_all(&isolated_pcbenv);
-    let detected_product = seed_isolated_pcbenv(&isolated_pcbenv);
+    let effective_cadence_root = cadence_root
+        .map(Path::to_path_buf)
+        .or_else(|| crate::system::infer_cadence_root_from_exe(allegro_exe));
+
+    // In encrypted-environment mode, also generate a self-contained helper .bat right next to
+    // the scripts so if DLP still interferes, the user can double-click to run manually.
+    let bat_path = work_dir.join("run_allegro_build.bat");
+    if encrypted_env_mode {
+        let bat_src = render_manual_bat(
+            effective_cadence_root.as_deref(),
+            allegro_exe,
+            pcb_out_dir,
+            &scr_path,
+        );
+        let _ = fs::write(&bat_path, bat_src);
+    }
+
     let _ui_guard = AllegroUiStateGuard::capture();
 
-    let run_allegro = |safe_product: Option<&str>| -> CommandResult<std::process::Output> {
-        let mut cmd = Command::new(allegro_exe);
-        cmd.current_dir(pcb_out_dir).env("HOME", &isolated_home);
-        if let Some(prod) = safe_product {
-            cmd.arg("-safe").arg("-product").arg(prod);
-        }
-        cmd.arg("-nographic").arg("-s").arg(&scr_path);
-        #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.output().map_err(|e| {
-            CommandError::new(
-                "ALLEGRO_EXEC_FAILED",
-                "Failed to launch Allegro PCB Editor batch process.",
-                format!("{}: {}", allegro_exe.display(), e),
-            )
-        })
-    };
+    let output = if encrypted_env_mode {
+        // Encrypted / DLP compatibility mode:
+        // - Visible GUI Allegro window (NO `-nographic`, NO `CREATE_NO_WINDOW`) so DLP UI/Qt
+        //   hooks initialize cleanly instead of crashing with 0xC0000005.
+        // - Keep user's real `HOME` and omit `-safe` so `allegro.exe` (as a DLP-controlled
+        //   process) transparently decrypts its own `pcbenv/allegro.ini` & license cache.
+        // - Still apply strict single-version Cadence `CDSROOT`/`PATH` isolation to prevent
+        //   cross-version 0xC000007B DLL conflicts.
+        let detected_product = detect_user_allegro_product(effective_cadence_root.as_deref());
+        let run_visible_allegro =
+            |product: Option<&str>| -> CommandResult<std::process::Output> {
+                let mut cmd = Command::new(allegro_exe);
+                cmd.current_dir(pcb_out_dir);
+                if let Some(root) = effective_cadence_root.as_deref() {
+                    crate::system::apply_cadence_process_env(&mut cmd, root);
+                }
+                if let Some(prod) = product {
+                    cmd.arg("-product").arg(prod);
+                }
+                cmd.arg("-s").arg(&scr_path);
+                cmd.output().map_err(|e| {
+                    CommandError::new(
+                        "ALLEGRO_EXEC_FAILED",
+                        "Failed to launch Allegro PCB Editor window process.",
+                        format!("{}: {}", allegro_exe.display(), e),
+                    )
+                })
+            };
 
-    let mut output = run_allegro(detected_product.as_deref())?;
-    // If `-safe -product <name>` failed license checkout (exit code 2), fall back once
-    // without `-safe` (still protected by isolated HOME + recursive AllegroUiStateGuard).
-    if detected_product.is_some() && output.status.code() == Some(2) {
-        output = run_allegro(None)?;
-    }
+        let mut res = run_visible_allegro(detected_product.as_deref())?;
+        if detected_product.is_some() && res.status.code() == Some(2) {
+            res = run_visible_allegro(None)?;
+        }
+        res
+    } else {
+        // Standard silent headless mode:
+        // Isolate Allegro's HOME/pcbenv, prefer `-safe -product <base_license>` so Allegro itself
+        // NEVER reads/writes user UI layout (`allegro.ini`, `.geo`, `.mru`, or Qt `dockState`/`windowState`),
+        // wrap with a recursive Windows Registry UI guard, and apply strict single-version
+        // Cadence `CDSROOT`/`PATH` isolation.
+        let isolated_home = work_dir.join("isolated_home");
+        let isolated_pcbenv = isolated_home.join("pcbenv");
+        let _ = fs::create_dir_all(&isolated_pcbenv);
+        let detected_product =
+            seed_isolated_pcbenv(&isolated_pcbenv, effective_cadence_root.as_deref());
+
+        let run_allegro = |safe_product: Option<&str>| -> CommandResult<std::process::Output> {
+            let mut cmd = Command::new(allegro_exe);
+            cmd.current_dir(pcb_out_dir);
+            if let Some(root) = effective_cadence_root.as_deref() {
+                crate::system::apply_cadence_process_env(&mut cmd, root);
+            }
+            cmd.env("HOME", &isolated_home);
+            if let Some(prod) = safe_product {
+                cmd.arg("-safe").arg("-product").arg(prod);
+            }
+            cmd.arg("-nographic").arg("-s").arg(&scr_path);
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            cmd.output().map_err(|e| {
+                CommandError::new(
+                    "ALLEGRO_EXEC_FAILED",
+                    "Failed to launch Allegro PCB Editor batch process.",
+                    format!("{}: {}", allegro_exe.display(), e),
+                )
+            })
+        };
+
+        let mut res = run_allegro(detected_product.as_deref())?;
+        // If `-safe -product <name>` failed license checkout (exit code 2), fall back once
+        // without `-safe` (still protected by isolated HOME + recursive AllegroUiStateGuard).
+        if detected_product.is_some() && res.status.code() == Some(2) {
+            res = run_allegro(None)?;
+        }
+        res
+    };
     drop(_ui_guard);
 
     let mut warnings = Vec::new();
     let receipt_map = parse_receipt(&receipt_path);
+    let mut had_failure = false;
 
     for comp in &active_components {
         let dra = pcb_out_dir.join(format!("{}.dra", comp.footprint_name));
@@ -292,6 +359,7 @@ pub fn build_allegro_batch(
                 },
             );
         } else if dra.is_file() {
+            had_failure = true;
             let warn = format!("{} 生成了 .dra 但未生成 .psm", comp.footprint_name);
             warnings.push(warn.clone());
             per_component.insert(
@@ -305,14 +373,15 @@ pub fn build_allegro_batch(
                 },
             );
         } else {
+            had_failure = true;
             let err_note = receipt_map
                 .get(&format!("ERR:{}", comp.lcsc_code))
                 .cloned()
                 .unwrap_or_else(|| {
-                    format!(
-                        "Allegro exit={:?} stderr={}",
+                    format_allegro_failure_note(
                         output.status.code(),
-                        String::from_utf8_lossy(&output.stderr).trim()
+                        String::from_utf8_lossy(&output.stderr).trim(),
+                        encrypted_env_mode,
                     )
                 });
             warnings.push(format!("{} 封装生成失败: {}", comp.footprint_name, err_note));
@@ -329,10 +398,27 @@ pub fn build_allegro_batch(
         }
     }
 
-    // Clean up temporary scratch shape .dra files in work_dir (keep compiled .ssm in pcb_out_dir)
+    let retained_script_path = if encrypted_env_mode {
+        if !had_failure && warnings.is_empty() {
+            let _ = fs::remove_dir_all(work_dir);
+            None
+        } else if bat_path.is_file() {
+            warnings.push(format!(
+                "已保留加密环境编译脚本，可手动双击运行: {}",
+                bat_path.display()
+            ));
+            Some(bat_path)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
     Ok(AllegroBatchOutcome {
         per_component,
         warnings,
+        retained_script_path,
     })
 }
 
@@ -1052,15 +1138,69 @@ fn to_skill_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Seeds an isolated `pcbenv` directory with copies of the user's `allegro.ini`
-/// and `license_cache*.txt` and extracts the configured `base_license` product name
-/// so we can run `allegro.exe -safe -product <product> -nographic` without ever
-/// reading or writing the user's real `pcbenv` or Qt dock layout registry keys.
-fn seed_isolated_pcbenv(isolated_pcbenv: &Path) -> Option<String> {
+fn render_manual_bat(
+    cadence_root: Option<&Path>,
+    allegro_exe: &Path,
+    pcb_out_dir: &Path,
+    scr_path: &Path,
+) -> String {
+    let mut lines = vec![
+        "@echo off".to_string(),
+        "setlocal".to_string(),
+        "chcp 65001 >nul".to_string(),
+    ];
+    if let Some(root) = cadence_root {
+        lines.extend(crate::system::build_cadence_env_bat_lines(root));
+    }
+    lines.push(format!("cd /d \"{}\"", pcb_out_dir.display()));
+    lines.push(format!(
+        "\"{}\" -s \"{}\"",
+        allegro_exe.display(),
+        scr_path.display()
+    ));
+    lines.push("endlocal".to_string());
+    lines.join("\r\n") + "\r\n"
+}
+
+fn format_allegro_failure_note(
+    exit_code: Option<i32>,
+    stderr: &str,
+    encrypted_env_mode: bool,
+) -> String {
+    let base = format!("Allegro exit={exit_code:?} stderr={stderr}");
+    match exit_code {
+        // 0xC0000005 (STATUS_ACCESS_VIOLATION)
+        Some(-1073741819) => {
+            if encrypted_env_mode {
+                format!(
+                    "{base}（提示：加密环境窗口模式仍异常退出 0xC0000005，可尝试双击保留的 run_allegro_build.bat 手动编译）"
+                )
+            } else {
+                format!(
+                    "{base}（提示：0xC0000005 常见于电脑透明加密软件拦截无头模式，请勾选「加密环境兼容模式」后重试）"
+                )
+            }
+        }
+        // 0xC000007B (STATUS_INVALID_IMAGE_FORMAT)
+        Some(-1073741701) => {
+            format!(
+                "{base}（提示：0xC000007B 通常为多版本 Cadence 的 32/64 位 DLL 冲突，请切换至目标 Cadence 版本后重试）"
+            )
+        }
+        _ => base,
+    }
+}
+
+fn candidate_pcbenv_dirs(cadence_root: Option<&Path>) -> Vec<PathBuf> {
     let mut candidate_homes: Vec<PathBuf> = Vec::new();
     if let Some(h) = std::env::var_os("HOME") {
         if !h.is_empty() {
             candidate_homes.push(PathBuf::from(h));
+        }
+    }
+    if let Some(root) = cadence_root {
+        if let Some(parent) = root.parent() {
+            candidate_homes.push(parent.join("SPB_Data"));
         }
     }
     if let Some(up) = std::env::var_os("USERPROFILE") {
@@ -1074,13 +1214,56 @@ fn seed_isolated_pcbenv(isolated_pcbenv: &Path) -> Option<String> {
         candidate_homes.push(p);
     }
 
-    let mut detected_product: Option<String> = None;
-
+    let mut dirs = Vec::new();
+    let mut seen = BTreeSet::new();
     for home in candidate_homes {
         let src_pcbenv = home.join("pcbenv");
-        if !src_pcbenv.is_dir() {
-            continue;
+        let key = src_pcbenv.to_string_lossy().to_lowercase();
+        if src_pcbenv.is_dir() && seen.insert(key) {
+            dirs.push(src_pcbenv);
         }
+    }
+    dirs
+}
+
+fn detect_user_allegro_product(cadence_root: Option<&Path>) -> Option<String> {
+    for src_pcbenv in candidate_pcbenv_dirs(cadence_root) {
+        let ini_src = src_pcbenv.join("allegro.ini");
+        if ini_src.is_file() {
+            if let Ok(text) = fs::read_to_string(&ini_src) {
+                if let Some(prod) = parse_allegro_ini_base_license(&text) {
+                    return Some(prod);
+                }
+            }
+        }
+        if let Ok(entries) = fs::read_dir(&src_pcbenv) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let lower = name.to_ascii_lowercase();
+                if lower.starts_with("license_cache")
+                    && lower.ends_with(".txt")
+                    && entry.path().is_file()
+                {
+                    if let Ok(text) = fs::read_to_string(entry.path()) {
+                        if let Some(prod) = parse_license_cache_product(&text) {
+                            return Some(prod);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Seeds an isolated `pcbenv` directory with copies of the user's `allegro.ini`
+/// and `license_cache*.txt` and extracts the configured `base_license` product name
+/// so we can run `allegro.exe -safe -product <product> -nographic` without ever
+/// reading or writing the user's real `pcbenv` or Qt dock layout registry keys.
+fn seed_isolated_pcbenv(isolated_pcbenv: &Path, cadence_root: Option<&Path>) -> Option<String> {
+    let mut detected_product: Option<String> = None;
+
+    for src_pcbenv in candidate_pcbenv_dirs(cadence_root) {
         let ini_src = src_pcbenv.join("allegro.ini");
         if ini_src.is_file() {
             let _ = fs::copy(&ini_src, isolated_pcbenv.join("allegro.ini"));
@@ -1115,13 +1298,23 @@ fn seed_isolated_pcbenv(isolated_pcbenv: &Path) -> Option<String> {
     detected_product
 }
 
+fn is_valid_allegro_product_name(val: &str) -> bool {
+    let bytes = val.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes[0].is_ascii_alphabetic()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
 fn parse_allegro_ini_base_license(ini_text: &str) -> Option<String> {
     for line in ini_text.lines() {
         let trimmed = line.trim();
         if let Some((k, v)) = trimmed.split_once('=') {
             if k.trim().eq_ignore_ascii_case("base_license") {
                 let val = v.trim();
-                if !val.is_empty() {
+                if is_valid_allegro_product_name(val) {
                     return Some(val.to_string());
                 }
             }
@@ -1301,5 +1494,25 @@ mod tests {
             "SilkTop outer frame lines must be mirrored onto ASSEMBLY_TOP as Line"
         );
         assert!(silk_line_count > 0, "C2913202 should have silkscreen frame lines");
+    }
+
+    #[test]
+    fn product_name_validation_rejects_encrypted_garbage() {
+        assert!(is_valid_allegro_product_name("Allegro_performance"));
+        assert!(is_valid_allegro_product_name("OrCAD_PCB_Designer"));
+        assert!(!is_valid_allegro_product_name(""));
+        assert!(!is_valid_allegro_product_name("Allegro with spaces"));
+        assert!(!is_valid_allegro_product_name("enc\0binary"));
+        assert!(!is_valid_allegro_product_name("123invalid"));
+    }
+
+    #[test]
+    fn failure_note_explains_encrypted_and_multiversion_exit_codes() {
+        let av = format_allegro_failure_note(Some(-1073741819), "QFSFileEngine", false);
+        assert!(av.contains("加密环境兼容模式"));
+        let av_enc = format_allegro_failure_note(Some(-1073741819), "QFSFileEngine", true);
+        assert!(av_enc.contains("run_allegro_build.bat"));
+        let dll = format_allegro_failure_note(Some(-1073741701), "", false);
+        assert!(dll.contains("0xC000007B"));
     }
 }

@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SHADCN_ITEM_RADIUS } from "@/features/boomflow/constants";
 import { useAppStore } from "@/features/boomflow/store";
+import { cn } from "@/lib/utils";
 
 export function CalculatorView() {
   const { t } = useTranslation("calculator");
@@ -124,7 +126,7 @@ export function CalculatorView() {
             </Button>
           </div>
 
-          <div className="rounded-lg bg-muted p-4 text-sm">
+          <div className={cn("bg-muted p-4 text-sm", SHADCN_ITEM_RADIUS)}>
             <p className="font-medium mb-2">{t("conversionFormula")}</p>
             <ul className="space-y-1 text-muted-foreground">
               <li>- {t("milToMm")}</li>

@@ -61,8 +61,9 @@ pub fn run_generate_job(
         )
     })?;
 
-    // Resolve local Cadence installation (prefer user configured paths, fallback to auto-discover)
-    let (cadence_root, cadence_version, allegro_exe) = resolve_cadence_env(app);
+    // Resolve local Cadence installation (honors explicit payload override / selected settings version)
+    let (cadence_root, cadence_version, allegro_exe) =
+        resolve_cadence_env(app, payload.cadence_root.as_deref());
     let mut global_warnings: Vec<String> = Vec::new();
     if cadence_root.is_none() {
         global_warnings.push(
@@ -256,8 +257,14 @@ pub fn run_generate_job(
 
     // 4. Build Allegro PCB footprints (.ssm / .pad / .dra / .psm + STEP binding)
     let mut allegro_outcomes = BTreeMap::new();
+    let mut allegro_script_path_out: Option<String> = None;
     if payload.options.generate_allegro {
         if let Some(allegro_path) = &allegro_exe {
+            let mode_label = if payload.options.encrypted_env_mode {
+                format!("{cadence_version} · 加密环境窗口模式")
+            } else {
+                cadence_version.clone()
+            };
             emit_progress(
                 app,
                 "allegro",
@@ -266,14 +273,20 @@ pub fn run_generate_job(
                 "",
                 format!(
                     "正在通过 Allegro ({}) 批量编译 {} 个 PCB 封装...",
-                    cadence_version,
+                    mode_label,
                     components.len()
                 ),
             );
             let skip_existing =
                 append_mode && payload.duplicate_policy.eq_ignore_ascii_case("skip");
+            let allegro_work_dir = if payload.options.encrypted_env_mode {
+                pcb_dir.join("_boomflow_allegro_work")
+            } else {
+                work_dir.join("allegro")
+            };
             match allegro_builder::build_allegro_batch(
                 allegro_path,
+                cadence_root.as_deref(),
                 &pcb_dir,
                 payload.options.download_step.then_some(step_dir.as_path()),
                 &components,
@@ -281,10 +294,14 @@ pub fn run_generate_job(
                 payload.options.bind_step_3d && payload.options.download_step,
                 payload.options.thermal_paste_windowing,
                 skip_existing,
-                &work_dir.join("allegro"),
+                payload.options.encrypted_env_mode,
+                &allegro_work_dir,
             ) {
                 Ok(outcome) => {
                     allegro_outcomes = outcome.per_component;
+                    allegro_script_path_out = outcome
+                        .retained_script_path
+                        .map(|p| p.to_string_lossy().to_string());
                     global_warnings.extend(outcome.warnings);
                 }
                 Err(err) => {
@@ -427,6 +444,7 @@ pub fn run_generate_job(
         devices_dir: devices_dir_out,
         summary_txt_path: Some(summary_txt_path.to_string_lossy().to_string()),
         manifest_path: Some(manifest_path.to_string_lossy().to_string()),
+        allegro_script_path: allegro_script_path_out,
         elapsed_ms,
         components: comp_statuses,
         warnings: global_warnings,
@@ -519,39 +537,17 @@ fn resolve_output_paths(
     }
 }
 
-fn resolve_cadence_env(app: &AppHandle) -> (Option<PathBuf>, String, Option<PathBuf>) {
+fn resolve_cadence_env(
+    app: &AppHandle,
+    override_root: Option<&str>,
+) -> (Option<PathBuf>, String, Option<PathBuf>) {
     let settings_state = settings::read_settings(app);
-    let mut hints = Vec::new();
-    if !settings_state.cadence_root.trim().is_empty() {
-        hints.push(settings_state.cadence_root.clone());
-    }
-    if !settings_state.allegro_exe.trim().is_empty() {
-        hints.push(settings_state.allegro_exe.clone());
-    }
-    if !settings_state.capture_exe.trim().is_empty() {
-        hints.push(settings_state.capture_exe.clone());
-    }
-
-    let installations = system::discover_cadence_installations_from_paths(&hints);
-    if let Some(first) = installations.first() {
-        let allegro = if !settings_state.allegro_exe.trim().is_empty()
-            && Path::new(&settings_state.allegro_exe).is_file()
-        {
-            Some(PathBuf::from(settings_state.allegro_exe))
-        } else {
-            first.allegro_exe.as_ref().map(PathBuf::from)
-        };
-        return (
-            Some(PathBuf::from(&first.root)),
-            first.version.clone(),
-            allegro,
-        );
-    }
-
-    let allegro = (!settings_state.allegro_exe.trim().is_empty()
-        && Path::new(&settings_state.allegro_exe).is_file())
-    .then(|| PathBuf::from(settings_state.allegro_exe));
-    (None, String::new(), allegro)
+    let env = system::resolve_cadence_env(&settings_state, override_root);
+    let root = (!env.root.trim().is_empty() && Path::new(&env.root).is_dir())
+        .then(|| PathBuf::from(&env.root));
+    let allegro = (!env.allegro_exe.trim().is_empty() && Path::new(&env.allegro_exe).is_file())
+        .then(|| PathBuf::from(&env.allegro_exe));
+    (root, env.version, allegro)
 }
 
 fn emit_edif_fallbacks(components: &[LcscComponentIr], output_root: &Path) -> Vec<String> {
