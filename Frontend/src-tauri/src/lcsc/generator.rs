@@ -122,8 +122,7 @@ pub fn run_generate_job(
                 match client::ensure_step_model(app, &comp.lcsc_code, &step_meta.uuid) {
                     Ok(cached_step) => {
                         let dest = step_dir.join(&step_meta.file_name);
-                        let skip_copy = append_mode
-                            && dest.is_file()
+                        let skip_copy = dest.is_file()
                             && payload.duplicate_policy.eq_ignore_ascii_case("skip");
                         let mut removed_logo_bodies = 0usize;
                         if !skip_copy {
@@ -151,7 +150,9 @@ pub fn run_generate_job(
                             .insert(comp.lcsc_code.clone(), removed_logo_bodies);
                         step_status_by_code.insert(
                             comp.lcsc_code.clone(),
-                            if removed_logo_bodies > 0 {
+                            if skip_copy {
+                                "skipped_exists".to_string()
+                            } else if removed_logo_bodies > 0 {
                                 "downloaded_cleaned".to_string()
                             } else {
                                 "downloaded".to_string()
@@ -277,8 +278,7 @@ pub fn run_generate_job(
                     components.len()
                 ),
             );
-            let skip_existing =
-                append_mode && payload.duplicate_policy.eq_ignore_ascii_case("skip");
+            let skip_existing = payload.duplicate_policy.eq_ignore_ascii_case("skip");
             let allegro_work_dir = if payload.options.encrypted_env_mode {
                 pcb_dir.join("_boomflow_allegro_work")
             } else {

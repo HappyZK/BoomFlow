@@ -4,7 +4,6 @@ use std::{
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::Command,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[cfg(windows)]
@@ -237,12 +236,37 @@ pub fn build_or_append_olb(
 
     let mut per_component_status: BTreeMap<String, String> = BTreeMap::new();
     let mut warnings: Vec<String> = Vec::new();
-    let is_existing_append = append_mode && target_olb.is_file();
+    // Whenever target_olb already exists and is non-empty (even in "new" mode when
+    // exporting multiple batches to the same library name), open it for append/merge
+    // instead of deleting and replacing previously exported symbols.
+    let _ = append_mode;
+    let is_existing_append = should_append_existing_olb(target_olb);
+
+    // Stage into an ASCII temp .olb inside work_dir when possible so:
+    // 1) non-ASCII / Chinese target paths never trip Cadence ORDBDLL-1005, and
+    // 2) target_olb is never touched until XMATIC_XML2OLB and DboSession verification succeed.
+    let use_staging = is_tcl_safe_ascii_path(work_dir);
+    let working_olb: PathBuf = if use_staging {
+        let staged = work_dir.join("working.olb");
+        let _ = fs::remove_file(&staged);
+        if is_existing_append {
+            fs::copy(target_olb, &staged).map_err(|e| {
+                CommandError::new(
+                    "OLB_STAGE_FAILED",
+                    "准备已有 .olb 临时副本失败，已中止以避免影响原库。",
+                    format!("{}: {}", target_olb.display(), e),
+                )
+            })?;
+        }
+        staged
+    } else {
+        target_olb.to_path_buf()
+    };
 
     let mut existing_names: BTreeSet<String> = BTreeSet::new();
     let mut existing_list_verified = false;
     if is_existing_append {
-        match list_existing_olb_packages(toolchain, target_olb, work_dir) {
+        match list_existing_olb_packages(toolchain, &working_olb, work_dir) {
             Ok(names) => {
                 existing_names = names;
                 existing_list_verified = true;
@@ -283,8 +307,12 @@ pub fn build_or_append_olb(
     }
 
     // Pre-flight check only when we actually need to mutate target_olb
-    if is_existing_append {
+    if target_olb.is_file() {
         ensure_olb_writable(target_olb)?;
+        if !is_existing_append {
+            // Remove empty/0-byte leftover file cleanly before fresh creation
+            let _ = fs::remove_file(target_olb);
+        }
     }
 
     let xsd_str = toolchain
@@ -292,7 +320,7 @@ pub fn build_or_append_olb(
         .as_ref()
         .map(|p| to_tcl_path(p))
         .unwrap_or_default();
-    let xml_content = olb_xml::generate_olb_xml(&to_tcl_path(target_olb), &xsd_str, &to_emit);
+    let xml_content = olb_xml::generate_olb_xml(&to_tcl_path(&working_olb), &xsd_str, &to_emit);
     let xml_path = work_dir.join("boomflow_symbols.xml");
     fs::write(&xml_path, xml_content).map_err(|e| {
         CommandError::new(
@@ -302,36 +330,11 @@ pub fn build_or_append_olb(
         )
     })?;
 
-    // Backup existing OLB before mutating (timestamped backup + latest .olb.bak)
-    let backup_path = if is_existing_append {
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let stem = target_olb
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("library");
-        let stamped_bak = target_olb
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(format!("{stem}.{ts}.olb.bak"));
-        let latest_bak = target_olb.with_extension("olb.bak");
-        fs::copy(target_olb, &stamped_bak).map_err(|e| {
-            CommandError::new(
-                "OLB_BACKUP_FAILED",
-                "追加前备份已有 .olb 失败，已中止以避免破坏原库。",
-                e.to_string(),
-            )
-        })?;
-        let _ = fs::copy(target_olb, &latest_bak);
-        Some(stamped_bak)
+    // When mutating target_olb directly (non-ASCII work_dir fallback), create rollback
+    // backup before invoking XMATIC_XML2OLB.
+    let direct_backup_path = if !use_staging && is_existing_append {
+        Some(create_olb_backups(target_olb, work_dir)?)
     } else {
-        // Fresh mode: check lock & remove old file cleanly so XMATIC_XML2OLB creates a fresh OLB
-        if target_olb.is_file() {
-            ensure_olb_writable(target_olb)?;
-            let _ = fs::remove_file(target_olb);
-        }
         None
     };
 
@@ -367,7 +370,7 @@ pub fn build_or_append_olb(
          exit 0\n",
         dll = to_tcl_path(&toolchain.db_dll),
         xml = to_tcl_path(&xml_path),
-        olb = to_tcl_path(target_olb),
+        olb = to_tcl_path(&working_olb),
         ow = append_flag,
         log = to_tcl_path(&log_path),
     );
@@ -387,8 +390,8 @@ pub fn build_or_append_olb(
         || stderr_text.contains("ERROR(SPSMI-")
         || log_text.contains("ERROR(SPSMI-");
 
-    if !output.status.success() || !target_olb.is_file() || has_xml_parse_error {
-        rollback_olb_backup(backup_path.as_deref(), target_olb);
+    if !output.status.success() || !working_olb.is_file() || has_xml_parse_error {
+        rollback_olb_backup(direct_backup_path.as_deref(), target_olb);
         return Err(CommandError::new(
             "OLB_XML2OLB_FAILED",
             "Failed to compile OrCAD .olb library via XMATIC_XML2OLB.",
@@ -404,7 +407,7 @@ pub fn build_or_append_olb(
 
     // Post-append integrity check via DboSession: verify existing & newly appended packages are readable
     if is_existing_append {
-        match list_existing_olb_packages(toolchain, target_olb, work_dir) {
+        match list_existing_olb_packages(toolchain, &working_olb, work_dir) {
             Ok(after_names) => {
                 let lost_existing: Vec<String> = if existing_list_verified {
                     existing_names
@@ -416,7 +419,7 @@ pub fn build_or_append_olb(
                     Vec::new()
                 };
                 if !lost_existing.is_empty() {
-                    rollback_olb_backup(backup_path.as_deref(), target_olb);
+                    rollback_olb_backup(direct_backup_path.as_deref(), target_olb);
                     return Err(CommandError::new(
                         "OLB_APPEND_VERIFY_FAILED",
                         "追加后校验发现原库器件缺失，已自动回滚恢复原 .olb 文件。",
@@ -436,13 +439,30 @@ pub fn build_or_append_olb(
                 }
             }
             Err(verify_err) => {
-                rollback_olb_backup(backup_path.as_deref(), target_olb);
+                rollback_olb_backup(direct_backup_path.as_deref(), target_olb);
                 return Err(CommandError::new(
                     "OLB_APPEND_VERIFY_FAILED",
                     "追加后的 .olb 无法通过 DboSession 校验，已自动回滚恢复原 .olb 文件。",
                     verify_err.detail,
                 ));
             }
+        }
+    }
+
+    // Commit verified staged .olb back to target_olb
+    if use_staging {
+        let commit_backup = if is_existing_append {
+            Some(create_olb_backups(target_olb, work_dir)?)
+        } else {
+            None
+        };
+        if let Err(err) = fs::copy(&working_olb, target_olb) {
+            rollback_olb_backup(commit_backup.as_deref(), target_olb);
+            return Err(CommandError::new(
+                "OLB_WRITE_FAILED",
+                "写入目标 .olb 文件失败，已保持原库不变。",
+                format!("{}: {}", target_olb.display(), err),
+            ));
         }
     }
 
@@ -471,6 +491,35 @@ pub fn build_or_append_olb(
     })
 }
 
+fn create_olb_backups(target_olb: &Path, work_dir: &Path) -> CommandResult<PathBuf> {
+    let rollback_bak = work_dir.join("rollback.olb.bak");
+    fs::copy(target_olb, &rollback_bak).map_err(|e| {
+        CommandError::new(
+            "OLB_BACKUP_FAILED",
+            "追加前备份已有 .olb 失败，已中止以避免破坏原库。",
+            e.to_string(),
+        )
+    })?;
+    let latest_bak = target_olb.with_extension("olb.bak");
+    let _ = fs::copy(target_olb, &latest_bak);
+    Ok(rollback_bak)
+}
+
+fn should_append_existing_olb(target_olb: &Path) -> bool {
+    target_olb.is_file()
+        && fs::metadata(target_olb)
+            .map(|m| m.len() > 0)
+            .unwrap_or(false)
+}
+
+fn is_tcl_safe_ascii_path(path: &Path) -> bool {
+    let s = to_tcl_path(path);
+    !s.is_empty()
+        && s.is_ascii()
+        && !s.bytes()
+            .any(|b| matches!(b, b'"' | b'$' | b'[' | b']' | b';' | b'\r' | b'\n'))
+}
+
 fn ensure_olb_writable(target_olb: &Path) -> CommandResult<()> {
     match OpenOptions::new().read(true).write(true).open(target_olb) {
         Ok(_) => Ok(()),
@@ -479,7 +528,7 @@ fn ensure_olb_writable(target_olb: &Path) -> CommandResult<()> {
             if is_locked {
                 Err(CommandError::new(
                     "OLB_FILE_LOCKED",
-                    "目标 .olb 文件正被 OrCAD Capture 占用，请先在 Capture 中关闭该库或改用新建库模式。",
+                    "目标 .olb 文件正被 OrCAD Capture 占用，请先在 Capture 中关闭该库或更换库名称。",
                     format!("{}: {}", target_olb.display(), err),
                 ))
             } else {
@@ -501,11 +550,18 @@ fn rollback_olb_backup(backup_path: Option<&Path>, target_olb: &Path) {
     }
 }
 
-fn list_existing_olb_packages(
+pub(crate) fn list_existing_olb_packages(
     toolchain: &CaptureTclToolchain,
     target_olb: &Path,
     work_dir: &Path,
 ) -> CommandResult<BTreeSet<String>> {
+    fs::create_dir_all(work_dir).map_err(|e| {
+        CommandError::new(
+            "OLB_LIST_SCRIPT_FAILED",
+            "Failed to create OLB inspection work directory.",
+            e.to_string(),
+        )
+    })?;
     let script_path = work_dir.join("list_olb_pkgs.tcl");
     let script = format!(
         "load \"{dll}\" DboTclWriteBasic\n\
@@ -584,6 +640,71 @@ fn to_tcl_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lcsc::ir::{
+        FootprintDimensions, FootprintIr, SymbolGraphic, SymbolIr, SymbolPinIr, SymbolUnitIr,
+    };
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn sample_symbol_component(code: &str, name: &str) -> LcscComponentIr {
+        LcscComponentIr {
+            lcsc_code: code.to_string(),
+            mpn: name.to_string(),
+            manufacturer: "TestVendor".to_string(),
+            description: format!("Sample {name}"),
+            package_raw: "QFP-48".to_string(),
+            footprint_name: "QFP-48".to_string(),
+            symbol_name: name.to_string(),
+            refdes_prefix: "U".to_string(),
+            thumb_url: String::new(),
+            product_image_url: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            price: None,
+            stock: None,
+            symbol: SymbolIr {
+                is_heterogeneous: false,
+                units: vec![SymbolUnitIr {
+                    unit_index: 0,
+                    unit_label: "A".to_string(),
+                    bbox_mil10: [0, 0, 100, 100],
+                    graphics: vec![SymbolGraphic::Rect {
+                        x1: 0,
+                        y1: 0,
+                        x2: 100,
+                        y2: 100,
+                        filled: false,
+                    }],
+                    pins: vec![SymbolPinIr {
+                        number: "1".to_string(),
+                        name: "VDD".to_string(),
+                        original_number: None,
+                        hot_x: -20,
+                        hot_y: 10,
+                        start_x: 0,
+                        start_y: 10,
+                        side: "left".to_string(),
+                        electrical_type: 7,
+                        visible: true,
+                        name_visible: true,
+                        number_visible: true,
+                        is_clock: false,
+                        is_inverted: false,
+                    }],
+                }],
+            },
+            footprint: FootprintIr {
+                origin_x_mm: 0.0,
+                origin_y_mm: 0.0,
+                pads: vec![],
+                holes: vec![],
+                graphics: vec![],
+                dimensions: FootprintDimensions::default(),
+            },
+            step_model: None,
+            repairs: vec![],
+            source_attribution: String::new(),
+        }
+    }
 
     fn fake_pe_bytes(machine: u16) -> Vec<u8> {
         let mut buf = vec![0u8; 0x88];
@@ -657,6 +778,138 @@ mod tests {
         let tc = locate_capture_tcl_toolchain(&root).expect("should pair x86 tclsh84 with x86 dll");
         assert_eq!(tc.tclsh_exe, tclsh32);
         assert_eq!(tc.db_dll, dll32);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn detects_existing_nonempty_olb_for_append() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("boomflow-olb-exists-{stamp}"));
+        fs::create_dir_all(&root).unwrap();
+
+        let missing = root.join("missing.olb");
+        assert!(!should_append_existing_olb(&missing));
+
+        let empty = root.join("empty.olb");
+        fs::write(&empty, b"").unwrap();
+        assert!(!should_append_existing_olb(&empty));
+
+        let populated = root.join("populated.olb");
+        fs::write(&populated, b"OLB_DATA").unwrap();
+        assert!(should_append_existing_olb(&populated));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tcl_safe_ascii_path_rejects_non_ascii_and_metachars() {
+        assert!(is_tcl_safe_ascii_path(Path::new(r"C:\Temp\boomflow_olb\working.olb")));
+        assert!(!is_tcl_safe_ascii_path(Path::new(r"D:\封装库\JLC.olb")));
+        assert!(!is_tcl_safe_ascii_path(Path::new(r"C:\Temp\a[1]\test.olb")));
+        assert!(!is_tcl_safe_ascii_path(Path::new(r"C:\Temp\$HOME\test.olb")));
+    }
+
+    #[test]
+    #[ignore = "Requires local Cadence SPB 17.2"]
+    fn appends_sequential_new_mode_exports_into_same_olb_on_spb_172() {
+        let cadence_root = Path::new(r"D:\Cadence\SPB_17.2");
+        let tc = locate_capture_tcl_toolchain(cadence_root).expect("SPB 17.2 Tcl toolchain");
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("boomflow-olb-seq-{stamp}"));
+        let target_olb = root.join("Cadence").join("JLC-LIB-TEST.olb");
+
+        let stm32 = sample_symbol_component("C8734", "STM32F103C8T6");
+        let esp32 = sample_symbol_component("C2913196", "ESP32-S3-WROOM-1");
+        let ams1117 = sample_symbol_component("C6186", "AMS1117-3.3");
+
+        // Run 1 ("new" mode): export STM32
+        let res1 = build_or_append_olb(
+            &tc,
+            &target_olb,
+            &[stm32.clone()],
+            false,
+            "skip",
+            &root.join("work1"),
+        )
+        .expect("run 1 create");
+        assert_eq!(res1.per_component_status.get("C8734").map(String::as_str), Some("created"));
+
+        // Run 2 (still "new" mode, same target .olb): export ESP32 -> must append, not replace STM32!
+        let res2 = build_or_append_olb(
+            &tc,
+            &target_olb,
+            &[esp32.clone()],
+            false,
+            "skip",
+            &root.join("work2"),
+        )
+        .expect("run 2 append");
+        assert_eq!(res2.per_component_status.get("C2913196").map(String::as_str), Some("appended"));
+        assert!(target_olb.with_extension("olb.bak").is_file(), ".olb.bak should exist");
+
+        let pkgs_after_2 = list_existing_olb_packages(&tc, &target_olb, &root.join("verify2"))
+            .expect("list packages after run 2");
+        assert!(pkgs_after_2.contains("STM32F103C8T6"), "STM32 must remain: {:?}", pkgs_after_2);
+        assert!(pkgs_after_2.contains("ESP32-S3-WROOM-1"), "ESP32 must be added: {:?}", pkgs_after_2);
+
+        // Run 3 (skip duplicate STM32, add AMS1117)
+        let res3 = build_or_append_olb(
+            &tc,
+            &target_olb,
+            &[stm32.clone(), ams1117.clone()],
+            false,
+            "skip",
+            &root.join("work3"),
+        )
+        .expect("run 3 skip + append");
+        assert_eq!(res3.per_component_status.get("C8734").map(String::as_str), Some("skipped_exists"));
+        assert_eq!(res3.per_component_status.get("C6186").map(String::as_str), Some("appended"));
+
+        // Run 4 (overwrite STM32 while keeping ESP32 & AMS1117)
+        let res4 = build_or_append_olb(
+            &tc,
+            &target_olb,
+            &[stm32.clone()],
+            false,
+            "overwrite",
+            &root.join("work4"),
+        )
+        .expect("run 4 overwrite single symbol");
+        assert_eq!(res4.per_component_status.get("C8734").map(String::as_str), Some("appended"));
+
+        let pkgs_after_4 = list_existing_olb_packages(&tc, &target_olb, &root.join("verify4"))
+            .expect("list packages after run 4");
+        assert_eq!(
+            pkgs_after_4,
+            BTreeSet::from([
+                "AMS1117-3.3".to_string(),
+                "ESP32-S3-WROOM-1".to_string(),
+                "STM32F103C8T6".to_string(),
+            ])
+        );
+
+        // Run 5 (Chinese target directory path): STM32 then ESP32
+        let cn_olb = root.join("原理图封装库").join("立创库.olb");
+        build_or_append_olb(&tc, &cn_olb, &[stm32], false, "skip", &root.join("work5a"))
+            .expect("cn run 1");
+        build_or_append_olb(&tc, &cn_olb, &[esp32], false, "skip", &root.join("work5b"))
+            .expect("cn run 2");
+        let staged_verify = root.join("verify_cn.olb");
+        fs::copy(&cn_olb, &staged_verify).unwrap();
+        let cn_pkgs = list_existing_olb_packages(&tc, &staged_verify, &root.join("work5_verify"))
+            .expect("verify cn olb");
+        assert_eq!(
+            cn_pkgs,
+            BTreeSet::from(["ESP32-S3-WROOM-1".to_string(), "STM32F103C8T6".to_string()])
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

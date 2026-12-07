@@ -374,37 +374,65 @@ export function LcscGenerateDialog({
               </Tabs>
 
               {prefs.mode === "new" ? (
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <Label htmlFor="lcsc-lib-name" className="text-xs">
-                      库名称
-                    </Label>
-                    <Input
-                      id="lcsc-lib-name"
-                      value={libraryName}
-                      onChange={(e) => setLibraryName(e.target.value)}
-                      disabled={busy}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="lcsc-out-dir" className="text-xs">
-                      输出根目录
-                    </Label>
-                    <div className="flex gap-1.5">
+                <div className={cn("space-y-2.5 border p-2.5", SHADCN_PANEL_RADIUS)}>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="lcsc-lib-name" className="text-xs">
+                        库名称
+                      </Label>
                       <Input
-                        id="lcsc-out-dir"
-                        value={prefs.outputDir}
-                        onChange={(e) => patch("outputDir", e.target.value)}
-                        placeholder="选择输出文件夹..."
+                        id="lcsc-lib-name"
+                        value={libraryName}
+                        onChange={(e) => setLibraryName(e.target.value)}
                         disabled={busy}
                       />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="lcsc-out-dir" className="text-xs">
+                        输出根目录
+                      </Label>
+                      <div className="flex gap-1.5">
+                        <Input
+                          id="lcsc-out-dir"
+                          value={prefs.outputDir}
+                          onChange={(e) => patch("outputDir", e.target.value)}
+                          placeholder="选择输出文件夹..."
+                          disabled={busy}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => pickDir("outputDir")}
+                          disabled={busy}
+                        >
+                          浏览
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    若目标目录已存在同名 .olb，将自动备份（.olb.bak）并向原库追加新器件，不会替换已有器件。
+                  </p>
+                  <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
+                    <span className="text-muted-foreground">同名器件策略</span>
+                    <div className="flex gap-1.5">
                       <Button
                         type="button"
-                        variant="outline"
-                        onClick={() => pickDir("outputDir")}
+                        size="xs"
+                        variant={prefs.duplicatePolicy === "skip" ? "secondary" : "ghost"}
+                        onClick={() => patch("duplicatePolicy", "skip")}
                         disabled={busy}
                       >
-                        浏览
+                        跳过已有
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={prefs.duplicatePolicy === "overwrite" ? "secondary" : "ghost"}
+                        onClick={() => patch("duplicatePolicy", "overwrite")}
+                        disabled={busy}
+                      >
+                        覆盖更新
                       </Button>
                     </div>
                   </div>
