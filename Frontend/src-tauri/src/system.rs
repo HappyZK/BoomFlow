@@ -105,7 +105,7 @@ fn try_read_directory_names(base_dir: &str) -> Vec<String> {
 }
 
 fn version_score_from_path(target_path: &str) -> i32 {
-    let regex = Regex::new(r"(?i)SPB[_-]?(\d+)(?:\.(\d+))?").expect("valid regex");
+    let regex = Regex::new(r"(?i)(?:SPB|OrCAD)[_-]?(\d+)(?:\.(\d+))?").expect("valid regex");
     let Some(captures) = regex.captures(target_path) else {
         return 0;
     };
@@ -660,6 +660,8 @@ pub fn collect_common_cadence_roots() -> Vec<String> {
     for drive in ["C", "D", "E", "F", "G", "H"] {
         roots.push(format!(r"{}:\Cadence", drive));
         roots.push(format!(r"{}:\OrCAD", drive));
+        roots.push(format!(r"{}:\OrCAD\OrCAD_16.6", drive));
+        roots.push(format!(r"{}:\OrCAD\OrCAD_16.6_Lite", drive));
         roots.push(format!(r"{}:\Cadence\SPB_16.6", drive));
         roots.push(format!(r"{}:\Cadence\SPB_17.2", drive));
         roots.push(format!(r"{}:\Cadence\SPB_17.4", drive));
@@ -703,7 +705,8 @@ fn add_allegro_candidates_from_root(root_path: &str, target: &mut BTreeSet<Strin
     push_candidate(root.join("tools").join("bin").join("allegro.exe"));
 
     for child_name in try_read_directory_names(&normalized_root) {
-        if child_name.to_lowercase().starts_with("spb") {
+        let lower = child_name.to_lowercase();
+        if lower.starts_with("spb") || lower.starts_with("orcad") {
             push_candidate(
                 root.join(&child_name)
                     .join("tools")
@@ -744,7 +747,8 @@ fn add_capture_candidates_from_root(root_path: &str, target: &mut BTreeSet<Strin
     push_candidate(root.join("tools").join("bin").join("capture.exe"));
 
     for child_name in try_read_directory_names(&normalized_root) {
-        if child_name.to_lowercase().starts_with("spb") {
+        let lower = child_name.to_lowercase();
+        if lower.starts_with("spb") || lower.starts_with("orcad") {
             push_candidate(
                 root.join(&child_name)
                     .join("tools")
@@ -1033,6 +1037,9 @@ fn collect_cadence_bin_dirs(cadence_root: &Path) -> Vec<String> {
         &["tools", "fet", "bin"],
         &["tools", "specctra", "bin"],
         &["tools", "capture"],
+        &["tools", "tcltk", "8.4", "bin"],
+        &["tools", "tcltk", "bin"],
+        &["tcltk", "bin"],
         &["tools", "pspice"],
         &["tools", "pspice", "library"],
         &["openaccess", "bin", "win32", "opt"],
@@ -1094,6 +1101,8 @@ fn is_foreign_cadence_path_entry(
                 || lower.contains("\\tools\\fet")
                 || lower.contains("\\tools\\specctra")
                 || lower.contains("\\tools\\capture")
+                || lower.contains("\\tools\\tcltk")
+                || lower.contains("\\tcltk\\bin")
                 || lower.contains("\\tools\\pspice")))
     {
         return true;
@@ -1341,6 +1350,34 @@ mod tests {
         ));
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn recognizes_orcad_166_install_root_and_tcltk_bin_isolation() {
+        assert_eq!(version_score_from_path(r"C:\OrCAD\OrCAD_16.6_Lite"), 1606);
+        assert_eq!(version_score_from_path(r"C:\OrCAD"), 0);
+        assert_eq!(
+            cadence_version_from_path(r"C:\OrCAD\OrCAD_16.6_Lite\tools\capture\capture.exe"),
+            "OrCAD_16.6_Lite"
+        );
+
+        let target_root = Path::new(r"C:\Cadence\SPB_16.6");
+        let target_bins = vec![
+            r"C:\Cadence\SPB_16.6\tools\bin".to_string(),
+            r"C:\Cadence\SPB_16.6\tools\capture".to_string(),
+            r"C:\Cadence\SPB_16.6\tools\tcltk\8.4\bin".to_string(),
+        ];
+        let inherited = [
+            r"D:\Cadence\SPB_17.2\tcltk\bin",
+            r"D:\Cadence\SPB_17.2\tools\bin",
+            r"C:\Windows\System32",
+        ]
+        .join(";");
+        let isolated =
+            build_isolated_cadence_path_with_bins(target_root, &target_bins, &inherited, &[]);
+        let entries: Vec<&str> = isolated.split(';').collect();
+        assert!(entries.contains(&r"C:\Cadence\SPB_16.6\tools\tcltk\8.4\bin"));
+        assert!(!entries.iter().any(|e| e.contains("SPB_17.2")));
     }
 }
 

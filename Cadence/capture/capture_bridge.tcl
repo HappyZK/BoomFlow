@@ -3,7 +3,318 @@
 #   source ".../Cadence/capture/capture_bridge.tcl"
 # This starts a TCP server (default 8330).
 
+# Tcl 8.4 compatibility layer for OrCAD Capture 16.6 (which embeds tcl84.dll).
+# On Tcl 8.5+ / 8.6 (SPB 17.2+), native ::lassign and ::dict are used directly
+# with zero overhead because these fallback procs are only defined when absent.
 namespace eval ::BoomFlowCapture {
+    if {[llength [info commands ::lassign]] == 0} {
+        proc ::BoomFlowCapture::lassign {listVal args} {
+            set listLen [llength $listVal]
+            set idx 0
+            foreach varName $args {
+                if {$idx < $listLen} {
+                    uplevel 1 [list set $varName [lindex $listVal $idx]]
+                } else {
+                    uplevel 1 [list set $varName ""]
+                }
+                incr idx
+            }
+            if {$idx < $listLen} {
+                return [lrange $listVal $idx end]
+            }
+            return ""
+        }
+    }
+
+    if {[llength [info commands ::dict]] == 0} {
+        catch {package require dict}
+    }
+
+    if {[llength [info commands ::dict]] == 0} {
+        proc ::BoomFlowCapture::_dictValidate {dictVal} {
+            if {[catch {llength $dictVal} len] != 0 || ($len % 2) != 0} {
+                return -code error "missing value to go with key"
+            }
+        }
+
+        proc ::BoomFlowCapture::_dictSetNested {dictVal keys value} {
+            ::BoomFlowCapture::_dictValidate $dictVal
+            array set _bfMap $dictVal
+            set k [lindex $keys 0]
+            if {[llength $keys] == 1} {
+                set _bfMap($k) $value
+            } else {
+                set subDict {}
+                if {[info exists _bfMap($k)]} {
+                    set subDict $_bfMap($k)
+                }
+                set _bfMap($k) [::BoomFlowCapture::_dictSetNested $subDict [lrange $keys 1 end] $value]
+            }
+            return [array get _bfMap]
+        }
+
+        proc ::BoomFlowCapture::_dictUnsetNested {dictVal keys} {
+            ::BoomFlowCapture::_dictValidate $dictVal
+            array set _bfMap $dictVal
+            set k [lindex $keys 0]
+            if {[llength $keys] == 1} {
+                if {[info exists _bfMap($k)]} {
+                    unset _bfMap($k)
+                }
+            } else {
+                if {[info exists _bfMap($k)]} {
+                    set _bfMap($k) [::BoomFlowCapture::_dictUnsetNested $_bfMap($k) [lrange $keys 1 end]]
+                }
+            }
+            return [array get _bfMap]
+        }
+
+        proc ::BoomFlowCapture::dict {subcmd args} {
+            set argc [llength $args]
+            switch -exact -- $subcmd {
+                "create" {
+                    if {($argc % 2) != 0} {
+                        return -code error "wrong # args: should be \"dict create ?key value ...?\""
+                    }
+                    array set _bfMap $args
+                    return [array get _bfMap]
+                }
+                "get" {
+                    if {$argc < 1} {
+                        return -code error "wrong # args: should be \"dict get dictionary ?key ...?\""
+                    }
+                    set d [lindex $args 0]
+                    ::BoomFlowCapture::_dictValidate $d
+                    if {$argc == 1} {
+                        array set _bfMap $d
+                        return [array get _bfMap]
+                    }
+                    foreach key [lrange $args 1 end] {
+                        ::BoomFlowCapture::_dictValidate $d
+                        array unset _bfMap
+                        array set _bfMap $d
+                        if {![info exists _bfMap($key)]} {
+                            return -code error "key \"$key\" not known in dictionary"
+                        }
+                        set d $_bfMap($key)
+                    }
+                    return $d
+                }
+                "exists" {
+                    if {$argc < 2} {
+                        return -code error "wrong # args: should be \"dict exists dictionary key ?key ...?\""
+                    }
+                    set d [lindex $args 0]
+                    ::BoomFlowCapture::_dictValidate $d
+                    set level 0
+                    foreach key [lrange $args 1 end] {
+                        if {$level > 0} {
+                            if {[catch {llength $d} len] != 0 || ($len % 2) != 0} {
+                                return 0
+                            }
+                        }
+                        array unset _bfMap
+                        array set _bfMap $d
+                        if {![info exists _bfMap($key)]} {
+                            return 0
+                        }
+                        set d $_bfMap($key)
+                        incr level
+                    }
+                    return 1
+                }
+                "set" {
+                    if {$argc < 3} {
+                        return -code error "wrong # args: should be \"dict set varName key ?key ...? value\""
+                    }
+                    set varName [lindex $args 0]
+                    set keys [lrange $args 1 end-1]
+                    set val [lindex $args end]
+                    upvar 1 $varName _bfDictTarget
+                    if {![info exists _bfDictTarget]} {
+                        set _bfDictTarget {}
+                    }
+                    set _bfDictTarget [::BoomFlowCapture::_dictSetNested $_bfDictTarget $keys $val]
+                    return $_bfDictTarget
+                }
+                "unset" {
+                    if {$argc < 2} {
+                        return -code error "wrong # args: should be \"dict unset varName key ?key ...?\""
+                    }
+                    set varName [lindex $args 0]
+                    set keys [lrange $args 1 end]
+                    upvar 1 $varName _bfDictTarget
+                    if {![info exists _bfDictTarget]} {
+                        set _bfDictTarget {}
+                    }
+                    set _bfDictTarget [::BoomFlowCapture::_dictUnsetNested $_bfDictTarget $keys]
+                    return $_bfDictTarget
+                }
+                "size" {
+                    if {$argc != 1} {
+                        return -code error "wrong # args: should be \"dict size dictionary\""
+                    }
+                    set d [lindex $args 0]
+                    ::BoomFlowCapture::_dictValidate $d
+                    array set _bfMap $d
+                    return [array size _bfMap]
+                }
+                "keys" {
+                    if {$argc < 1 || $argc > 2} {
+                        return -code error "wrong # args: should be \"dict keys dictionary ?globPattern?\""
+                    }
+                    set d [lindex $args 0]
+                    ::BoomFlowCapture::_dictValidate $d
+                    array set _bfMap $d
+                    if {$argc == 2} {
+                        return [array names _bfMap [lindex $args 1]]
+                    }
+                    return [array names _bfMap]
+                }
+                "values" {
+                    if {$argc < 1 || $argc > 2} {
+                        return -code error "wrong # args: should be \"dict values dictionary ?globPattern?\""
+                    }
+                    set d [lindex $args 0]
+                    ::BoomFlowCapture::_dictValidate $d
+                    array set _bfMap $d
+                    set vals {}
+                    set hasPat [expr {$argc == 2}]
+                    set pat [expr {$hasPat ? [lindex $args 1] : "*"}]
+                    foreach k [array names _bfMap] {
+                        if {!$hasPat || [string match $pat $_bfMap($k)]} {
+                            lappend vals $_bfMap($k)
+                        }
+                    }
+                    return $vals
+                }
+                "for" {
+                    if {$argc != 3} {
+                        return -code error "wrong # args: should be \"dict for {keyVar valueVar} dictionary script\""
+                    }
+                    set vars [lindex $args 0]
+                    set d [lindex $args 1]
+                    set body [lindex $args 2]
+                    if {[llength $vars] != 2} {
+                        return -code error "must have exactly two variable names"
+                    }
+                    ::BoomFlowCapture::_dictValidate $d
+                    array set _bfMap $d
+                    set flat [array get _bfMap]
+                    set kVar [lindex $vars 0]
+                    set vVar [lindex $vars 1]
+                    set code [catch {uplevel 1 [list foreach [list $kVar $vVar] $flat $body]} result]
+                    if {$code == 0} {
+                        return ""
+                    } elseif {$code == 2} {
+                        return -code return $result
+                    } elseif {$code == 1} {
+                        return -code error -errorinfo $::errorInfo -errorcode $::errorCode $result
+                    } else {
+                        return -code $code $result
+                    }
+                }
+                "replace" {
+                    if {$argc < 1 || (($argc - 1) % 2) != 0} {
+                        return -code error "wrong # args: should be \"dict replace dictionary ?key value ...?\""
+                    }
+                    set d [lindex $args 0]
+                    ::BoomFlowCapture::_dictValidate $d
+                    array set _bfMap $d
+                    array set _bfMap [lrange $args 1 end]
+                    return [array get _bfMap]
+                }
+                "remove" {
+                    if {$argc < 1} {
+                        return -code error "wrong # args: should be \"dict remove dictionary ?key ...?\""
+                    }
+                    set d [lindex $args 0]
+                    ::BoomFlowCapture::_dictValidate $d
+                    array set _bfMap $d
+                    foreach key [lrange $args 1 end] {
+                        if {[info exists _bfMap($key)]} {
+                            unset _bfMap($key)
+                        }
+                    }
+                    return [array get _bfMap]
+                }
+                "merge" {
+                    array set _bfMap {}
+                    foreach d $args {
+                        ::BoomFlowCapture::_dictValidate $d
+                        array set _bfMap $d
+                    }
+                    return [array get _bfMap]
+                }
+                "append" {
+                    if {$argc < 2} {
+                        return -code error "wrong # args: should be \"dict append varName key ?value ...?\""
+                    }
+                    set varName [lindex $args 0]
+                    set key [lindex $args 1]
+                    upvar 1 $varName _bfDictTarget
+                    if {![info exists _bfDictTarget]} {
+                        set _bfDictTarget {}
+                    }
+                    ::BoomFlowCapture::_dictValidate $_bfDictTarget
+                    array set _bfMap $_bfDictTarget
+                    if {![info exists _bfMap($key)]} {
+                        set _bfMap($key) ""
+                    }
+                    foreach chunk [lrange $args 2 end] {
+                        append _bfMap($key) $chunk
+                    }
+                    set _bfDictTarget [array get _bfMap]
+                    return $_bfDictTarget
+                }
+                "lappend" {
+                    if {$argc < 2} {
+                        return -code error "wrong # args: should be \"dict lappend varName key ?value ...?\""
+                    }
+                    set varName [lindex $args 0]
+                    set key [lindex $args 1]
+                    upvar 1 $varName _bfDictTarget
+                    if {![info exists _bfDictTarget]} {
+                        set _bfDictTarget {}
+                    }
+                    ::BoomFlowCapture::_dictValidate $_bfDictTarget
+                    array set _bfMap $_bfDictTarget
+                    if {![info exists _bfMap($key)]} {
+                        set _bfMap($key) {}
+                    }
+                    foreach item [lrange $args 2 end] {
+                        lappend _bfMap($key) $item
+                    }
+                    set _bfDictTarget [array get _bfMap]
+                    return $_bfDictTarget
+                }
+                "incr" {
+                    if {$argc < 2 || $argc > 3} {
+                        return -code error "wrong # args: should be \"dict incr varName key ?increment?\""
+                    }
+                    set varName [lindex $args 0]
+                    set key [lindex $args 1]
+                    set delta [expr {$argc == 3 ? [lindex $args 2] : 1}]
+                    upvar 1 $varName _bfDictTarget
+                    if {![info exists _bfDictTarget]} {
+                        set _bfDictTarget {}
+                    }
+                    ::BoomFlowCapture::_dictValidate $_bfDictTarget
+                    array set _bfMap $_bfDictTarget
+                    if {![info exists _bfMap($key)]} {
+                        set _bfMap($key) 0
+                    }
+                    incr _bfMap($key) $delta
+                    set _bfDictTarget [array get _bfMap]
+                    return $_bfDictTarget
+                }
+                default {
+                    return -code error "bad option \"$subcmd\": must be append, create, exists, for, get, incr, keys, lappend, merge, remove, replace, set, size, unset, or values"
+                }
+            }
+        }
+    }
+
     variable bridgePort
     if {![info exists bridgePort]} { set bridgePort 8330 }
     variable bridgeServer
@@ -23,7 +334,8 @@ namespace eval ::BoomFlowCapture {
     variable verbose
     if {![info exists verbose]} { set verbose 0 }
     variable partPropsCache
-    if {![info exists partPropsCache]} { set partPropsCache [dict create] }
+    if {[info exists partPropsCache] && ![array exists partPropsCache]} { unset partPropsCache }
+    if {![array exists partPropsCache]} { array set partPropsCache {} }
     variable sharedDboState
     if {![info exists sharedDboState]} { set sharedDboState "" }
     variable scriptDir
@@ -104,11 +416,22 @@ proc ::BoomFlowCapture::getRouterScriptPath {} {
     return [file join $scriptDir "capture_router_server.js"]
 }
 
+proc ::BoomFlowCapture::nowMillis {} {
+    if {[catch {clock milliseconds} ms] == 0} {
+        return $ms
+    }
+    if {[catch {clock clicks -milliseconds} clicks] == 0} {
+        set mask32 [expr {(wide(65536) * 65536) - 1}]
+        return [expr {wide($clicks) & $mask32}]
+    }
+    return [expr {wide([clock seconds]) * 1000}]
+}
+
 proc ::BoomFlowCapture::getBridgeInstanceId {} {
     variable bridgeInstanceId
 
     if {$bridgeInstanceId eq ""} {
-        set stamp [clock milliseconds]
+        set stamp [::BoomFlowCapture::nowMillis]
         set pid "unknown"
         catch {set pid [pid]}
         set bridgeInstanceId "capture-$pid-$stamp"
@@ -208,14 +531,14 @@ proc ::BoomFlowCapture::getDboClassName {obj} {
 }
 
 proc ::BoomFlowCapture::isDefinitionObjectClass {className} {
-    if {$className in {DboPart DboLibPart DboPackage DboDevice DboSymbol DboCachePart}} {
+    if {[lsearch -exact {DboPart DboLibPart DboPackage DboDevice DboSymbol DboCachePart} $className] >= 0} {
         return 1
     }
     return 0
 }
 
 proc ::BoomFlowCapture::isLibraryContainerClass {className} {
-    if {$className in {DboLib DboCache DboPackage DboDevice DboSymbol}} {
+    if {[lsearch -exact {DboLib DboCache DboPackage DboDevice DboSymbol} $className] >= 0} {
         return 1
     }
     return 0
@@ -423,7 +746,7 @@ proc ::BoomFlowCapture::tryGetPropertyValue {partObj propNames} {
             foreach getArgs [list [list $nameCString $status] [list $nameCString]] {
                 lassign [::BoomFlowCapture::invokeMethod $partObj $getMethod $getArgs] rc propObj
                 if {$rc == 0 && ![::BoomFlowCapture::isNullLike $propObj]} {
-                    # propObj is a DboProperty/DboEffectiveProp — extract its string value
+                    # propObj is a DboProperty/DboEffectiveProp -- extract its string value
                     foreach valueMethod {GetStringValue GetEffectiveStringValue GetValue GetDisplayValue} {
                         set propValue [::BoomFlowCapture::tryGetTextByMethod $propObj $valueMethod]
                         if {$propValue ne ""} {
@@ -445,7 +768,7 @@ proc ::BoomFlowCapture::normalizeRefdesToken {value} {
     if {[regexp -nocase {\.normal$} $text]} {
         return ""
     }
-    # Keep unannotated prefixes like U?, IC?, R?, VR? — show them as-is
+    # Keep unannotated prefixes like U?, IC?, R?, VR? -- show them as-is
     if {[regexp -nocase {^[A-Za-z_]+\?$} $text]} {
         return $text
     }
@@ -1034,7 +1357,7 @@ proc ::BoomFlowCapture::normalizeBomCandidateObject {obj status} {
     }
 
     set objClass [::BoomFlowCapture::getDboClassName $obj]
-    if {$objClass ni {DboInstOccurrence DboOccurrence}} {
+    if {[lsearch -exact {DboInstOccurrence DboOccurrence} $objClass] < 0} {
         return $obj
     }
 
@@ -1073,7 +1396,7 @@ proc ::BoomFlowCapture::isMoreSpecificPageName {currentPageName nextPageName} {
     }
     if {[string length $next] > [string length $current] && [string equal -nocase [string range $next 0 [expr {[string length $current] - 1}]] $current]} {
         set sepChar [string index $next [string length $current]]
-        if {$sepChar in {":" "/" "\\"}} {
+        if {[lsearch -exact [list ":" "/" "\\"] $sepChar] >= 0} {
             return 1
         }
     }
@@ -1420,7 +1743,7 @@ proc ::BoomFlowCapture::composeSchematicPageName {schematicName pageName} {
     set sLen [string length $schematic]
     if {[string length $page] > $sLen && [string equal -nocase [string range $page 0 [expr {$sLen - 1}]] $schematic]} {
         set sepChar [string index $page $sLen]
-        if {$sepChar in {":" "/" "\\"}} {
+        if {[lsearch -exact [list ":" "/" "\\"] $sepChar] >= 0} {
             set suffix [string trim [string range $page [expr {$sLen + 1}] end]]
             if {$suffix eq ""} {
                 return $schematic
@@ -1644,7 +1967,8 @@ proc ::BoomFlowCapture::getAllPartProperties {partObj} {
 
 proc ::BoomFlowCapture::clearPartPropsCache {} {
     variable partPropsCache
-    set partPropsCache [dict create]
+    array unset partPropsCache
+    array set partPropsCache {}
 }
 
 proc ::BoomFlowCapture::getAllPartPropertiesCached {partObj} {
@@ -1654,12 +1978,12 @@ proc ::BoomFlowCapture::getAllPartPropertiesCached {partObj} {
     if {$key eq ""} {
         return [dict create]
     }
-    if {[dict exists $partPropsCache $key]} {
-        return [dict get $partPropsCache $key]
+    if {[info exists partPropsCache($key)]} {
+        return $partPropsCache($key)
     }
 
     set props [::BoomFlowCapture::getAllPartProperties $partObj]
-    dict set partPropsCache $key $props
+    set partPropsCache($key) $props
     return $props
 }
 
@@ -1856,7 +2180,7 @@ proc ::BoomFlowCapture::buildBomItemJson {pageName partObj {lightweight 0}} {
     # Include all discovered properties in the properties map
     if {[info exists allProps] && [dict size $allProps] > 0} {
         dict for {pKey pVal} $allProps {
-            if {$pKey ni {Reference Value Footprint PartName}} {
+            if {[lsearch -exact {Reference Value Footprint PartName} $pKey] < 0} {
                 lappend propPairs $pKey [::BoomFlowCapture::jsonString $pVal]
             }
         }
@@ -2200,7 +2524,7 @@ proc ::BoomFlowCapture::getBomDataResultJson {paramsJson} {
             }
         }
 
-        # Phase 2: Iterate schematics — in OrCAD Dbo, each schematic IS a page
+        # Phase 2: Iterate schematics -- in OrCAD Dbo, each schematic IS a page
         # Also try direct GetSchematic/GetRootSchematic methods
         if {[llength $schematicObjs] == 0} {
             foreach method {GetRootSchematic GetSchematic} {
@@ -2882,7 +3206,7 @@ proc ::BoomFlowCapture::isWireLikeObject {obj} {
 }
 
 proc ::BoomFlowCapture::isPortLikeObject {obj} {
-    # DboPortInst* are component pins, not schematic ports — check first
+    # DboPortInst* are component pins, not schematic ports -- check first
     set className [::BoomFlowCapture::getDboClassName $obj]
     if {[regexp -nocase {^DboPortInst} $className]} {
         return 0
@@ -4277,7 +4601,7 @@ proc ::BoomFlowCapture::getPinPlacementInfoDoc {pinObj connectorSide} {
     set pinPoint ""
     set pinBounds [::BoomFlowCapture::getObjectBoundsDoc $baseObj]
     set offsetHotSpotPoint [::BoomFlowCapture::getPinHotSpotPointDoc $baseObj]
-    if {$offsetHotSpotPoint ne "" && ($parentBounds eq "" || [::BoomFlowCapture::pointInExpandedBoundsDoc {*}$offsetHotSpotPoint $parentBounds 120.0])} {
+    if {$offsetHotSpotPoint ne "" && ($parentBounds eq "" || [::BoomFlowCapture::pointInExpandedBoundsDoc [lindex $offsetHotSpotPoint 0] [lindex $offsetHotSpotPoint 1] $parentBounds 120.0])} {
         set pinPoint $offsetHotSpotPoint
         ::BoomFlowCapture::log "pin point: using hot spot $pinPoint bounds=$parentBounds"
     }
@@ -4297,7 +4621,7 @@ proc ::BoomFlowCapture::getPinPlacementInfoDoc {pinObj connectorSide} {
             } else {
                 set candidatePoint [list [expr {$parentX + $localX}] [expr {$parentY + $localY}]]
             }
-            if {$parentBounds eq "" || [::BoomFlowCapture::pointInExpandedBoundsDoc {*}$candidatePoint $parentBounds 120.0]} {
+            if {$parentBounds eq "" || [::BoomFlowCapture::pointInExpandedBoundsDoc [lindex $candidatePoint 0] [lindex $candidatePoint 1] $parentBounds 120.0]} {
                 set pinPoint $candidatePoint
                 ::BoomFlowCapture::log "pin point: method=$method parent=$parentPoint raw=$localPoint absolute=$pinPoint bounds=$parentBounds"
                 break
@@ -4307,7 +4631,7 @@ proc ::BoomFlowCapture::getPinPlacementInfoDoc {pinObj connectorSide} {
 
     if {$pinPoint eq ""} {
         set pinCenter [::BoomFlowCapture::getBoundsCenterDoc $pinBounds]
-        if {$pinCenter ne "" && ($parentBounds eq "" || [::BoomFlowCapture::pointInExpandedBoundsDoc {*}$pinCenter $parentBounds 30.0])} {
+        if {$pinCenter ne "" && ($parentBounds eq "" || [::BoomFlowCapture::pointInExpandedBoundsDoc [lindex $pinCenter 0] [lindex $pinCenter 1] $parentBounds 30.0])} {
             set pinPoint $pinCenter
         }
     }
@@ -4844,7 +5168,7 @@ proc ::BoomFlowCapture::alignOffpageNameDisplayProp {offpageObj symbolName rotat
     if {$normalizedRotation < 0} {
         set normalizedRotation [expr {$normalizedRotation + 360}]
     }
-    if {$normalizedRotation ni {0 90 180 270}} {
+    if {[lsearch -exact {0 90 180 270} $normalizedRotation] < 0} {
         return 0
     }
 
@@ -4982,7 +5306,7 @@ proc ::BoomFlowCapture::realignSelectedOffpageNamesJson {paramsJson} {
         }
 
         set rotation [::BoomFlowCapture::inferOffpageRotationForNameAlign $baseObj]
-        if {$rotation ni {0 90 180 270}} {
+        if {[lsearch -exact {0 90 180 270} $rotation] < 0} {
             incr skippedCount
             continue
         }
@@ -5711,7 +6035,9 @@ proc ::BoomFlowCapture::resolveCapsymLibraryPath {} {
     set candidatePaths {}
     if {[catch {set executableName [info nameofexecutable]}] == 0 && $executableName ne ""} {
         set executablePath [string map {"\\" "/"} $executableName]
-        if {[regexp -nocase {^(.*?/spb_[^/]+)(?:/|$)} $executablePath _ installRoot]} {
+        set exeDir [file dirname $executablePath]
+        lappend candidatePaths [file join $exeDir library capsym.olb]
+        if {[regexp -nocase {^(.*?/(?:spb|orcad)_[^/]+)(?:/|$)} $executablePath _ installRoot]} {
             lappend candidatePaths [file join $installRoot tools capture library capsym.olb]
         }
     }
@@ -6142,7 +6468,7 @@ proc ::BoomFlowCapture::annotatePartMarker {partObj markerConfig action} {
 proc ::BoomFlowCapture::annotateSelectedPartsJson {paramsJson} {
     set marker [string tolower [::BoomFlowCapture::jsonGetString $paramsJson marker "dnp"]]
     set action [string tolower [::BoomFlowCapture::jsonGetString $paramsJson action "toggle"]]
-    if {$action ni {mark clear toggle}} {
+    if {[lsearch -exact {mark clear toggle} $action] < 0} {
         set action "toggle"
     }
 
@@ -6299,7 +6625,7 @@ proc ::BoomFlowCapture::collectSelectedNetSources {} {
     foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
         set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
         set sourceKind [::BoomFlowCapture::getSourceKindForObject $baseObj]
-        if {$sourceKind ni {wire port}} {
+        if {[lsearch -exact {wire port} $sourceKind] < 0} {
             continue
         }
         set netName [::BoomFlowCapture::getObjectNetName $baseObj]
@@ -7036,14 +7362,14 @@ proc ::BoomFlowCapture::rotateConnector {offpageObj degrees} {
         return 1
     }
 
-    # Number of 90° rotations needed
+    # Number of 90-degree rotations needed
     set numRotations [expr {$degrees / 90}]
     if {$numRotations < 1 || $numRotations > 3} {
         ::BoomFlowCapture::log "rotate: invalid degrees=$degrees (must be 90/180/270)"
         return 0
     }
 
-    # Rotate numRotations times. Capture's Rotate command is 90° counter-clockwise.
+    # Rotate numRotations times. Capture's Rotate command is 90 deg counter-clockwise.
     set succeeded 0
     for {set r 0} {$r < $numRotations} {incr r} {
         catch {UnSelectAll}
@@ -7075,7 +7401,7 @@ proc ::BoomFlowCapture::rotateConnector {offpageObj degrees} {
             }
         }
         if {!$succeeded} {
-            ::BoomFlowCapture::log "rotate: failed at [expr {$r+1}]/$numRotations for ${degrees}°"
+            ::BoomFlowCapture::log "rotate: failed at [expr {$r+1}]/$numRotations for ${degrees}deg"
             break
         }
     }
@@ -7307,7 +7633,7 @@ proc ::BoomFlowCapture::parseRouterRequestLine {line} {
     return $parsed
 }
 
-# ── Place component from library ──
+# -- Place component from library --
 # Receives olbPath and partNumber via JSON params.
 # Refreshes cached library handle if needed and places the part in the active schematic page.
 proc ::BoomFlowCapture::placeFromLibrary {paramsJson} {
@@ -7365,26 +7691,48 @@ proc ::BoomFlowCapture::placeFromLibrary {paramsJson} {
     set rc [catch {
         # Use PlaceNew for interactive placement (part follows cursor).
         # PlaceNew blocks until the user clicks to place or presses Escape.
+        # On OrCAD 16.6, PlaceNew may require a 3rd arg (package index 0) or be unavailable;
+        # fall back cleanly to PlacePart when PlaceNew cannot be invoked.
+        set usedInteractive 0
         if {[llength [info commands PlaceNew]] > 0} {
             ::BoomFlowCapture::debugLog "placeFromLibrary: PlaceNew interactive - $olbPath $partNumber"
-            set placeResult [PlaceNew $olbPath $partNumber]
-            if {$placeResult} {
-                set placed 1
-                set resultMsg "Part placed interactively."
-            } else {
-                set placed 0
-                set resultMsg "Placement cancelled by user."
+            set pnRc [catch {PlaceNew $olbPath $partNumber} placeResult]
+            if {$pnRc != 0 && [regexp -nocase {(wrong|argument|args|overload)} $placeResult]} {
+                set pnRc [catch {PlaceNew $olbPath $partNumber 0} placeResult]
             }
-        } elseif {[llength [info commands PlacePart]] > 0} {
-            # Fallback: non-interactive placement at page center
-            ::BoomFlowCapture::debugLog "placeFromLibrary: PlaceNew not available, falling back to PlacePart"
-            set placeX 4
-            set placeY 3
-            PlacePart $placeX $placeY $olbPath $partNumber "" 0
-            set placed 1
-            set resultMsg "Part placed at ($placeX, $placeY) (non-interactive fallback)."
-        } else {
-            error "Neither PlaceNew nor PlacePart commands are available."
+            if {$pnRc == 0} {
+                set usedInteractive 1
+                if {[string is boolean -strict $placeResult] && !$placeResult} {
+                    set placed 0
+                    set resultMsg "Placement cancelled by user."
+                } else {
+                    set placed 1
+                    set resultMsg "Part placed interactively."
+                }
+            } elseif {[llength [info commands PlacePart]] == 0} {
+                error $placeResult
+            } else {
+                ::BoomFlowCapture::debugLog "placeFromLibrary: PlaceNew failed ($placeResult), falling back to PlacePart"
+            }
+        }
+        if {!$usedInteractive} {
+            if {[llength [info commands PlacePart]] > 0} {
+                # Fallback: non-interactive placement at page center
+                ::BoomFlowCapture::debugLog "placeFromLibrary: falling back to PlacePart"
+                set placeX 4
+                set placeY 3
+                set ppRc [catch {PlacePart $placeX $placeY $olbPath $partNumber "" 0} ppErr]
+                if {$ppRc != 0} {
+                    set ppRc [catch {PlacePart $placeX $placeY $olbPath $partNumber "" "FALSE"} ppErr]
+                }
+                if {$ppRc != 0} {
+                    error $ppErr
+                }
+                set placed 1
+                set resultMsg "Part placed at ($placeX, $placeY) (non-interactive fallback)."
+            } else {
+                error "Neither PlaceNew nor PlacePart commands are available."
+            }
         }
     } errMsg]
 
@@ -7438,7 +7786,8 @@ proc ::BoomFlowCapture::setActiveDesignJson {paramsJson} {
         set pathCString [::BoomFlowCapture::makeCString $targetPath]
         set status [::BoomFlowCapture::newDboState]
         foreach args [list [list $pathCString $status] [list $pathCString]] {
-            if {[catch {set rc [$sessionObj $method {*}$args]}] == 0} {
+            lassign [::BoomFlowCapture::invokeMethod $sessionObj $method $args] callRc rc
+            if {$callRc == 0} {
                 set activated true
                 break
             }
@@ -7529,7 +7878,9 @@ proc ::BoomFlowCapture::getOpenDesignsJson {paramsJson} {
     foreach createMethod $iterMethods {
         set iterObj ""
         foreach args [list [list $status] [list]] {
-            if {[catch {set iterObj [$sessionObj $createMethod {*}$args]}] == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+            lassign [::BoomFlowCapture::invokeMethod $sessionObj $createMethod $args] callRc candidateIter
+            if {$callRc == 0 && ![::BoomFlowCapture::isNullLike $candidateIter]} {
+                set iterObj $candidateIter
                 break
             }
             set iterObj ""
@@ -7541,7 +7892,9 @@ proc ::BoomFlowCapture::getOpenDesignsJson {paramsJson} {
         foreach nextMethod $nextMethods {
             set designObj ""
             foreach args [list [list $status] [list]] {
-                if {[catch {set designObj [$iterObj $nextMethod {*}$args]}] == 0 && ![::BoomFlowCapture::isNullLike $designObj]} {
+                lassign [::BoomFlowCapture::invokeMethod $iterObj $nextMethod $args] callRc candidateDesign
+                if {$callRc == 0 && ![::BoomFlowCapture::isNullLike $candidateDesign]} {
+                    set designObj $candidateDesign
                     break
                 }
                 set designObj ""
@@ -7569,7 +7922,9 @@ proc ::BoomFlowCapture::getOpenDesignsJson {paramsJson} {
 
                 set designObj ""
                 foreach args [list [list $status] [list]] {
-                    if {[catch {set designObj [$iterObj $nextMethod {*}$args]}] == 0 && ![::BoomFlowCapture::isNullLike $designObj]} {
+                    lassign [::BoomFlowCapture::invokeMethod $iterObj $nextMethod $args] callRc candidateDesign
+                    if {$callRc == 0 && ![::BoomFlowCapture::isNullLike $candidateDesign]} {
+                        set designObj $candidateDesign
                         break
                     }
                     set designObj ""
@@ -8053,9 +8408,15 @@ proc ::BoomFlowCapture::startBridge {{port 8330}} {
         if {$routerRc == 0} {
             set routerPipe $pipeOrError
             fconfigure $routerPipe -buffering line -translation lf -encoding utf-8 -blocking 0
-            set deadline [expr {[clock milliseconds] + 2500}]
+            set startMs [::BoomFlowCapture::nowMillis]
             set startupError ""
-            while {[clock milliseconds] < $deadline} {
+            set waitIter 0
+            while {$waitIter < 60} {
+                incr waitIter
+                set elapsedMs [expr {[::BoomFlowCapture::nowMillis] - $startMs}]
+                if {$elapsedMs >= 2500} {
+                    break
+                }
                 if {[eof $routerPipe]} {
                     set startupError "router process exited"
                     break

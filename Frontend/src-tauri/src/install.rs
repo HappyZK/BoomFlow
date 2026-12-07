@@ -64,7 +64,7 @@ fn add_pcbenv_ilinit_candidates(base_path: &str, target: &mut Vec<String>) {
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_default();
-    let spb_regex = Regex::new(r"(?i)^SPB[_-]?\d+(?:\.\d+)?$").expect("valid regex");
+    let spb_regex = Regex::new(r"(?i)^(?:SPB|OrCAD)[_-]?\d+(?:\.\d+)?.*$").expect("valid regex");
     if spb_regex.is_match(&file_name) {
         if let Some(parent) = base.parent() {
             target.push(normalize_path(
@@ -94,7 +94,7 @@ fn collect_likely_allegro_roots(allegro_exe_path: &str) -> Vec<String> {
         }
     }
 
-    let spb_regex = Regex::new(r"(?i)^SPB[_-]?\d+(?:\.\d+)?$").expect("valid regex");
+    let spb_regex = Regex::new(r"(?i)^(?:SPB|OrCAD)[_-]?\d+(?:\.\d+)?.*$").expect("valid regex");
     for segment in exe_path.components() {
         let value = segment.as_os_str().to_string_lossy().to_string();
         if spb_regex.is_match(&value) {
@@ -445,9 +445,7 @@ fn collect_capture_autoload_candidates(capture_exe_path: &str) -> Vec<String> {
     for root in system::query_cadence_install_roots() {
         add_capture_autoload_candidates_from_root(&root, &mut candidates);
     }
-    candidates.sort();
-    candidates.dedup();
-    candidates
+    dedup_paths_preserve_order(candidates)
 }
 
 fn collect_installation_capture_autoload_candidates(

@@ -152,42 +152,21 @@ pub fn get_boomflow_main_path(app: &AppHandle) -> CommandResult<String> {
         .to_string())
 }
 
-fn resolve_existing_resource_path(candidates: &[PathBuf]) -> CommandResult<PathBuf> {
-    candidates
-        .iter()
-        .find(|candidate| candidate.is_file())
-        .cloned()
-        .or_else(|| candidates.first().cloned())
-        .ok_or_else(|| {
-            CommandError::new(
-                "RESOURCE_PATH_INVALID",
-                "No resource path candidates were provided.",
-                String::new(),
-            )
-        })
-}
-
 pub fn get_boomflow_capture_bridge_path(app: &AppHandle) -> CommandResult<String> {
-    let root = get_boomflow_root(app)?;
-    Ok(resolve_existing_resource_path(&[
-        root.join("Cadence")
-            .join("capture")
-            .join("capture_bridge.tcl"),
-    ])?
-    .to_string_lossy()
-    .to_string())
+    Ok(get_boomflow_root(app)?
+        .join("Cadence")
+        .join("capture")
+        .join("capture_bridge.tcl")
+        .to_string_lossy()
+        .to_string())
 }
 
 fn get_boomflow_tool_path(app: &AppHandle, tool: &str) -> CommandResult<PathBuf> {
-    let tool_dir = get_boomflow_root(app)?
+    Ok(get_boomflow_root(app)?
         .join("Cadence")
         .join("allegro")
-        .join("tools");
-    resolve_existing_resource_path(&[
-        tool_dir.join(format!("{tool}.ile")),
-        tool_dir.join(format!("{tool}.eil")),
-        tool_dir.join(format!("{tool}.il")),
-    ])
+        .join("tools")
+        .join(format!("{tool}.il")))
 }
 
 fn build_tool_load_expression(load_path: &str) -> String {

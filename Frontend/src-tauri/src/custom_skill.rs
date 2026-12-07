@@ -2364,18 +2364,11 @@ fn execute_skill_host_expression(
     app: &AppHandle,
     expression: &str,
 ) -> CommandResult<crate::models::BridgeCommandResult> {
-    let tool_dir = bridge::get_boomflow_root(app)?
+    let host_path = bridge::get_boomflow_root(app)?
         .join("Cadence")
         .join("allegro")
-        .join("tools");
-    let host_path = [
-        tool_dir.join(format!("{SKILL_HOST_TOOL_NAME}.ile")),
-        tool_dir.join(format!("{SKILL_HOST_TOOL_NAME}.eil")),
-        tool_dir.join(format!("{SKILL_HOST_TOOL_NAME}.il")),
-    ]
-    .into_iter()
-    .find(|p| p.is_file())
-    .unwrap_or_else(|| tool_dir.join(format!("{SKILL_HOST_TOOL_NAME}.il")));
+        .join("tools")
+        .join(format!("{SKILL_HOST_TOOL_NAME}.il"));
 
     let load_lit = bridge::to_skill_path_literal(&host_path.to_string_lossy());
     // Auto hot-reload skill_host.il if running Allegro session has an older host version

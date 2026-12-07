@@ -779,7 +779,10 @@ fn repair_duplicate_and_empty_pins(ir: &mut LcscComponentIr) {
                     let mut cloned = template.clone();
                     cloned.original_number = Some(orig.clone());
                     cloned.number = extra_num.clone();
-                    // Keep pin stacked at same connection point so single net wires all pads cleanly
+                    // Hide pin number on stacked clones so only the primary pin's number renders
+                    // cleanly (no garbled overlapping "41_2..41_9" text) while keeping all pads
+                    // electrically tied at the exact same connection hotspot.
+                    cloned.number_visible = false;
                     ir.symbol.units[u_idx].pins.push(cloned);
                 }
             }
@@ -1537,5 +1540,96 @@ mod tests {
         let ep_circ = ir.footprint.pads.iter().find(|p| p.number == "EP_CIRC").unwrap();
         assert!(ep_circ.is_thermal_pad);
         assert_eq!(ep_circ.padstack_name, "smd_c450_ep");
+    }
+
+    #[test]
+    fn hides_pin_number_on_cloned_stacked_duplicate_pad_pins() {
+        use super::super::ir::{FootprintIr, SymbolIr, SymbolPinIr, SymbolUnitIr};
+
+        let make_pad = |num: &str, x: f64| PadIr {
+            number: num.to_string(),
+            original_number: None,
+            layer: PadLayer::Top,
+            x_mm: x,
+            y_mm: 0.0,
+            rotation_deg: 0.0,
+            shape: PadShape::Rect,
+            width_mm: 1.0,
+            height_mm: 1.0,
+            drill: None,
+            soldermask_expansion_mm: 0.05,
+            pastemask_expansion_mm: 0.0,
+            padstack_name: String::new(),
+            shape_symbol_name: None,
+            sm_shape_symbol_name: None,
+            pm_shape_symbol_name: None,
+            is_thermal_pad: false,
+        };
+
+        let mut ir = LcscComponentIr {
+            lcsc_code: "C999999".to_string(),
+            mpn: "TEST-MODULE".to_string(),
+            manufacturer: "Test".to_string(),
+            description: String::new(),
+            package_raw: "MOD".to_string(),
+            footprint_name: "MOD".to_string(),
+            symbol_name: "TEST-MODULE".to_string(),
+            refdes_prefix: "U".to_string(),
+            thumb_url: String::new(),
+            product_image_url: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            price: None,
+            stock: None,
+            symbol: SymbolIr {
+                is_heterogeneous: false,
+                units: vec![SymbolUnitIr {
+                    unit_index: 0,
+                    unit_label: "A".to_string(),
+                    bbox_mil10: [0, 0, 100, 100],
+                    graphics: Vec::new(),
+                    pins: vec![SymbolPinIr {
+                        number: "41".to_string(),
+                        name: "GND".to_string(),
+                        original_number: None,
+                        hot_x: 110,
+                        hot_y: 20,
+                        start_x: 100,
+                        start_y: 20,
+                        side: "right".to_string(),
+                        electrical_type: 7,
+                        visible: true,
+                        name_visible: true,
+                        number_visible: true,
+                        is_clock: false,
+                        is_inverted: false,
+                    }],
+                }],
+            },
+            footprint: FootprintIr {
+                origin_x_mm: 0.0,
+                origin_y_mm: 0.0,
+                pads: vec![make_pad("41", 0.0), make_pad("41", 2.0), make_pad("41", 4.0)],
+                holes: Vec::new(),
+                graphics: Vec::new(),
+                dimensions: Default::default(),
+            },
+            step_model: None,
+            repairs: Vec::new(),
+            source_attribution: String::new(),
+        };
+
+        normalize_and_repair(&mut ir);
+
+        let pins = &ir.symbol.units[0].pins;
+        assert_eq!(pins.len(), 3);
+        let primary = pins.iter().find(|p| p.number == "41").unwrap();
+        assert!(primary.number_visible);
+        let clone2 = pins.iter().find(|p| p.number == "41_2").unwrap();
+        let clone3 = pins.iter().find(|p| p.number == "41_3").unwrap();
+        assert!(!clone2.number_visible);
+        assert!(!clone3.number_visible);
+        assert_eq!((clone2.hot_x, clone2.hot_y), (primary.hot_x, primary.hot_y));
+        assert_eq!((clone3.hot_x, clone3.hot_y), (primary.hot_x, primary.hot_y));
     }
 }

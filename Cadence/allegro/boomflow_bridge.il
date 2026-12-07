@@ -61,52 +61,11 @@ let((ok name)
 )
 )
 
-procedure( boomflow_load_encrypted_skill_file(filePath)
-let((password)
-	when(boundp('boomflow_skill_password)
-		password = boomflow_skill_password
-	)
-	if(password && password != "" then
-		load(filePath password)
-	else
-		load(filePath)
-	)
-)
-)
-
 procedure( boomflow_load_skill_file(filePath)
-let((encryptedPath lowerPath ret loaded)
+let((ret)
 	ret = nil
-	loaded = nil
-	when(filePath
-		lowerPath = lowerCase(filePath)
-		if(or(rexMatchp("\\.ile$" lowerPath) rexMatchp("\\.eil$" lowerPath)) then
-			when(isFile(filePath)
-				ret = boomflow_load_encrypted_skill_file(filePath)
-				loaded = t
-			)
-		else
-			when(isFile(filePath)
-				ret = load(filePath)
-				loaded = t
-			)
-			unless(loaded
-				rexCompile("\\.il$")
-				encryptedPath = rexReplace(filePath ".ile" 0)
-				when(encryptedPath && isFile(encryptedPath)
-					ret = boomflow_load_encrypted_skill_file(encryptedPath)
-					loaded = t
-				)
-			)
-			unless(loaded
-				rexCompile("\\.il$")
-				encryptedPath = rexReplace(filePath ".eil" 0)
-				when(encryptedPath && isFile(encryptedPath)
-					ret = boomflow_load_encrypted_skill_file(encryptedPath)
-					loaded = t
-				)
-			)
-		)
+	when(filePath && isFile(filePath)
+		ret = load(filePath)
 	)
 	ret
 )

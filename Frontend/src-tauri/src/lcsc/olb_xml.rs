@@ -1,6 +1,74 @@
-use std::fmt::Write as _;
+use std::{fmt::Write as _, fs, path::Path};
 
 use super::ir::{LcscComponentIr, SymbolGraphic, SymbolPinIr, SymbolUnitIr};
+
+/// Feature flags detected from the target Cadence installation's `olb.xsd`.
+/// SPB 16.6's `olb.xsd` omits newer optional attributes such as `charset` on font `Defn`
+/// elements; probing the installed schema avoids SPSMI-1 validation errors across 16.6-24.1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OlbXsdCaps {
+    pub has_font_charset: bool,
+    pub has_value_if_value_exist: bool,
+    pub has_text_justification: bool,
+    pub has_package_timezone: bool,
+    pub has_package_timestamp: bool,
+    pub has_package_pcb_lib: bool,
+    pub has_package_pcb_footprint: bool,
+    pub has_libpart_cell_name: bool,
+    pub has_is_number_visible: bool,
+    pub has_default_placed_inst_is_primitive: bool,
+    pub has_default_drawn_inst_is_primitive: bool,
+    pub has_default_part_field_mapping: bool,
+}
+
+impl Default for OlbXsdCaps {
+    /// Conservative SPB 16.6-compatible defaults (all omitted fields are optional in 17.2+).
+    fn default() -> Self {
+        Self {
+            has_font_charset: false,
+            has_value_if_value_exist: false,
+            has_text_justification: true,
+            has_package_timezone: true,
+            has_package_timestamp: true,
+            has_package_pcb_lib: true,
+            has_package_pcb_footprint: true,
+            has_libpart_cell_name: true,
+            has_is_number_visible: true,
+            has_default_placed_inst_is_primitive: true,
+            has_default_drawn_inst_is_primitive: true,
+            has_default_part_field_mapping: true,
+        }
+    }
+}
+
+impl OlbXsdCaps {
+    pub fn from_xsd_content(xsd: &str) -> Self {
+        let has_attr_or_elem = |name: &str| {
+            xsd.contains(&format!(r#"name="{name}""#)) || xsd.contains(&format!("name='{name}'"))
+        };
+        Self {
+            has_font_charset: has_attr_or_elem("charset"),
+            has_value_if_value_exist: has_attr_or_elem("ValueIfValueExist"),
+            has_text_justification: has_attr_or_elem("textJustification"),
+            has_package_timezone: has_attr_or_elem("timezone"),
+            has_package_timestamp: has_attr_or_elem("timestamp"),
+            has_package_pcb_lib: has_attr_or_elem("pcbLib"),
+            has_package_pcb_footprint: has_attr_or_elem("pcbFootprint"),
+            has_libpart_cell_name: has_attr_or_elem("CellName"),
+            has_is_number_visible: has_attr_or_elem("IsNumberVisible"),
+            has_default_placed_inst_is_primitive: has_attr_or_elem("DefaultPlacedInstIsPrimitive"),
+            has_default_drawn_inst_is_primitive: has_attr_or_elem("DefaultDrawnInstIsPrimitive"),
+            has_default_part_field_mapping: has_attr_or_elem("DefaultPartFieldMapping"),
+        }
+    }
+
+    pub fn from_xsd_path(xsd_path: Option<&Path>) -> Self {
+        xsd_path
+            .and_then(|p| fs::read_to_string(p).ok())
+            .map(|content| Self::from_xsd_content(&content))
+            .unwrap_or_default()
+    }
+}
 
 /// Renders one or more LCSC components into an OrCAD Capture Library XML document
 /// strictly compliant with `<CDSROOT>/tools/capture/tclscripts/capDB/olb.xsd`.
@@ -8,6 +76,20 @@ pub fn generate_olb_xml(
     lib_name_attr: &str,
     xsd_path: &str,
     components: &[&LcscComponentIr],
+) -> String {
+    let caps = if xsd_path.trim().is_empty() {
+        OlbXsdCaps::default()
+    } else {
+        OlbXsdCaps::from_xsd_path(Some(Path::new(xsd_path)))
+    };
+    generate_olb_xml_with_caps(lib_name_attr, xsd_path, components, &caps)
+}
+
+pub fn generate_olb_xml_with_caps(
+    lib_name_attr: &str,
+    xsd_path: &str,
+    components: &[&LcscComponentIr],
+    caps: &OlbXsdCaps,
 ) -> String {
     let mut xml = String::with_capacity(components.len() * 4096 + 2048);
 
@@ -26,7 +108,7 @@ pub fn generate_olb_xml(
     }
 
     let _ = writeln!(xml, r#"  <Defn name="{}"/>"#, xml_escape(lib_name_attr));
-    write_default_values(&mut xml);
+    write_default_values(&mut xml, caps);
 
     let now_ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -34,14 +116,19 @@ pub fn generate_olb_xml(
         .unwrap_or(1_700_000_000);
 
     for comp in components {
-        write_package(&mut xml, comp, now_ts);
+        write_package(&mut xml, comp, now_ts, caps);
     }
 
     let _ = writeln!(xml, "</Lib>");
     xml
 }
 
-fn write_default_values(xml: &mut String) {
+fn write_default_values(xml: &mut String, caps: &OlbXsdCaps) {
+    let charset_attr = if caps.has_font_charset {
+        r#"charset="0" "#
+    } else {
+        ""
+    };
     let _ = writeln!(xml, "  <DefaultValues>");
     let _ = writeln!(xml, "    <Defn/>");
     for idx in 0..24 {
@@ -53,7 +140,7 @@ fn write_default_values(xml: &mut String) {
         let _ = writeln!(xml, "    <DefaultFont>");
         let _ = writeln!(
             xml,
-            r#"      <Defn charset="0" escapement="0" height="{height}" index="{idx}" italic="0" name="Arial" orientation="0" weight="400" width="{width}"/>"#
+            r#"      <Defn {charset_attr}escapement="0" height="{height}" index="{idx}" italic="0" name="Arial" orientation="0" weight="400" width="{width}"/>"#
         );
         let _ = writeln!(xml, "    </DefaultFont>");
     }
@@ -63,28 +150,54 @@ fn write_default_values(xml: &mut String) {
         r#"      <Defn ANSIGridRefs="1" BorderDisplayed="1" BorderPrinted="1" GridRefDisplayed="1" GridRefPrinted="1" HorizontalLabelCount="5" HorizontalLabelIsAscending="1" HorizontalLabelIsChar="1" HorizontalLabelWidth="100" IsMetric="0" PinToPin="100" TitleBlockDisplayed="1" TitleBlockPrinted="1" VerticalLabelCount="4" VerticalLabelIsAscending="0" VerticalLabelIsChar="0" VerticalLabelWidth="100"/>"#
     );
     let _ = writeln!(xml, "    </DefaultPageRec>");
-    let _ = writeln!(xml, "    <DefaultPlacedInstIsPrimitive><Defn val=\"0\"/></DefaultPlacedInstIsPrimitive>");
-    let _ = writeln!(xml, "    <DefaultDrawnInstIsPrimitive><Defn val=\"0\"/></DefaultDrawnInstIsPrimitive>");
-    for i in 1..=8 {
+    if caps.has_default_placed_inst_is_primitive {
         let _ = writeln!(
             xml,
-            r#"    <DefaultPartFieldMapping><Defn index="{i}" val="{i}TH PART FIELD"/></DefaultPartFieldMapping>"#
+            "    <DefaultPlacedInstIsPrimitive><Defn val=\"0\"/></DefaultPlacedInstIsPrimitive>"
         );
+    }
+    if caps.has_default_drawn_inst_is_primitive {
+        let _ = writeln!(
+            xml,
+            "    <DefaultDrawnInstIsPrimitive><Defn val=\"0\"/></DefaultDrawnInstIsPrimitive>"
+        );
+    }
+    if caps.has_default_part_field_mapping {
+        for i in 1..=8 {
+            let _ = writeln!(
+                xml,
+                r#"    <DefaultPartFieldMapping><Defn index="{i}" val="{i}TH PART FIELD"/></DefaultPartFieldMapping>"#
+            );
+        }
     }
     let _ = writeln!(xml, "  </DefaultValues>");
 }
 
-fn write_package(xml: &mut String, comp: &LcscComponentIr, timestamp: u64) {
+fn write_package(xml: &mut String, comp: &LcscComponentIr, timestamp: u64, caps: &OlbXsdCaps) {
     let is_homogeneous = if comp.symbol.units.len() <= 1 { 1 } else { 0 };
     let pkg_name = xml_escape(&comp.symbol_name);
     let fp_name = xml_escape(&comp.footprint_name);
     let refdes = xml_escape(&comp.refdes_prefix);
 
     let _ = writeln!(xml, "  <Package>");
-    let _ = writeln!(
+    let _ = write!(
         xml,
-        r#"    <Defn alphabeticNumbering="2" isHomogeneous="{is_homogeneous}" name="{pkg_name}" pcbFootprint="{fp_name}" pcbLib="" refdesPrefix="{refdes}" timestamp="{timestamp}" timezone="0"/>"#
+        r#"    <Defn alphabeticNumbering="2" isHomogeneous="{is_homogeneous}" name="{pkg_name}""#
     );
+    if caps.has_package_pcb_footprint {
+        let _ = write!(xml, r#" pcbFootprint="{fp_name}""#);
+    }
+    if caps.has_package_pcb_lib {
+        let _ = write!(xml, r#" pcbLib="""#);
+    }
+    let _ = write!(xml, r#" refdesPrefix="{refdes}""#);
+    if caps.has_package_timestamp {
+        let _ = write!(xml, r#" timestamp="{timestamp}""#);
+    }
+    if caps.has_package_timezone {
+        let _ = write!(xml, r#" timezone="0""#);
+    }
+    let _ = writeln!(xml, "/>");
 
     let unit_count = comp.symbol.units.len();
     for unit in &comp.symbol.units {
@@ -93,7 +206,7 @@ fn write_package(xml: &mut String, comp: &LcscComponentIr, timestamp: u64) {
         } else {
             format!("{}_{}", comp.symbol_name, unit.unit_label)
         };
-        write_lib_part(xml, comp, unit, &cell_name);
+        write_lib_part(xml, comp, unit, &cell_name, caps);
     }
 
     let _ = writeln!(xml, "  </Package>");
@@ -104,18 +217,45 @@ fn write_lib_part(
     comp: &LcscComponentIr,
     unit: &SymbolUnitIr,
     cell_name: &str,
+    caps: &OlbXsdCaps,
 ) {
     let [bx1, by1, bx2, by2] = unit.bbox_mil10;
-    let ref_y = by1 - 15;
-    let val_y = by2 + 15;
+    let min_pin_y = unit
+        .pins
+        .iter()
+        .map(|p| p.hot_y.min(p.start_y))
+        .min()
+        .unwrap_or(by1);
+    let max_pin_y = unit
+        .pins
+        .iter()
+        .map(|p| p.hot_y.max(p.start_y))
+        .max()
+        .unwrap_or(by2);
+    let has_top_pins = unit.pins.iter().any(|p| p.side == "top");
+    let has_bottom_pins = unit.pins.iter().any(|p| p.side == "bottom");
+    let ref_y = if has_top_pins {
+        min_pin_y.min(by1) - 20
+    } else {
+        by1 - 15
+    };
+    let val_y = if has_bottom_pins {
+        max_pin_y.max(by2) + 20
+    } else {
+        by2 + 15
+    };
 
     let _ = writeln!(xml, "    <LibPart>");
-    let _ = writeln!(xml, r#"      <Defn CellName="{}"/>"#, xml_escape(cell_name));
+    if caps.has_libpart_cell_name {
+        let _ = writeln!(xml, r#"      <Defn CellName="{}"/>"#, xml_escape(cell_name));
+    } else {
+        let _ = writeln!(xml, "      <Defn/>");
+    }
     let _ = writeln!(xml, "      <NormalView>");
     let _ = writeln!(xml, r#"        <Defn suffix=".Normal"/>"#);
 
-    write_display_prop(xml, "Part Reference", bx1, ref_y, 1);
-    write_display_prop(xml, "Value", bx1, val_y, 1);
+    write_display_prop(xml, "Part Reference", bx1, ref_y, 1, caps);
+    write_display_prop(xml, "Value", bx1, val_y, 1, caps);
 
     // Rich component metadata properties for Capture BOM & CIS workflows
     write_user_prop(xml, "LCSC", &comp.lcsc_code);
@@ -150,12 +290,12 @@ fn write_lib_part(
 
     // Vector body graphics
     for graphic in &unit.graphics {
-        write_symbol_graphic(xml, graphic);
+        write_symbol_graphic(xml, graphic, caps);
     }
 
     // Pins
     for (pos, pin) in unit.pins.iter().enumerate() {
-        write_symbol_pin(xml, pin, pos);
+        write_symbol_pin(xml, pin, pos, caps);
     }
 
     let _ = writeln!(xml, "      </NormalView>");
@@ -174,21 +314,43 @@ fn write_lib_part(
     let _ = writeln!(xml, "    </LibPart>");
 }
 
-fn write_display_prop(xml: &mut String, name: &str, x: i32, y: i32, disp_val: i32) {
+fn write_display_prop(
+    xml: &mut String,
+    name: &str,
+    x: i32,
+    y: i32,
+    disp_val: i32,
+    caps: &OlbXsdCaps,
+) {
+    let just_attr = if caps.has_text_justification {
+        r#" textJustification="0""#
+    } else {
+        ""
+    };
+    let charset_attr = if caps.has_font_charset {
+        r#"charset="0" "#
+    } else {
+        ""
+    };
+    let value_if_exist_attr = if caps.has_value_if_value_exist {
+        r#"ValueIfValueExist="0" "#
+    } else {
+        ""
+    };
     let _ = writeln!(xml, "        <SymbolDisplayProp>");
     let _ = writeln!(
         xml,
-        r#"          <Defn locX="{x}" locY="{y}" name="{}" rotation="0" textJustification="0"/>"#,
+        r#"          <Defn locX="{x}" locY="{y}" name="{}" rotation="0"{just_attr}/>"#,
         xml_escape(name)
     );
     let _ = writeln!(
         xml,
-        r#"          <PropFont><Defn charset="0" escapement="0" height="-9" italic="0" name="Arial" orientation="0" weight="400" width="4"/></PropFont>"#
+        r#"          <PropFont><Defn {charset_attr}escapement="0" height="-9" italic="0" name="Arial" orientation="0" weight="400" width="4"/></PropFont>"#
     );
     let _ = writeln!(xml, r#"          <PropColor><Defn val="48"/></PropColor>"#);
     let _ = writeln!(
         xml,
-        r#"          <PropDispType><Defn ValueIfValueExist="0" val="{disp_val}"/></PropDispType>"#
+        r#"          <PropDispType><Defn {value_if_exist_attr}val="{disp_val}"/></PropDispType>"#
     );
     let _ = writeln!(xml, "        </SymbolDisplayProp>");
 }
@@ -206,7 +368,7 @@ fn write_user_prop(xml: &mut String, name: &str, val: &str) {
     );
 }
 
-fn write_symbol_graphic(xml: &mut String, graphic: &SymbolGraphic) {
+fn write_symbol_graphic(xml: &mut String, graphic: &SymbolGraphic, caps: &OlbXsdCaps) {
     match graphic {
         SymbolGraphic::Rect {
             x1,
@@ -279,24 +441,34 @@ fn write_symbol_graphic(xml: &mut String, graphic: &SymbolGraphic) {
         }
         SymbolGraphic::Text { x, y, text } => {
             let w = (text.chars().count() as i32 * 6).max(20);
+            let just_attr = if caps.has_text_justification {
+                r#" textJustification="0""#
+            } else {
+                ""
+            };
+            let charset_attr = if caps.has_font_charset {
+                r#"charset="0" "#
+            } else {
+                ""
+            };
             let _ = writeln!(xml, "        <CommentText>");
             let _ = writeln!(
                 xml,
-                r#"          <Defn locX="{x}" locY="{y}" name="{}" textJustification="0" x1="{x}" x2="{}" y1="{}" y2="{y}"/>"#,
+                r#"          <Defn locX="{x}" locY="{y}" name="{}"{just_attr} x1="{x}" x2="{}" y1="{}" y2="{y}"/>"#,
                 xml_escape(text),
                 x + w,
                 y - 10
             );
             let _ = writeln!(
                 xml,
-                r#"          <TextFont><Defn charset="0" escapement="0" height="-9" italic="0" name="Arial" orientation="0" weight="400" width="4"/></TextFont>"#
+                r#"          <TextFont><Defn {charset_attr}escapement="0" height="-9" italic="0" name="Arial" orientation="0" weight="400" width="4"/></TextFont>"#
             );
             let _ = writeln!(xml, "        </CommentText>");
         }
     }
 }
 
-fn write_symbol_pin(xml: &mut String, pin: &SymbolPinIr, position: usize) {
+fn write_symbol_pin(xml: &mut String, pin: &SymbolPinIr, position: usize, caps: &OlbXsdCaps) {
     let dx = (pin.hot_x - pin.start_x).abs();
     let dy = (pin.hot_y - pin.start_y).abs();
     let is_long = if dx.max(dy) >= 25 { 1 } else { 0 };
@@ -324,7 +496,12 @@ fn write_symbol_pin(xml: &mut String, pin: &SymbolPinIr, position: usize) {
     let _ = writeln!(xml, r#"          <IsNetStyle><Defn val="0"/></IsNetStyle>"#);
     let _ = writeln!(xml, r#"          <IsNoConnect><Defn val="0"/></IsNoConnect>"#);
     let _ = writeln!(xml, r#"          <IsGlobal><Defn val="0"/></IsGlobal>"#);
-    let _ = writeln!(xml, r#"          <IsNumberVisible><Defn val="{num_vis}"/></IsNumberVisible>"#);
+    if caps.has_is_number_visible {
+        let _ = writeln!(
+            xml,
+            r#"          <IsNumberVisible><Defn val="{num_vis}"/></IsNumberVisible>"#
+        );
+    }
     let _ = writeln!(
         xml,
         r#"          <PinUserProp><Defn name="Order" val="{position}"/></PinUserProp>"#
@@ -346,4 +523,178 @@ fn xml_escape(input: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lcsc::ir::{FootprintDimensions, FootprintIr, SymbolIr};
+
+    fn sample_component() -> LcscComponentIr {
+        LcscComponentIr {
+            lcsc_code: "C2913196".to_string(),
+            mpn: "ESP32-S3FN8".to_string(),
+            manufacturer: "Espressif".to_string(),
+            description: "Wi-Fi MCU".to_string(),
+            package_raw: "QFN-56".to_string(),
+            footprint_name: "QFN-56".to_string(),
+            symbol_name: "ESP32-S3FN8".to_string(),
+            refdes_prefix: "U".to_string(),
+            thumb_url: String::new(),
+            product_image_url: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            price: None,
+            stock: None,
+            symbol: SymbolIr {
+                is_heterogeneous: false,
+                units: vec![SymbolUnitIr {
+                    unit_index: 0,
+                    unit_label: "A".to_string(),
+                    bbox_mil10: [0, 0, 100, 100],
+                    graphics: vec![
+                        SymbolGraphic::Rect {
+                            x1: 0,
+                            y1: 0,
+                            x2: 100,
+                            y2: 100,
+                            filled: false,
+                        },
+                        SymbolGraphic::Text {
+                            x: 10,
+                            y: 20,
+                            text: "MCU".to_string(),
+                        },
+                    ],
+                    pins: vec![SymbolPinIr {
+                        number: "1".to_string(),
+                        name: "VDD".to_string(),
+                        original_number: None,
+                        hot_x: -20,
+                        hot_y: 10,
+                        start_x: 0,
+                        start_y: 10,
+                        side: "left".to_string(),
+                        electrical_type: 7,
+                        visible: true,
+                        name_visible: true,
+                        number_visible: true,
+                        is_clock: false,
+                        is_inverted: false,
+                    }],
+                }],
+            },
+            footprint: FootprintIr {
+                origin_x_mm: 0.0,
+                origin_y_mm: 0.0,
+                pads: vec![],
+                holes: vec![],
+                graphics: vec![],
+                dimensions: FootprintDimensions::default(),
+            },
+            step_model: None,
+            repairs: vec![],
+            source_attribution: String::new(),
+        }
+    }
+
+    #[test]
+    fn omits_charset_and_value_if_value_exist_for_spb_166_xsd() {
+        let comp = sample_component();
+        let xsd_166 = r#"
+            <xs:attribute name="escapement" type="xs:long" use="required" />
+            <xs:attribute name="textJustification" type="xs:long" use="optional" />
+            <xs:attribute name="pcbFootprint" type="xs:string" use="optional" />
+            <xs:attribute name="pcbLib" type="xs:string" use="optional" />
+            <xs:attribute name="timestamp" type="xs:long" use="optional" />
+            <xs:attribute name="timezone" type="xs:long" use="optional" />
+            <xs:attribute name="CellName" type="xs:string" use="optional" />
+            <xs:element name="IsNumberVisible"/>
+            <xs:element name="DefaultPlacedInstIsPrimitive"/>
+            <xs:element name="DefaultDrawnInstIsPrimitive"/>
+            <xs:element name="DefaultPartFieldMapping"/>
+        "#;
+        let caps = OlbXsdCaps::from_xsd_content(xsd_166);
+        assert!(!caps.has_font_charset);
+        assert!(!caps.has_value_if_value_exist);
+
+        let xml = generate_olb_xml_with_caps("test.olb", "olb.xsd", &[&comp], &caps);
+        assert!(!xml.contains("charset="));
+        assert!(!xml.contains("ValueIfValueExist="));
+        assert!(xml.contains(r#"<DefaultFont>"#));
+        assert!(xml.contains(r#"<PropFont><Defn escapement="0""#));
+        assert!(xml.contains(r#"<TextFont><Defn escapement="0""#));
+        assert!(xml.contains(r#"<PropDispType><Defn val="1"/></PropDispType>"#));
+    }
+
+    #[test]
+    fn includes_charset_when_declared_in_spb_172_xsd() {
+        let comp = sample_component();
+        let xsd_172 = r#"
+            <xs:attribute name="charset" type="xs:long" use="optional" />
+            <xs:attribute name="ValueIfValueExist" type="xs:long" use="optional" />
+            <xs:attribute name="textJustification" type="xs:long" use="optional" />
+            <xs:attribute name="pcbFootprint" type="xs:string" use="optional" />
+            <xs:attribute name="pcbLib" type="xs:string" use="optional" />
+            <xs:attribute name="timestamp" type="xs:long" use="optional" />
+            <xs:attribute name="timezone" type="xs:long" use="optional" />
+            <xs:attribute name="CellName" type="xs:string" use="optional" />
+            <xs:element name="IsNumberVisible"/>
+            <xs:element name="DefaultPlacedInstIsPrimitive"/>
+            <xs:element name="DefaultDrawnInstIsPrimitive"/>
+            <xs:element name="DefaultPartFieldMapping"/>
+        "#;
+        let caps = OlbXsdCaps::from_xsd_content(xsd_172);
+        assert!(caps.has_font_charset);
+        assert!(caps.has_value_if_value_exist);
+
+        let xml = generate_olb_xml_with_caps("test.olb", "olb.xsd", &[&comp], &caps);
+        assert!(xml.contains(r#"charset="0""#));
+        assert!(xml.contains(r#"ValueIfValueExist="0""#));
+    }
+
+    #[test]
+    fn clears_refdes_and_value_labels_past_top_and_bottom_pins() {
+        let mut comp = sample_component();
+        comp.symbol.units[0].pins.push(SymbolPinIr {
+            number: "2".to_string(),
+            name: "TOP_PIN".to_string(),
+            original_number: None,
+            hot_x: 50,
+            hot_y: -10,
+            start_x: 50,
+            start_y: 0,
+            side: "top".to_string(),
+            electrical_type: 4,
+            visible: true,
+            name_visible: true,
+            number_visible: true,
+            is_clock: false,
+            is_inverted: false,
+        });
+        comp.symbol.units[0].pins.push(SymbolPinIr {
+            number: "3".to_string(),
+            name: "BOT_PIN".to_string(),
+            original_number: None,
+            hot_x: 50,
+            hot_y: 110,
+            start_x: 50,
+            start_y: 100,
+            side: "bottom".to_string(),
+            electrical_type: 4,
+            visible: true,
+            name_visible: true,
+            number_visible: false,
+            is_clock: false,
+            is_inverted: false,
+        });
+
+        let xml = generate_olb_xml_with_caps("test.olb", "olb.xsd", &[&comp], &OlbXsdCaps::default());
+        // Top pin hot_y = -10 => Part Reference at locY = -30
+        assert!(xml.contains(r#"locX="0" locY="-30" name="Part Reference""#));
+        // Bottom pin hot_y = 110 => Value at locY = 130
+        assert!(xml.contains(r#"locX="0" locY="130" name="Value""#));
+        // Pin with number_visible=false emits IsNumberVisible val="0"
+        assert!(xml.contains(r#"<IsNumberVisible><Defn val="0"/></IsNumberVisible>"#));
+    }
 }

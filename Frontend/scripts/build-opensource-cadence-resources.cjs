@@ -149,14 +149,15 @@ async function buildNativeBridgeServer(repoRoot, outputPath) {
   );
 }
 
-function createOpenSourceTauriConfig(projectRoot, stageRoot) {
+function createOpenSourceTauriConfig(projectRoot, stageRoot, options = {}) {
   const configPath = path.join(projectRoot, OPENSOURCE_TAURI_CONFIG);
   ensureDir(path.dirname(configPath));
   const relativeSource = path
     .relative(path.join(projectRoot, "src-tauri"), path.join(stageRoot, "Cadence"))
     .replace(/\\/g, "/");
   const hasSigningKey = Boolean(
-    trim(process.env.TAURI_SIGNING_PRIVATE_KEY) ||
+    options.forceUpdaterArtifacts ||
+      trim(process.env.TAURI_SIGNING_PRIVATE_KEY) ||
       trim(process.env.TAURI_SIGNING_PRIVATE_KEY_PATH)
   );
   const payload = {
@@ -171,7 +172,7 @@ function createOpenSourceTauriConfig(projectRoot, stageRoot) {
   return { configPath, hasSigningKey };
 }
 
-async function buildOpenSourceCadenceResources(projectRoot) {
+async function buildOpenSourceCadenceResources(projectRoot, options = {}) {
   const repoRoot = path.resolve(projectRoot, "..");
   const sourceCadenceRoot = path.join(repoRoot, "Cadence");
   const stageRoot = path.join(projectRoot, CADENCE_RESOURCE_STAGE);
@@ -186,9 +187,7 @@ async function buildOpenSourceCadenceResources(projectRoot) {
 
   copyRecursive(sourceCadenceRoot, stageCadenceRoot, (filePath) => {
     const normalized = filePath.replace(/\\/g, "/");
-    if (/\/Cadence\/allegro\/boomflow_bridge\.protected\.il$/i.test(normalized)) return false;
     if (/\/Cadence\/allegro\/tcp_bridge_server\.js$/i.test(normalized)) return false;
-    if (/\/Cadence\/capture\/capture_bridge\.protected\.tcl$/i.test(normalized)) return false;
     if (/\/Cadence\/capture\/capture_router_server\.js$/i.test(normalized)) return false;
     if (/\/Cadence\/capture\/debug_bridge\.py$/i.test(normalized)) return false;
     if (/\/Cadence\/capture\/BRIDGE_DEBUG\.md$/i.test(normalized)) return false;
@@ -198,13 +197,13 @@ async function buildOpenSourceCadenceResources(projectRoot) {
 
   await buildNativeBridgeServer(repoRoot, path.join(stageCadenceRoot, BRIDGE_SERVER_EXE));
 
-  const { configPath } = createOpenSourceTauriConfig(projectRoot, stageRoot);
+  const { configPath } = createOpenSourceTauriConfig(projectRoot, stageRoot, options);
   process.stdout.write(
     [
       "  Open-source Cadence resources prepared:",
       `    Stage: ${stageCadenceRoot}`,
       `    Tauri config: ${configPath}`,
-      "    Cadence scripts: plain SKILL/Tcl (no Cadence cnskill required)",
+      "    Cadence scripts: plain SKILL/Tcl",
       `    Bridge server: ${BRIDGE_SERVER_EXE} (zero Node.js runtime dependency)`,
       ""
     ].join("\n")

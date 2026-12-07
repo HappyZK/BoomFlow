@@ -173,6 +173,284 @@ fn parse_symbol(result: &Value) -> CommandResult<SymbolIr> {
     })
 }
 
+struct RawSymbolPin {
+    pin: SymbolPinIr,
+    raw_bx: f64,
+    raw_by: f64,
+}
+
+enum RawSymbolGraphic {
+    Rect {
+        raw_x1: f64,
+        raw_y1: f64,
+        raw_x2: f64,
+        raw_y2: f64,
+        graphic: SymbolGraphic,
+    },
+    Points {
+        raw_pts: Vec<[f64; 2]>,
+        graphic: SymbolGraphic,
+    },
+    Other(SymbolGraphic),
+}
+
+impl RawSymbolGraphic {
+    fn into_graphic(self) -> SymbolGraphic {
+        match self {
+            Self::Rect { graphic, .. } | Self::Points { graphic, .. } | Self::Other(graphic) => {
+                graphic
+            }
+        }
+    }
+}
+
+fn dominant_grid_phase_origin(values: &[f64], fallback: f64) -> f64 {
+    if values.is_empty() {
+        return fallback;
+    }
+    // Group raw coordinates by modulo-10 phase bucket (0.5-unit resolution) so an outlier
+    // half-grid pin listed first never knocks the majority of pins off the 10-mil grid.
+    let mut best_val = values[0];
+    let mut best_count = 0usize;
+    let mut counts: std::collections::BTreeMap<i32, (usize, f64)> =
+        std::collections::BTreeMap::new();
+    for &v in values {
+        let phase = ((v.rem_euclid(10.0) * 2.0).round() as i32).rem_euclid(20);
+        let entry = counts.entry(phase).or_insert((0, v));
+        entry.0 += 1;
+        if entry.0 > best_count {
+            best_count = entry.0;
+            best_val = entry.1;
+        }
+    }
+    best_val
+}
+
+fn align_symbol_graphics_to_snapped_pins(
+    raw_graphics: &mut [RawSymbolGraphic],
+    raw_pins: &[RawSymbolPin],
+) {
+    if raw_pins.is_empty() {
+        return;
+    }
+    const EDGE_TOL: f64 = 1.5;
+    const SPAN_PAD: f64 = 6.0;
+    const VERTEX_TOL: f64 = 0.6;
+
+    for rg in raw_graphics.iter_mut() {
+        match rg {
+            RawSymbolGraphic::Rect {
+                raw_x1,
+                raw_y1,
+                raw_x2,
+                raw_y2,
+                graphic: SymbolGraphic::Rect { x1, y1, x2, y2, .. },
+            } => {
+                let mut left_snapped: Option<i32> = None;
+                let mut right_snapped: Option<i32> = None;
+                let mut top_snapped: Option<i32> = None;
+                let mut bottom_snapped: Option<i32> = None;
+                let mut tb_min_x: Option<i32> = None;
+                let mut tb_max_x: Option<i32> = None;
+                let mut lr_min_y: Option<i32> = None;
+                let mut lr_max_y: Option<i32> = None;
+
+                for rp in raw_pins {
+                    match rp.pin.side.as_str() {
+                        "left" => {
+                            if (rp.raw_bx - *raw_x1).abs() <= EDGE_TOL
+                                && rp.raw_by >= *raw_y1 - SPAN_PAD
+                                && rp.raw_by <= *raw_y2 + SPAN_PAD
+                            {
+                                left_snapped = Some(
+                                    left_snapped
+                                        .map_or(rp.pin.start_x, |v| v.min(rp.pin.start_x)),
+                                );
+                                lr_min_y =
+                                    Some(lr_min_y.map_or(rp.pin.start_y, |v| v.min(rp.pin.start_y)));
+                                lr_max_y =
+                                    Some(lr_max_y.map_or(rp.pin.start_y, |v| v.max(rp.pin.start_y)));
+                            }
+                        }
+                        "right" => {
+                            if (rp.raw_bx - *raw_x2).abs() <= EDGE_TOL
+                                && rp.raw_by >= *raw_y1 - SPAN_PAD
+                                && rp.raw_by <= *raw_y2 + SPAN_PAD
+                            {
+                                right_snapped = Some(
+                                    right_snapped
+                                        .map_or(rp.pin.start_x, |v| v.max(rp.pin.start_x)),
+                                );
+                                lr_min_y =
+                                    Some(lr_min_y.map_or(rp.pin.start_y, |v| v.min(rp.pin.start_y)));
+                                lr_max_y =
+                                    Some(lr_max_y.map_or(rp.pin.start_y, |v| v.max(rp.pin.start_y)));
+                            }
+                        }
+                        "top" => {
+                            if (rp.raw_by - *raw_y1).abs() <= EDGE_TOL
+                                && rp.raw_bx >= *raw_x1 - SPAN_PAD
+                                && rp.raw_bx <= *raw_x2 + SPAN_PAD
+                            {
+                                top_snapped = Some(
+                                    top_snapped.map_or(rp.pin.start_y, |v| v.min(rp.pin.start_y)),
+                                );
+                                tb_min_x =
+                                    Some(tb_min_x.map_or(rp.pin.start_x, |v| v.min(rp.pin.start_x)));
+                                tb_max_x =
+                                    Some(tb_max_x.map_or(rp.pin.start_x, |v| v.max(rp.pin.start_x)));
+                            }
+                        }
+                        "bottom" => {
+                            if (rp.raw_by - *raw_y2).abs() <= EDGE_TOL
+                                && rp.raw_bx >= *raw_x1 - SPAN_PAD
+                                && rp.raw_bx <= *raw_x2 + SPAN_PAD
+                            {
+                                bottom_snapped = Some(
+                                    bottom_snapped
+                                        .map_or(rp.pin.start_y, |v| v.max(rp.pin.start_y)),
+                                );
+                                tb_min_x =
+                                    Some(tb_min_x.map_or(rp.pin.start_x, |v| v.min(rp.pin.start_x)));
+                                tb_max_x =
+                                    Some(tb_max_x.map_or(rp.pin.start_x, |v| v.max(rp.pin.start_x)));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                if let Some(lx) = left_snapped {
+                    *x1 = lx;
+                }
+                if let Some(rx) = right_snapped {
+                    *x2 = rx;
+                }
+                if let Some(ty) = top_snapped {
+                    *y1 = ty;
+                }
+                if let Some(by) = bottom_snapped {
+                    *y2 = by;
+                }
+
+                // Ensure snapped perpendicular pins never overhang an unlocked edge
+                if left_snapped.is_none() {
+                    if let Some(px) = tb_min_x {
+                        if px < *x1 && (*x1 - px) <= 10 {
+                            *x1 = px;
+                        }
+                    }
+                }
+                if right_snapped.is_none() {
+                    if let Some(px) = tb_max_x {
+                        if px > *x2 && (px - *x2) <= 10 {
+                            *x2 = px;
+                        }
+                    }
+                }
+                if top_snapped.is_none() {
+                    if let Some(py) = lr_min_y {
+                        if py < *y1 && (*y1 - py) <= 10 {
+                            *y1 = py;
+                        }
+                    }
+                }
+                if bottom_snapped.is_none() {
+                    if let Some(py) = lr_max_y {
+                        if py > *y2 && (py - *y2) <= 10 {
+                            *y2 = py;
+                        }
+                    }
+                }
+
+                if *x1 > *x2 {
+                    std::mem::swap(x1, x2);
+                }
+                if *y1 > *y2 {
+                    std::mem::swap(y1, y2);
+                }
+            }
+            RawSymbolGraphic::Points { raw_pts, graphic } => {
+                let mut pts_buf: Vec<[i32; 2]> = match graphic {
+                    SymbolGraphic::Line { x1, y1, x2, y2 } => vec![[*x1, *y1], [*x2, *y2]],
+                    SymbolGraphic::Polyline { points } | SymbolGraphic::Polygon { points, .. } => {
+                        points.clone()
+                    }
+                    _ => continue,
+                };
+                if pts_buf.len() != raw_pts.len() {
+                    continue;
+                }
+                let is_closed = matches!(graphic, SymbolGraphic::Polygon { .. });
+                let seg_count = if is_closed {
+                    pts_buf.len()
+                } else {
+                    pts_buf.len().saturating_sub(1)
+                };
+
+                // 1. Align axis-aligned segments that had pins flush on them
+                for s in 0..seg_count {
+                    let i1 = s;
+                    let i2 = (s + 1) % pts_buf.len();
+                    let [ax, ay] = raw_pts[i1];
+                    let [bx, by] = raw_pts[i2];
+                    if (ay - by).abs() <= 0.5 && (ax - bx).abs() >= 5.0 {
+                        let seg_y = 0.5 * (ay + by);
+                        let min_sx = ax.min(bx) - 3.0;
+                        let max_sx = ax.max(bx) + 3.0;
+                        if let Some(rp) = raw_pins.iter().find(|rp| {
+                            (rp.pin.side == "top" || rp.pin.side == "bottom")
+                                && (rp.raw_by - seg_y).abs() <= EDGE_TOL
+                                && rp.raw_bx >= min_sx
+                                && rp.raw_bx <= max_sx
+                        }) {
+                            pts_buf[i1][1] = rp.pin.start_y;
+                            pts_buf[i2][1] = rp.pin.start_y;
+                        }
+                    } else if (ax - bx).abs() <= 0.5 && (ay - by).abs() >= 5.0 {
+                        let seg_x = 0.5 * (ax + bx);
+                        let min_sy = ay.min(by) - 3.0;
+                        let max_sy = ay.max(by) + 3.0;
+                        if let Some(rp) = raw_pins.iter().find(|rp| {
+                            (rp.pin.side == "left" || rp.pin.side == "right")
+                                && (rp.raw_bx - seg_x).abs() <= EDGE_TOL
+                                && rp.raw_by >= min_sy
+                                && rp.raw_by <= max_sy
+                        }) {
+                            pts_buf[i1][0] = rp.pin.start_x;
+                            pts_buf[i2][0] = rp.pin.start_x;
+                        }
+                    }
+                }
+
+                // 2. Align vertices directly coincident with a pin body endpoint
+                for (i, &[rx, ry]) in raw_pts.iter().enumerate() {
+                    if let Some(rp) = raw_pins
+                        .iter()
+                        .find(|rp| (rx - rp.raw_bx).hypot(ry - rp.raw_by) <= VERTEX_TOL)
+                    {
+                        pts_buf[i] = [rp.pin.start_x, rp.pin.start_y];
+                    }
+                }
+
+                match graphic {
+                    SymbolGraphic::Line { x1, y1, x2, y2 } if pts_buf.len() == 2 => {
+                        *x1 = pts_buf[0][0];
+                        *y1 = pts_buf[0][1];
+                        *x2 = pts_buf[1][0];
+                        *y2 = pts_buf[1][1];
+                    }
+                    SymbolGraphic::Polyline { points } | SymbolGraphic::Polygon { points, .. } => {
+                        *points = pts_buf;
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr> {
     let shapes = data_str.get("shape").and_then(Value::as_array)?;
     let head_x = data_str
@@ -184,62 +462,72 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
 
-    // Compute a single shared grid-aligned reference origin from the first pin's body endpoint
-    // so pins AND rectangles/graphics shift together with ZERO half-grid (50 mil) drift!
-    let mut origin_x = head_x;
-    let mut origin_y = head_y;
+    // Compute a shared grid-aligned reference origin using the dominant modulo-10 phase across
+    // all pins so the majority of pins AND body graphics stay aligned with zero half-grid drift.
+    let mut raw_pin_xs = Vec::new();
+    let mut raw_pin_ys = Vec::new();
     for shape_val in shapes {
         if let Some(raw) = shape_val.as_str() {
             if raw.starts_with("P~") {
                 if let Some((bx, by)) = extract_pin_raw_body_xy(raw) {
-                    origin_x = bx;
-                    origin_y = by;
-                    break;
+                    raw_pin_xs.push(bx);
+                    raw_pin_ys.push(by);
                 }
             }
         }
     }
+    let origin_x = dominant_grid_phase_origin(&raw_pin_xs, head_x);
+    let origin_y = dominant_grid_phase_origin(&raw_pin_ys, head_y);
 
-    let mut pins = Vec::new();
-    let mut graphics = Vec::new();
+    let mut raw_pins = Vec::new();
+    let mut raw_graphics = Vec::new();
 
     for shape_val in shapes {
         let Some(raw) = shape_val.as_str() else {
             continue;
         };
         if raw.starts_with("P~") {
-            if let Some(pin) = parse_symbol_pin(raw, origin_x, origin_y) {
-                pins.push(pin);
+            if let Some(rp) = parse_symbol_pin(raw, origin_x, origin_y) {
+                raw_pins.push(rp);
             }
         } else if raw.starts_with("R~") {
-            if let Some(g) = parse_symbol_rect(raw, origin_x, origin_y) {
-                graphics.push(g);
+            if let Some(rg) = parse_symbol_rect(raw, origin_x, origin_y) {
+                raw_graphics.push(rg);
             }
         } else if raw.starts_with("PL~") || raw.starts_with("PG~") {
             let is_poly = raw.starts_with("PG~");
-            if let Some(g) = parse_symbol_poly(raw, origin_x, origin_y, is_poly) {
-                graphics.push(g);
+            if let Some(rg) = parse_symbol_poly(raw, origin_x, origin_y, is_poly) {
+                raw_graphics.push(rg);
             }
         } else if raw.starts_with("E~") || raw.starts_with("C~") {
             if let Some(g) = parse_symbol_ellipse(raw, origin_x, origin_y) {
-                graphics.push(g);
+                raw_graphics.push(RawSymbolGraphic::Other(g));
             }
         } else if raw.starts_with("PT~") || raw.starts_with("A~") {
-            if let Some(g) = parse_symbol_path(raw, origin_x, origin_y) {
-                graphics.push(g);
+            if let Some(rg) = parse_symbol_path(raw, origin_x, origin_y) {
+                raw_graphics.push(rg);
             }
         } else if raw.starts_with("T~") {
             if let Some(g) = parse_symbol_text(raw, origin_x, origin_y) {
-                graphics.push(g);
+                raw_graphics.push(RawSymbolGraphic::Other(g));
             }
         }
     }
 
-    if pins.is_empty() && graphics.is_empty() {
+    if raw_pins.is_empty() && raw_graphics.is_empty() {
         return None;
     }
 
-    // Compute raw bbox from body graphics (or pins start points if no graphics)
+    // Keep body rectangle / outline edges strictly flush with pins that snapped to the 10-mil grid.
+    align_symbol_graphics_to_snapped_pins(&mut raw_graphics, &raw_pins);
+
+    let mut pins: Vec<SymbolPinIr> = raw_pins.into_iter().map(|rp| rp.pin).collect();
+    let mut graphics: Vec<SymbolGraphic> = raw_graphics
+        .into_iter()
+        .map(RawSymbolGraphic::into_graphic)
+        .collect();
+
+    // Compute raw bbox from aligned body graphics and pin start points
     let mut min_x = i32::MAX;
     let mut min_y = i32::MAX;
     let mut max_x = i32::MIN;
@@ -280,7 +568,7 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
         max_y = 40;
     }
 
-    // Shift everything so body bbox starts at (0, 0) aligned to 10-mil grid (step 10)
+    // Shift everything by a multiple of 10 so all pins stay strictly on OrCAD's 100-mil grid
     let shift_x = snap_floor(min_x, 10);
     let shift_y = snap_floor(min_y, 10);
 
@@ -313,12 +601,19 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
         }
     }
 
-    let bbox = [
-        0,
-        0,
-        (max_x - shift_x).max(20),
-        (max_y - shift_y).max(20),
-    ];
+    let bx1 = min_x - shift_x;
+    let by1 = min_y - shift_y;
+    let bx2 = if max_x > min_x {
+        max_x - shift_x
+    } else {
+        bx1 + 10
+    };
+    let by2 = if max_y > min_y {
+        max_y - shift_y
+    } else {
+        by1 + 10
+    };
+    let bbox = [bx1, by1, bx2, by2];
 
     let label = char::from_u32(('A' as u32) + (unit_index as u32 % 26))
         .unwrap_or('A')
@@ -350,7 +645,7 @@ fn extract_pin_raw_body_xy(raw: &str) -> Option<(f64, f64)> {
     Some(body)
 }
 
-fn parse_symbol_pin(raw: &str, ox: f64, oy: f64) -> Option<SymbolPinIr> {
+fn parse_symbol_pin(raw: &str, ox: f64, oy: f64) -> Option<RawSymbolPin> {
     let sections: Vec<&str> = raw.split("^^").collect();
     let p0: Vec<&str> = sections.first()?.split('~').collect();
     if p0.len() < 7 {
@@ -402,8 +697,10 @@ fn parse_symbol_pin(raw: &str, ox: f64, oy: f64) -> Option<SymbolPinIr> {
         .unwrap_or(false);
 
     // Snap body point to 10-mil grid (multiples of 10 = 100 mil)
-    let start_x = snap_round(body_x - ox, 10);
-    let start_y = snap_round(body_y - oy, 10);
+    let raw_bx = body_x - ox;
+    let raw_by = body_y - oy;
+    let start_x = snap_round(raw_bx, 10);
+    let start_y = snap_round(raw_by, 10);
 
     let dx = dot_x - body_x;
     let dy = dot_y - body_y;
@@ -432,84 +729,69 @@ fn parse_symbol_pin(raw: &str, ox: f64, oy: f64) -> Option<SymbolPinIr> {
         _ => 4, // Passive
     };
 
-    Some(SymbolPinIr {
-        number: pin_number.clone(),
-        name: if pin_name.is_empty() {
-            pin_number
-        } else {
-            pin_name
+    Some(RawSymbolPin {
+        pin: SymbolPinIr {
+            number: pin_number.clone(),
+            name: if pin_name.is_empty() {
+                pin_number
+            } else {
+                pin_name
+            },
+            original_number: None,
+            hot_x,
+            hot_y,
+            start_x,
+            start_y,
+            side,
+            electrical_type,
+            visible,
+            name_visible,
+            number_visible,
+            is_clock,
+            is_inverted,
         },
-        original_number: None,
-        hot_x,
-        hot_y,
-        start_x,
-        start_y,
-        side,
-        electrical_type,
-        visible,
-        name_visible,
-        number_visible,
-        is_clock,
-        is_inverted,
+        raw_bx,
+        raw_by,
     })
 }
 
 fn parse_pin_svg_endpoint(path_str: &str, dot_x: f64, dot_y: f64) -> Option<(f64, f64)> {
-    let tokens: Vec<&str> = path_str.split_whitespace().collect();
-    if tokens.len() < 4 {
+    // Handles both spaced ("M 495 260 h 10") and compact ("M360,275h10", "M440,325h-10") SVG paths.
+    let pts = sample_svg_path_points(path_str);
+    if pts.len() < 2 {
         return None;
     }
-    let mut x = dot_x;
-    let mut y = dot_y;
-    let mut i = 0;
-    while i < tokens.len() {
-        match tokens[i] {
-            "M" | "L" if i + 2 < tokens.len() => {
-                x = tokens[i + 1].parse::<f64>().ok()?;
-                y = tokens[i + 2].parse::<f64>().ok()?;
-                i += 3;
-            }
-            "h" if i + 1 < tokens.len() => {
-                x += tokens[i + 1].parse::<f64>().ok()?;
-                i += 2;
-            }
-            "H" if i + 1 < tokens.len() => {
-                x = tokens[i + 1].parse::<f64>().ok()?;
-                i += 2;
-            }
-            "v" if i + 1 < tokens.len() => {
-                y += tokens[i + 1].parse::<f64>().ok()?;
-                i += 2;
-            }
-            "V" if i + 1 < tokens.len() => {
-                y = tokens[i + 1].parse::<f64>().ok()?;
-                i += 2;
-            }
-            _ => i += 1,
-        }
+    let last = *pts.last()?;
+    if (last[0] - dot_x).abs() >= 0.01 || (last[1] - dot_y).abs() >= 0.01 {
+        return Some((last[0], last[1]));
     }
-    if (x - dot_x).abs() < 0.01 && (y - dot_y).abs() < 0.01 {
-        None
-    } else {
-        Some((x, y))
+    let first = *pts.first()?;
+    if (first[0] - dot_x).abs() >= 0.01 || (first[1] - dot_y).abs() >= 0.01 {
+        return Some((first[0], first[1]));
     }
+    None
 }
 
 fn pin_endpoint_from_rotation(dot_x: f64, dot_y: f64, rot: f64, len: f64) -> (f64, f64) {
+    // EasyEDA SVG coordinates (Y increases downward):
+    //   0°   -> right pin  (h -len): body = (dot_x - len, dot_y)
+    //   90°  -> top pin    (v +len): body = (dot_x, dot_y + len)
+    //   180° -> left pin   (h +len): body = (dot_x + len, dot_y)
+    //   270° -> bottom pin (v -len): body = (dot_x, dot_y - len)
     let norm = ((rot.round() as i32 % 360) + 360) % 360;
     match norm {
         0 => (dot_x - len, dot_y),
-        90 => (dot_x, dot_y - len),
+        90 => (dot_x, dot_y + len),
         180 => (dot_x + len, dot_y),
-        270 => (dot_x, dot_y + len),
+        270 => (dot_x, dot_y - len),
         _ => {
             let rad = rot.to_radians();
-            (dot_x - len * rad.cos(), dot_y - len * rad.sin())
+            (dot_x - len * rad.cos(), dot_y + len * rad.sin())
         }
     }
 }
 
-fn parse_symbol_rect(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
+fn parse_symbol_rect(raw: &str, ox: f64, oy: f64) -> Option<RawSymbolGraphic> {
     // R~x~y~rx~ry~w~h~strokeColor~strokeWidth~strokeStyle~fillColor~id~locked
     let p: Vec<&str> = raw.split('~').collect();
     if p.len() < 7 {
@@ -522,49 +804,62 @@ fn parse_symbol_rect(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
     let fill = p.get(10).copied().unwrap_or("none");
     let filled = !fill.is_empty() && !fill.eq_ignore_ascii_case("none");
 
-    let x1 = x.round() as i32;
-    let y1 = y.round() as i32;
-    let x2 = (x + w).round() as i32;
-    let y2 = (y + h).round() as i32;
-    Some(SymbolGraphic::Rect {
-        x1: x1.min(x2),
-        y1: y1.min(y2),
-        x2: x1.max(x2),
-        y2: y1.max(y2),
-        filled,
+    let raw_x1 = x.min(x + w);
+    let raw_y1 = y.min(y + h);
+    let raw_x2 = x.max(x + w);
+    let raw_y2 = y.max(y + h);
+    Some(RawSymbolGraphic::Rect {
+        raw_x1,
+        raw_y1,
+        raw_x2,
+        raw_y2,
+        graphic: SymbolGraphic::Rect {
+            x1: raw_x1.round() as i32,
+            y1: raw_y1.round() as i32,
+            x2: raw_x2.round() as i32,
+            y2: raw_y2.round() as i32,
+            filled,
+        },
     })
 }
 
-fn parse_symbol_poly(raw: &str, ox: f64, oy: f64, is_polygon: bool) -> Option<SymbolGraphic> {
+fn parse_symbol_poly(raw: &str, ox: f64, oy: f64, is_polygon: bool) -> Option<RawSymbolGraphic> {
     // PL~points~strokeColor~strokeWidth~strokeStyle~fillColor~id~locked
     let p: Vec<&str> = raw.split('~').collect();
     if p.len() < 2 {
         return None;
     }
-    let pts = parse_flat_xy_pairs(p[1])
+    let raw_pts: Vec<[f64; 2]> = parse_flat_xy_pairs(p[1])
         .into_iter()
-        .map(|[x, y]| [(x - ox).round() as i32, (y - oy).round() as i32])
-        .collect::<Vec<_>>();
-    if pts.len() < 2 {
+        .map(|[x, y]| [x - ox, y - oy])
+        .collect();
+    if raw_pts.len() < 2 {
         return None;
     }
+    let pts: Vec<[i32; 2]> = raw_pts
+        .iter()
+        .map(|&[x, y]| [x.round() as i32, y.round() as i32])
+        .collect();
     let fill = p.get(5).copied().unwrap_or("none");
-    let filled = is_polygon && !fill.is_empty() && !fill.eq_ignore_ascii_case("none");
-    if is_polygon && pts.len() >= 3 {
-        Some(SymbolGraphic::Polygon {
+    let has_fill = !fill.is_empty() && !fill.eq_ignore_ascii_case("none");
+    // EasyEDA often saves filled triangular arrows (MOSFET/BJT/diode) as closed PL~ polylines.
+    let is_closed_filled_poly = has_fill && pts.len() >= 4 && pts.first() == pts.last();
+    let graphic = if (is_polygon && pts.len() >= 3) || is_closed_filled_poly {
+        SymbolGraphic::Polygon {
             points: pts,
-            filled,
-        })
+            filled: has_fill,
+        }
     } else if pts.len() == 2 {
-        Some(SymbolGraphic::Line {
+        SymbolGraphic::Line {
             x1: pts[0][0],
             y1: pts[0][1],
             x2: pts[1][0],
             y2: pts[1][1],
-        })
+        }
     } else {
-        Some(SymbolGraphic::Polyline { points: pts })
-    }
+        SymbolGraphic::Polyline { points: pts }
+    };
+    Some(RawSymbolGraphic::Points { raw_pts, graphic })
 }
 
 fn parse_symbol_ellipse(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
@@ -603,7 +898,7 @@ fn parse_symbol_ellipse(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
     None
 }
 
-fn parse_symbol_path(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
+fn parse_symbol_path(raw: &str, ox: f64, oy: f64) -> Option<RawSymbolGraphic> {
     // PT~M ...~stroke~... OR A~M ...~...
     let p: Vec<&str> = raw.split('~').collect();
     if p.len() < 2 {
@@ -613,21 +908,26 @@ fn parse_symbol_path(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
     if sampled.len() < 2 {
         return None;
     }
-    let pts: Vec<[i32; 2]> = sampled
+    let raw_pts: Vec<[f64; 2]> = sampled
         .into_iter()
-        .map(|[x, y]| [(x - ox).round() as i32, (y - oy).round() as i32])
+        .map(|[x, y]| [x - ox, y - oy])
+        .collect();
+    let pts: Vec<[i32; 2]> = raw_pts
+        .iter()
+        .map(|&[x, y]| [x.round() as i32, y.round() as i32])
         .collect();
     let is_closed = p[1].contains('Z') || p[1].contains('z');
     let fill = p.get(5).copied().unwrap_or("none");
     let filled = is_closed && !fill.is_empty() && !fill.eq_ignore_ascii_case("none");
-    if is_closed && pts.len() >= 3 {
-        Some(SymbolGraphic::Polygon {
+    let graphic = if is_closed && pts.len() >= 3 {
+        SymbolGraphic::Polygon {
             points: pts,
             filled,
-        })
+        }
     } else {
-        Some(SymbolGraphic::Polyline { points: pts })
-    }
+        SymbolGraphic::Polyline { points: pts }
+    };
+    Some(RawSymbolGraphic::Points { raw_pts, graphic })
 }
 
 fn parse_symbol_text(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
@@ -1233,7 +1533,9 @@ fn extract_refdes_prefix(raw: &str) -> String {
 
 fn snap_round(val: f64, grid: i32) -> i32 {
     let g = grid as f64;
-    (val / g).round() as i32 * grid
+    // Consistent half-up rounding preserves uniform grid pitch even across zero
+    // (avoids 2*grid gaps that f64::round produces on [-0.5, +0.5] ties).
+    ((val / g) + 0.5).floor() as i32 * grid
 }
 
 fn snap_floor(val: i32, grid: i32) -> i32 {
@@ -1405,6 +1707,64 @@ fn sample_svg_path_points(path_str: &str) -> Vec<[f64; 2]> {
                     cy = ny;
                 }
                 i += 7;
+            }
+            "Q" | "q" if i + 3 < tokens.len() => {
+                if let (Ok(x1), Ok(y1), Ok(x2), Ok(y2)) = (
+                    tokens[i].parse::<f64>(),
+                    tokens[i + 1].parse::<f64>(),
+                    tokens[i + 2].parse::<f64>(),
+                    tokens[i + 3].parse::<f64>(),
+                ) {
+                    let (qx1, qy1, qx2, qy2) = if cmd == "q" {
+                        (cx + x1, cy + y1, cx + x2, cy + y2)
+                    } else {
+                        (x1, y1, x2, y2)
+                    };
+                    let segs = 8usize;
+                    for s in 1..=segs {
+                        let t = s as f64 / segs as f64;
+                        let mt = 1.0 - t;
+                        let px = mt * mt * cx + 2.0 * mt * t * qx1 + t * t * qx2;
+                        let py = mt * mt * cy + 2.0 * mt * t * qy1 + t * t * qy2;
+                        pts.push([px, py]);
+                    }
+                    cx = qx2;
+                    cy = qy2;
+                }
+                i += 4;
+            }
+            "C" | "c" if i + 5 < tokens.len() => {
+                if let (Ok(x1), Ok(y1), Ok(x2), Ok(y2), Ok(x3), Ok(y3)) = (
+                    tokens[i].parse::<f64>(),
+                    tokens[i + 1].parse::<f64>(),
+                    tokens[i + 2].parse::<f64>(),
+                    tokens[i + 3].parse::<f64>(),
+                    tokens[i + 4].parse::<f64>(),
+                    tokens[i + 5].parse::<f64>(),
+                ) {
+                    let (c1x, c1y, c2x, c2y, ex, ey) = if cmd == "c" {
+                        (cx + x1, cy + y1, cx + x2, cy + y2, cx + x3, cy + y3)
+                    } else {
+                        (x1, y1, x2, y2, x3, y3)
+                    };
+                    let segs = 10usize;
+                    for s in 1..=segs {
+                        let t = s as f64 / segs as f64;
+                        let mt = 1.0 - t;
+                        let px = mt * mt * mt * cx
+                            + 3.0 * mt * mt * t * c1x
+                            + 3.0 * mt * t * t * c2x
+                            + t * t * t * ex;
+                        let py = mt * mt * mt * cy
+                            + 3.0 * mt * mt * t * c1y
+                            + 3.0 * mt * t * t * c2y
+                            + t * t * t * ey;
+                        pts.push([px, py]);
+                    }
+                    cx = ex;
+                    cy = ey;
+                }
+                i += 6;
             }
             _ => {
                 i += 1;
@@ -1578,5 +1938,214 @@ mod tests {
         let step = parse_svgnode_step(raw, 4000.0, 3000.0, "SOT-23").expect("step");
         assert!(step.offset_x_mm.abs() < 0.01, "offset_x={}", step.offset_x_mm);
         assert!(step.offset_y_mm.abs() < 0.01, "offset_y={}", step.offset_y_mm);
+    }
+
+    #[test]
+    fn aligns_half_grid_four_sided_rect_and_compact_svg_pins_uniformly() {
+        // Exercises 4 general EasyEDA patterns together:
+        // 1. Compact SVG pin paths without spaces ("M355,230h10", "M525,230h-10")
+        // 2. Half-grid outlier pin listed first (y=215) while dominant pin phase is 0 (y=230,240)
+        // 3. Half-grid Rect height (y1=130, y2=405 -> h=275) with bottom pins flush at y=405
+        // 4. Half-grid bottom pin X coordinates across origin preserving uniform 10-mil pitch
+        let data_str = serde_json::json!({
+            "head": { "x": 400, "y": 300 },
+            "shape": [
+                "R~365~130~2~2~150~275~#880000~1~0~none~gge1~0~",
+                "P~show~0~41~525~215~~gge2~0^^525~215^^M 525 215 h -10~#880000^^1~510~218~0~GND~end~~~#0000FF^^1~520~214~0~41~start~~~#0000FF^^0~^^0~",
+                "P~show~0~1~355~230~180~gge3~0^^355~230^^M355,230h10~#880000^^1~370~233~0~VCC~start~~~#0000FF^^1~360~229~0~1~end~~~#0000FF^^0~^^0~",
+                "P~show~0~2~355~240~180~gge4~0^^355~240^^M355,240h10~#880000^^1~370~243~0~EN~start~~~#0000FF^^1~360~239~0~2~end~~~#0000FF^^0~^^0~",
+                "P~show~0~40~525~230~0~gge5~0^^525~230^^M525,230h-10~#880000^^1~510~233~0~IO0~end~~~#0000FF^^1~520~229~0~40~start~~~#0000FF^^0~^^0~",
+                "P~show~0~39~525~240~0~gge6~0^^525~240^^M525,240h-10~#880000^^1~510~243~0~IO1~end~~~#0000FF^^1~520~239~0~39~start~~~#0000FF^^0~^^0~",
+                "P~show~0~15~390~415~270~gge7~0^^390~415^^M 390 415 v -10~#880000^^1~393~400~90~IO3~start~~~#0000FF^^1~389~410~90~15~end~~~#0000FF^^0~^^0~",
+                "P~show~0~16~400~415~270~gge8~0^^400~415^^M 400 415 v -10~#880000^^1~403~400~90~IO4~start~~~#0000FF^^1~399~410~90~16~end~~~#0000FF^^0~^^0~",
+                "P~show~0~17~410~415~270~gge9~0^^410~415^^M 410 415 v -10~#880000^^1~413~400~90~IO5~start~~~#0000FF^^1~409~410~90~17~end~~~#0000FF^^0~^^0~"
+            ]
+        });
+
+        let unit = parse_symbol_unit(&data_str, 0).expect("parse unit");
+        let (rx1, ry1, rx2, ry2) = match &unit.graphics[0] {
+            SymbolGraphic::Rect { x1, y1, x2, y2, .. } => (*x1, *y1, *x2, *y2),
+            other => panic!("expected Rect, got {other:?}"),
+        };
+        assert_eq!(unit.bbox_mil10, [rx1, ry1, rx2, ry2]);
+        assert_eq!((rx1, ry1, rx2, ry2), (0, 0, 150, 280));
+
+        // Every pin must stay strictly on OrCAD's 100-mil grid and flush against its body edge
+        for p in &unit.pins {
+            assert_eq!(p.start_x % 10, 0, "pin {} start_x off-grid: {}", p.number, p.start_x);
+            assert_eq!(p.start_y % 10, 0, "pin {} start_y off-grid: {}", p.number, p.start_y);
+            match p.side.as_str() {
+                "left" => assert_eq!(p.start_x, rx1, "left pin {} detached", p.number),
+                "right" => assert_eq!(p.start_x, rx2, "right pin {} detached", p.number),
+                "bottom" => assert_eq!(p.start_y, ry2, "bottom pin {} detached", p.number),
+                "top" => assert_eq!(p.start_y, ry1, "top pin {} detached", p.number),
+                other => panic!("unexpected side {other}"),
+            }
+        }
+
+        // Bottom pins preserve exact 10-mil pitch
+        let mut bot_xs: Vec<i32> = unit
+            .pins
+            .iter()
+            .filter(|p| p.side == "bottom")
+            .map(|p| p.start_x)
+            .collect();
+        bot_xs.sort();
+        assert_eq!(bot_xs, vec![30, 40, 50]);
+    }
+
+    #[test]
+    fn preserves_closed_filled_polyline_arrows_and_vertical_rotation_fallback() {
+        // Closed filled PL~ arrow (common on MOSFET/BJT symbols) + missing SVG path fallback for 90°/270°
+        let data_str = serde_json::json!({
+            "head": { "x": 400, "y": 300 },
+            "shape": [
+                "P~show~0~D~410~250~90~gge1~0^^410~250^^^^1~410~265~90~D~start~~~#0000FF^^1~409~255~90~D~end~~~#0000FF^^0~^^0~",
+                "P~show~0~S~410~350~270~gge2~0^^410~350^^^^1~410~335~90~S~end~~~#0000FF^^1~409~345~90~S~start~~~#0000FF^^0~^^0~",
+                "PL~400 300 396 298 396 302 400 300~#880000~1~0~#880000~gge3~0"
+            ]
+        });
+        let unit = parse_symbol_unit(&data_str, 0).expect("parse unit");
+        let drain = unit.pins.iter().find(|p| p.number == "D").unwrap();
+        let source = unit.pins.iter().find(|p| p.number == "S").unwrap();
+        assert_eq!(drain.side, "top");
+        assert!(drain.hot_y < drain.start_y);
+        assert_eq!(source.side, "bottom");
+        assert!(source.hot_y > source.start_y);
+
+        assert!(unit.graphics.iter().any(|g| matches!(
+            g,
+            SymbolGraphic::Polygon { points, filled: true } if points.len() == 4
+        )));
+    }
+
+    #[test]
+    fn aligns_polyline_body_outline_and_keeps_inner_frame_untouched() {
+        // Outer polygon body flush with half-grid bottom pin + inner decorative frame 3 units inside
+        let data_str = serde_json::json!({
+            "head": { "x": 100, "y": 100 },
+            "shape": [
+                "PG~100 100 140 100 140 135 100 135~#880000~1~0~none~gge1~0",
+                "R~103~103~0~0~34~29~#880000~1~0~none~gge2~0~",
+                "P~show~0~1~90~110~180~gge3~0^^90~110^^M 90 110 h 10~#880000^^1~102~112~0~A~start~~~#0000FF^^1~95~109~0~1~end~~~#0000FF^^0~^^0~",
+                "P~show~0~2~150~110~0~gge4~0^^150~110^^M 150 110 h -10~#880000^^1~138~112~0~B~end~~~#0000FF^^1~145~109~0~2~start~~~#0000FF^^0~^^0~",
+                "P~show~0~3~120~145~270~gge5~0^^120~145^^M 120 145 v -10~#880000^^1~122~132~90~C~start~~~#0000FF^^1~119~140~90~3~end~~~#0000FF^^0~^^0~"
+            ]
+        });
+        let unit = parse_symbol_unit(&data_str, 0).expect("parse unit");
+        let bot_pin = unit.pins.iter().find(|p| p.number == "3").unwrap();
+        // Outer polygon's bottom segment must snap flush to bottom pin (start_y = 40)
+        match &unit.graphics[0] {
+            SymbolGraphic::Polygon { points, .. } => {
+                assert_eq!(points[2][1], bot_pin.start_y);
+                assert_eq!(points[3][1], bot_pin.start_y);
+            }
+            other => panic!("expected Polygon, got {other:?}"),
+        }
+        // Inner decorative Rect (inset 3 units from outer body) must NOT collapse onto outer pins
+        match &unit.graphics[1] {
+            SymbolGraphic::Rect { x1, y1, x2, y2, .. } => {
+                assert_eq!((*x1, *y1, *x2, *y2), (3, 3, 37, 32));
+            }
+            other => panic!("expected inner Rect, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn verifies_all_cached_real_lcsc_symbols_when_present() {
+        let Ok(appdata) = std::env::var("APPDATA") else {
+            return;
+        };
+        let cache_root = std::path::Path::new(&appdata).join(r"com.boomflow.desktop\lcsc-cache");
+        let Ok(entries) = std::fs::read_dir(&cache_root) else {
+            return;
+        };
+
+        let mut checked = 0usize;
+        for entry in entries.flatten() {
+            let bundle_path = entry.path().join("bundle.json");
+            if !bundle_path.is_file() {
+                continue;
+            }
+            let code = entry.file_name().to_string_lossy().to_string();
+            let raw_text = std::fs::read_to_string(&bundle_path).expect("read cached bundle");
+            let bundle: RawComponentBundle =
+                serde_json::from_str(&raw_text).expect("parse cached bundle");
+            let mut ir = parse_standard_component(&code, &bundle)
+                .unwrap_or_else(|e| panic!("{code} parse failed: {}", e.message));
+            crate::lcsc::fixer::normalize_and_repair(&mut ir);
+
+            for unit in &ir.symbol.units {
+                // 1. All pins strictly on 100-mil OrCAD grid
+                for pin in &unit.pins {
+                    assert_eq!(
+                        pin.start_x % 10,
+                        0,
+                        "{code} pin {} start_x={} off grid",
+                        pin.number,
+                        pin.start_x
+                    );
+                    assert_eq!(
+                        pin.start_y % 10,
+                        0,
+                        "{code} pin {} start_y={} off grid",
+                        pin.number,
+                        pin.start_y
+                    );
+                }
+
+                // 2. Any Rect that encloses the symbol body must have zero detachment gap from side pins
+                let rects: Vec<(i32, i32, i32, i32)> = unit
+                    .graphics
+                    .iter()
+                    .filter_map(|g| match g {
+                        SymbolGraphic::Rect { x1, y1, x2, y2, .. } => Some((*x1, *y1, *x2, *y2)),
+                        _ => None,
+                    })
+                    .collect();
+                if rects.len() == 1 {
+                    let (rx1, ry1, rx2, ry2) = rects[0];
+                    for pin in &unit.pins {
+                        match pin.side.as_str() {
+                            "left" => assert_eq!(pin.start_x, rx1, "{code} left pin {} detached from rect", pin.number),
+                            "right" => assert_eq!(pin.start_x, rx2, "{code} right pin {} detached from rect", pin.number),
+                            "top" => assert_eq!(pin.start_y, ry1, "{code} top pin {} detached from rect", pin.number),
+                            "bottom" => assert_eq!(pin.start_y, ry2, "{code} bottom pin {} detached from rect", pin.number),
+                            _ => {}
+                        }
+                    }
+                    assert_eq!(unit.bbox_mil10, [rx1, ry1, rx2, ry2], "{code} SymbolBBox mismatch with single Rect");
+                }
+
+                // 3. Stacked cloned pins (same hotspot + original_number set) must hide duplicate numbers
+                let mut seen_hotspots = std::collections::BTreeMap::<(i32, i32), usize>::new();
+                for pin in &unit.pins {
+                    if pin.number_visible {
+                        *seen_hotspots.entry((pin.hot_x, pin.hot_y)).or_default() += 1;
+                    }
+                }
+                for ((hx, hy), vis_cnt) in seen_hotspots {
+                    if vis_cnt > 1 {
+                        // Only assert no cloned duplicate-pad pins collide visibly
+                        let cloned_vis = unit
+                            .pins
+                            .iter()
+                            .filter(|p| {
+                                p.hot_x == hx
+                                    && p.hot_y == hy
+                                    && p.number_visible
+                                    && p.original_number.is_some()
+                            })
+                            .count();
+                        assert_eq!(
+                            cloned_vis, 0,
+                            "{code} has {cloned_vis} visible cloned pin numbers stacked at ({hx},{hy})"
+                        );
+                    }
+                }
+            }
+            checked += 1;
+        }
+        assert!(checked > 0 || !cache_root.is_dir());
     }
 }

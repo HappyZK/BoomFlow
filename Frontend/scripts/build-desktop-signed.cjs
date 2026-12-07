@@ -10,9 +10,8 @@ const {
   syncDesktopVersion
 } = require("./desktop-version.cjs");
 const {
-  buildProtectedCadenceResources,
-  assertProtectedInstallerDoesNotPackagePlainAllegroSources
-} = require("./build-protected-cadence-resources.cjs");
+  buildOpenSourceCadenceResources
+} = require("./build-opensource-cadence-resources.cjs");
 
 function resolvePrivateKey(projectRoot) {
   const existing = trim(process.env.TAURI_SIGNING_PRIVATE_KEY);
@@ -52,7 +51,7 @@ function quoteForCmdExe(value) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-function withProtectedTauriConfig(args, configPath) {
+function withTauriConfig(args, configPath) {
   const runnerArgsSeparator = args.indexOf("--");
   if (runnerArgsSeparator === -1) {
     return [...args, "--config", configPath];
@@ -111,11 +110,13 @@ async function main() {
   }
 
   const privateKey = resolvePrivateKey(projectRoot);
-  const protectedResources = await buildProtectedCadenceResources(projectRoot);
+  const resources = await buildOpenSourceCadenceResources(projectRoot, {
+    forceUpdaterArtifacts: true
+  });
   const tauriArgs = [
     "tauri",
     "build",
-    ...withProtectedTauriConfig(process.argv.slice(2), protectedResources.configPath)
+    ...withTauriConfig(process.argv.slice(2), resources.configPath)
   ];
 
   const env = {
@@ -127,47 +128,37 @@ async function main() {
   };
   delete env.TAURI_SIGNING_PRIVATE_KEY_PATH;
 
-  let buildError = null;
-  try {
-    await new Promise((resolve, reject) => {
-      const child =
-        process.platform === "win32"
-          ? spawn(
-              "cmd.exe",
-              ["/d", "/s", "/c", ["npx", ...tauriArgs].map(quoteForCmdExe).join(" ")],
-              {
-                cwd: projectRoot,
-                env,
-                stdio: "inherit"
-              }
-            )
-          : spawn("npx", tauriArgs, {
+  await new Promise((resolve, reject) => {
+    const child =
+      process.platform === "win32"
+        ? spawn(
+            "cmd.exe",
+            ["/d", "/s", "/c", ["npx", ...tauriArgs].map(quoteForCmdExe).join(" ")],
+            {
               cwd: projectRoot,
               env,
               stdio: "inherit"
-            });
+            }
+          )
+        : spawn("npx", tauriArgs, {
+            cwd: projectRoot,
+            env,
+            stdio: "inherit"
+          });
 
-      child.on("error", reject);
-      child.on("exit", (code, signal) => {
-        if (signal) {
-          reject(new Error(`Signed desktop build terminated by signal: ${signal}`));
-          return;
-        }
-        if (code !== 0) {
-          reject(new Error(`Signed desktop build failed with exit code ${code}.`));
-          return;
-        }
-        resolve();
-      });
+    child.on("error", reject);
+    child.on("exit", (code, signal) => {
+      if (signal) {
+        reject(new Error(`Signed desktop build terminated by signal: ${signal}`));
+        return;
+      }
+      if (code !== 0) {
+        reject(new Error(`Signed desktop build failed with exit code ${code}.`));
+        return;
+      }
+      resolve();
     });
-  } catch (error) {
-    buildError = error;
-  }
-
-  assertProtectedInstallerDoesNotPackagePlainAllegroSources(projectRoot);
-  if (buildError) {
-    throw buildError;
-  }
+  });
 }
 
 main().catch((error) => {

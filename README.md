@@ -12,7 +12,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/HappyZK/BoomFlow/ci.yml?style=flat-square&label=Windows%20CI&labelColor=171717)](https://github.com/HappyZK/BoomFlow/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/HappyZK/BoomFlow?style=flat-square&label=License&labelColor=171717&color=404040)](LICENSE)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-404040?style=flat-square&labelColor=171717)](#兼容环境)
-[![Cadence](https://img.shields.io/badge/Cadence%20SPB-17.2%20%7C%2017.4%20%7C%2022.1%2B-404040?style=flat-square&labelColor=171717)](#兼容环境)
+[![Cadence](https://img.shields.io/badge/Cadence%20SPB-16.6%20%7C%2017.2%20%7C%2017.4%20%7C%2022.1%2B-404040?style=flat-square&labelColor=171717)](#兼容环境)
 [![Zero Deps](https://img.shields.io/badge/Runtime-Zero%20Node%20%2F%20Python-404040?style=flat-square&labelColor=171717)](#为什么做-boomflow)
 
 <p align="center">
@@ -45,7 +45,7 @@
 - **高频操作繁琐**：高速差分对过孔手动挖反焊盘费眼又易重放；换块板子重新调 192 色板层配色太折腾；改 `psmpath`/`padpath` 怕空格路径丢引号、误清 `steppath`；发板导出还要逐个点开十几个弹窗。
 - **个人 SKILL 难交付**：手里攒了一堆老 `.il` 秘籍，不仅弹窗样式停留在上世纪，还要记命令、配 `env`、装 Node.js / Python，换台工作站就跑不起来。
 
-**BoomFlow 把 17 个高频 EDA 效率工具收进了一个 380px 轻量桌面侧边栏**：基于 **Tauri v2 + Rust + 零依赖 Go 原生桥接**，贴在 Cadence 窗口旁，按 <kbd>Ctrl</kbd>+<kbd>K</kbd> 搜一下、点一下，重复劳动当场收工。
+**BoomFlow 把 18 个高频 EDA 效率工具收进了一个 380px 轻量桌面侧边栏**：基于 **Tauri v2 + Rust + 零依赖 Go 原生桥接**，原生兼容 **Cadence SPB 16.6 – 24.1**（Allegro & OrCAD Capture），贴在 Cadence 窗口旁，按 <kbd>Ctrl</kbd>+<kbd>K</kbd> 搜一下、点一下，重复劳动当场收工。
 
 | 特性 | 说明 |
 | :--- | :--- |
@@ -107,14 +107,14 @@
 <br />
 
 - **6 套官方 shadcn 主题风格 + 全量圆角/直角复核**：内置 `Vega` / `Nova` / `Lyra` / `Maia` / `Mira` / `Luma` 六套官方样式、3 套字体（`Inter` / `Figtree` / `JetBrains Mono`）、3 套图标库（`Hugeicons` / `Lucide` / `Remix Icon`）与明暗双色；全项目统一为语义圆角令牌，`Lyra` 模式下严格呈现 `0px` 工业直角。
-- **Cadence SPB 多版本自动发现与严格隔离（告别 `0xC000007B`）**：自动整合注册表、`CDSROOT` 与 `PATH` 识别本机全部 SPB 版本（`17.2` / `17.4` / `22.1` / `23.1` / `24.1`），在**设置页**与**立创导出弹窗**双入口一键切换；子进程编译时自动剥离其他版本 `PATH` 并重写环境变量，杜绝 32/64 位 DLL 混载冲突。
+- **Cadence SPB 多版本自动发现与严格隔离（16.6 – 24.1 · 告别 `0xC000007B`）**：自动整合注册表、`CDSROOT` 与 `PATH` 识别本机全部 SPB / OrCAD 版本（`16.6` / `17.2` / `17.4` / `22.1` / `23.1` / `24.1`），在**设置页**与**立创导出弹窗**双入口一键切换；子进程编译时自动剥离其他版本 `PATH`、按 PE 位数（32/64 位）自动配对 `tclsh` 与 `orDb_Dll_Tcl` 并动态适配 `olb.xsd`，杜绝 32/64 位 DLL 混载与 Schema 报错。
 - **企业透明加密环境兼容模式（告别 `0xC0000005`）**：针对公司 DLP / 透明加密软件拦截无头后台进程的问题，支持在立创导出弹窗开启「加密环境兼容模式」——以可见 Allegro 窗口自动编译并退出，叠加 `AllegroUiStateGuard` 注册表停靠布局护盾，异常时自动保留单版本隔离脚本 `run_allegro_build.bat` 供一键手动兜底。
 
 ---
 
 ## 立创商城一键建库
 
-> 完整更新说明见 [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md)（`v0.2.2` 新增多版本 SPB 隔离与加密环境兼容模式，`v0.3.0` 重构紧凑导出弹窗与常驻进度条）。
+> 完整更新说明见 [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md)（`v0.2.2` 新增多版本 SPB 隔离与加密环境兼容模式，`v0.3.0` 重构紧凑导出弹窗与常驻进度条，`v0.3.3` 新增 Cadence SPB 16.6 双端适配与通用原理图符号转换强化）。
 
 在 **Capture** 与 **Allegro** 双标签页顶部主卡提供 **「一键建库（立创）」**，输入型号（如 **`SY8368`**）或立创编号（如 `C207642`），支持窄屏侧边栏与宽屏双栏自适应布局，一站式跑通 **检索 / 批量队列 → 四宫格交互核对 → 原生双端编译 → 直接放进当前原理图**：
 
@@ -229,9 +229,9 @@ flowchart TB
 | 组件 | 当前支持 | 说明 |
 | :--- | :--- | :--- |
 | **操作系统** | Windows 10 / 11 (x64) | 最终用户无需安装 Node.js / Python / Rust / Go |
-| **Cadence SPB** | `17.2` / `17.4` / `22.1` / `23.1` / `24.1` | 64 位 OrCAD Capture (Tcl 8.6) & Allegro PCB Editor；支持多版本并存隔离与全局切换 |
+| **Cadence SPB 17.2 – 24.1** | `17.2` / `17.4` / `22.1` / `23.1` / `24.1` | 64 位 OrCAD Capture (Tcl 8.6) & Allegro PCB Editor；全功能支持，支持多版本并存隔离与全局切换 |
+| **Cadence SPB 16.6** | **已支持**（`SPB_16.6` / `OrCAD_16.6`） | 32 位 Allegro 16.6 & OrCAD Capture 16.6 (Tcl 8.4)；内置 Tcl 8.4 按需兼容层、32 位 `tclsh84` + `orDb_Dll_Tcl.dll` 自动配对与 `olb.xsd` 动态适配，支持与 17.2+ 多版本共存隔离 |
 | **企业加密环境** | 支持（兼容模式） | 立创导出内置「加密环境兼容模式」，避免 DLP 拦截导致无头导出 `0xC0000005` |
-| **Cadence SPB 16.6** | 暂未适配 | 涉及 32 位 + Tcl 8.4 改造，完整评估与待办见 [TODO.md](TODO.md) |
 
 ---
 
@@ -280,16 +280,15 @@ BoomFlow/
 │  ├─ allegro/                   # Allegro SKILL 桥接与工具脚本（差分挖空 / 配色复用 / 库路径 / SKILL 托管 / 丝印 / 导出等）
 │  └─ capture/                   # OrCAD Capture Tcl 桥接脚本与内置符号资源
 ├─ Native/
-│  ├─ cadence_bridge_server/     # 纯 Go 零依赖原生 TCP 桥接服务端（Allegro + Capture）
-│  └─ capture_tcl_extension/     # 可选私有加密构建用的 Capture 原生扩展（Rust）
+│  └─ cadence_bridge_server/     # 纯 Go 零依赖原生 TCP 桥接服务端（Allegro + Capture）
 ├─ Frontend/                     # Tauri v2 (Rust) + React 19 + Vite + shadcn/ui 桌面应用
 │  ├─ src/                       # 前端页面、4+2 Bento 首页、立创四宫格预览器、SkillFormRenderer、6 套主题、i18n
 │  ├─ src-tauri/                 # Rust 后端（桥接通信、custom_skill 改写器、立创解析/修复、STEP 清洗器、多版本隔离）
-│  ├─ scripts/                   # 开源构建、GitHub latest.json 生成、私有加密/发布脚本
+│  ├─ scripts/                   # 构建、本地签名、GitHub latest.json 生成与自托管 OTA 发布脚本
 │  └─ docs/                      # OTA 与 CI 文档
 ├─ Backend/                      # 可选私有自托管 OTA 服务端（Go + Docker / 1Panel）
 ├─ docs/                         # 发版日志、设计方案、架构文档、Cadence 参考手册与 README 宣传图源码（assets/）
-└─ TODO.md                       # 近期计划、自定义 SKILL 托管路线图与 SPB 16.6 兼容评估
+└─ TODO.md                       # 近期计划、自定义 SKILL 托管路线图与版本演进记录
 ```
 
 </details>
@@ -301,16 +300,18 @@ BoomFlow/
 - 客户端默认访问 `https://github.com/HappyZK/BoomFlow/releases/latest/download/latest.json`（可通过 `BOOMFLOW_GITHUB_REPO=owner/repo` 指向你的 Fork）。
 - 推送 `v*` 标签即可由 `.github/workflows/release.yml` 自动完成 Go 测试、Tauri 打包、签名、`latest.json` 生成与 Release 发布（自动读取 `docs/releases/vX.Y.Z.md`）。
 
-#### 2. 可选模式：私有 / 自托管 OTA 与加密构建
+#### 2. 可选模式：私有 / 自托管 OTA
 - 仓库保留了 [Backend/](Backend/README.md) Go OTA 服务端（支持 Docker / 1Panel 部署）：在构建或运行时配置 `BOOMFLOW_RESOURCE_OTA_BASE_URL` 或 `BOOMFLOW_RESOURCE_OTA_FEED_URL` 即可切换。
 - 启动统计遥测默认关闭，仅在显式配置 `BOOMFLOW_TELEMETRY_BASE_URL` 时启用。
-- 私有加密打包命令保留在 `npm run build:desktop:protected` / `npm run build:desktop:signed`（配置模板见 [Frontend/protected-build.config.example.json](Frontend/protected-build.config.example.json)）。
+- 如需在本地使用私钥生成带 `.sig` 签名的安装包，可使用 `npm run build:desktop:signed`（同样直接打包明文 `Cadence/` 脚本）。
 
 </details>
 
 <details>
 <summary><strong>深度文档与历史版本日志</strong></summary>
 
+- [v0.3.3 完整更新日志](docs/releases/v0.3.3.md)（Cadence SPB 16.6 双端兼容 / 通用原理图符号转换强化 / 全面移除脚本加密层）
+- [v0.3.2 完整更新日志](docs/releases/v0.3.2.md)（OTA 更新日志与 GitHub 跳转 / 异形焊盘 PASTEMASK 与 3D STEP 通用居中修复）
 - [v0.3.1 完整更新日志](docs/releases/v0.3.1.md)（焊盘四角挖空 / 多会话错误本地化 / README 实机 UI 宣传图升级）
 - [v0.3.0 完整更新日志](docs/releases/v0.3.0.md)（差分过孔挖空 / PCB 配色工具 / 库路径管理 / 自定义 SKILL 托管 Beta / Bento 首页重构）
 - [v0.2.2 完整更新日志](docs/releases/v0.2.2.md)（企业加密兼容 / SPB 多版本隔离 / 6 套 shadcn 主题圆角规范）

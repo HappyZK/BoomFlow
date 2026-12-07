@@ -20,20 +20,26 @@ export function LcscSymbolPreviewSvg({
   const safeIdx = Math.min(unitIndex, Math.max(0, symbol.units.length - 1));
   const unit: LcscSymbolUnitIr | undefined = symbol.units[safeIdx];
 
-  const { baseBox, fontSize } = useMemo(() => {
+  const { baseBox, fontSize, partLabelY } = useMemo(() => {
     if (!unit) {
-      return { baseBox: { x: 0, y: 0, w: 100, h: 100 }, fontSize: 5 };
+      return { baseBox: { x: 0, y: 0, w: 100, h: 100 }, fontSize: 5, partLabelY: -4 };
     }
     let minX = unit.bboxMil10[0];
     let minY = unit.bboxMil10[1];
     let maxX = unit.bboxMil10[2];
     let maxY = unit.bboxMil10[3];
+    let hasTopPins = false;
+    let minPinY = unit.bboxMil10[1];
 
     for (const pin of unit.pins) {
       minX = Math.min(minX, pin.hotX, pin.startX);
       minY = Math.min(minY, pin.hotY, pin.startY);
       maxX = Math.max(maxX, pin.hotX, pin.startX);
       maxY = Math.max(maxY, pin.hotY, pin.startY);
+      if (pin.side === "top") {
+        hasTopPins = true;
+      }
+      minPinY = Math.min(minPinY, pin.hotY, pin.startY);
     }
     for (const g of unit.graphics) {
       if (g.kind === "rect" || g.kind === "line" || g.kind === "ellipse") {
@@ -59,7 +65,10 @@ export function LcscSymbolPreviewSvg({
     const vbW = spanX + margin * 2;
     const vbH = spanY + margin * 2;
     const fs = Math.max(3.6, Math.min(6.2, Math.max(vbW, vbH) * 0.032));
-    return { baseBox: { x: vbX, y: vbY, w: vbW, h: vbH }, fontSize: fs };
+    const labelY = hasTopPins
+      ? Math.min(unit.bboxMil10[1], minPinY) - 6
+      : unit.bboxMil10[1] - 4;
+    return { baseBox: { x: vbX, y: vbY, w: vbW, h: vbH }, fontSize: fs, partLabelY: labelY };
   }, [unit]);
 
   const { bindSvg, viewBox, isTransformed, reset, handlers } = useSvgPanZoom(baseBox);
@@ -279,7 +288,7 @@ export function LcscSymbolPreviewSvg({
         {partName && (
           <text
             x={unit.bboxMil10[0]}
-            y={unit.bboxMil10[1] - 4}
+            y={partLabelY}
             fill="#0f172a"
             className="pointer-events-none dark:fill-zinc-200"
             fontSize={fontSize * 1.1}

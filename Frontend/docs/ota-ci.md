@@ -22,7 +22,7 @@ BoomFlow Desktop 使用 Tauri v2 官方 updater 与签名 Windows NSIS 安装包
 
 如果你在自有服务器部署了 `Backend/` Go OTA 后端与 Gitea Runner，可继续使用 `.gitea/workflows/publish-ota.yml`：
 
-- Build command: `npm run build:desktop`（明文开源包）或 `npm run build:desktop:protected`（加密包，需要 Runner 安装 Cadence `cnskill.exe` 与配置加密密码）
+- Build command: `npm run build:desktop`（明文开源包）或 `npm run build:desktop:signed`（本地交互式改版本号 + Tauri 私钥签名）
 - Publish command: `npm run publish:desktop-ota`
 
 ### 需配置的 Gitea Actions Secrets

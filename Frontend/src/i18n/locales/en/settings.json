@@ -26,7 +26,7 @@
   "firstLaunchBridgeTitle": "Set up Cadence bridge",
   "firstLaunchBridgeDesc": "BoomFlow could not find Cadence automatically. Select your Cadence install directory to install the bridge.",
   "firstLaunchBridgeChecking": "Checking local Cadence installation...",
-  "firstLaunchBridgePathHelp": "Select the Cadence parent folder or a specific SPB version folder, such as D:\\Cadence or D:\\Cadence\\SPB_17.4.",
+  "firstLaunchBridgePathHelp": "Select the Cadence parent folder or a specific SPB/OrCAD version folder, such as D:\\Cadence, D:\\Cadence\\SPB_16.6, or D:\\Cadence\\SPB_17.4.",
   "firstLaunchBridgePathRequired": "Select a Cadence installation path first.",
   "firstLaunchBridgeLater": "Later",
   "installCompleted": "Install completed.",

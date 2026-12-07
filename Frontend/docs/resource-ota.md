@@ -59,8 +59,7 @@ git push origin main v0.1.15
 在 `Frontend/` 下可使用：
 
 - `npm run build:desktop`：开源默认构建（明文 `Cadence/` + 原生 `boomflow_bridge_server.exe`，无需安装 Cadence）
-- `npm run build:desktop:protected`：私有加密构建（需本机 Cadence `cnskill.exe` 与 `protected-build.config.json`，参考 `protected-build.config.example.json`）
-- `npm run build:desktop:signed`：私有加密 + 读取本地私钥签名构建
+- `npm run build:desktop:signed`：开源明文构建 + 交互式版本同步与本地私钥签名（生成 `.sig`）
 - `npm run publish:desktop-ota`：自动识别 `*-setup.exe + .sig` 并推送到私有 `Backend/` OTA 服务
 
 构建指向私有 OTA 服务的客户端时，只需在编译/运行时设置：
