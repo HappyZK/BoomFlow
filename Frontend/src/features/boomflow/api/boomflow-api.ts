@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddDynShapePayload,
@@ -194,6 +195,7 @@ export interface BoomFlowApi {
   lcscPlaceInCapture: (value: { olbPath: string; symbolName: string }) => Promise<LcscPlaceInCaptureResult>;
   lcscGetCadenceEnv: () => Promise<LcscCadenceEnv>;
   openLocalPath: (value: { path: string }) => Promise<void>;
+  openExternalUrl: (url: string) => Promise<void>;
   customSkillList: () => Promise<CustomSkillEntry[]>;
   customSkillImport: (value: CustomSkillImportPayload) => Promise<CustomSkillEntry>;
   customSkillImportDemo: () => Promise<CustomSkillEntry>;
@@ -595,6 +597,20 @@ async function pickSkillFileTauri(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+const DEFAULT_GITHUB_RELEASES_URL = "https://github.com/HappyZK/BoomFlow/releases";
+
+async function openExternalUrlDirect(url: string): Promise<void> {
+  const trimmed = String(url || "").trim();
+  if (!trimmed) {
+    return;
+  }
+  if (isTauri()) {
+    await openUrl(trimmed);
+    return;
+  }
+  window.open(trimmed, "_blank", "noopener,noreferrer");
+}
+
 function bindSubscriptionMethod(methodName: string, tauriEventName?: string) {
   return (handler: (entry: unknown) => void): (() => void) => {
     const api = getNativeApi();
@@ -717,6 +733,9 @@ export const boomflowApi: BoomFlowApi = {
       phase: "disabled",
       message: "App updater is unavailable in browser preview mode.",
       reason: "browser-preview",
+      currentVersion: import.meta.env.PACKAGE_VERSION,
+      releaseUrl: DEFAULT_GITHUB_RELEASES_URL,
+      currentReleaseUrl: DEFAULT_GITHUB_RELEASES_URL,
       canCheck: false,
       canDownload: false,
       canApply: false
@@ -881,6 +900,7 @@ export const boomflowApi: BoomFlowApi = {
     }
   }),
   openLocalPath: bindApiMethod<[{ path: string }], void>("openLocalPath"),
+  openExternalUrl: openExternalUrlDirect,
   customSkillList: bindApiMethod<[], CustomSkillEntry[]>("customSkillList", {
     useFallback: true,
     fallbackValue: []

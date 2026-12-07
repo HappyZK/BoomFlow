@@ -42,6 +42,7 @@
   "runBatchButton": "执行全板批量挖空",
   "pickStartedToast": "已进入 Allegro 点选模式",
   "pickStartedDetail": "单击任一差分过孔即可自动配对挖空（未建差分对时再点第二个孔），也支持框选一对过孔；右键 Done / Oops / Cancel。",
+  "pickCompletedToast": "差分过孔点选挖空已完成",
   "batchRunningToast": "正在执行全板差分过孔批量挖空...",
   "batchSuccessToast": "批量挖空完成：新增 {{created}} 个挖空区",
   "batchEmptyToast": "未新增挖空区（匹配 {{matched}} 对，跳过 {{skipped}} 个）",

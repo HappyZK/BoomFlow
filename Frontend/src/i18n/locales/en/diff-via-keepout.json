@@ -42,6 +42,7 @@
   "runBatchButton": "Run Board-Wide Batch Voiding",
   "pickStartedToast": "Interactive pick mode started in Allegro",
   "pickStartedDetail": "Single-click any diff-pair via to auto-pair & void (or click a 2nd via if unpaired), or box-select 2 vias. RMB -> Done / Oops / Cancel.",
+  "pickCompletedToast": "Diff via keepout pick completed",
   "batchRunningToast": "Running board-wide diff via keepout batch...",
   "batchSuccessToast": "Batch completed: {{created}} keepout shape(s) created",
   "batchEmptyToast": "No new keepouts created ({{matched}} pairs matched, {{skipped}} skipped)",

@@ -167,7 +167,7 @@ fn dedupe_polygon_points(pts: &[[f64; 2]], eps: f64) -> Vec<[f64; 2]> {
             }
         }
     }
-    // Remove collinear redundant midpoints
+    // Remove scale-invariant collinear redundant midpoints (|sin(theta)| <= 1e-4)
     if out.len() >= 4 {
         let mut simplified = Vec::new();
         let n = out.len();
@@ -175,9 +175,13 @@ fn dedupe_polygon_points(pts: &[[f64; 2]], eps: f64) -> Vec<[f64; 2]> {
             let prev = out[(i + n - 1) % n];
             let curr = out[i];
             let next = out[(i + 1) % n];
-            let cross =
-                (curr[0] - prev[0]) * (next[1] - curr[1]) - (curr[1] - prev[1]) * (next[0] - curr[0]);
-            if cross.abs() > 1e-4 {
+            let dx1 = curr[0] - prev[0];
+            let dy1 = curr[1] - prev[1];
+            let dx2 = next[0] - curr[0];
+            let dy2 = next[1] - curr[1];
+            let cross = dx1 * dy2 - dy1 * dx2;
+            let len_prod = dx1.hypot(dy1) * dx2.hypot(dy2);
+            if len_prod > 1e-10 && cross.abs() > 1e-4 * len_prod {
                 simplified.push(curr);
             }
         }
@@ -243,13 +247,34 @@ pub fn ensure_ccw(mut pts: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     pts
 }
 
-/// Computes an outward-expanded simple CCW polygon by `delta_mm` (used to build true
-/// soldermask `.ssm` shape symbols for irregular polygon pads in Allegro).
+/// Computes a non-self-intersecting outward-expanded simple CCW polygon by `delta_mm`
+/// (used to build true soldermask `.ssm` shape symbols for irregular polygon pads in Allegro).
+/// If tight concave gaps would cause the offset edges to self-intersect, safely halves `delta_mm`
+/// until a valid simple polygon is produced.
 pub fn offset_polygon_outward(pts: &[[f64; 2]], delta_mm: f64) -> Vec<[f64; 2]> {
     if pts.len() < 3 || delta_mm.abs() < 1e-4 {
         return pts.to_vec();
     }
     let ccw = ensure_ccw(pts.to_vec());
+    let orig_area = polygon_signed_area(&ccw);
+    let mut step = delta_mm;
+    for _ in 0..5 {
+        let candidate = offset_polygon_miter_raw(&ccw, step);
+        if candidate.len() >= 3
+            && !polygon_has_self_intersection(&candidate)
+            && (step < 0.0 || polygon_signed_area(&candidate) > orig_area)
+        {
+            return candidate;
+        }
+        step *= 0.5;
+        if step.abs() < 0.005 {
+            break;
+        }
+    }
+    ccw
+}
+
+fn offset_polygon_miter_raw(ccw: &[[f64; 2]], delta_mm: f64) -> Vec<[f64; 2]> {
     let n = ccw.len();
     let mut normals: Vec<[f64; 2]> = Vec::with_capacity(n);
     let mut dirs: Vec<[f64; 2]> = Vec::with_capacity(n);
@@ -309,17 +334,321 @@ pub fn offset_polygon_outward(pts: &[[f64; 2]], delta_mm: f64) -> Vec<[f64; 2]> 
     out
 }
 
-/// Scales a polygon around its centroid by `scale` (e.g. `0.825` for ~68% paste coverage).
-pub fn scale_polygon_about_centroid(pts: &[[f64; 2]], scale: f64) -> Vec<[f64; 2]> {
-    if pts.is_empty() {
+fn segments_properly_intersect(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let orient = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| -> f64 {
+        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    };
+    let max_x1 = a[0].max(b[0]);
+    let min_x1 = a[0].min(b[0]);
+    let max_y1 = a[1].max(b[1]);
+    let min_y1 = a[1].min(b[1]);
+    let max_x2 = c[0].max(d[0]);
+    let min_x2 = c[0].min(d[0]);
+    let max_y2 = c[1].max(d[1]);
+    let min_y2 = c[1].min(d[1]);
+    if max_x1 < min_x2 - 1e-7
+        || max_x2 < min_x1 - 1e-7
+        || max_y1 < min_y2 - 1e-7
+        || max_y2 < min_y1 - 1e-7
+    {
+        return false;
+    }
+    let o1 = orient(a, b, c);
+    let o2 = orient(a, b, d);
+    let o3 = orient(c, d, a);
+    let o4 = orient(c, d, b);
+    let eps = 1e-9;
+    ((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps))
+        && ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps))
+}
+
+pub fn polygon_has_self_intersection(pts: &[[f64; 2]]) -> bool {
+    let n = pts.len();
+    if n < 4 {
+        return false;
+    }
+    for i in 0..n {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        for j in (i + 2)..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let c = pts[j];
+            let d = pts[(j + 1) % n];
+            if segments_properly_intersect(a, b, c, d) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Returns true iff `pts` is a simple, non-degenerate convex CCW polygon.
+pub fn is_convex_ccw(pts: &[[f64; 2]]) -> bool {
+    let n = pts.len();
+    if n < 3 || polygon_signed_area(pts) <= 1e-6 {
+        return false;
+    }
+    for i in 0..n {
+        let prev = pts[(i + n - 1) % n];
+        let curr = pts[i];
+        let next = pts[(i + 1) % n];
+        let dx1 = curr[0] - prev[0];
+        let dy1 = curr[1] - prev[1];
+        let dx2 = next[0] - curr[0];
+        let dy2 = next[1] - curr[1];
+        let len_prod = dx1.hypot(dy1) * dx2.hypot(dy2);
+        let cross = dx1 * dy2 - dy1 * dx2;
+        if len_prod > 1e-10 && cross < -1e-5 * len_prod {
+            return false;
+        }
+    }
+    true
+}
+
+/// Clips a simple polygon against the half-plane `(p - origin) · inward_normal >= 0`.
+fn clip_polygon_halfplane(
+    poly: &[[f64; 2]],
+    origin: [f64; 2],
+    inward_normal: [f64; 2],
+) -> Vec<[f64; 2]> {
+    if poly.is_empty() {
         return Vec::new();
     }
-    let inv = 1.0 / pts.len() as f64;
-    let cx: f64 = pts.iter().map(|p| p[0]).sum::<f64>() * inv;
-    let cy: f64 = pts.iter().map(|p| p[1]).sum::<f64>() * inv;
-    pts.iter()
-        .map(|[x, y]| [cx + (x - cx) * scale, cy + (y - cy) * scale])
-        .collect()
+    let dist = |p: [f64; 2]| -> f64 {
+        (p[0] - origin[0]) * inward_normal[0] + (p[1] - origin[1]) * inward_normal[1]
+    };
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(poly.len() + 2);
+    let n = poly.len();
+    for i in 0..n {
+        let s = poly[i];
+        let e = poly[(i + 1) % n];
+        let ds = dist(s);
+        let de = dist(e);
+        let s_in = ds >= -1e-9;
+        let e_in = de >= -1e-9;
+        match (s_in, e_in) {
+            (true, true) => out.push(e),
+            (true, false) => {
+                let denom = ds - de;
+                if denom.abs() > 1e-12 {
+                    let t = (ds / denom).clamp(0.0, 1.0);
+                    out.push([s[0] + t * (e[0] - s[0]), s[1] + t * (e[1] - s[1])]);
+                }
+            }
+            (false, true) => {
+                let denom = ds - de;
+                if denom.abs() > 1e-12 {
+                    let t = (ds / denom).clamp(0.0, 1.0);
+                    out.push([s[0] + t * (e[0] - s[0]), s[1] + t * (e[1] - s[1])]);
+                }
+                out.push(e);
+            }
+            (false, false) => {}
+        }
+    }
+    dedupe_polygon_points(&out, 1e-4)
+}
+
+/// Computes the exact inward-inset polygon of a convex CCW polygon by clipping against every
+/// inward-shifted edge half-plane. Short edges that collapse under `margin` disappear cleanly
+/// with zero self-intersection.
+pub fn convex_polygon_inset(ccw: &[[f64; 2]], margin: f64) -> Option<Vec<[f64; 2]>> {
+    if !is_convex_ccw(ccw) || margin < 0.0 {
+        return None;
+    }
+    if margin < 1e-6 {
+        return Some(ccw.to_vec());
+    }
+    let mut clipped = ccw.to_vec();
+    let n = ccw.len();
+    for i in 0..n {
+        let a = ccw[i];
+        let b = ccw[(i + 1) % n];
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let len = dx.hypot(dy);
+        if len < 1e-8 {
+            continue;
+        }
+        // Inward unit normal for CCW edge (ux, uy) is (-uy, ux)
+        let nx = -dy / len;
+        let ny = dx / len;
+        let origin = [a[0] + nx * margin, a[1] + ny * margin];
+        clipped = clip_polygon_halfplane(&clipped, origin, [nx, ny]);
+        if clipped.len() < 3 {
+            return None;
+        }
+    }
+    if polygon_signed_area(&clipped) > 1e-4 {
+        Some(clipped)
+    } else {
+        None
+    }
+}
+
+fn pad_convex_local_polygon(pad: &PadIr) -> Option<Vec<[f64; 2]>> {
+    let w = pad.width_mm;
+    let h = pad.height_mm;
+    if w < 0.05 || h < 0.05 {
+        return None;
+    }
+    match &pad.shape {
+        PadShape::Rect => Some(vec![
+            [-w / 2.0, -h / 2.0],
+            [w / 2.0, -h / 2.0],
+            [w / 2.0, h / 2.0],
+            [-w / 2.0, h / 2.0],
+        ]),
+        PadShape::Circle => {
+            let r = 0.5 * w.min(h);
+            let segs = 32usize;
+            let pts = (0..segs)
+                .map(|i| {
+                    let a = 2.0 * std::f64::consts::PI * (i as f64) / (segs as f64);
+                    [r * a.cos(), r * a.sin()]
+                })
+                .collect();
+            Some(pts)
+        }
+        PadShape::Oblong => {
+            let half_segs = 16usize;
+            let mut pts = Vec::with_capacity(half_segs * 2 + 2);
+            if w >= h {
+                let r = h / 2.0;
+                let s = (w - h) / 2.0;
+                for i in 0..=half_segs {
+                    let a = -std::f64::consts::FRAC_PI_2
+                        + std::f64::consts::PI * (i as f64) / (half_segs as f64);
+                    pts.push([s + r * a.cos(), r * a.sin()]);
+                }
+                for i in 0..=half_segs {
+                    let a = std::f64::consts::FRAC_PI_2
+                        + std::f64::consts::PI * (i as f64) / (half_segs as f64);
+                    pts.push([-s + r * a.cos(), r * a.sin()]);
+                }
+            } else {
+                let r = w / 2.0;
+                let s = (h - w) / 2.0;
+                for i in 0..=half_segs {
+                    let a = std::f64::consts::PI * (i as f64) / (half_segs as f64);
+                    pts.push([r * a.cos(), s + r * a.sin()]);
+                }
+                for i in 0..=half_segs {
+                    let a = std::f64::consts::PI
+                        + std::f64::consts::PI * (i as f64) / (half_segs as f64);
+                    pts.push([r * a.cos(), -s + r * a.sin()]);
+                }
+            }
+            Some(dedupe_polygon_points(&pts, 1e-4))
+        }
+        PadShape::Polygon { points } => {
+            let ccw = ensure_ccw(points.clone());
+            if is_convex_ccw(&ccw) {
+                Some(ccw)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Computes IPC-7525 segmented stencil paste windows in world coordinates for ANY convex SMD
+/// thermal pad (`Rect`, `Circle`, `Oblong`, or convex `Polygon` such as chamfered QFN EPs).
+///
+/// Every returned polygon is mathematically guaranteed to be simple, CCW, and strictly inset
+/// inside the copper pad boundary (zero overhang on chamfers or curves).
+/// Returns an empty `Vec` for non-convex/concave polygons (e.g. TOLL-8 comb pads, L/U/T shapes)
+/// or pads that are too small/narrow, signaling callers to keep exact 1:1 copper PASTEMASK.
+pub fn compute_convex_thermal_paste_windows(pad: &PadIr) -> Vec<Vec<[f64; 2]>> {
+    if pad.drill.is_some() || pad.width_mm < 2.8 || pad.height_mm < 2.8 {
+        return Vec::new();
+    }
+    let Some(local_poly) = pad_convex_local_polygon(pad) else {
+        return Vec::new();
+    };
+    let pad_area = polygon_signed_area(&local_poly).abs();
+    if pad_area < 9.0 {
+        return Vec::new();
+    }
+
+    let margin = 0.20;
+    let gap = 0.35;
+    let Some(inset) = convex_polygon_inset(&local_poly, margin) else {
+        return Vec::new();
+    };
+    let (min_x, min_y, max_x, max_y) = polygon_bounds(&inset);
+    let w_in = max_x - min_x;
+    let h_in = max_y - min_y;
+    if w_in < 1.2 || h_in < 1.2 {
+        return Vec::new();
+    }
+
+    let mut cols = (pad.width_mm / 1.8).round().clamp(2.0, 5.0) as usize;
+    let mut rows = (pad.height_mm / 1.8).round().clamp(2.0, 5.0) as usize;
+    while cols > 1 && (w_in - ((cols - 1) as f64) * gap) / (cols as f64) < 0.45 {
+        cols -= 1;
+    }
+    while rows > 1 && (h_in - ((rows - 1) as f64) * gap) / (rows as f64) < 0.45 {
+        rows -= 1;
+    }
+    if cols * rows < 2 {
+        return Vec::new();
+    }
+
+    let usable_w = w_in - ((cols.saturating_sub(1)) as f64) * gap;
+    let usable_h = h_in - ((rows.saturating_sub(1)) as f64) * gap;
+    if usable_w <= 0.4 || usable_h <= 0.4 {
+        return Vec::new();
+    }
+    let cell_w = usable_w / cols as f64;
+    let cell_h = usable_h / rows as f64;
+
+    let (sin_r, cos_r) = pad.rotation_deg.to_radians().sin_cos();
+    let to_world = |lx: f64, ly: f64| -> [f64; 2] {
+        [
+            pad.x_mm + lx * cos_r - ly * sin_r,
+            pad.y_mm + lx * sin_r + ly * cos_r,
+        ]
+    };
+
+    let mut windows: Vec<Vec<[f64; 2]>> = Vec::with_capacity(cols * rows);
+    let mut total_window_area = 0.0;
+    for r in 0..rows {
+        let ly1 = min_y + (r as f64) * (cell_h + gap);
+        let ly2 = ly1 + cell_h;
+        for c in 0..cols {
+            let lx1 = min_x + (c as f64) * (cell_w + gap);
+            let lx2 = lx1 + cell_w;
+
+            // Clip the convex inset polygon against the cell rectangle [lx1, lx2] x [ly1, ly2]
+            let mut cell = clip_polygon_halfplane(&inset, [lx1, 0.0], [1.0, 0.0]);
+            cell = clip_polygon_halfplane(&cell, [lx2, 0.0], [-1.0, 0.0]);
+            cell = clip_polygon_halfplane(&cell, [0.0, ly1], [0.0, 1.0]);
+            cell = clip_polygon_halfplane(&cell, [0.0, ly2], [0.0, -1.0]);
+            if cell.len() < 3 {
+                continue;
+            }
+            let area = polygon_signed_area(&cell).abs();
+            let (cx1, cy1, cx2, cy2) = polygon_bounds(&cell);
+            // Reject tiny non-manufacturable slivers on rounded/chamfered corners
+            if area < 0.16 || (cx2 - cx1) < 0.35 || (cy2 - cy1) < 0.35 {
+                continue;
+            }
+            total_window_area += area;
+            let world_pts = ensure_ccw(cell)
+                .into_iter()
+                .map(|[lx, ly]| to_world(lx, ly))
+                .collect();
+            windows.push(world_pts);
+        }
+    }
+
+    if windows.len() < 2 || total_window_area < pad_area * 0.35 {
+        return Vec::new();
+    }
+    windows
 }
 
 fn repair_duplicate_and_empty_pins(ir: &mut LcscComponentIr) {
@@ -507,16 +836,11 @@ fn assign_padstack_names(ir: &mut LcscComponentIr) {
         let w = (pad.width_mm * 100.0).round() as i32;
         let h = (pad.height_mm * 100.0).round() as i32;
 
-        // Classify large SMD exposed thermal pads (area >= 9 mm² and >= 2.8 mm on both sides)
-        let pad_area_mm2 = match &pad.shape {
-            PadShape::Polygon { points } => polygon_signed_area(points).abs(),
-            PadShape::Circle => std::f64::consts::FRAC_PI_4 * pad.width_mm * pad.height_mm,
-            _ => pad.width_mm * pad.height_mm,
-        };
-        let is_thermal = pad.drill.is_none()
-            && pad_area_mm2 >= 9.0
-            && pad.width_mm >= 2.8
-            && pad.height_mm >= 2.8;
+        // Single source of truth: a pad qualifies for IPC-7525 segmented paste windowing iff
+        // `compute_convex_thermal_paste_windows` produces valid, strictly-contained windows
+        // (covers Rect, Circle, Oblong, and convex Polygons such as chamfered QFN EPs;
+        // concave polygons like TOLL-8 comb pads cleanly keep exact 1:1 copper PASTEMASK).
+        let is_thermal = !compute_convex_thermal_paste_windows(pad).is_empty();
         pad.is_thermal_pad = is_thermal;
         if is_thermal {
             thermal_count += 1;
@@ -532,13 +856,17 @@ fn assign_padstack_names(ir: &mut LcscComponentIr) {
             let ssm_name = format!("ssm_{hash}");
             pad.shape_symbol_name = Some(ssm_name.clone());
             pad.sm_shape_symbol_name = Some(format!("{ssm_name}_sm"));
-            if is_thermal {
-                pad.pm_shape_symbol_name = Some(format!("{ssm_name}_pm"));
-                pad.padstack_name = format!("smd_s_{hash}_ep");
+            pad.pm_shape_symbol_name = None;
+            let layer_prefix = match pad.layer {
+                PadLayer::Bottom => "smdb",
+                _ => "smd",
+            };
+            let ep_tag = if is_thermal { "_ep" } else { "" };
+            pad.padstack_name = if pad.drill.is_some() {
+                format!("pth_s_{hash}")
             } else {
-                pad.pm_shape_symbol_name = None;
-                pad.padstack_name = format!("smd_s_{hash}");
-            }
+                format!("{layer_prefix}_s_{hash}{ep_tag}")
+            };
             continue;
         }
 
@@ -941,10 +1269,273 @@ mod tests {
     }
 
     #[test]
-    fn scale_polygon_about_centroid_produces_target_area_ratio() {
-        let sq = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]];
-        let scaled = scale_polygon_about_centroid(&sq, 0.825);
-        let ratio = polygon_signed_area(&scaled) / polygon_signed_area(&sq);
-        assert!((ratio - 0.825 * 0.825).abs() < 1e-4);
+    fn offset_polygon_outward_prevents_self_intersection_on_tight_concave_gap() {
+        // U-shaped comb with a 0.06 mm gap: expanding by 0.05 mm on both sides (0.10 mm total)
+        // would cross in the gap; offset_polygon_outward must halve delta to stay valid.
+        let tight_u = vec![
+            [0.0, 0.0],
+            [0.5, 0.0],
+            [0.5, 1.0],
+            [0.56, 1.0],
+            [0.56, 0.0],
+            [1.06, 0.0],
+            [1.06, 2.0],
+            [0.0, 2.0],
+        ];
+        let exp = offset_polygon_outward(&tight_u, 0.05);
+        assert!(!polygon_has_self_intersection(&exp));
+        assert!(polygon_signed_area(&exp) > polygon_signed_area(&tight_u));
+    }
+
+    #[test]
+    fn convex_thermal_paste_windows_clip_cleanly_inside_circle_oblong_and_chamfered_qfn() {
+        // 1. 4.5 mm circular thermal pad: all window vertices must stay strictly inside r - 0.19
+        let circ_pad = PadIr {
+            number: "EP_C".to_string(),
+            original_number: None,
+            layer: PadLayer::Top,
+            x_mm: 0.0,
+            y_mm: 0.0,
+            rotation_deg: 0.0,
+            shape: PadShape::Circle,
+            width_mm: 4.5,
+            height_mm: 4.5,
+            drill: None,
+            soldermask_expansion_mm: 0.05,
+            pastemask_expansion_mm: 0.0,
+            padstack_name: String::new(),
+            shape_symbol_name: None,
+            sm_shape_symbol_name: None,
+            pm_shape_symbol_name: None,
+            is_thermal_pad: false,
+        };
+        let circ_windows = compute_convex_thermal_paste_windows(&circ_pad);
+        assert!(circ_windows.len() >= 4, "expected >=4 windows for 4.5mm circle");
+        for win in &circ_windows {
+            for &[x, y] in win {
+                assert!(
+                    x.hypot(y) <= 2.25 - 0.19,
+                    "circle paste window vertex ({x}, {y}) protruded outside inset circle!"
+                );
+            }
+        }
+
+        // 2. 5.0 x 5.0 mm QFN EP with 0.8 mm 45-degree Pin-1 chamfer at bottom-left
+        let chamfer_pts = vec![
+            [-1.7, -2.5],
+            [2.5, -2.5],
+            [2.5, 2.5],
+            [-2.5, 2.5],
+            [-2.5, -1.7],
+        ];
+        assert!(is_convex_ccw(&chamfer_pts));
+        let chamfer_pad = PadIr {
+            number: "EP_QFN".to_string(),
+            original_number: None,
+            layer: PadLayer::Top,
+            x_mm: 0.0,
+            y_mm: 0.0,
+            rotation_deg: 0.0,
+            shape: PadShape::Polygon {
+                points: chamfer_pts,
+            },
+            width_mm: 5.0,
+            height_mm: 5.0,
+            drill: None,
+            soldermask_expansion_mm: 0.05,
+            pastemask_expansion_mm: 0.0,
+            padstack_name: String::new(),
+            shape_symbol_name: None,
+            sm_shape_symbol_name: None,
+            pm_shape_symbol_name: None,
+            is_thermal_pad: false,
+        };
+        let qfn_windows = compute_convex_thermal_paste_windows(&chamfer_pad);
+        assert_eq!(qfn_windows.len(), 9, "5x5mm chamfered QFN EP should produce 3x3=9 windows");
+        // Bottom-left chamfer line is x + y >= -4.2; with 0.20mm normal inset => x + y >= -4.2 + 0.20*sqrt(2) ≈ -3.917
+        for win in &qfn_windows {
+            for &[x, y] in win {
+                assert!(x >= -2.31 && x <= 2.31 && y >= -2.31 && y <= 2.31);
+                assert!(
+                    x + y >= -3.93,
+                    "chamfered QFN paste vertex ({x}, {y}) protruded past 45° chamfer!"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn concave_and_convex_pad_classification_is_geometrically_exact() {
+        use super::super::ir::{FootprintIr, SymbolIr};
+
+        // Concave comb-shaped TOLL-8 Pad 1 (area >> 9 mm², bbox ~9.5x8.2 mm)
+        let comb_pts = vec![
+            [-4.73, 4.12],
+            [-4.73, 1.35],
+            [-4.26, 1.35],
+            [-4.26, -0.94],
+            [-4.67, -0.94],
+            [-4.67, -4.12],
+            [-3.77, -4.12],
+            [-3.77, -2.33],
+            [-3.42, -2.33],
+            [-3.42, -4.12],
+            [-2.62, -4.12],
+            [-2.62, -2.33],
+            [2.18, -2.33],
+            [2.18, -0.94],
+            [4.24, -0.94],
+            [4.24, 1.34],
+            [4.73, 1.34],
+            [4.73, 4.12],
+        ];
+        // Convex chamfered QFN EP (5.0 x 5.0 mm)
+        let chamfer_pts = vec![
+            [-1.7, -2.5],
+            [2.5, -2.5],
+            [2.5, 2.5],
+            [-2.5, 2.5],
+            [-2.5, -1.7],
+        ];
+        let mut ir = LcscComponentIr {
+            lcsc_code: "C46491531".to_string(),
+            mpn: "CID45N65MD8".to_string(),
+            manufacturer: "Tokmas".to_string(),
+            description: String::new(),
+            package_raw: "TOLL-8".to_string(),
+            footprint_name: "TOLL-8".to_string(),
+            symbol_name: "CID45N65MD8".to_string(),
+            refdes_prefix: "Q".to_string(),
+            thumb_url: String::new(),
+            product_image_url: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            price: None,
+            stock: None,
+            symbol: SymbolIr {
+                is_heterogeneous: false,
+                units: Vec::new(),
+            },
+            footprint: FootprintIr {
+                origin_x_mm: 0.0,
+                origin_y_mm: 0.0,
+                pads: vec![
+                    PadIr {
+                        number: "1".to_string(),
+                        original_number: None,
+                        layer: PadLayer::Top,
+                        x_mm: 0.0,
+                        y_mm: 0.0,
+                        rotation_deg: 0.0,
+                        shape: PadShape::Polygon { points: comb_pts },
+                        width_mm: 9.46,
+                        height_mm: 8.24,
+                        drill: None,
+                        soldermask_expansion_mm: 0.05,
+                        pastemask_expansion_mm: 0.0,
+                        padstack_name: String::new(),
+                        shape_symbol_name: None,
+                        sm_shape_symbol_name: None,
+                        pm_shape_symbol_name: None,
+                        is_thermal_pad: false,
+                    },
+                    PadIr {
+                        number: "EP_RECT".to_string(),
+                        original_number: None,
+                        layer: PadLayer::Top,
+                        x_mm: 20.0,
+                        y_mm: 0.0,
+                        rotation_deg: 0.0,
+                        shape: PadShape::Rect,
+                        width_mm: 4.2,
+                        height_mm: 4.2,
+                        drill: None,
+                        soldermask_expansion_mm: 0.05,
+                        pastemask_expansion_mm: 0.0,
+                        padstack_name: String::new(),
+                        shape_symbol_name: None,
+                        sm_shape_symbol_name: None,
+                        pm_shape_symbol_name: None,
+                        is_thermal_pad: false,
+                    },
+                    PadIr {
+                        number: "EP_CHAMFER".to_string(),
+                        original_number: None,
+                        layer: PadLayer::Top,
+                        x_mm: 30.0,
+                        y_mm: 0.0,
+                        rotation_deg: 0.0,
+                        shape: PadShape::Polygon {
+                            points: chamfer_pts,
+                        },
+                        width_mm: 5.0,
+                        height_mm: 5.0,
+                        drill: None,
+                        soldermask_expansion_mm: 0.05,
+                        pastemask_expansion_mm: 0.0,
+                        padstack_name: String::new(),
+                        shape_symbol_name: None,
+                        sm_shape_symbol_name: None,
+                        pm_shape_symbol_name: None,
+                        is_thermal_pad: false,
+                    },
+                    PadIr {
+                        number: "EP_CIRC".to_string(),
+                        original_number: None,
+                        layer: PadLayer::Top,
+                        x_mm: 40.0,
+                        y_mm: 0.0,
+                        rotation_deg: 0.0,
+                        shape: PadShape::Circle,
+                        width_mm: 4.5,
+                        height_mm: 4.5,
+                        drill: None,
+                        soldermask_expansion_mm: 0.05,
+                        pastemask_expansion_mm: 0.0,
+                        padstack_name: String::new(),
+                        shape_symbol_name: None,
+                        sm_shape_symbol_name: None,
+                        pm_shape_symbol_name: None,
+                        is_thermal_pad: false,
+                    },
+                ],
+                holes: Vec::new(),
+                graphics: Vec::new(),
+                dimensions: Default::default(),
+            },
+            step_model: None,
+            repairs: Vec::new(),
+            source_attribution: String::new(),
+        };
+
+        normalize_and_repair(&mut ir);
+
+        // Concave polygon pad keeps exact 1:1 PASTEMASK (no _pm.ssm, no _ep)
+        let poly = ir.footprint.pads.iter().find(|p| p.number == "1").unwrap();
+        assert!(!poly.is_thermal_pad);
+        assert!(poly.shape_symbol_name.is_some());
+        assert!(poly.sm_shape_symbol_name.is_some());
+        assert!(poly.pm_shape_symbol_name.is_none());
+        assert!(poly.padstack_name.starts_with("smd_s_"));
+        assert!(!poly.padstack_name.ends_with("_ep"));
+
+        // Rect, convex chamfered polygon, and Circle thermal pads all qualify for clipped windowing
+        let ep_rect = ir.footprint.pads.iter().find(|p| p.number == "EP_RECT").unwrap();
+        assert!(ep_rect.is_thermal_pad);
+        assert_eq!(ep_rect.padstack_name, "smd_r420x420_ep");
+
+        let ep_chamfer = ir
+            .footprint
+            .pads
+            .iter()
+            .find(|p| p.number == "EP_CHAMFER")
+            .unwrap();
+        assert!(ep_chamfer.is_thermal_pad);
+        assert!(ep_chamfer.pm_shape_symbol_name.is_none());
+        assert!(ep_chamfer.padstack_name.ends_with("_ep"));
+
+        let ep_circ = ir.footprint.pads.iter().find(|p| p.number == "EP_CIRC").unwrap();
+        assert!(ep_circ.is_thermal_pad);
+        assert_eq!(ep_circ.padstack_name, "smd_c450_ep");
     }
 }

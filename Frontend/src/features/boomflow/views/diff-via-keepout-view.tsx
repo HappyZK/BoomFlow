@@ -368,6 +368,10 @@ export function DiffViaKeepoutView() {
       return;
     }
 
+    const pickToastId = toast.info(t("pickStartedToast"), {
+      description: t("pickStartedDetail")
+    });
+
     const result = await runToolAction(() =>
       boomflowApi.diffViaKeepoutStartPick({
         expandValue: expand,
@@ -379,10 +383,9 @@ export function DiffViaKeepoutView() {
       })
     );
 
+    toast.dismiss(pickToastId);
     if (result.ok) {
-      toast.success(t("pickStartedToast"), {
-        description: t("pickStartedDetail")
-      });
+      toast.success(t("pickCompletedToast"));
       return;
     }
     toast.error(t("actionFailedToast"), {

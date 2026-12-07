@@ -157,6 +157,18 @@ pub struct ResourceUpdateStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_release_notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_release_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_release_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download_percent: Option<f64>,

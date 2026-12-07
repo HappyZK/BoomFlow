@@ -80,6 +80,7 @@
   "contextFailedToast": "Failed to read board context",
   "pickStartedToast": "Allegro pick/box-select mode active",
   "pickStartedDetail": "Click or drag-box pad(s) ({{w}}×{{h}} {{unit}}, R={{r}}). RMB: Done / Oops / Cancel.",
+  "pickCompletedToast": "Pad corner void pick completed",
   "applyRunningToast": "Voiding corners on selected pads...",
   "applySuccessVoidToast": "Done: {{voided}} corner void(s) added ({{pins}} pad(s), {{shapes}} shape(s))",
   "applySuccessKeepoutToast": "Done: {{created}} keepout(s) created ({{pins}} pad(s))",

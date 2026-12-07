@@ -644,22 +644,25 @@ export function PadCornerVoidView() {
     const payload = buildValidatedPayload();
     if (!payload) return;
 
+    const clampedR = Math.min(
+      payload.radiusValue,
+      Math.min(payload.widthValue, payload.heightValue) / 2
+    );
+    const pickToastId = toast.info(t("pickStartedToast"), {
+      description: t("pickStartedDetail", {
+        w: formatConverted(payload.widthValue, payload.unit),
+        h: formatConverted(payload.heightValue, payload.unit),
+        r: formatConverted(clampedR, payload.unit),
+        unit: payload.unit
+      })
+    });
+
     const result = await runToolAction(() =>
       boomflowApi.padCornerVoidStartPick(payload)
     );
+    toast.dismiss(pickToastId);
     if (result.ok) {
-      const clampedR = Math.min(
-        payload.radiusValue,
-        Math.min(payload.widthValue, payload.heightValue) / 2
-      );
-      toast.success(t("pickStartedToast"), {
-        description: t("pickStartedDetail", {
-          w: formatConverted(payload.widthValue, payload.unit),
-          h: formatConverted(payload.heightValue, payload.unit),
-          r: formatConverted(clampedR, payload.unit),
-          unit: payload.unit
-        })
-      });
+      toast.success(t("pickCompletedToast"));
       return;
     }
     toast.error(t("actionFailedToast"), {

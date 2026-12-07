@@ -2,10 +2,11 @@ use std::{
     env, fs,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use reqwest::Url;
+use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{target as updater_target, Update, UpdaterExt};
 
@@ -16,6 +17,8 @@ use crate::{
 
 const DEFAULT_GITHUB_REPO: &str = "HappyZK/BoomFlow";
 const DEFAULT_OTA_CHANNEL: &str = "stable";
+const EMBEDDED_CURRENT_RELEASE_NOTES: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/current_release_notes.txt"));
 
 #[derive(Clone)]
 pub struct ResourceUpdateManager {
@@ -27,7 +30,11 @@ struct ResourceUpdateConfig {
     enabled: bool,
     feed_url_template: String,
     manifest_url: String,
+    github_repo: String,
     app_version: String,
+    current_release_notes: Option<String>,
+    current_release_url: Option<String>,
+    current_release_date: Option<String>,
     auto_check_on_start: bool,
     auto_download: bool,
     auto_apply_on_next_start: bool,
@@ -50,6 +57,9 @@ struct ResourceUpdateFields {
     reason: String,
     available_version: Option<String>,
     pending_version: Option<String>,
+    release_notes: Option<String>,
+    release_url: Option<String>,
+    release_date: Option<String>,
     download_percent: Option<f64>,
     transferred_bytes: Option<u64>,
     total_bytes: Option<u64>,
@@ -78,6 +88,9 @@ impl ResourceUpdateManager {
                 },
                 available_version: None,
                 pending_version: None,
+                release_notes: None,
+                release_url: None,
+                release_date: None,
                 download_percent: None,
                 transferred_bytes: None,
                 total_bytes: None,
@@ -150,6 +163,9 @@ impl ResourceUpdateManager {
                     reason: "applying".to_string(),
                     available_version: runtime.status.available_version.clone(),
                     pending_version: runtime.status.pending_version.clone(),
+                    release_notes: runtime.status.release_notes.clone(),
+                    release_url: runtime.status.release_url.clone(),
+                    release_date: runtime.status.release_date.clone(),
                     download_percent: runtime.status.download_percent,
                     transferred_bytes: runtime.status.transferred_bytes,
                     total_bytes: runtime.status.total_bytes,
@@ -219,6 +235,9 @@ impl ResourceUpdateManager {
                             reason: "checking".to_string(),
                             available_version: None,
                             pending_version: None,
+                            release_notes: None,
+                            release_url: None,
+                            release_date: None,
                             download_percent: None,
                             transferred_bytes: None,
                             total_bytes: None,
@@ -229,13 +248,13 @@ impl ResourceUpdateManager {
                     );
                 }
                 "download" => {
-                    let Some(available_version) = runtime
-                        .available_update
-                        .as_ref()
-                        .map(|update| update.version.clone())
-                    else {
+                    let Some(update) = runtime.available_update.clone() else {
                         return Ok(runtime.status.clone());
                     };
+                    let available_version = update.version.clone();
+                    let release_notes = normalize_release_notes(update.body.as_deref());
+                    let release_url = Some(resolve_update_release_url(&runtime.config, &update));
+                    let release_date = extract_release_date(&update);
                     runtime.running_action = Some("download");
                     runtime.status = build_status_snapshot(
                         &runtime.config,
@@ -245,6 +264,9 @@ impl ResourceUpdateManager {
                             reason: "downloading".to_string(),
                             available_version: Some(available_version),
                             pending_version: None,
+                            release_notes,
+                            release_url,
+                            release_date,
                             download_percent: Some(0.0),
                             transferred_bytes: Some(0),
                             total_bytes: None,
@@ -347,6 +369,9 @@ impl ResourceUpdateManager {
                     } else {
                         None
                     };
+                    let release_notes = normalize_release_notes(update.body.as_deref());
+                    let release_url = Some(resolve_update_release_url(&runtime.config, &update));
+                    let release_date = extract_release_date(&update);
                     runtime.status = build_status_snapshot(
                         &runtime.config,
                         ResourceUpdateFields {
@@ -363,6 +388,9 @@ impl ResourceUpdateManager {
                             reason: "update-available".to_string(),
                             available_version: Some(update.version.clone()),
                             pending_version: None,
+                            release_notes,
+                            release_url,
+                            release_date,
                             download_percent: if runtime.config.auto_download {
                                 Some(0.0)
                             } else {
@@ -388,10 +416,32 @@ impl ResourceUpdateManager {
                 }
             }
             Ok(None) => {
+                let fetched_current = if config.current_release_notes.is_none() {
+                    fetch_manifest_current_release_info(
+                        &endpoint,
+                        &config.github_repo,
+                        &config.app_version,
+                    )
+                    .await
+                } else {
+                    None
+                };
+
                 let mut runtime = match self.lock_runtime() {
                     Ok(runtime) => runtime,
                     Err(_) => return,
                 };
+                if let Some((notes, date, url)) = fetched_current {
+                    if runtime.config.current_release_notes.is_none() {
+                        runtime.config.current_release_notes = notes;
+                    }
+                    if runtime.config.current_release_date.is_none() {
+                        runtime.config.current_release_date = date;
+                    }
+                    if let Some(resolved_url) = url {
+                        runtime.config.current_release_url = Some(resolved_url);
+                    }
+                }
                 cleanup_downloaded_file(&runtime.downloaded_file);
                 runtime.available_update = None;
                 runtime.downloaded_update = None;
@@ -405,6 +455,9 @@ impl ResourceUpdateManager {
                         reason: "not-available".to_string(),
                         available_version: None,
                         pending_version: None,
+                        release_notes: None,
+                        release_url: None,
+                        release_date: None,
                         download_percent: None,
                         transferred_bytes: None,
                         total_bytes: None,
@@ -480,6 +533,9 @@ impl ResourceUpdateManager {
                 runtime.downloaded_file = Some(file_path);
                 runtime.available_update = Some(update.clone());
                 runtime.running_action = None;
+                let release_notes = normalize_release_notes(update.body.as_deref());
+                let release_url = Some(resolve_update_release_url(&runtime.config, &update));
+                let release_date = extract_release_date(&update);
                 runtime.status = build_status_snapshot(
                     &runtime.config,
                     ResourceUpdateFields {
@@ -488,6 +544,9 @@ impl ResourceUpdateManager {
                         reason: "downloaded".to_string(),
                         available_version: Some(update.version.clone()),
                         pending_version: Some(update.version.clone()),
+                        release_notes,
+                        release_url,
+                        release_date,
                         download_percent: Some(100.0),
                         transferred_bytes,
                         total_bytes: runtime.status.total_bytes,
@@ -545,6 +604,9 @@ impl ResourceUpdateManager {
                 reason: "downloading".to_string(),
                 available_version: runtime.status.available_version.clone(),
                 pending_version: None,
+                release_notes: runtime.status.release_notes.clone(),
+                release_url: runtime.status.release_url.clone(),
+                release_date: runtime.status.release_date.clone(),
                 download_percent: Some(percent),
                 transferred_bytes: Some(transferred),
                 total_bytes: total,
@@ -577,6 +639,9 @@ impl ResourceUpdateManager {
                     reason: "error".to_string(),
                     available_version: runtime.status.available_version.clone(),
                     pending_version: None,
+                    release_notes: runtime.status.release_notes.clone(),
+                    release_url: runtime.status.release_url.clone(),
+                    release_date: runtime.status.release_date.clone(),
                     download_percent: None,
                     transferred_bytes: None,
                     total_bytes: None,
@@ -610,11 +675,22 @@ impl ResourceUpdateConfig {
         let pubkey = resolve_updater_pubkey();
         let feed_url_template = resolve_updater_feed_url_template();
         let manifest_url = render_endpoint(&feed_url_template, app_version);
+        let github_repo = extract_github_repo_from_url(&manifest_url)
+            .unwrap_or_else(resolve_github_repo);
+        let current_release_notes = normalize_release_notes(Some(EMBEDDED_CURRENT_RELEASE_NOTES));
+        let current_release_url = Some(build_github_release_url(
+            &github_repo,
+            current_release_notes.as_ref().map(|_| app_version),
+        ));
         Self {
             enabled: !pubkey.is_empty(),
             feed_url_template,
             manifest_url,
+            github_repo,
             app_version: app_version.to_string(),
+            current_release_notes,
+            current_release_url,
+            current_release_date: None,
             auto_check_on_start: true,
             auto_download: true,
             auto_apply_on_next_start: false,
@@ -635,6 +711,22 @@ fn build_status_snapshot(
         && matches!(fields.phase, "available" | "error");
     let can_apply =
         config.enabled && fields.pending_version.is_some() && matches!(fields.phase, "downloaded");
+    let release_url = fields.release_url.or_else(|| {
+        let target_version = fields
+            .pending_version
+            .as_deref()
+            .or(fields.available_version.as_deref());
+        Some(build_github_release_url(&config.github_repo, target_version))
+    });
+    let current_release_url = config.current_release_url.clone().or_else(|| {
+        Some(build_github_release_url(
+            &config.github_repo,
+            config
+                .current_release_notes
+                .as_ref()
+                .map(|_| config.app_version.as_str()),
+        ))
+    });
 
     ResourceUpdateStatus {
         enabled: config.enabled,
@@ -647,6 +739,12 @@ fn build_status_snapshot(
         active_version: Some(config.app_version.clone()),
         available_version: fields.available_version,
         pending_version: fields.pending_version,
+        release_notes: fields.release_notes,
+        release_url,
+        release_date: fields.release_date,
+        current_release_notes: config.current_release_notes.clone(),
+        current_release_url,
+        current_release_date: config.current_release_date.clone(),
         manifest_url: Some(config.manifest_url.clone()),
         download_percent: fields.download_percent,
         transferred_bytes: fields.transferred_bytes,
@@ -666,14 +764,25 @@ fn build_status_snapshot(
 }
 
 fn disabled_status(reason: &str, message: &str) -> ResourceUpdateStatus {
+    let feed_url_template = resolve_updater_feed_url_template();
+    let app_version = env!("CARGO_PKG_VERSION");
+    let manifest_url = render_endpoint(&feed_url_template, app_version);
+    let github_repo = extract_github_repo_from_url(&manifest_url)
+        .unwrap_or_else(resolve_github_repo);
+    let current_release_notes = normalize_release_notes(Some(EMBEDDED_CURRENT_RELEASE_NOTES));
+    let current_release_url = Some(build_github_release_url(
+        &github_repo,
+        current_release_notes.as_ref().map(|_| app_version),
+    ));
     let config = ResourceUpdateConfig {
         enabled: false,
-        feed_url_template: resolve_updater_feed_url_template(),
-        manifest_url: render_endpoint(
-            &resolve_updater_feed_url_template(),
-            env!("CARGO_PKG_VERSION"),
-        ),
-        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        feed_url_template,
+        manifest_url,
+        github_repo,
+        app_version: app_version.to_string(),
+        current_release_notes,
+        current_release_url,
+        current_release_date: None,
         auto_check_on_start: true,
         auto_download: true,
         auto_apply_on_next_start: false,
@@ -688,6 +797,9 @@ fn disabled_status(reason: &str, message: &str) -> ResourceUpdateStatus {
             reason: reason.to_string(),
             available_version: None,
             pending_version: None,
+            release_notes: None,
+            release_url: None,
+            release_date: None,
             download_percent: None,
             transferred_bytes: None,
             total_bytes: None,
@@ -751,6 +863,180 @@ fn resolve_github_repo() -> String {
         .map(|value| value.trim_matches('/').to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| DEFAULT_GITHUB_REPO.to_string())
+}
+
+fn normalize_release_notes(raw: Option<&str>) -> Option<String> {
+    let text = raw?.replace("\r\n", "\n");
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn extract_release_date(update: &Update) -> Option<String> {
+    update
+        .raw_json
+        .get("pub_date")
+        .or_else(|| update.raw_json.get("pubDate"))
+        .and_then(|value| value.as_str())
+        .and_then(|value| non_empty_str(Some(value)))
+}
+
+fn is_http_url(value: &str) -> bool {
+    Url::parse(value)
+        .map(|url| matches!(url.scheme(), "http" | "https"))
+        .unwrap_or(false)
+}
+
+fn is_github_host(url: &Url) -> bool {
+    matches!(
+        url.host_str().map(|host| host.to_ascii_lowercase()).as_deref(),
+        Some("github.com") | Some("www.github.com")
+    )
+}
+
+fn extract_github_repo_from_url(raw: &str) -> Option<String> {
+    let parsed = Url::parse(raw).ok()?;
+    extract_github_repo_from_parsed_url(&parsed)
+}
+
+fn extract_github_repo_from_parsed_url(parsed: &Url) -> Option<String> {
+    if !is_github_host(parsed) {
+        return None;
+    }
+    let mut segments = parsed.path_segments()?.filter(|seg| !seg.is_empty());
+    let owner = segments.next()?;
+    let repo = segments.next()?.trim_end_matches(".git");
+    if owner.is_empty() || repo.is_empty() {
+        return None;
+    }
+    Some(format!("{owner}/{repo}"))
+}
+
+fn extract_github_release_from_download_url(parsed: &Url) -> Option<(String, String)> {
+    if !is_github_host(parsed) {
+        return None;
+    }
+    let segments: Vec<&str> = parsed
+        .path_segments()?
+        .filter(|seg| !seg.is_empty())
+        .collect();
+    if segments.len() >= 5
+        && segments[2].eq_ignore_ascii_case("releases")
+        && segments[3].eq_ignore_ascii_case("download")
+    {
+        let owner = segments[0];
+        let repo = segments[1].trim_end_matches(".git");
+        let tag = segments[4];
+        if !owner.is_empty() && !repo.is_empty() && !tag.is_empty() {
+            return Some((format!("{owner}/{repo}"), tag.to_string()));
+        }
+    }
+    None
+}
+
+fn build_github_release_url(github_repo: &str, version: Option<&str>) -> String {
+    let repo = github_repo.trim().trim_matches('/');
+    let repo = if repo.is_empty() {
+        DEFAULT_GITHUB_REPO
+    } else {
+        repo
+    };
+    if let Some(version_str) = version.and_then(|v| non_empty_str(Some(v))) {
+        let tag = if version_str.starts_with('v') || version_str.starts_with('V') {
+            version_str
+        } else {
+            format!("v{version_str}")
+        };
+        format!("https://github.com/{repo}/releases/tag/{tag}")
+    } else {
+        format!("https://github.com/{repo}/releases")
+    }
+}
+
+fn resolve_update_release_url(config: &ResourceUpdateConfig, update: &Update) -> String {
+    for key in ["release_url", "releaseUrl", "html_url"] {
+        if let Some(url) = update
+            .raw_json
+            .get(key)
+            .and_then(|value| value.as_str())
+            .and_then(|value| non_empty_str(Some(value)))
+        {
+            if is_http_url(&url) {
+                return url;
+            }
+        }
+    }
+
+    if let Some((repo, tag)) = extract_github_release_from_download_url(&update.download_url) {
+        return format!("https://github.com/{repo}/releases/tag/{tag}");
+    }
+
+    let repo = extract_github_repo_from_parsed_url(&update.download_url)
+        .unwrap_or_else(|| config.github_repo.clone());
+    build_github_release_url(&repo, Some(&update.version))
+}
+
+fn normalize_version_core(version: &str) -> String {
+    version
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_ascii_lowercase()
+}
+
+fn parse_manifest_current_release_info(
+    manifest: &Value,
+    github_repo: &str,
+    current_version: &str,
+) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    let manifest_version = manifest.get("version")?.as_str()?;
+    if normalize_version_core(manifest_version) != normalize_version_core(current_version) {
+        return None;
+    }
+    let notes = normalize_release_notes(manifest.get("notes").and_then(|v| v.as_str()));
+    let date = manifest
+        .get("pub_date")
+        .or_else(|| manifest.get("pubDate"))
+        .and_then(|v| v.as_str())
+        .and_then(|v| non_empty_str(Some(v)));
+    let explicit_url = ["release_url", "releaseUrl", "html_url"]
+        .into_iter()
+        .find_map(|key| {
+            manifest
+                .get(key)
+                .and_then(|v| v.as_str())
+                .and_then(|v| non_empty_str(Some(v)))
+                .filter(|url| is_http_url(url))
+        });
+    let url = explicit_url.or_else(|| {
+        Some(build_github_release_url(
+            github_repo,
+            Some(current_version),
+        ))
+    });
+    if notes.is_none() && date.is_none() {
+        return None;
+    }
+    Some((notes, date, url))
+}
+
+async fn fetch_manifest_current_release_info(
+    endpoint: &str,
+    github_repo: &str,
+    current_version: &str,
+) -> Option<(Option<String>, Option<String>, Option<String>)> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .ok()?;
+    let response = client.get(endpoint).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let manifest: Value = response.json().await.ok()?;
+    parse_manifest_current_release_info(&manifest, github_repo, current_version)
 }
 
 fn resolve_updater_channel() -> String {
@@ -836,4 +1122,87 @@ pub async fn apply_resource_update(
     manager: State<'_, ResourceUpdateManager>,
 ) -> CommandResult<ResourceUpdateStatus> {
     manager.apply_update(app).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_release_notes_and_filters_empty() {
+        assert_eq!(normalize_release_notes(None), None);
+        assert_eq!(normalize_release_notes(Some("   \r\n  ")), None);
+        assert_eq!(
+            normalize_release_notes(Some("  # v0.3.2\r\n- Fix A\r\n  ")),
+            Some("# v0.3.2\n- Fix A".to_string())
+        );
+    }
+
+    #[test]
+    fn builds_github_release_urls_cleanly() {
+        assert_eq!(
+            build_github_release_url("HappyZK/BoomFlow", Some("0.3.2")),
+            "https://github.com/HappyZK/BoomFlow/releases/tag/v0.3.2"
+        );
+        assert_eq!(
+            build_github_release_url("HappyZK/BoomFlow", Some("v0.3.2")),
+            "https://github.com/HappyZK/BoomFlow/releases/tag/v0.3.2"
+        );
+        assert_eq!(
+            build_github_release_url("HappyZK/BoomFlow", None),
+            "https://github.com/HappyZK/BoomFlow/releases"
+        );
+        assert_eq!(
+            build_github_release_url("  /Org/Repo/ ", Some("1.0.0-rc.1")),
+            "https://github.com/Org/Repo/releases/tag/v1.0.0-rc.1"
+        );
+    }
+
+    #[test]
+    fn extracts_github_repo_and_tag_from_urls() {
+        assert_eq!(
+            extract_github_repo_from_url(
+                "https://github.com/HappyZK/BoomFlow/releases/latest/download/latest.json"
+            ),
+            Some("HappyZK/BoomFlow".to_string())
+        );
+        assert_eq!(
+            extract_github_repo_from_url("https://ota.example.com/ota/stable/latest.json"),
+            None
+        );
+
+        let dl = Url::parse(
+            "https://github.com/HappyZK/BoomFlow/releases/download/v0.3.1/BoomFlow_0.3.1_x64-setup.exe",
+        )
+        .unwrap();
+        assert_eq!(
+            extract_github_release_from_download_url(&dl),
+            Some(("HappyZK/BoomFlow".to_string(), "v0.3.1".to_string()))
+        );
+    }
+
+    #[test]
+    fn parses_current_release_info_from_matching_manifest_only() {
+        let matching = serde_json::json!({
+            "version": "0.3.2",
+            "notes": "## ✨ 新增\n- OTA 日志展示",
+            "pub_date": "2026-12-07T08:00:00Z"
+        });
+        let parsed = parse_manifest_current_release_info(&matching, "HappyZK/BoomFlow", "0.3.2")
+            .expect("matching manifest should parse");
+        assert_eq!(parsed.0.as_deref(), Some("## ✨ 新增\n- OTA 日志展示"));
+        assert_eq!(parsed.1.as_deref(), Some("2026-12-07T08:00:00Z"));
+        assert_eq!(
+            parsed.2.as_deref(),
+            Some("https://github.com/HappyZK/BoomFlow/releases/tag/v0.3.2")
+        );
+
+        let mismatched = serde_json::json!({
+            "version": "0.3.1",
+            "notes": "older release"
+        });
+        assert!(
+            parse_manifest_current_release_info(&mismatched, "HappyZK/BoomFlow", "0.3.2").is_none()
+        );
+    }
 }

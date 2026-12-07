@@ -393,6 +393,93 @@ pub fn parse_obj_bounds(obj_text: &str) -> Option<Model3dBounds> {
     })
 }
 
+/// Extracts exact 3D vertex bounding box from an ISO-10303-21 STEP file by following
+/// `VERTEX_POINT -> CARTESIAN_POINT` references (ignoring non-vertex axis/arc centers).
+/// Serves as a byte-safe (UTF-8 / GBK) fallback for STEP offset calibration when `.obj` is absent.
+pub fn parse_step_vertex_bounds(step_bytes: &[u8]) -> Option<Model3dBounds> {
+    let text = String::from_utf8_lossy(step_bytes);
+    let data_start = text.find("DATA;")?;
+    let body = &text[data_start + 5..];
+
+    let mut cartesian_points: HashMap<u64, [f64; 3]> = HashMap::new();
+    let mut vertex_point_refs: Vec<u64> = Vec::new();
+
+    for raw_stmt in body.split(';') {
+        let stmt = raw_stmt.trim();
+        let Some(rest) = stmt.strip_prefix('#') else {
+            continue;
+        };
+        let Some((id_str, rhs_raw)) = rest.split_once('=') else {
+            continue;
+        };
+        let Ok(id) = id_str.trim().parse::<u64>() else {
+            continue;
+        };
+        let rhs = rhs_raw.trim();
+        if rhs.starts_with("CARTESIAN_POINT") || rhs.starts_with("cartesian_point") {
+            // Find the inner `( x , y , z )` coordinate tuple
+            if let Some(open_outer) = rhs.find('(') {
+                let after_outer = &rhs[open_outer + 1..];
+                if let Some(open_inner) = after_outer.find('(') {
+                    let after_inner = &after_outer[open_inner + 1..];
+                    if let Some(close_inner) = after_inner.find(')') {
+                        let coords = &after_inner[..close_inner];
+                        let mut parts = coords.split(',').map(|s| s.trim().parse::<f64>());
+                        if let (Some(Ok(x)), Some(Ok(y)), Some(Ok(z))) =
+                            (parts.next(), parts.next(), parts.next())
+                        {
+                            if x.is_finite() && y.is_finite() && z.is_finite() {
+                                cartesian_points.insert(id, [x, y, z]);
+                            }
+                        }
+                    }
+                }
+            }
+        } else if rhs.starts_with("VERTEX_POINT") || rhs.starts_with("vertex_point") {
+            if let Some(hash_pos) = rhs.rfind('#') {
+                let digits: String = rhs[hash_pos + 1..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                if let Ok(pt_id) = digits.parse::<u64>() {
+                    vertex_point_refs.push(pt_id);
+                }
+            }
+        }
+    }
+
+    let mut min = [f64::MAX; 3];
+    let mut max = [f64::MIN; 3];
+    let mut count = 0usize;
+    for pt_id in vertex_point_refs {
+        if let Some(&[x, y, z]) = cartesian_points.get(&pt_id) {
+            min[0] = min[0].min(x);
+            min[1] = min[1].min(y);
+            min[2] = min[2].min(z);
+            max[0] = max[0].max(x);
+            max[1] = max[1].max(y);
+            max[2] = max[2].max(z);
+            count += 1;
+        }
+    }
+
+    if count == 0 || min[0] > max[0] {
+        return None;
+    }
+    let center = [
+        (min[0] + max[0]) / 2.0,
+        (min[1] + max[1]) / 2.0,
+        (min[2] + max[2]) / 2.0,
+    ];
+    let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+    Some(Model3dBounds {
+        min,
+        max,
+        center,
+        size,
+    })
+}
+
 /// Computes exact Allegro `axlStepSet` world translation `(offset_x, offset_y, offset_z)` in mm
 /// from EasyEDA SVGNODE placement + native 3D model bounds `(cx, cy, bz)`:
 ///
@@ -540,6 +627,30 @@ f 1 2 3 4
             assert!(t.i0 < dv.len() && t.i1 < dv.len() && t.i2 < dv.len());
             assert!(t.i0 != t.i1 && t.i1 != t.i2 && t.i0 != t.i2);
         }
+    }
+
+    #[test]
+    fn parses_step_vertex_bounds_ignoring_axis_centers() {
+        let step = b"\
+ISO-10303-21;
+HEADER;
+ENDSEC;
+DATA;
+#1 = CARTESIAN_POINT ( 'NONE', ( -5.0, -5.85, -0.51 ) ) ;
+#2 = CARTESIAN_POINT ( 'NONE', ( 5.0, 5.95, 1.81 ) ) ;
+#3 = CARTESIAN_POINT ( 'NONE', ( -8.7, 0.0, -0.26 ) ) ;
+#10 = VERTEX_POINT ( 'NONE', #1 ) ;
+#11 = VERTEX_POINT ( 'NONE', #2 ) ;
+#20 = AXIS2_PLACEMENT_3D ( 'NONE', #3, #30, #31 ) ;
+ENDSEC;
+END-ISO-10303-21;
+";
+        let bounds = parse_step_vertex_bounds(step).expect("step bounds");
+        assert!((bounds.min[0] - (-5.0)).abs() < 1e-6);
+        assert!((bounds.max[0] - 5.0).abs() < 1e-6);
+        assert!((bounds.center[1] - 0.05).abs() < 1e-6);
+        assert!((bounds.min[2] - (-0.51)).abs() < 1e-6);
+        assert!((bounds.size[2] - 2.32).abs() < 1e-6);
     }
 
     #[test]

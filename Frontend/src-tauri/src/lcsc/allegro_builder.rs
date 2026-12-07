@@ -121,7 +121,9 @@ pub fn build_allegro_batch(
     }
 
     // Collect deduplicated irregular polygon shape symbols (.ssm):
-    // copper shape + outward-expanded soldermask shape + optional scaled thermal paste shape
+    // copper shape + outward-expanded soldermask shape.
+    // Irregular polygon pads always use the exact 1:1 copper shape symbol for PASTEMASK
+    // (centroid scaling distorts concave/comb polygons and pushes paste outside copper).
     let mut shapes: Vec<ShapeDef> = Vec::new();
     let mut seen_shapes: BTreeSet<String> = BTreeSet::new();
     for comp in &active_components {
@@ -147,20 +149,6 @@ pub fn build_allegro_batch(
                                 name: sm_name.clone(),
                                 points: fixer::offset_polygon_outward(points, exp),
                             });
-                        }
-                    }
-                }
-                if thermal_paste_windowing {
-                    if let Some(pm_name) = &pad.pm_shape_symbol_name {
-                        if seen_shapes.insert(pm_name.clone()) {
-                            let pm_file = pcb_out_dir.join(format!("{pm_name}.ssm"));
-                            if !(skip_existing && pm_file.is_file()) {
-                                // 0.825 linear scale => ~68% stencil paste area coverage
-                                shapes.push(ShapeDef {
-                                    name: pm_name.clone(),
-                                    points: fixer::scale_polygon_about_centroid(points, 0.825),
-                                });
-                            }
                         }
                     }
                 }
@@ -557,6 +545,32 @@ fn render_batch_skill(
            )\n\
          )\n"
     );
+    let _ = writeln!(
+        il,
+        "procedure( _bfLcscBindStep(stepFile rx ry rz ox oy oz)\n\
+           let((res g scale)\n\
+             res = car(errset(axlStepSet('primary nil stepFile list('rotation_x rx 'rotation_y ry 'rotation_z rz 'offset_x ox 'offset_y oy 'offset_z oz))))\n\
+             when(res && isCallable('axlStepGet)\n\
+               g = car(errset(axlStepGet(nil 'primary nil)))\n\
+               when(g\n\
+                 scale = nil\n\
+                 cond(\n\
+                   (abs(ox) >= abs(oy) && abs(ox) >= abs(oz) && abs(ox) > 0.005 && numberp(g->offset_x) && abs(g->offset_x) > 1e-6\n\
+                     scale = ox / g->offset_x)\n\
+                   (abs(oy) >= abs(oz) && abs(oy) > 0.005 && numberp(g->offset_y) && abs(g->offset_y) > 1e-6\n\
+                     scale = oy / g->offset_y)\n\
+                   (abs(oz) > 0.005 && numberp(g->offset_z) && abs(g->offset_z) > 1e-6\n\
+                     scale = oz / g->offset_z)\n\
+                 )\n\
+                 when(scale && abs(scale - 1.0) > 0.05 && scale > 0.01 && scale < 1000.0\n\
+                   res = car(errset(axlStepSet('primary nil stepFile list('rotation_x rx 'rotation_y ry 'rotation_z rz 'offset_x (ox * scale) 'offset_y (oy * scale) 'offset_z (oz * scale)))))\n\
+                 )\n\
+               )\n\
+             )\n\
+             res\n\
+           )\n\
+         )\n"
+    );
 
     // 1. Shape symbol builders
     for (idx, shape) in shapes.iter().enumerate() {
@@ -642,14 +656,8 @@ fn emit_padstack_skill(il: &mut String, pad: &PadIr, thermal_paste_windowing: bo
                 .as_deref()
                 .map(|n| format!("\"{n}\""))
                 .unwrap_or_else(|| format!("\"{ssm_name}\""));
-            let pm_fig = if thermal_paste_windowing {
-                pad.pm_shape_symbol_name
-                    .as_deref()
-                    .map(|n| format!("\"{n}\""))
-                    .unwrap_or_else(|| format!("\"{ssm_name}\""))
-            } else {
-                format!("\"{ssm_name}\"")
-            };
+            // Irregular polygon pads always use 1:1 copper shape symbol for PASTEMASK
+            let pm_fig = format!("\"{ssm_name}\"");
             (
                 format!("\"{ssm_name}\""),
                 sm_fig,
@@ -751,10 +759,12 @@ fn emit_padstack_skill(il: &mut String, pad: &PadIr, thermal_paste_windowing: bo
             PadLayer::Bottom => ("BOTTOM", "SOLDERMASK_BOTTOM", "PASTEMASK_BOTTOM"),
             _ => ("TOP", "SOLDERMASK_TOP", "PASTEMASK_TOP"),
         };
-        // Large rectangular thermal pads use segmented PACKAGE GEOMETRY paste windows instead of solid padstack paste
+        // Convex thermal pads with valid IPC-7525 windows place segmented apertures on
+        // PACKAGE GEOMETRY/PASTEMASK_* and omit solid padstack paste; all other pads
+        // (including concave polygons) keep exact 1:1 padstack paste.
         let use_segmented_pkg_paste = thermal_paste_windowing
             && pad.is_thermal_pad
-            && !matches!(pad.shape, PadShape::Polygon { .. });
+            && !fixer::compute_convex_thermal_paste_windows(pad).is_empty();
 
         let _ = writeln!(il, "    padList = list(");
         let _ = writeln!(
@@ -841,13 +851,13 @@ fn emit_package_skill(
             pad.padstack_name, pad.x_mm, pad.y_mm, pad.rotation_deg
         );
 
-        // Emit IPC-7525 segmented paste mask windows on PACKAGE GEOMETRY/PASTEMASK_* for large rectangular thermal pads
-        if thermal_paste_windowing
-            && pad.is_thermal_pad
-            && pad.drill.is_none()
-            && !matches!(pad.shape, PadShape::Polygon { .. })
-        {
-            emit_thermal_paste_windows_skill(il, pad);
+        // Emit IPC-7525 segmented paste mask windows on PACKAGE GEOMETRY/PASTEMASK_*
+        // for any convex thermal pad (Rect, Circle, Oblong, or convex Polygon)
+        if thermal_paste_windowing && pad.is_thermal_pad && pad.drill.is_none() {
+            let windows = fixer::compute_convex_thermal_paste_windows(pad);
+            if !windows.is_empty() {
+                emit_thermal_paste_windows_skill(il, pad, &windows);
+            }
         }
     }
 
@@ -990,7 +1000,11 @@ fn emit_package_skill(
         }
     }
 
-    // RefDes labels (Silkscreen Top & Assembly Top)
+    // RefDes labels (Silkscreen Top & Assembly Top), centered on footprint bounding box
+    let ref_x =
+        (comp.footprint.dimensions.bbox_min_x_mm + comp.footprint.dimensions.bbox_max_x_mm) * 0.5;
+    let asm_y =
+        (comp.footprint.dimensions.bbox_min_y_mm + comp.footprint.dimensions.bbox_max_y_mm) * 0.5;
     let ref_y = comp.footprint.dimensions.bbox_max_y_mm + 1.0;
     let ref_text = format!("{}*", comp.refdes_prefix);
     let _ = writeln!(
@@ -999,20 +1013,20 @@ fn emit_package_skill(
     );
     let _ = writeln!(
         il,
-        "    errset(axlDBCreateText(\"{ref_text}\" 0.0:{ref_y:.4} refOrient \"REF DES/SILKSCREEN_TOP\"))"
+        "    errset(axlDBCreateText(\"{ref_text}\" {ref_x:.4}:{ref_y:.4} refOrient \"REF DES/SILKSCREEN_TOP\"))"
     );
     let _ = writeln!(
         il,
-        "    errset(axlDBCreateText(\"{ref_text}\" 0.0:0.0 refOrient \"REF DES/ASSEMBLY_TOP\"))"
+        "    errset(axlDBCreateText(\"{ref_text}\" {ref_x:.4}:{asm_y:.4} refOrient \"REF DES/ASSEMBLY_TOP\"))"
     );
 
-    // Optional native SPB 17.2+ 3D STEP binding via axlStepSet
+    // Optional native SPB 17.2+ 3D STEP binding via self-calibrating _bfLcscBindStep
     if bind_step_3d {
         if let (Some(step_name), Some(step_meta)) = (step_file, comp.step_model.as_ref()) {
             let _ = writeln!(
                 il,
                 "    when(isCallable('axlStepSet)\n\
-                   stepRes = car(errset(axlStepSet('primary nil \"{step_name}\" list('rotation_x {rx:.2} 'rotation_y {ry:.2} 'rotation_z {rz:.2} 'offset_x {ox:.4} 'offset_y {oy:.4} 'offset_z {oz:.4}))))\n\
+                   stepRes = _bfLcscBindStep(\"{step_name}\" {rx:.2} {ry:.2} {rz:.2} {ox:.4} {oy:.4} {oz:.4})\n\
                    if(stepRes then _bfLcscLog(\"STEP:{code}=OK\") else _bfLcscLog(\"STEP:{code}=FAIL\"))\n\
                  )",
                 rx = step_meta.rotation_x_deg,
@@ -1040,50 +1054,37 @@ fn emit_package_skill(
     let _ = writeln!(il, "  )\n)\n");
 }
 
-fn emit_thermal_paste_windows_skill(il: &mut String, pad: &PadIr) {
+fn emit_thermal_paste_windows_skill(
+    il: &mut String,
+    pad: &PadIr,
+    windows: &[Vec<[f64; 2]>],
+) {
     let pm_layer = match pad.layer {
         PadLayer::Bottom => "PACKAGE GEOMETRY/PASTEMASK_BOTTOM",
         _ => "PACKAGE GEOMETRY/PASTEMASK_TOP",
     };
-    let w = pad.width_mm;
-    let h = pad.height_mm;
-    let cols = (w / 1.8).round().clamp(2.0, 5.0) as usize;
-    let rows = (h / 1.8).round().clamp(2.0, 5.0) as usize;
-    let margin = 0.20;
-    let gap = 0.35;
-    let usable_w = w - 2.0 * margin - (cols.saturating_sub(1) as f64) * gap;
-    let usable_h = h - 2.0 * margin - (rows.saturating_sub(1) as f64) * gap;
-    if usable_w <= 0.4 || usable_h <= 0.4 {
-        return;
-    }
-    let cell_w = usable_w / cols as f64;
-    let cell_h = usable_h / rows as f64;
-    let (sin_r, cos_r) = pad.rotation_deg.to_radians().sin_cos();
 
-    let to_world = |lx: f64, ly: f64| -> (f64, f64) {
-        (
-            pad.x_mm + lx * cos_r - ly * sin_r,
-            pad.y_mm + lx * sin_r + ly * cos_r,
-        )
-    };
-
-    for r in 0..rows {
-        let ly1 = -h / 2.0 + margin + (r as f64) * (cell_h + gap);
-        let ly2 = ly1 + cell_h;
-        for c in 0..cols {
-            let lx1 = -w / 2.0 + margin + (c as f64) * (cell_w + gap);
-            let lx2 = lx1 + cell_w;
-            let p1 = to_world(lx1, ly1);
-            let p2 = to_world(lx2, ly1);
-            let p3 = to_world(lx2, ly2);
-            let p4 = to_world(lx1, ly2);
-            let _ = writeln!(il, "    path = axlPathStart(list({:.4}:{:.4}))", p1.0, p1.1);
-            let _ = writeln!(il, "    axlPathLine(path 0.0 {:.4}:{:.4})", p2.0, p2.1);
-            let _ = writeln!(il, "    axlPathLine(path 0.0 {:.4}:{:.4})", p3.0, p3.1);
-            let _ = writeln!(il, "    axlPathLine(path 0.0 {:.4}:{:.4})", p4.0, p4.1);
-            let _ = writeln!(il, "    axlPathLine(path 0.0 {:.4}:{:.4})", p1.0, p1.1);
-            let _ = writeln!(il, "    errset(axlDBCreateShape(path t \"{pm_layer}\"))");
+    for poly in windows {
+        let Some(first) = poly.first() else {
+            continue;
+        };
+        if poly.len() < 3 {
+            continue;
         }
+        let _ = writeln!(
+            il,
+            "    path = axlPathStart(list({:.4}:{:.4}))",
+            first[0], first[1]
+        );
+        for pt in poly.iter().skip(1) {
+            let _ = writeln!(il, "    axlPathLine(path 0.0 {:.4}:{:.4})", pt[0], pt[1]);
+        }
+        let _ = writeln!(
+            il,
+            "    axlPathLine(path 0.0 {:.4}:{:.4})",
+            first[0], first[1]
+        );
+        let _ = writeln!(il, "    errset(axlDBCreateShape(path t \"{pm_layer}\"))");
     }
 }
 
@@ -1514,5 +1515,101 @@ mod tests {
         assert!(av_enc.contains("run_allegro_build.bat"));
         let dll = format_allegro_failure_note(Some(-1073741701), "", false);
         assert!(dll.contains("0xC000007B"));
+    }
+
+    #[test]
+    fn polygon_pad_pastemask_matches_exact_copper_ssm_even_when_windowing_enabled() {
+        let pad = PadIr {
+            number: "1".to_string(),
+            original_number: None,
+            layer: PadLayer::Top,
+            x_mm: 0.0,
+            y_mm: 0.0,
+            rotation_deg: 0.0,
+            shape: PadShape::Polygon {
+                points: vec![
+                    [-4.73, 4.12],
+                    [-4.73, -4.12],
+                    [2.18, -4.12],
+                    [2.18, -0.94],
+                    [4.73, -0.94],
+                    [4.73, 4.12],
+                ],
+            },
+            width_mm: 9.46,
+            height_mm: 8.24,
+            drill: None,
+            soldermask_expansion_mm: 0.05,
+            pastemask_expansion_mm: 0.0,
+            padstack_name: "smd_s_deadbeef".to_string(),
+            shape_symbol_name: Some("ssm_deadbeef".to_string()),
+            sm_shape_symbol_name: Some("ssm_deadbeef_sm".to_string()),
+            pm_shape_symbol_name: Some("ssm_deadbeef_pm".to_string()),
+            is_thermal_pad: false,
+        };
+
+        let mut il = String::new();
+        emit_padstack_skill(&mut il, &pad, true);
+
+        assert!(
+            il.contains("?layer \"TOP\" ?type 'REGULAR ?figure \"ssm_deadbeef\""),
+            "TOP layer should reference exact copper ssm:\n{il}"
+        );
+        assert!(
+            il.contains("?layer \"SOLDERMASK_TOP\" ?type 'REGULAR ?figure \"ssm_deadbeef_sm\""),
+            "SOLDERMASK_TOP should reference expanded _sm ssm:\n{il}"
+        );
+        assert!(
+            il.contains("?layer \"PASTEMASK_TOP\" ?type 'REGULAR ?figure \"ssm_deadbeef\""),
+            "PASTEMASK_TOP must reference exact 1:1 copper ssm, never scaled _pm:\n{il}"
+        );
+        assert!(
+            !il.contains("ssm_deadbeef_pm"),
+            "PASTEMASK_TOP must not reference scaled _pm shape:\n{il}"
+        );
+
+        // Convex chamfered QFN EP must omit padstack PASTEMASK_TOP when thermal_paste_windowing=true
+        // (using clipped PACKAGE GEOMETRY/PASTEMASK_TOP windows) and restore exact 1:1 ssm when false.
+        let chamfer_pad = PadIr {
+            number: "EP".to_string(),
+            original_number: None,
+            layer: PadLayer::Top,
+            x_mm: 0.0,
+            y_mm: 0.0,
+            rotation_deg: 0.0,
+            shape: PadShape::Polygon {
+                points: vec![
+                    [-1.7, -2.5],
+                    [2.5, -2.5],
+                    [2.5, 2.5],
+                    [-2.5, 2.5],
+                    [-2.5, -1.7],
+                ],
+            },
+            width_mm: 5.0,
+            height_mm: 5.0,
+            drill: None,
+            soldermask_expansion_mm: 0.05,
+            pastemask_expansion_mm: 0.0,
+            padstack_name: "smd_s_cafe1234_ep".to_string(),
+            shape_symbol_name: Some("ssm_cafe1234".to_string()),
+            sm_shape_symbol_name: Some("ssm_cafe1234_sm".to_string()),
+            pm_shape_symbol_name: None,
+            is_thermal_pad: true,
+        };
+
+        let mut il_win = String::new();
+        emit_padstack_skill(&mut il_win, &chamfer_pad, true);
+        assert!(
+            !il_win.contains("PASTEMASK_TOP"),
+            "Convex thermal pad should move paste to segmented PACKAGE GEOMETRY windows when windowing=true:\n{il_win}"
+        );
+
+        let mut il_solid = String::new();
+        emit_padstack_skill(&mut il_solid, &chamfer_pad, false);
+        assert!(
+            il_solid.contains("?layer \"PASTEMASK_TOP\" ?type 'REGULAR ?figure \"ssm_cafe1234\""),
+            "Convex thermal pad should use exact 1:1 copper ssm when windowing=false:\n{il_solid}"
+        );
     }
 }

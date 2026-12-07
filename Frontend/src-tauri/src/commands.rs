@@ -701,7 +701,7 @@ pub async fn diff_via_keepout_start_pick(
             ],
             Some("diff_via_keepout"),
             false,
-            30_000,
+            600_000,
         )?;
         let parsed = parse_skill_json_result(&result).map_err(|detail| {
             CommandError::new(
@@ -993,7 +993,7 @@ pub async fn pad_corner_void_start_pick(
             params,
             Some("pad_corner_void"),
             false,
-            30_000,
+            600_000,
         )?;
         let parsed = parse_skill_json_result(&result).map_err(|detail| {
             CommandError::new(

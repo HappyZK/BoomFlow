@@ -27,13 +27,17 @@ pub fn calibrate_step_model(app: &AppHandle, ir: &mut LcscComponentIr) {
     if step.offset_calibrated || step.uuid.trim().is_empty() {
         return;
     }
-    let Ok(obj_path) = client::ensure_obj_model(app, &ir.lcsc_code, &step.uuid) else {
-        return;
-    };
-    let Ok(obj_text) = fs::read_to_string(&obj_path) else {
-        return;
-    };
-    let Some(bounds) = obj_mesh::parse_obj_bounds(&obj_text) else {
+    let bounds = client::ensure_obj_model(app, &ir.lcsc_code, &step.uuid)
+        .ok()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|txt| obj_mesh::parse_obj_bounds(&txt))
+        .or_else(|| {
+            client::ensure_step_model(app, &ir.lcsc_code, &step.uuid)
+                .ok()
+                .and_then(|p| fs::read(p).ok())
+                .and_then(|bytes| obj_mesh::parse_step_vertex_bounds(&bytes))
+        });
+    let Some(bounds) = bounds else {
         return;
     };
 

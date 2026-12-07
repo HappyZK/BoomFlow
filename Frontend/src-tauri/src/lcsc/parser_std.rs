@@ -1101,14 +1101,20 @@ fn parse_svgnode_step(raw: &str, ox: f64, oy: f64, package_raw: &str) -> Option<
         .unwrap_or(0.0)
         * UNIT_TO_MM;
 
-    let (origin_x_raw, origin_y_raw) = attrs
-        .get("c_origin")
-        .and_then(Value::as_str)
-        .and_then(|s| {
-            let mut it = s.split(',');
-            let x = it.next()?.trim().parse::<f64>().ok()?;
-            let y = it.next()?.trim().parse::<f64>().ok()?;
-            Some((x, y))
+    // Prefer the combined 2D outline bounding-box center from `childNodes` over `attrs.c_origin`:
+    // EasyEDA's `childNodes` holds the actual rendered 2D projection of the 3D model, whereas
+    // `attrs.c_origin` can contain stale/corrupted canvas coordinates (e.g. hundreds of mm off).
+    let (origin_x_raw, origin_y_raw) = extract_svgnode_outline_center_raw(&val)
+        .or_else(|| {
+            attrs
+                .get("c_origin")
+                .and_then(Value::as_str)
+                .and_then(|s| {
+                    let mut it = s.split(',');
+                    let x = it.next()?.trim().parse::<f64>().ok()?;
+                    let y = it.next()?.trim().parse::<f64>().ok()?;
+                    Some((x, y))
+                })
         })
         .unwrap_or((ox, oy));
 
@@ -1150,6 +1156,48 @@ fn parse_svgnode_step(raw: &str, ox: f64, oy: f64, package_raw: &str) -> Option<
         rotation_y_deg: normalize_deg(ry),
         rotation_z_deg: normalize_deg(rz),
     })
+}
+
+fn extract_svgnode_outline_center_raw(val: &Value) -> Option<(f64, f64)> {
+    let children = val.get("childNodes").and_then(Value::as_array)?;
+    let mut min_x = f64::MAX;
+    let mut max_x = f64::MIN;
+    let mut min_y = f64::MAX;
+    let mut max_y = f64::MIN;
+    let mut count = 0usize;
+
+    for child in children {
+        let Some(attrs) = child.get("attrs") else {
+            continue;
+        };
+        if let Some(pts_str) = attrs.get("points").and_then(Value::as_str) {
+            for [x, y] in parse_flat_xy_pairs(pts_str) {
+                if x.is_finite() && y.is_finite() {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                    count += 1;
+                }
+            }
+        } else if let Some(d_str) = attrs.get("d").and_then(Value::as_str) {
+            for [x, y] in sample_svg_path_points(d_str) {
+                if x.is_finite() && y.is_finite() {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                    count += 1;
+                }
+            }
+        }
+    }
+
+    if count >= 2 && min_x < max_x && min_y < max_y {
+        Some(((min_x + max_x) * 0.5, (min_y + max_y) * 0.5))
+    } else {
+        None
+    }
 }
 
 // ── Geometry & string helpers ──
@@ -1520,5 +1568,15 @@ mod tests {
         let xml = olb_xml::generate_olb_xml("TEST", "", &[&dummy]);
         assert!(xml.contains(r#"<Rect><Defn fillStyle="1" hatchStyle="0" lineStyle="0" lineWidth="0" x1="0" x2="50" y1="0" y2="130"/></Rect>"#));
         assert!(xml.contains(r#"<IsLong><Defn val="0"/></IsLong>"#));
+    }
+
+    #[test]
+    fn svgnode_prefers_childnodes_outline_center_over_corrupt_c_origin() {
+        // Real pattern observed on SOT-23 parts (e.g. C22379475 / C7420321):
+        // c_origin is stale "608,-320" (-861mm, +843mm away), while childNodes outline is centered on head (4000,3000)
+        let raw = r#"SVGNODE~{"attrs":{"c_width":"9.8425","c_height":"11.4173","c_rotation":"0,0,180","z":"0","c_origin":"608,-320","uuid":"d777607a152f4f3aac9bb0d0c14ed6fd","title":"SOT-23-3P"},"childNodes":[{"nodeName":"polyline","attrs":{"points":"3995.0787 2994.2913 4004.9213 2994.2913 4004.9213 3005.7087 3995.0787 3005.7087"}}]}"#;
+        let step = parse_svgnode_step(raw, 4000.0, 3000.0, "SOT-23").expect("step");
+        assert!(step.offset_x_mm.abs() < 0.01, "offset_x={}", step.offset_x_mm);
+        assert!(step.offset_y_mm.abs() < 0.01, "offset_y={}", step.offset_y_mm);
     }
 }

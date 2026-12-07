@@ -127,6 +127,12 @@ export interface ResourceUpdateStatus {
   activeVersion?: string;
   availableVersion?: string;
   pendingVersion?: string;
+  releaseNotes?: string | null;
+  releaseUrl?: string | null;
+  releaseDate?: string | null;
+  currentReleaseNotes?: string | null;
+  currentReleaseUrl?: string | null;
+  currentReleaseDate?: string | null;
   manifestUrl?: string;
   downloadPercent?: number;
   transferredBytes?: number;

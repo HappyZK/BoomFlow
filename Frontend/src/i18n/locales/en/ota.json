@@ -7,5 +7,10 @@
   "newVersionDesc": "New version BoomFlow {{version}} found, download will begin shortly.",
   "continueInBackground": "Continue in Background",
   "installLater": "Install Later",
-  "install": "Install"
+  "install": "Install",
+  "changelogTitle": "What's New",
+  "noChangelogSummary": "No release summary available. View the full notes on GitHub.",
+  "moreChangesOnGithub": "View the full release notes on GitHub for more details.",
+  "viewFullChangelogOnGithub": "View Full Changelog on GitHub",
+  "openChangelogFailed": "Failed to open the GitHub changelog link."
 }

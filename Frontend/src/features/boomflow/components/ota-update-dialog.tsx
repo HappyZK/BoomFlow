@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Progress } from "@/components/ui/progress";
+import { OtaChangelogCard } from "@/features/boomflow/components/ota-changelog-card";
 import type { ResourceUpdateStatus } from "@/features/boomflow/types";
 
 interface OtaUpdateDialogProps {
@@ -35,15 +36,7 @@ function formatBytes(bytes: number | undefined): string {
 
 export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps) {
   const { t } = useTranslation("ota");
-  const [dismissed, setDismissed] = useState(false);
-
-  function handleDismiss() {
-    setDismissed(true);
-  }
-
-  function handleApply() {
-    onApplyUpdate();
-  }
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
   if (!status || !status.enabled) return null;
 
@@ -51,17 +44,28 @@ export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps)
   const isDownloading = phase === "downloading";
   const isDownloaded = phase === "downloaded";
   const isAvailable = phase === "available";
-  const open = (isAvailable || isDownloading || isDownloaded) && (!dismissed || isDownloaded);
-  const showProgress = isDownloading || isDownloaded;
-  const progressPercent = isDownloaded ? 100 : Number(status.downloadPercent || 0);
 
   if (!isAvailable && !isDownloading && !isDownloaded) return null;
 
-  const versionLabel = status.availableVersion || status.pendingVersion || "";
+  const versionLabel = status.pendingVersion || status.availableVersion || "";
+  const dialogKey = isDownloaded
+    ? `downloaded:${versionLabel}`
+    : `progress:${versionLabel}`;
+  const open = dismissedKey !== dialogKey;
+  const showProgress = isDownloading || isDownloaded;
+  const progressPercent = isDownloaded ? 100 : Number(status.downloadPercent || 0);
+
+  function handleDismiss() {
+    setDismissedKey(dialogKey);
+  }
+
+  function handleApply() {
+    onApplyUpdate();
+  }
 
   return (
     <AlertDialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) handleDismiss(); }}>
-      <AlertDialogContent size="sm">
+      <AlertDialogContent size="sm" className="w-[calc(100vw-2rem)] max-w-[348px]">
         <AlertDialogHeader>
           <AlertDialogTitle>
             {isDownloaded
@@ -74,10 +78,18 @@ export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps)
             {isDownloaded
               ? t("updateReadyDesc", { version: versionLabel })
               : isDownloading
-                ? t("downloadingUpdateDesc", { version: versionLabel })
-                : t("newVersionFoundDesc", { version: versionLabel })}
+                ? t("downloadingDesc", { version: versionLabel })
+                : t("newVersionDesc", { version: versionLabel })}
           </AlertDialogDescription>
         </AlertDialogHeader>
+
+        <OtaChangelogCard
+          compact
+          version={versionLabel}
+          releaseNotes={status.releaseNotes}
+          releaseUrl={status.releaseUrl}
+          releaseDate={status.releaseDate}
+        />
 
         {showProgress && (
           <div className="space-y-2">
@@ -93,7 +105,7 @@ export function OtaUpdateDialog({ status, onApplyUpdate }: OtaUpdateDialogProps)
 
         <AlertDialogFooter>
           {!isDownloaded && (
-            <AlertDialogCancel onClick={handleDismiss}>
+            <AlertDialogCancel onClick={handleDismiss} className="col-span-2">
               {t("continueInBackground")}
             </AlertDialogCancel>
           )}

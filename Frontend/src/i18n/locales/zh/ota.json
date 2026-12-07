@@ -7,5 +7,10 @@
   "newVersionDesc": "发现新版本 BoomFlow {{version}}，即将开始下载。",
   "continueInBackground": "后台继续",
   "installLater": "稍后安装",
-  "install": "安装"
+  "install": "安装",
+  "changelogTitle": "更新日志",
+  "noChangelogSummary": "暂无更新摘要，可前往 GitHub 查看完整变更记录。",
+  "moreChangesOnGithub": "更多更新细节请前往 GitHub 查看完整日志。",
+  "viewFullChangelogOnGithub": "在 GitHub 查看详细日志",
+  "openChangelogFailed": "无法打开 GitHub 更新日志链接。"
 }

@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/item";
 import type { DiagnoseCheck, InstallResult, ResourceUpdateStatus } from "@/features/boomflow/types";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { OtaChangelogCard } from "@/features/boomflow/components/ota-changelog-card";
 import { useAppStore } from "@/features/boomflow/store";
 import { useResourceUpdateStore } from "@/features/boomflow/stores/resource-update-store";
 import { resolveError } from "@/features/boomflow/utils";
@@ -601,6 +602,28 @@ export function SettingsView() {
                       ? ` · ${formatBytes(resourceUpdateStatus?.transferredBytes)} / ${formatBytes(resourceUpdateStatus?.totalBytes)}`
                       : ""}
                   </FieldDescription>
+                ) : null}
+
+                {(resourceUpdateStatus?.pendingVersion ||
+                  resourceUpdateStatus?.availableVersion ||
+                  resourceUpdateStatus?.releaseNotes) ? (
+                  <OtaChangelogCard
+                    version={resourceUpdateStatus?.pendingVersion || resourceUpdateStatus?.availableVersion}
+                    releaseNotes={resourceUpdateStatus?.releaseNotes}
+                    releaseUrl={resourceUpdateStatus?.releaseUrl}
+                    releaseDate={resourceUpdateStatus?.releaseDate}
+                  />
+                ) : (resourceUpdateStatus?.currentReleaseNotes ||
+                  resourceUpdateStatus?.currentReleaseUrl ||
+                  resourceUpdateStatus?.releaseUrl) ? (
+                  <OtaChangelogCard
+                    title={t("currentVersionChangelog")}
+                    emptyText={t("noCurrentVersionChangelog")}
+                    version={resourceUpdateStatus?.currentVersion}
+                    releaseNotes={resourceUpdateStatus?.currentReleaseNotes}
+                    releaseUrl={resourceUpdateStatus?.currentReleaseUrl || resourceUpdateStatus?.releaseUrl}
+                    releaseDate={resourceUpdateStatus?.currentReleaseDate}
+                  />
                 ) : null}
 
                 <div className="flex flex-wrap gap-2">

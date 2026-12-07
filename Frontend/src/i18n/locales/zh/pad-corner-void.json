@@ -80,6 +80,7 @@
   "contextFailedToast": "读取板级信息失败",
   "pickStartedToast": "已进入 Allegro 焊盘点选/框选模式",
   "pickStartedDetail": "请单击焊盘或拖框批量选择焊盘（{{w}}×{{h}} {{unit}}，R={{r}}）；右键 Done 提交 / Oops 撤销 / Cancel 回滚。",
+  "pickCompletedToast": "焊盘点选/框选已完成",
   "applyRunningToast": "正在为当前已选焊盘执行四角挖空...",
   "applySuccessVoidToast": "四角挖空完成：新增 {{voided}} 处挖空（{{pins}} 个焊盘，{{shapes}} 块铜皮）",
   "applySuccessKeepoutToast": "四角禁布区完成：新增 {{created}} 个 Keepout（{{pins}} 个焊盘）",
