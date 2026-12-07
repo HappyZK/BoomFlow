@@ -1112,7 +1112,7 @@ pub async fn color_preset_apply(app: AppHandle, payload: Value) -> CommandResult
         let global_alpha =
             (number_field(&payload, "transparencyGlobal", 179.0).round() as i64).clamp(0, 255);
         let shape_alpha =
-            (number_field(&payload, "transparencyShape", 128.0).round() as i64).clamp(0, 255);
+            (number_field(&payload, "transparencyShape", 77.0).round() as i64).clamp(0, 255);
         let reset_palette = bool_field(&payload, "resetPalette", true);
 
         let result = bridge::execute_allegro_command(
@@ -1238,7 +1238,7 @@ pub async fn color_preset_apply_custom(app: AppHandle, payload: Value) -> Comman
         let global_alpha =
             (number_field(&payload, "transparencyGlobal", 179.0).round() as i64).clamp(0, 255);
         let shape_alpha =
-            (number_field(&payload, "transparencyShape", 128.0).round() as i64).clamp(0, 255);
+            (number_field(&payload, "transparencyShape", 77.0).round() as i64).clamp(0, 255);
 
         let result = bridge::execute_allegro_command(
             &app,

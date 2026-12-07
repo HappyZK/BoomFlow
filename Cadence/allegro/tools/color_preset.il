@@ -351,7 +351,7 @@ prog((design designName etchLayers layerItems tGlobal tShape gndCount hasBackup)
 	layerItems = reverse(layerItems)
 
 	tGlobal = boomflow_cp_int(car(errset(axlDBDisplayControl('transparencyGlobal) nil)) 179 0 255)
-	tShape = boomflow_cp_int(car(errset(axlDBDisplayControl('transparencyShape) nil)) 128 0 255)
+	tShape = boomflow_cp_int(car(errset(axlDBDisplayControl('transparencyShape) nil)) 77 0 255)
 	gndCount = length(boomflow_cp_collect_gnd_nets(design))
 	hasBackup = and(
 		boomflow_cp_state->backupLayers != nil
@@ -391,7 +391,7 @@ prog((design colList etchOrdered idx updated doReset doGnd gndColor tGlobal tSha
 	doReset = boomflow_cp_bool(resetPalette)
 	doGnd = boomflow_cp_bool(highlightGnd)
 	tGlobal = boomflow_cp_int(globalAlpha 179 0 255)
-	tShape = boomflow_cp_int(shapeAlpha 128 0 255)
+	tShape = boomflow_cp_int(shapeAlpha 77 0 255)
 	gndColor = boomflow_cp_int(gndColorOverride boomflow_cp_default_gnd_color(presetId) 0 192)
 	when(gndColor <= 0
 		gndColor = boomflow_cp_default_gnd_color(presetId)
@@ -665,7 +665,7 @@ prog((design designName entryItems subs path param swatchList etchOrdered tGloba
 	)
 
 	tGlobal = boomflow_cp_int(car(errset(axlDBDisplayControl('transparencyGlobal) nil)) 179 0 255)
-	tShape = boomflow_cp_int(car(errset(axlDBDisplayControl('transparencyShape) nil)) 128 0 255)
+	tShape = boomflow_cp_int(car(errset(axlDBDisplayControl('transparencyShape) nil)) 77 0 255)
 
 	return(sprintf(nil
 		"{\"ok\":true,\"designName\":%s,\"layerCount\":%d,\"entries\":%s,\"swatches\":[%s],\"transparencyGlobal\":%d,\"transparencyShape\":%d}"
@@ -694,7 +694,7 @@ prog((design tokens parts layerPath cIdx updated tGlobal tShape)
 	boomflow_cp_save_backup()
 
 	tGlobal = boomflow_cp_int(globalAlpha 179 0 255)
-	tShape = boomflow_cp_int(shapeAlpha 128 0 255)
+	tShape = boomflow_cp_int(shapeAlpha 77 0 255)
 	errset(axlDBDisplayControl('transparencyGlobal tGlobal) nil)
 	errset(axlDBDisplayControl('transparencyShape tShape) nil)
 

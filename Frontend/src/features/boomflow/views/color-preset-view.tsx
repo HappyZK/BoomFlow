@@ -146,7 +146,7 @@ export function ColorPresetView() {
   const [highlightGnd, setHighlightGnd] = useState(true);
   const [resetPalette, setResetPalette] = useState(true);
   const [globalPct, setGlobalPct] = useState(70);
-  const [shapePct, setShapePct] = useState(50);
+  const [shapePct, setShapePct] = useState(30);
 
   const [context, setContext] = useState<ColorPresetContext | null>(null);
   const [loadingContext, setLoadingContext] = useState(false);
@@ -536,7 +536,7 @@ export function ColorPresetView() {
                       max={100}
                       step={1}
                       onValueChange={(vals) =>
-                        setShapePct(vals[0] ?? 50)
+                        setShapePct(vals[0] ?? 30)
                       }
                       disabled={isInteractionLocked}
                     />
