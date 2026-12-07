@@ -26,6 +26,13 @@ import type {
   LibPathAddToVarsPayload,
   LibPathSetVarPayload,
   LibPathSnapshot,
+  EnvRawContent,
+  EnvShortcutApplyTemplatePayload,
+  EnvShortcutDeleteEntryPayload,
+  EnvShortcutSaveEntryPayload,
+  EnvShortcutSaveRawPayload,
+  EnvShortcutSnapshot,
+  EnvShortcutToggleEntryPayload,
   BomDataResult,
   BridgeCommandResult,
   CaptureBridgeStatus,
@@ -120,6 +127,7 @@ export interface BoomFlowApi {
   pickDirectory: () => Promise<string | null>;
   pickOlbFile: () => Promise<string | null>;
   pickSkillFile: () => Promise<string | null>;
+  pickEnvFile: () => Promise<string | null>;
   getWindowState: () => Promise<WindowState>;
   setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
   minimizeWindow: () => Promise<void>;
@@ -168,6 +176,16 @@ export interface BoomFlowApi {
   libPathSetVar: (value: LibPathSetVarPayload) => Promise<LibPathSnapshot>;
   libPathAddToVars: (value: LibPathAddToVarsPayload) => Promise<LibPathSnapshot>;
   libPathRestoreBackup: (value: { persistEnv: boolean }) => Promise<LibPathSnapshot>;
+  envShortcutLoad: (value?: { filePath?: string }) => Promise<EnvShortcutSnapshot>;
+  envShortcutSaveEntry: (value: EnvShortcutSaveEntryPayload) => Promise<EnvShortcutSnapshot>;
+  envShortcutToggleEntry: (value: EnvShortcutToggleEntryPayload) => Promise<EnvShortcutSnapshot>;
+  envShortcutDeleteEntry: (value: EnvShortcutDeleteEntryPayload) => Promise<EnvShortcutSnapshot>;
+  envShortcutSyncAllLive: (value?: { filePath?: string }) => Promise<EnvShortcutSnapshot>;
+  envShortcutFixSourceTelenv: (value?: { filePath?: string }) => Promise<EnvShortcutSnapshot>;
+  envShortcutApplyTemplate: (value: EnvShortcutApplyTemplatePayload) => Promise<EnvShortcutSnapshot>;
+  envShortcutUndo: (value?: { filePath?: string }) => Promise<EnvShortcutSnapshot>;
+  envShortcutReadRaw: (value?: { filePath?: string }) => Promise<EnvRawContent>;
+  envShortcutSaveRaw: (value: EnvShortcutSaveRawPayload) => Promise<EnvShortcutSnapshot>;
   quickGrids: (value: QuickGridsPayload) => Promise<BridgeCommandResult>;
   quickExport: (value: QuickExportPayload) => Promise<BridgeCommandResult>;
   addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
@@ -267,6 +285,16 @@ const TAURI_COMMANDS: Record<string, string> = {
   libPathSetVar: "lib_path_set_var",
   libPathAddToVars: "lib_path_add_to_vars",
   libPathRestoreBackup: "lib_path_restore_backup",
+  envShortcutLoad: "env_shortcut_load",
+  envShortcutSaveEntry: "env_shortcut_save_entry",
+  envShortcutToggleEntry: "env_shortcut_toggle_entry",
+  envShortcutDeleteEntry: "env_shortcut_delete_entry",
+  envShortcutSyncAllLive: "env_shortcut_sync_all_live",
+  envShortcutFixSourceTelenv: "env_shortcut_fix_source_telenv",
+  envShortcutApplyTemplate: "env_shortcut_apply_template",
+  envShortcutUndo: "env_shortcut_undo",
+  envShortcutReadRaw: "env_shortcut_read_raw",
+  envShortcutSaveRaw: "env_shortcut_save_raw",
   quickGrids: "quick_grids",
   quickExport: "quick_export",
   addDynShape: "add_dyn_shape",
@@ -332,6 +360,16 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   libPathSetVar: "payload",
   libPathAddToVars: "payload",
   libPathRestoreBackup: "payload",
+  envShortcutLoad: "payload",
+  envShortcutSaveEntry: "payload",
+  envShortcutToggleEntry: "payload",
+  envShortcutDeleteEntry: "payload",
+  envShortcutSyncAllLive: "payload",
+  envShortcutFixSourceTelenv: "payload",
+  envShortcutApplyTemplate: "payload",
+  envShortcutUndo: "payload",
+  envShortcutReadRaw: "payload",
+  envShortcutSaveRaw: "payload",
   quickGrids: "payload",
   quickExport: "payload",
   addDynShape: "payload",
@@ -597,6 +635,14 @@ async function pickSkillFileTauri(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+async function pickEnvFileTauri(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [{ name: "Allegro env / All Files", extensions: ["*"] }]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
 const DEFAULT_GITHUB_RELEASES_URL = "https://github.com/HappyZK/BoomFlow/releases";
 
 async function openExternalUrlDirect(url: string): Promise<void> {
@@ -711,6 +757,11 @@ export const boomflowApi: BoomFlowApi = {
     useFallback: true,
     fallbackValue: null,
     tauriFallback: pickSkillFileTauri
+  }),
+  pickEnvFile: bindApiMethod<[], string | null>("pickEnvFile", {
+    useFallback: true,
+    fallbackValue: null,
+    tauriFallback: pickEnvFileTauri
   }),
   getWindowState: bindApiMethod<[], WindowState>("getWindowState", {
     useFallback: true,
@@ -846,6 +897,30 @@ export const boomflowApi: BoomFlowApi = {
   libPathAddToVars: bindApiMethod<[LibPathAddToVarsPayload], LibPathSnapshot>("libPathAddToVars"),
   libPathRestoreBackup: bindApiMethod<[{ persistEnv: boolean }], LibPathSnapshot>(
     "libPathRestoreBackup"
+  ),
+  envShortcutLoad: bindApiMethod<[{ filePath?: string }?], EnvShortcutSnapshot>("envShortcutLoad"),
+  envShortcutSaveEntry: bindApiMethod<[EnvShortcutSaveEntryPayload], EnvShortcutSnapshot>(
+    "envShortcutSaveEntry"
+  ),
+  envShortcutToggleEntry: bindApiMethod<[EnvShortcutToggleEntryPayload], EnvShortcutSnapshot>(
+    "envShortcutToggleEntry"
+  ),
+  envShortcutDeleteEntry: bindApiMethod<[EnvShortcutDeleteEntryPayload], EnvShortcutSnapshot>(
+    "envShortcutDeleteEntry"
+  ),
+  envShortcutSyncAllLive: bindApiMethod<[{ filePath?: string }?], EnvShortcutSnapshot>(
+    "envShortcutSyncAllLive"
+  ),
+  envShortcutFixSourceTelenv: bindApiMethod<[{ filePath?: string }?], EnvShortcutSnapshot>(
+    "envShortcutFixSourceTelenv"
+  ),
+  envShortcutApplyTemplate: bindApiMethod<[EnvShortcutApplyTemplatePayload], EnvShortcutSnapshot>(
+    "envShortcutApplyTemplate"
+  ),
+  envShortcutUndo: bindApiMethod<[{ filePath?: string }?], EnvShortcutSnapshot>("envShortcutUndo"),
+  envShortcutReadRaw: bindApiMethod<[{ filePath?: string }?], EnvRawContent>("envShortcutReadRaw"),
+  envShortcutSaveRaw: bindApiMethod<[EnvShortcutSaveRawPayload], EnvShortcutSnapshot>(
+    "envShortcutSaveRaw"
   ),
   quickGrids: bindApiMethod<[QuickGridsPayload], BridgeCommandResult>("quickGrids"),
   quickExport: bindApiMethod<[QuickExportPayload], BridgeCommandResult>("quickExport"),

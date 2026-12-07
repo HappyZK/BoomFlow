@@ -88,6 +88,18 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     category: "allegro",
     icon: { lucide: "FolderCog", hugeicons: "FolderManagementIcon", remixicon: "RiFolderSettingsLine" }
   },
+  {
+    id: "env-shortcut",
+    title: "ENV Shortcuts",
+    titleKey: "constants:tools.envShortcut.title",
+    keyword: "funckey · alias · env",
+    keywordKey: "constants:tools.envShortcut.keyword",
+    description: "Read your active Allegro pcbenv/env shortcuts (funckey & alias), record keys, detect conflicts, and apply changes live without restarting Allegro.",
+    descriptionKey: "constants:tools.envShortcut.description",
+    tags: ["management", "utility"],
+    category: "allegro",
+    icon: { lucide: "Keyboard", hugeicons: "KeyboardIcon", remixicon: "RiKeyboardBoxLine" }
+  },
   // 2. Board Setup & Calculation
   {
     id: "color-preset",

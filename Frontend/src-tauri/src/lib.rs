@@ -3,6 +3,7 @@ mod bridge;
 mod commands;
 mod custom_skill;
 mod edif;
+mod env_shortcut;
 mod error;
 mod external_search;
 mod footprint;
@@ -109,6 +110,16 @@ pub fn run() {
             commands::lib_path_set_var,
             commands::lib_path_add_to_vars,
             commands::lib_path_restore_backup,
+            env_shortcut::env_shortcut_load,
+            env_shortcut::env_shortcut_save_entry,
+            env_shortcut::env_shortcut_toggle_entry,
+            env_shortcut::env_shortcut_delete_entry,
+            env_shortcut::env_shortcut_sync_all_live,
+            env_shortcut::env_shortcut_fix_source_telenv,
+            env_shortcut::env_shortcut_apply_template,
+            env_shortcut::env_shortcut_undo,
+            env_shortcut::env_shortcut_read_raw,
+            env_shortcut::env_shortcut_save_raw,
             commands::quick_grids,
             commands::quick_export,
             commands::add_dyn_shape,

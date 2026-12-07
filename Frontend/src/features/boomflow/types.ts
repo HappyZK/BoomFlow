@@ -1498,6 +1498,145 @@ export interface LibPathAddToVarsPayload {
   position?: "prepend" | "append";
 }
 
+// ── Allegro ENV Shortcut Manager types ──
+
+export type ShortcutKind = "funckey" | "alias";
+export type EnvShortcutScope = "env" | "session";
+export type EnvShortcutLiveSyncState =
+  | "synced"
+  | "out_of_sync"
+  | "unbound_live"
+  | "disabled"
+  | "shadowed"
+  | "offline";
+
+export interface EnvFileCandidate {
+  path: string;
+  source: string;
+  exists: boolean;
+  active: boolean;
+}
+
+export interface EnvShortcutEntry {
+  id: string;
+  lineNumber: number;
+  kind: ShortcutKind;
+  key: string;
+  canonicalKey: string;
+  command: string;
+  liveCommand: string;
+  comment: string;
+  enabled: boolean;
+  rawLine: string;
+  isDuplicate: boolean;
+  isShadowedByLater: boolean;
+  duplicateLines: number[];
+  shadowedByTelenv: boolean;
+  overridesTelenv: boolean;
+  liveSyncState: EnvShortcutLiveSyncState;
+  liveActualCommand?: string | null;
+  liveActualKind?: ShortcutKind | null;
+  liveProtected: boolean;
+}
+
+export interface TelenvShortcutEntry {
+  lineNumber: number;
+  kind: ShortcutKind;
+  key: string;
+  canonicalKey: string;
+  command: string;
+  liveCommand: string;
+  comment: string;
+  overriddenByLocal: boolean;
+}
+
+export interface LiveOnlyShortcut {
+  kind: ShortcutKind;
+  key: string;
+  canonicalKey: string;
+  command: string;
+  protected: boolean;
+}
+
+export interface EnvShortcutSnapshot {
+  ok: boolean;
+  envFile: string;
+  exists: boolean;
+  source: string;
+  encoding: string;
+  lineEnding: string;
+  designName: string;
+  allegroOnline: boolean;
+  telenvFile: string;
+  candidates: EnvFileCandidate[];
+  entries: EnvShortcutEntry[];
+  telenvEntries: TelenvShortcutEntry[];
+  liveOnlyEntries: LiveOnlyShortcut[];
+  sourceTelenvLines: number[];
+  trailingSourceTelenvLine?: number | null;
+  userPrefsLine?: number | null;
+  duplicateCount: number;
+  outOfSyncCount: number;
+  hasUndo: boolean;
+  undoDepth: number;
+  backupPath?: string | null;
+  liveSyncApplied?: number | null;
+  liveSyncFailed?: number | null;
+  liveSyncErrors: string[];
+}
+
+export interface EnvRawContent {
+  envFile: string;
+  exists: boolean;
+  encoding: string;
+  lineEnding: string;
+  content: string;
+}
+
+export interface EnvShortcutSaveEntryPayload {
+  filePath?: string;
+  lineNumber?: number;
+  kind: ShortcutKind;
+  key: string;
+  command: string;
+  comment?: string;
+  enabled: boolean;
+  scope?: EnvShortcutScope;
+}
+
+export interface EnvShortcutToggleEntryPayload {
+  filePath?: string;
+  lineNumber: number;
+  enabled: boolean;
+  scope?: EnvShortcutScope;
+}
+
+export interface EnvShortcutDeleteEntryPayload {
+  filePath?: string;
+  lineNumber: number;
+  scope?: EnvShortcutScope;
+}
+
+export interface EnvShortcutSaveRawPayload {
+  filePath?: string;
+  content: string;
+  syncLive?: boolean;
+}
+
+export interface TemplateShortcutItem {
+  kind: ShortcutKind;
+  key: string;
+  command: string;
+  comment?: string;
+}
+
+export interface EnvShortcutApplyTemplatePayload {
+  filePath?: string;
+  items: TemplateShortcutItem[];
+  conflictMode?: "skip" | "overwrite";
+  scope?: EnvShortcutScope;
+}
+
 // ── Utility aliases ──
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;

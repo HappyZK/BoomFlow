@@ -15,6 +15,7 @@ import { DiffViaKeepoutView } from "@/features/boomflow/views/diff-via-keepout-v
 import { PadCornerVoidView } from "@/features/boomflow/views/pad-corner-void-view";
 import { ColorPresetView } from "@/features/boomflow/views/color-preset-view";
 import { LibPathView } from "@/features/boomflow/views/lib-path-view";
+import { EnvShortcutView } from "@/features/boomflow/views/env-shortcut-view";
 import { QuickGridsView } from "@/features/boomflow/views/quick-grids-view";
 import { QuickExportView } from "@/features/boomflow/views/quick-export-view";
 import { AddDynShapeView } from "@/features/boomflow/views/add-dyn-shape-view";
@@ -28,6 +29,7 @@ import { CustomSkillView } from "@/features/boomflow/views/custom-skill-view";
 
 const FLEX_FILL_TOOL_IDS = new Set([
   "lib-path",
+  "env-shortcut",
   "export-symbol",
   "capture-bom"
 ]);
@@ -78,6 +80,10 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "lib-path") {
       return <LibPathView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "env-shortcut") {
+      return <EnvShortcutView />;
     }
 
     if (currentView === "tool" && selectedToolId === "quick-grids") {

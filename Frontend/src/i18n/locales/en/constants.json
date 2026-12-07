@@ -40,6 +40,11 @@
       "keyword": "psm · pad · step",
       "description": "Manage Allegro psmpath, padpath, steppath & devpath with priority ordering, missing-dir detection, and session/env persistence."
     },
+    "envShortcut": {
+      "title": "ENV Shortcuts",
+      "keyword": "funckey · alias · env",
+      "description": "Read your active Allegro env shortcuts (funckey & alias), record keys, detect conflicts, and apply changes live without restarting Allegro."
+    },
     "quickGrids": {
       "title": "Quick Grids",
       "keyword": "mil / mm Presets",

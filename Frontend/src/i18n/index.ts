@@ -14,6 +14,7 @@ import enDiffViaKeepout from "./locales/en/diff-via-keepout.json";
 import enPadCornerVoid from "./locales/en/pad-corner-void.json";
 import enColorPreset from "./locales/en/color-preset.json";
 import enLibPath from "./locales/en/lib-path.json";
+import enEnvShortcut from "./locales/en/env-shortcut.json";
 import enQuickGrids from "./locales/en/quick-grids.json";
 import enQuickExport from "./locales/en/quick-export.json";
 import enAddDynShape from "./locales/en/add-dyn-shape.json";
@@ -41,6 +42,7 @@ import zhDiffViaKeepout from "./locales/zh/diff-via-keepout.json";
 import zhPadCornerVoid from "./locales/zh/pad-corner-void.json";
 import zhColorPreset from "./locales/zh/color-preset.json";
 import zhLibPath from "./locales/zh/lib-path.json";
+import zhEnvShortcut from "./locales/zh/env-shortcut.json";
 import zhQuickGrids from "./locales/zh/quick-grids.json";
 import zhQuickExport from "./locales/zh/quick-export.json";
 import zhAddDynShape from "./locales/zh/add-dyn-shape.json";
@@ -93,6 +95,7 @@ i18n.use(initReactI18next).init({
       "pad-corner-void": enPadCornerVoid,
       "color-preset": enColorPreset,
       "lib-path": enLibPath,
+      "env-shortcut": enEnvShortcut,
       "quick-grids": enQuickGrids,
       "quick-export": enQuickExport,
       "add-dyn-shape": enAddDynShape,
@@ -121,6 +124,7 @@ i18n.use(initReactI18next).init({
       "pad-corner-void": zhPadCornerVoid,
       "color-preset": zhColorPreset,
       "lib-path": zhLibPath,
+      "env-shortcut": zhEnvShortcut,
       "quick-grids": zhQuickGrids,
       "quick-export": zhQuickExport,
       "add-dyn-shape": zhAddDynShape,

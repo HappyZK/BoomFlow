@@ -40,6 +40,11 @@
       "keyword": "psm · pad · step",
       "description": "可视化管理 Allegro 的 psmpath / padpath / steppath / devpath，支持空格路径、优先级排序、失效检测与临时/永久写入 env。"
     },
+    "envShortcut": {
+      "title": "ENV 快捷键管理",
+      "keyword": "funckey · alias · env",
+      "description": "读取本机实际使用的 Allegro env 快捷键（funckey / alias），支持按键录制、冲突检测、一键启用/禁用，并在运行中 Allegro 实时生效。"
+    },
     "quickGrids": {
       "title": "快速网格",
       "keyword": "mil / mm 切换",
