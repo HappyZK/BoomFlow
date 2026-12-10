@@ -125,14 +125,18 @@ jobs:
           fail_on_unmatched_files: false
 
       - name: Sync Windows OTA release to primary server
-        if: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.BOOMFLOW_OTA_ADMIN_TOKEN != '' }}
         working-directory: Frontend
         shell: pwsh
         env:
+          HAS_TAURI_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           BOOMFLOW_OTA_SERVER_URL: ${{ vars.BOOMFLOW_OTA_SERVER_URL }}
           BOOMFLOW_OTA_ADMIN_TOKEN: ${{ secrets.BOOMFLOW_OTA_ADMIN_TOKEN }}
           RELEASE_NOTES_INPUT: ${{ inputs.release_notes }}
         run: |
+          if ("$env:HAS_TAURI_SIGNING_KEY" -ne "true" -or "$env:BOOMFLOW_OTA_ADMIN_TOKEN".Trim() -eq "") {
+            Write-Host "[ota-sync] Skipping primary OTA sync: TAURI_SIGNING_PRIVATE_KEY or BOOMFLOW_OTA_ADMIN_TOKEN is not configured."
+            exit 0
+          }
           $notes = "$env:RELEASE_NOTES_INPUT".Trim()
           $notesFile = "${{ steps.meta.outputs.notes_file }}".Trim()
           $targetServer = if ("$env:BOOMFLOW_OTA_SERVER_URL".Trim() -ne "") {
