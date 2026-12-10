@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -219,15 +220,11 @@ export function LcscGenerateDialog({
       }
 
       // Phase 3.1: Auto-place directly into OrCAD Capture if requested
-      if (
-        autoPlace &&
-        captureBridgeReady &&
-        res.olbPath &&
-        res.components.length > 0
-      ) {
-        const first = res.components[0];
-        if (first && first.olbStatus !== "failed" && first.olbStatus !== "fallback_edif") {
-          void handlePlaceInCapture(res.olbPath, first.symbolName, first.lcscCode);
+      const first = res.components[0];
+      const firstOlbPath = first?.olbPath || res.olbPath;
+      if (autoPlace && captureBridgeReady && firstOlbPath && first) {
+        if (first.olbStatus !== "failed" && first.olbStatus !== "fallback_edif") {
+          void handlePlaceInCapture(firstOlbPath, first.symbolName, first.lcscCode);
         }
       }
     } catch (err: unknown) {
@@ -276,7 +273,11 @@ export function LcscGenerateDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+        <ScrollArea
+          className="min-h-0 flex-auto"
+          viewportClassName="[&>div]:!block"
+        >
+          <div className="pr-2">
           {!result ? (
             <div className="space-y-3 py-0.5">
               {effectiveCadenceEnv && !effectiveCadenceEnv.detected ? (
@@ -384,6 +385,7 @@ export function LcscGenerateDialog({
                         id="lcsc-lib-name"
                         value={libraryName}
                         onChange={(e) => setLibraryName(e.target.value)}
+                        placeholder="留空则直接输出到下方根目录"
                         disabled={busy}
                       />
                     </div>
@@ -413,34 +415,13 @@ export function LcscGenerateDialog({
                   <p className="text-[11px] text-muted-foreground">
                     若目标目录已存在同名 .olb，将自动备份（.olb.bak）并向原库追加新器件，不会替换已有器件。
                   </p>
-                  <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-                    <span className="text-muted-foreground">同名器件策略</span>
-                    <div className="flex gap-1.5">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant={prefs.duplicatePolicy === "skip" ? "secondary" : "ghost"}
-                        onClick={() => patch("duplicatePolicy", "skip")}
-                        disabled={busy}
-                      >
-                        跳过已有
-                      </Button>
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant={prefs.duplicatePolicy === "overwrite" ? "secondary" : "ghost"}
-                        onClick={() => patch("duplicatePolicy", "overwrite")}
-                        disabled={busy}
-                      >
-                        覆盖更新
-                      </Button>
-                    </div>
-                  </div>
                 </div>
               ) : (
                 <div className={cn("space-y-2.5 border p-2.5", SHADCN_PANEL_RADIUS)}>
                   <p className="text-[11px] text-muted-foreground">
-                    追加前自动备份原 .olb（生成 .olb.bak），默认跳过同名已有器件。
+                    {prefs.olbMode === "per_component"
+                      ? "当前为独立 OLB 模式：每个器件将以器件名单独输出到所选 .olb 所在目录（未填则输出到 PCB 目录）。"
+                      : "追加前自动备份原 .olb（生成 .olb.bak），默认跳过同名已有器件。"}
                   </p>
                   <div className="space-y-1">
                     <Label className="text-xs">OrCAD 原理图库 (.olb)</Label>
@@ -491,29 +472,6 @@ export function LcscGenerateDialog({
                         disabled={busy}
                       >
                         浏览
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-                    <span className="text-muted-foreground">同名冲突策略</span>
-                    <div className="flex gap-1.5">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant={prefs.duplicatePolicy === "skip" ? "secondary" : "ghost"}
-                        onClick={() => patch("duplicatePolicy", "skip")}
-                        disabled={busy}
-                      >
-                        跳过已有
-                      </Button>
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant={prefs.duplicatePolicy === "overwrite" ? "secondary" : "ghost"}
-                        onClick={() => patch("duplicatePolicy", "overwrite")}
-                        disabled={busy}
-                      >
-                        覆盖更新
                       </Button>
                     </div>
                   </div>
@@ -587,10 +545,20 @@ export function LcscGenerateDialog({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="w-full justify-between text-xs font-normal"
+                    className="h-auto min-h-8 w-full justify-between py-1.5 text-xs font-normal"
                   >
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <span className="font-medium">高级与兼容选项</span>
+                      {prefs.olbMode === "per_component" && (
+                        <Badge variant="outline" className="h-4 px-1 text-[10px] font-normal">
+                          独立 OLB
+                        </Badge>
+                      )}
+                      {prefs.duplicatePolicy === "overwrite" && (
+                        <Badge variant="outline" className="h-4 px-1 text-[10px] font-normal">
+                          覆盖更新
+                        </Badge>
+                      )}
                       {prefs.encryptedEnvMode && (
                         <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">
                           加密兼容
@@ -613,6 +581,61 @@ export function LcscGenerateDialog({
                 <CollapsibleContent
                   className={cn("mt-2 space-y-2 border bg-muted/20 p-2.5 text-xs", SHADCN_PANEL_RADIUS)}
                 >
+                  <div className="space-y-1 border-b pb-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={!prefs.generateOlb ? "text-muted-foreground" : "font-medium"}>
+                        OLB 输出方式
+                      </span>
+                      <div className="flex gap-1">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant={prefs.olbMode === "merged" ? "secondary" : "ghost"}
+                          onClick={() => patch("olbMode", "merged")}
+                          disabled={busy || !prefs.generateOlb}
+                        >
+                          合并单库
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant={prefs.olbMode === "per_component" ? "secondary" : "ghost"}
+                          onClick={() => patch("olbMode", "per_component")}
+                          disabled={busy || !prefs.generateOlb}
+                        >
+                          独立文件
+                        </Button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {prefs.olbMode === "per_component"
+                        ? "每个器件单独生成 <器件名>.olb，同批重名时自动附加立创编号。"
+                        : "所有器件合并写入同一个 .olb 原理图库文件。"}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-b pb-2">
+                    <span className="font-medium">同名器件策略</span>
+                    <div className="flex gap-1">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={prefs.duplicatePolicy === "skip" ? "secondary" : "ghost"}
+                        onClick={() => patch("duplicatePolicy", "skip")}
+                        disabled={busy}
+                      >
+                        跳过已有
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={prefs.duplicatePolicy === "overwrite" ? "secondary" : "ghost"}
+                        onClick={() => patch("duplicatePolicy", "overwrite")}
+                        disabled={busy}
+                      >
+                        覆盖更新
+                      </Button>
+                    </div>
+                  </div>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <Checkbox
                       checked={prefs.bindStep3d}
@@ -702,19 +725,28 @@ export function LcscGenerateDialog({
               </div>
               <div className="space-y-1 text-[11px] leading-snug text-muted-foreground">
                 <p className="break-all font-mono">{result.outputRoot}</p>
-                {result.olbPath && (
+                {result.olbPath ? (
                   <p className="break-all border-t border-emerald-500/20 pt-1 font-mono">
                     <span className="mr-1 font-sans font-medium text-foreground/80">
                       OLB
                     </span>
                     {result.olbPath}
                   </p>
+                ) : (
+                  result.olbPaths &&
+                  result.olbPaths.length > 0 && (
+                    <p className="border-t border-emerald-500/20 pt-1">
+                      <span className="mr-1 font-medium text-foreground/80">OLB</span>
+                      已按器件名生成 {result.olbPaths.length} 个独立 .olb 文件
+                    </p>
+                  )
                 )}
               </div>
             </div>
 
             {/* Per-component Result Cards (narrow-window friendly, zero horizontal scroll) */}
-            <div className="max-h-60 space-y-2 overflow-y-auto pr-0.5">
+            <ScrollArea viewportClassName="max-h-60 [&>div]:!block">
+              <div className="space-y-2 pr-2">
               {result.components.map((c) => (
                 <div
                   key={c.lcscCode}
@@ -743,7 +775,7 @@ export function LcscGenerateDialog({
                         {c.footprintName}
                       </p>
                     </div>
-                    {result.olbPath && (
+                    {(c.olbPath || result.olbPath) && (
                       <Button
                         type="button"
                         size="xs"
@@ -762,7 +794,7 @@ export function LcscGenerateDialog({
                         }
                         onClick={() =>
                           handlePlaceInCapture(
-                            result.olbPath!,
+                            (c.olbPath || result.olbPath)!,
                             c.symbolName,
                             c.lcscCode
                           )
@@ -780,7 +812,8 @@ export function LcscGenerateDialog({
                   </div>
                 </div>
               ))}
-            </div>
+              </div>
+            </ScrollArea>
 
             {result.warnings.length > 0 && (
               <div className={cn("space-y-1.5 border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs", SHADCN_PANEL_RADIUS)}>
@@ -810,7 +843,8 @@ export function LcscGenerateDialog({
             )}
           </div>
         )}
-        </div>
+          </div>
+        </ScrollArea>
 
         {/* Pinned live progress bar: always visible above footer without scrolling */}
         {!result && busy && progress && (

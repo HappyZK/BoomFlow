@@ -1236,6 +1236,7 @@ export interface LcscGeneratePayload {
   cadenceRoot?: string;
   options: {
     generateOlb: boolean;
+    olbMode?: "merged" | "per_component";
     generateAllegro: boolean;
     downloadStep: boolean;
     bindStep3d: boolean;
@@ -1261,6 +1262,7 @@ export interface LcscComponentGenStatus {
   symbolName: string;
   footprintName: string;
   olbStatus: string;
+  olbPath?: string | null;
   allegroStatus: string;
   stepStatus: string;
   stepLogoRemoved?: number;
@@ -1278,6 +1280,7 @@ export interface LcscGenerateResult {
   cadenceVersion: string;
   outputRoot: string;
   olbPath?: string | null;
+  olbPaths?: string[];
   olbFallbackEdfPaths: string[];
   pcbDir?: string | null;
   stepDir?: string | null;

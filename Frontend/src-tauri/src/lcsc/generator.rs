@@ -205,46 +205,123 @@ pub fn run_generate_job(
     let _ = fs::create_dir_all(&work_dir);
 
     // 3. Build OrCAD Capture .olb (via SPB tclsh + XMATIC_XML2OLB, fallback EDIF)
+    let per_component_olb = payload.options.olb_mode.eq_ignore_ascii_case("per_component");
+    let olb_mode_label = if per_component_olb {
+        "per_component"
+    } else {
+        "merged"
+    };
     let mut olb_path_out: Option<String> = None;
+    let mut olb_paths_out: Vec<String> = Vec::new();
+    let mut olb_path_by_code: BTreeMap<String, String> = BTreeMap::new();
     let mut olb_status_by_code: BTreeMap<String, String> = BTreeMap::new();
     let mut fallback_edf_paths: Vec<String> = Vec::new();
+    let olb_out_dir = resolve_per_component_olb_dir(&target_olb, &output_root, append_mode);
 
     if payload.options.generate_olb {
-        emit_progress(
-            app,
-            "olb",
-            1,
-            1,
-            "",
-            "正在编译 OrCAD Capture 原理图库 (.olb)...",
-        );
         let tcl_toolchain = cadence_root
             .as_deref()
             .and_then(olb_builder::locate_capture_tcl_toolchain);
 
         if let Some(tc) = tcl_toolchain {
-            match olb_builder::build_or_append_olb(
-                &tc,
-                &target_olb,
-                &components,
-                append_mode,
-                &payload.duplicate_policy,
-                &work_dir.join("olb"),
-            ) {
-                Ok(outcome) => {
-                    olb_path_out = Some(outcome.olb_path.to_string_lossy().to_string());
-                    olb_status_by_code = outcome.per_component_status;
-                    global_warnings.extend(outcome.warnings);
-                }
-                Err(err) => {
-                    global_warnings.push(format!(
-                        "OrCAD .olb 直接编译失败（已降级输出 .edf）: {} {}",
-                        err.message, err.detail
-                    ));
-                    fallback_edf_paths = emit_edif_fallbacks(&components, &output_root);
-                    for comp in &components {
+            if per_component_olb {
+                let stems = assign_component_olb_stems(&components);
+                let skip_existing = payload.duplicate_policy.eq_ignore_ascii_case("skip");
+                for (idx, (comp, stem)) in components.iter().zip(stems.iter()).enumerate() {
+                    emit_progress(
+                        app,
+                        "olb",
+                        idx + 1,
+                        total,
+                        &comp.lcsc_code,
+                        format!(
+                            "正在编译独立 .olb ({}/{total}): {stem}.olb...",
+                            idx + 1
+                        ),
+                    );
+                    let comp_olb = olb_out_dir.join(format!("{stem}.olb"));
+                    let comp_olb_str = comp_olb.to_string_lossy().to_string();
+                    if skip_existing && comp_olb.is_file() {
                         olb_status_by_code
-                            .insert(comp.lcsc_code.clone(), "fallback_edif".to_string());
+                            .insert(comp.lcsc_code.clone(), "skipped_exists".to_string());
+                        olb_path_by_code.insert(comp.lcsc_code.clone(), comp_olb_str.clone());
+                        olb_paths_out.push(comp_olb_str);
+                        continue;
+                    }
+                    match olb_builder::build_or_append_olb(
+                        &tc,
+                        &comp_olb,
+                        std::slice::from_ref(comp),
+                        false,
+                        &payload.duplicate_policy,
+                        &work_dir.join(format!("olb_{idx}")),
+                    ) {
+                        Ok(outcome) => {
+                            let saved = outcome.olb_path.to_string_lossy().to_string();
+                            let status = outcome
+                                .per_component_status
+                                .get(&comp.lcsc_code)
+                                .cloned()
+                                .unwrap_or_else(|| "created".to_string());
+                            olb_status_by_code.insert(comp.lcsc_code.clone(), status);
+                            olb_path_by_code.insert(comp.lcsc_code.clone(), saved.clone());
+                            olb_paths_out.push(saved);
+                            global_warnings.extend(outcome.warnings);
+                        }
+                        Err(err) => {
+                            global_warnings.push(format!(
+                                "{} 独立 .olb 直接编译失败（已降级输出 .edf）: {} {}",
+                                stem, err.message, err.detail
+                            ));
+                            fallback_edf_paths
+                                .extend(emit_edif_fallbacks(std::slice::from_ref(comp), &output_root));
+                            olb_status_by_code
+                                .insert(comp.lcsc_code.clone(), "fallback_edif".to_string());
+                        }
+                    }
+                }
+                if olb_paths_out.len() == 1 {
+                    olb_path_out = olb_paths_out.first().cloned();
+                }
+            } else {
+                emit_progress(
+                    app,
+                    "olb",
+                    1,
+                    1,
+                    "",
+                    "正在编译 OrCAD Capture 原理图库 (.olb)...",
+                );
+                match olb_builder::build_or_append_olb(
+                    &tc,
+                    &target_olb,
+                    &components,
+                    append_mode,
+                    &payload.duplicate_policy,
+                    &work_dir.join("olb"),
+                ) {
+                    Ok(outcome) => {
+                        let saved = outcome.olb_path.to_string_lossy().to_string();
+                        for (code, status) in &outcome.per_component_status {
+                            if status != "failed" && status != "fallback_edif" {
+                                olb_path_by_code.insert(code.clone(), saved.clone());
+                            }
+                        }
+                        olb_paths_out.push(saved.clone());
+                        olb_path_out = Some(saved);
+                        olb_status_by_code = outcome.per_component_status;
+                        global_warnings.extend(outcome.warnings);
+                    }
+                    Err(err) => {
+                        global_warnings.push(format!(
+                            "OrCAD .olb 直接编译失败（已降级输出 .edf）: {} {}",
+                            err.message, err.detail
+                        ));
+                        fallback_edf_paths = emit_edif_fallbacks(&components, &output_root);
+                        for comp in &components {
+                            olb_status_by_code
+                                .insert(comp.lcsc_code.clone(), "fallback_edif".to_string());
+                        }
                     }
                 }
             }
@@ -340,6 +417,7 @@ pub fn run_generate_job(
                 .get(&comp.lcsc_code)
                 .cloned()
                 .unwrap_or_else(|| "disabled".to_string()),
+            olb_path: olb_path_by_code.get(&comp.lcsc_code).cloned(),
             allegro_status: alg
                 .map(|a| a.status.clone())
                 .unwrap_or_else(|| {
@@ -389,7 +467,9 @@ pub fn run_generate_job(
         "cadenceVersion": cadence_version,
         "libraryName": lib_name,
         "mode": payload.mode,
+        "olbMode": olb_mode_label,
         "olbPath": olb_path_out,
+        "olbPaths": olb_paths_out,
         "pcbDir": pcb_dir.to_string_lossy(),
         "stepDir": step_dir.to_string_lossy(),
         "components": comp_statuses,
@@ -403,7 +483,10 @@ pub fn run_generate_job(
     let summary_txt = format_summary_txt(
         &lib_name,
         &cadence_version,
+        per_component_olb,
+        &olb_out_dir,
         olb_path_out.as_deref(),
+        &olb_paths_out,
         &pcb_dir,
         &step_dir,
         &comp_statuses,
@@ -428,6 +511,7 @@ pub fn run_generate_job(
         cadence_version,
         output_root: output_root.to_string_lossy().to_string(),
         olb_path: olb_path_out,
+        olb_paths: olb_paths_out,
         olb_fallback_edf_paths: fallback_edf_paths,
         pcb_dir: payload
             .options
@@ -519,7 +603,11 @@ fn resolve_output_paths(
                 String::new(),
             ));
         }
-        let output_root = PathBuf::from(root_base).join(lib_name);
+        let output_root = if payload.library_name.trim().is_empty() {
+            PathBuf::from(root_base)
+        } else {
+            PathBuf::from(root_base).join(lib_name)
+        };
         let cadence_dir = output_root.join("Cadence");
         let olb_file = cadence_dir.join(format!("{lib_name}.olb"));
         let pcb_dir = cadence_dir.join("pcb");
@@ -598,11 +686,74 @@ fn emit_progress(
     );
 }
 
+fn resolve_per_component_olb_dir(
+    target_olb: &Path,
+    output_root: &Path,
+    append_mode: bool,
+) -> PathBuf {
+    if append_mode && target_olb.is_dir() {
+        return target_olb.to_path_buf();
+    }
+    target_olb
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(output_root)
+        .to_path_buf()
+}
+
+fn assign_component_olb_stems(components: &[LcscComponentIr]) -> Vec<String> {
+    let base_stems: Vec<String> = components
+        .iter()
+        .map(|comp| {
+            let raw = if comp.symbol_name.trim().is_empty() {
+                comp.mpn.as_str()
+            } else {
+                comp.symbol_name.as_str()
+            };
+            fixer::sanitize_cadence_identifier(raw, 64, &comp.lcsc_code)
+        })
+        .collect();
+
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for stem in &base_stems {
+        *counts.entry(stem.to_ascii_lowercase()).or_insert(0) += 1;
+    }
+
+    let mut used: BTreeMap<String, usize> = BTreeMap::new();
+    components
+        .iter()
+        .zip(base_stems)
+        .map(|(comp, base)| {
+            let candidate = if counts
+                .get(&base.to_ascii_lowercase())
+                .copied()
+                .unwrap_or(0)
+                > 1
+            {
+                format!("{base}_{}", comp.lcsc_code)
+            } else {
+                base
+            };
+            let key = candidate.to_ascii_lowercase();
+            let seq = used.entry(key).or_insert(0);
+            *seq += 1;
+            if *seq == 1 {
+                candidate
+            } else {
+                format!("{candidate}_{seq}")
+            }
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn format_summary_txt(
     lib_name: &str,
     cadence_version: &str,
+    per_component_olb: bool,
+    olb_out_dir: &Path,
     olb_path: Option<&str>,
+    olb_paths: &[String],
     pcb_dir: &Path,
     step_dir: &Path,
     components: &[LcscComponentGenStatus],
@@ -627,7 +778,14 @@ fn format_summary_txt(
         "数据来源: 嘉立创EDA / EasyEDA 官方库 (https://lceda.cn/ · https://easyeda.com)"
     );
     let _ = writeln!(out);
-    if let Some(olb) = olb_path {
+    if per_component_olb && !olb_paths.is_empty() {
+        let _ = writeln!(
+            out,
+            "[OrCAD Capture 原理图库] {}（独立文件，共 {} 个 .olb）",
+            olb_out_dir.display(),
+            olb_paths.len()
+        );
+    } else if let Some(olb) = olb_path {
         let _ = writeln!(out, "[OrCAD Capture 原理图库] {olb}");
     }
     let _ = writeln!(out, "[Allegro PCB 封装目录] {}", pcb_dir.display());
@@ -635,13 +793,23 @@ fn format_summary_txt(
     let _ = writeln!(out);
     let _ = writeln!(out, "--- 元件清单 ({}) ---", components.len());
     for c in components {
+        let olb_file_hint = if per_component_olb {
+            c.olb_path
+                .as_deref()
+                .and_then(|p| Path::new(p).file_name())
+                .map(|n| format!(" ({})", n.to_string_lossy()))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             out,
-            "- {} | {} | 封装: {} | OLB: {} | Allegro: {} | 3D: {} | 自动修复: {} 项",
+            "- {} | {} | 封装: {} | OLB: {}{} | Allegro: {} | 3D: {} | 自动修复: {} 项",
             c.lcsc_code,
             c.mpn,
             c.footprint_name,
             c.olb_status,
+            olb_file_hint,
             c.allegro_status,
             c.step_status,
             c.repairs_count
@@ -704,4 +872,89 @@ fn today_compact_ymd() -> String {
         month += 1;
     }
     format!("{:04}{:02}{:02}", year, month, days + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lcsc::ir::{FootprintIr, SymbolIr};
+
+    fn stub_comp(code: &str, symbol_name: &str) -> LcscComponentIr {
+        LcscComponentIr {
+            lcsc_code: code.to_string(),
+            mpn: symbol_name.to_string(),
+            manufacturer: String::new(),
+            description: String::new(),
+            package_raw: "PKG".to_string(),
+            footprint_name: "PKG".to_string(),
+            symbol_name: symbol_name.to_string(),
+            refdes_prefix: "U".to_string(),
+            thumb_url: String::new(),
+            product_image_url: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            price: None,
+            stock: None,
+            symbol: SymbolIr {
+                is_heterogeneous: false,
+                units: Vec::new(),
+            },
+            footprint: FootprintIr {
+                origin_x_mm: 0.0,
+                origin_y_mm: 0.0,
+                pads: Vec::new(),
+                holes: Vec::new(),
+                graphics: Vec::new(),
+                dimensions: Default::default(),
+            },
+            step_model: None,
+            repairs: Vec::new(),
+            source_attribution: String::new(),
+        }
+    }
+
+    #[test]
+    fn assigns_symbol_named_olb_stems_and_disambiguates_case_insensitive_collisions() {
+        let comps = vec![
+            stub_comp("C891005", "FDMF5820DC"),
+            stub_comp("C7950", "LM358"),
+            stub_comp("C12345", "lm358"),
+        ];
+        let stems = assign_component_olb_stems(&comps);
+        assert_eq!(stems, vec!["FDMF5820DC", "LM358_C7950", "lm358_C12345"]);
+    }
+
+    #[test]
+    fn empty_library_name_outputs_directly_into_root_dir() {
+        let base_payload = LcscGeneratePayload {
+            lcsc_codes: vec!["C891005".to_string()],
+            library_name: "   ".to_string(),
+            mode: "new".to_string(),
+            output_dir: r"C:\Users\boom\Downloads\MyLib".to_string(),
+            append_paths: None,
+            duplicate_policy: "skip".to_string(),
+            cadence_root: None,
+            options: Default::default(),
+        };
+        let (root, olb, pcb, step, _, _) =
+            resolve_output_paths(&base_payload, "JLC-LIB-20261210", false).unwrap();
+        assert_eq!(root, PathBuf::from(r"C:\Users\boom\Downloads\MyLib"));
+        assert_eq!(
+            olb,
+            PathBuf::from(r"C:\Users\boom\Downloads\MyLib\Cadence\JLC-LIB-20261210.olb")
+        );
+        assert_eq!(pcb, PathBuf::from(r"C:\Users\boom\Downloads\MyLib\Cadence\pcb"));
+        assert_eq!(step, PathBuf::from(r"C:\Users\boom\Downloads\MyLib\3D"));
+
+        let named_payload = LcscGeneratePayload {
+            library_name: "PowerLib".to_string(),
+            ..base_payload
+        };
+        let (named_root, _, _, _, _, _) =
+            resolve_output_paths(&named_payload, "PowerLib", false).unwrap();
+        assert_eq!(
+            named_root,
+            PathBuf::from(r"C:\Users\boom\Downloads\MyLib\PowerLib")
+        );
+    }
 }

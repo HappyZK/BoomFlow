@@ -324,6 +324,9 @@ pub struct LcscAppendPaths {
 pub struct LcscGenerateOptions {
     #[serde(default = "default_true")]
     pub generate_olb: bool,
+    /// "merged" | "per_component"
+    #[serde(default = "default_olb_mode_merged")]
+    pub olb_mode: String,
     #[serde(default = "default_true")]
     pub generate_allegro: bool,
     #[serde(default = "default_true")]
@@ -348,10 +351,15 @@ fn default_true() -> bool {
     true
 }
 
+fn default_olb_mode_merged() -> String {
+    "merged".to_string()
+}
+
 impl Default for LcscGenerateOptions {
     fn default() -> Self {
         Self {
             generate_olb: true,
+            olb_mode: default_olb_mode_merged(),
             generate_allegro: true,
             download_step: true,
             bind_step_3d: true,
@@ -403,6 +411,8 @@ pub struct LcscComponentGenStatus {
     pub symbol_name: String,
     pub footprint_name: String,
     pub olb_status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub olb_path: Option<String>,
     pub allegro_status: String,
     pub step_status: String,
     #[serde(default)]
@@ -423,6 +433,8 @@ pub struct LcscGenerateResult {
     pub cadence_version: String,
     pub output_root: String,
     pub olb_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub olb_paths: Vec<String>,
     pub olb_fallback_edf_paths: Vec<String>,
     pub pcb_dir: Option<String>,
     pub step_dir: Option<String>,

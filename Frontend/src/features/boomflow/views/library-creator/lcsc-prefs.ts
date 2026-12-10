@@ -2,8 +2,11 @@ import type { LcscGeneratePayload } from "@/features/boomflow/types";
 
 export const LCSC_PREFS_STORAGE_KEY = "boomflow.lcsc.generatePrefs.v1";
 
+export type LcscOlbMode = "merged" | "per_component";
+
 export interface LcscPersistedPrefs {
   mode: "new" | "append";
+  olbMode: LcscOlbMode;
   outputDir: string;
   appendOlbFile: string;
   appendPcbDir: string;
@@ -24,6 +27,7 @@ export interface LcscPersistedPrefs {
 
 export const DEFAULT_LCSC_PREFS: LcscPersistedPrefs = {
   mode: "new",
+  olbMode: "merged",
   outputDir: "",
   appendOlbFile: "",
   appendPcbDir: "",
@@ -54,7 +58,9 @@ export function loadLcscPrefs(): LcscPersistedPrefs {
   try {
     const raw = localStorage.getItem(LCSC_PREFS_STORAGE_KEY);
     if (raw) {
-      return { ...DEFAULT_LCSC_PREFS, ...JSON.parse(raw) };
+      const merged = { ...DEFAULT_LCSC_PREFS, ...JSON.parse(raw) };
+      merged.olbMode = merged.olbMode === "per_component" ? "per_component" : "merged";
+      return merged;
     }
   } catch {
     // ignore storage errors
@@ -72,7 +78,10 @@ export function saveLcscPrefs(prefs: LcscPersistedPrefs): void {
 
 export function hasConfiguredOutputTarget(prefs: LcscPersistedPrefs): boolean {
   if (prefs.mode === "append") {
-    return Boolean(prefs.appendOlbFile.trim());
+    return Boolean(
+      prefs.appendOlbFile.trim() ||
+        (prefs.olbMode === "per_component" && prefs.appendPcbDir.trim())
+    );
   }
   return Boolean(prefs.outputDir.trim());
 }
@@ -137,6 +146,7 @@ export function buildQuickPlaceGeneratePayload(
     duplicatePolicy: "skip",
     options: {
       generateOlb: true,
+      olbMode: prefs.olbMode,
       generateAllegro: prefs.generateAllegro,
       downloadStep: prefs.downloadStep,
       bindStep3d: prefs.bindStep3d,
@@ -159,7 +169,7 @@ export function buildLcscGeneratePayload(
 ): LcscGeneratePayload {
   return {
     lcscCodes,
-    libraryName: libraryName.trim() || defaultLcscLibName(),
+    libraryName: libraryName.trim(),
     mode: prefs.mode,
     outputDir: prefs.outputDir.trim(),
     appendPaths:
@@ -175,6 +185,7 @@ export function buildLcscGeneratePayload(
     ...(cadenceRoot?.trim() ? { cadenceRoot: cadenceRoot.trim() } : {}),
     options: {
       generateOlb: prefs.generateOlb,
+      olbMode: prefs.olbMode,
       generateAllegro: prefs.generateAllegro,
       downloadStep: prefs.downloadStep,
       bindStep3d: prefs.bindStep3d,
