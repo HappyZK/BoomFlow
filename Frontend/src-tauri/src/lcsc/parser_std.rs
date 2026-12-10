@@ -191,22 +191,28 @@ enum RawSymbolGraphic {
         raw_pts: Vec<[f64; 2]>,
         graphic: SymbolGraphic,
     },
+    Arc {
+        /// Tight integer bounds [min_x, min_y, max_x, max_y] of the drawn arc sweep
+        bounds: [i32; 4],
+        graphic: SymbolGraphic,
+    },
     Other(SymbolGraphic),
 }
 
 impl RawSymbolGraphic {
     fn into_graphic(self) -> SymbolGraphic {
         match self {
-            Self::Rect { graphic, .. } | Self::Points { graphic, .. } | Self::Other(graphic) => {
-                graphic
-            }
+            Self::Rect { graphic, .. }
+            | Self::Points { graphic, .. }
+            | Self::Arc { graphic, .. }
+            | Self::Other(graphic) => graphic,
         }
     }
 }
 
-fn dominant_grid_phase_origin(values: &[f64], fallback: f64) -> f64 {
+fn dominant_grid_phase_origin_with_count(values: &[f64], fallback: f64) -> (f64, usize) {
     if values.is_empty() {
-        return fallback;
+        return (fallback, 0);
     }
     // Group raw coordinates by modulo-10 phase bucket (0.5-unit resolution) so an outlier
     // half-grid pin listed first never knocks the majority of pins off the 10-mil grid.
@@ -223,7 +229,75 @@ fn dominant_grid_phase_origin(values: &[f64], fallback: f64) -> f64 {
             best_val = entry.1;
         }
     }
-    best_val
+    (best_val, best_count)
+}
+
+fn choose_symbol_grid_origin(body_vals: &[f64], dot_vals: &[f64], fallback: f64) -> f64 {
+    let (body_origin, body_count) = dominant_grid_phase_origin_with_count(body_vals, fallback);
+    let (dot_origin, dot_count) = dominant_grid_phase_origin_with_count(dot_vals, fallback);
+    // Prefer body-side pin phase so standard symbols stay flush with body edges,
+    // but fall back to hotspot (dot) phase when short stub pins (e.g. inductors with h ±3/±4)
+    // share a strictly more consistent 10-unit grid at their connection ends.
+    if dot_count > body_count {
+        dot_origin
+    } else {
+        body_origin
+    }
+}
+
+fn point_touches_symbol_graphics(x: i32, y: i32, graphics: &[SymbolGraphic]) -> bool {
+    let on_axis_seg = |px: i32, py: i32, ax: i32, ay: i32, bx: i32, by: i32| -> bool {
+        (ax == bx && px == ax && py >= ay.min(by) && py <= ay.max(by))
+            || (ay == by && py == ay && px >= ax.min(bx) && px <= ax.max(bx))
+            || (px == ax && py == ay)
+            || (px == bx && py == by)
+    };
+    for g in graphics {
+        match g {
+            SymbolGraphic::Rect { x1, y1, x2, y2, .. } => {
+                let (lx, rx) = (*x1.min(x2), *x1.max(x2));
+                let (ty, by) = (*y1.min(y2), *y1.max(y2));
+                if ((x == lx || x == rx) && y >= ty && y <= by)
+                    || ((y == ty || y == by) && x >= lx && x <= rx)
+                {
+                    return true;
+                }
+            }
+            SymbolGraphic::Line { x1, y1, x2, y2 } => {
+                if on_axis_seg(x, y, *x1, *y1, *x2, *y2) {
+                    return true;
+                }
+            }
+            SymbolGraphic::Polyline { points } | SymbolGraphic::Polygon { points, .. } => {
+                let closed = matches!(g, SymbolGraphic::Polygon { .. });
+                let segs = if closed {
+                    points.len()
+                } else {
+                    points.len().saturating_sub(1)
+                };
+                for i in 0..segs {
+                    let a = points[i];
+                    let b = points[(i + 1) % points.len()];
+                    if on_axis_seg(x, y, a[0], a[1], b[0], b[1]) {
+                        return true;
+                    }
+                }
+            }
+            SymbolGraphic::Arc {
+                start_x,
+                start_y,
+                end_x,
+                end_y,
+                ..
+            } => {
+                if (x == *start_x && y == *start_y) || (x == *end_x && y == *end_y) {
+                    return true;
+                }
+            }
+            SymbolGraphic::Ellipse { .. } | SymbolGraphic::Text { .. } => {}
+        }
+    }
+    false
 }
 
 fn align_symbol_graphics_to_snapped_pins(
@@ -466,18 +540,22 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
     // all pins so the majority of pins AND body graphics stay aligned with zero half-grid drift.
     let mut raw_pin_xs = Vec::new();
     let mut raw_pin_ys = Vec::new();
+    let mut raw_dot_xs = Vec::new();
+    let mut raw_dot_ys = Vec::new();
     for shape_val in shapes {
         if let Some(raw) = shape_val.as_str() {
             if raw.starts_with("P~") {
-                if let Some((bx, by)) = extract_pin_raw_body_xy(raw) {
+                if let Some((dx, dy, bx, by)) = extract_pin_raw_endpoints(raw) {
+                    raw_dot_xs.push(dx);
+                    raw_dot_ys.push(dy);
                     raw_pin_xs.push(bx);
                     raw_pin_ys.push(by);
                 }
             }
         }
     }
-    let origin_x = dominant_grid_phase_origin(&raw_pin_xs, head_x);
-    let origin_y = dominant_grid_phase_origin(&raw_pin_ys, head_y);
+    let origin_x = choose_symbol_grid_origin(&raw_pin_xs, &raw_dot_xs, head_x);
+    let origin_y = choose_symbol_grid_origin(&raw_pin_ys, &raw_dot_ys, head_y);
 
     let mut raw_pins = Vec::new();
     let mut raw_graphics = Vec::new();
@@ -504,9 +582,7 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
                 raw_graphics.push(RawSymbolGraphic::Other(g));
             }
         } else if raw.starts_with("PT~") || raw.starts_with("A~") {
-            if let Some(rg) = parse_symbol_path(raw, origin_x, origin_y) {
-                raw_graphics.push(rg);
-            }
+            raw_graphics.extend(parse_symbol_path(raw, origin_x, origin_y));
         } else if raw.starts_with("T~") {
             if let Some(g) = parse_symbol_text(raw, origin_x, origin_y) {
                 raw_graphics.push(RawSymbolGraphic::Other(g));
@@ -521,13 +597,7 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
     // Keep body rectangle / outline edges strictly flush with pins that snapped to the 10-mil grid.
     align_symbol_graphics_to_snapped_pins(&mut raw_graphics, &raw_pins);
 
-    let mut pins: Vec<SymbolPinIr> = raw_pins.into_iter().map(|rp| rp.pin).collect();
-    let mut graphics: Vec<SymbolGraphic> = raw_graphics
-        .into_iter()
-        .map(RawSymbolGraphic::into_graphic)
-        .collect();
-
-    // Compute raw bbox from aligned body graphics and pin start points
+    // Compute raw bbox from aligned body graphics (using tight arc sweep bounds) and pin start points
     let mut min_x = i32::MAX;
     let mut min_y = i32::MAX;
     let mut max_x = i32::MIN;
@@ -540,7 +610,18 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
         max_y = max_y.max(y);
     };
 
-    for g in &graphics {
+    for rg in &raw_graphics {
+        if let RawSymbolGraphic::Arc { bounds, .. } = rg {
+            include_pt(bounds[0], bounds[1]);
+            include_pt(bounds[2], bounds[3]);
+            continue;
+        }
+        let g = match rg {
+            RawSymbolGraphic::Rect { graphic, .. }
+            | RawSymbolGraphic::Points { graphic, .. }
+            | RawSymbolGraphic::Other(graphic) => graphic,
+            RawSymbolGraphic::Arc { .. } => unreachable!(),
+        };
         match g {
             SymbolGraphic::Rect { x1, y1, x2, y2, .. }
             | SymbolGraphic::Line { x1, y1, x2, y2 }
@@ -553,9 +634,55 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
                     include_pt(p[0], p[1]);
                 }
             }
+            SymbolGraphic::Arc {
+                start_x,
+                start_y,
+                end_x,
+                end_y,
+                ..
+            } => {
+                include_pt(*start_x, *start_y);
+                include_pt(*end_x, *end_y);
+            }
             SymbolGraphic::Text { .. } => {}
         }
     }
+
+    let mut graphics: Vec<SymbolGraphic> = raw_graphics
+        .into_iter()
+        .map(RawSymbolGraphic::into_graphic)
+        .collect();
+
+    // When a pin root snapped outward along its axis away from unstretched curves (e.g. inductor arcs),
+    // bridge the small axial gap with a straight lead line instead of distorting the curve endpoint.
+    let mut bridge_lines = Vec::new();
+    for rp in &raw_pins {
+        let bx = rp.raw_bx.round() as i32;
+        let by = rp.raw_by.round() as i32;
+        let moved_outward = match rp.pin.side.as_str() {
+            "left" => rp.pin.start_y == by && rp.pin.start_x < bx,
+            "right" => rp.pin.start_y == by && rp.pin.start_x > bx,
+            "top" => rp.pin.start_x == bx && rp.pin.start_y < by,
+            "bottom" => rp.pin.start_x == bx && rp.pin.start_y > by,
+            _ => false,
+        };
+        if moved_outward
+            && (bx != rp.pin.start_x || by != rp.pin.start_y)
+            && !point_touches_symbol_graphics(rp.pin.start_x, rp.pin.start_y, &graphics)
+            && point_touches_symbol_graphics(bx, by, &graphics)
+        {
+            include_pt(bx, by);
+            bridge_lines.push(SymbolGraphic::Line {
+                x1: rp.pin.start_x,
+                y1: rp.pin.start_y,
+                x2: bx,
+                y2: by,
+            });
+        }
+    }
+    graphics.extend(bridge_lines);
+
+    let mut pins: Vec<SymbolPinIr> = raw_pins.into_iter().map(|rp| rp.pin).collect();
 
     for pin in &pins {
         include_pt(pin.start_x, pin.start_y);
@@ -594,6 +721,25 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
                     p[1] -= shift_y;
                 }
             }
+            SymbolGraphic::Arc {
+                x1,
+                y1,
+                x2,
+                y2,
+                start_x,
+                start_y,
+                end_x,
+                end_y,
+            } => {
+                *x1 -= shift_x;
+                *x2 -= shift_x;
+                *y1 -= shift_y;
+                *y2 -= shift_y;
+                *start_x -= shift_x;
+                *start_y -= shift_y;
+                *end_x -= shift_x;
+                *end_y -= shift_y;
+            }
             SymbolGraphic::Text { x, y, .. } => {
                 *x -= shift_x;
                 *y -= shift_y;
@@ -601,18 +747,14 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
         }
     }
 
-    let bx1 = min_x - shift_x;
-    let by1 = min_y - shift_y;
-    let bx2 = if max_x > min_x {
-        max_x - shift_x
-    } else {
-        bx1 + 10
-    };
-    let by2 = if max_y > min_y {
-        max_y - shift_y
-    } else {
-        by1 + 10
-    };
+    // OrCAD Capture snaps placement to SymbolBBox's top-left corner and computes rotation/mirror
+    // pin offsets from SymbolBBox width and height. Anchor the box at (0, 0) and expand its far
+    // corner up to multiples of 10 (100 mil), matching native Capture libraries, while keeping
+    // the underlying body graphics (e.g. narrow resistor/capacitor/inductor outlines) unmodified.
+    let bx1 = 0;
+    let by1 = 0;
+    let bx2 = snap_ceil(max_x - shift_x, 10).max(10);
+    let by2 = snap_ceil(max_y - shift_y, 10).max(10);
     let bbox = [bx1, by1, bx2, by2];
 
     let label = char::from_u32(('A' as u32) + (unit_index as u32 % 26))
@@ -628,7 +770,7 @@ fn parse_symbol_unit(data_str: &Value, unit_index: usize) -> Option<SymbolUnitIr
     })
 }
 
-fn extract_pin_raw_body_xy(raw: &str) -> Option<(f64, f64)> {
+fn extract_pin_raw_endpoints(raw: &str) -> Option<(f64, f64, f64, f64)> {
     let sections: Vec<&str> = raw.split("^^").collect();
     let p0: Vec<&str> = sections.first()?.split('~').collect();
     if p0.len() < 7 {
@@ -637,12 +779,12 @@ fn extract_pin_raw_body_xy(raw: &str) -> Option<(f64, f64)> {
     let dot_x = p0[4].trim().parse::<f64>().ok()?;
     let dot_y = p0[5].trim().parse::<f64>().ok()?;
     let rot = p0[6].trim().parse::<f64>().unwrap_or(0.0);
-    let body = sections
+    let (body_x, body_y) = sections
         .get(2)
         .and_then(|s| s.split('~').next())
         .and_then(|path_str| parse_pin_svg_endpoint(path_str, dot_x, dot_y))
         .unwrap_or_else(|| pin_endpoint_from_rotation(dot_x, dot_y, rot, 10.0));
-    Some(body)
+    Some((dot_x, dot_y, body_x, body_y))
 }
 
 fn parse_symbol_pin(raw: &str, ox: f64, oy: f64) -> Option<RawSymbolPin> {
@@ -696,15 +838,31 @@ fn parse_symbol_pin(raw: &str, ox: f64, oy: f64) -> Option<RawSymbolPin> {
         .map(|v| v == "1")
         .unwrap_or(false);
 
-    // Snap body point to 10-mil grid (multiples of 10 = 100 mil)
+    // Snap body point to 10-mil grid (multiples of 10 = 100 mil).
+    // For stub pins shorter than OrCAD's 10-unit minimum pin length whose root sits well off-grid,
+    // snap outward toward the pin hotspot so the pin never pokes backward into curved coils/bodies.
     let raw_bx = body_x - ox;
     let raw_by = body_y - oy;
-    let start_x = snap_round(raw_bx, 10);
-    let start_y = snap_round(raw_by, 10);
-
     let dx = dot_x - body_x;
     let dy = dot_y - body_y;
     let raw_len = (dx * dx + dy * dy).sqrt();
+    let snap_axis = |val: f64, outward_dir: f64| -> i32 {
+        let rounded = snap_round(val, 10);
+        if raw_len < 9.5 && (val - rounded as f64).abs() > 1.5 {
+            if outward_dir < 0.0 {
+                (val / 10.0).floor() as i32 * 10
+            } else {
+                (val / 10.0).ceil() as i32 * 10
+            }
+        } else {
+            rounded
+        }
+    };
+    let (start_x, start_y) = if dx.abs() >= dy.abs() {
+        (snap_axis(raw_bx, dx), snap_round(raw_by, 10))
+    } else {
+        (snap_round(raw_bx, 10), snap_axis(raw_by, dy))
+    };
     // OrCAD native pin lengths: IsLong=0 => 10 (100mil), IsLong=1 => 30 (300mil).
     // Keep uniform pin lengths matching EasyEDA's actual pin length so pins on the same side align cleanly.
     let pin_len = if raw_len >= 18.0 { 30 } else { 10 };
@@ -898,15 +1056,25 @@ fn parse_symbol_ellipse(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
     None
 }
 
-fn parse_symbol_path(raw: &str, ox: f64, oy: f64) -> Option<RawSymbolGraphic> {
+fn parse_symbol_path(raw: &str, ox: f64, oy: f64) -> Vec<RawSymbolGraphic> {
     // PT~M ...~stroke~... OR A~M ...~...
     let p: Vec<&str> = raw.split('~').collect();
     if p.len() < 2 {
-        return None;
+        return Vec::new();
     }
+    let is_closed = p[1].contains('Z') || p[1].contains('z');
+    let fill = p.get(5).copied().unwrap_or("none");
+    let filled = is_closed && !fill.is_empty() && !fill.eq_ignore_ascii_case("none");
+
+    if !filled {
+        if let Some(primitives) = try_parse_symbol_arc_path(p[1], ox, oy) {
+            return primitives;
+        }
+    }
+
     let sampled = sample_svg_path_points(p[1]);
     if sampled.len() < 2 {
-        return None;
+        return Vec::new();
     }
     let raw_pts: Vec<[f64; 2]> = sampled
         .into_iter()
@@ -916,9 +1084,6 @@ fn parse_symbol_path(raw: &str, ox: f64, oy: f64) -> Option<RawSymbolGraphic> {
         .iter()
         .map(|&[x, y]| [x.round() as i32, y.round() as i32])
         .collect();
-    let is_closed = p[1].contains('Z') || p[1].contains('z');
-    let fill = p.get(5).copied().unwrap_or("none");
-    let filled = is_closed && !fill.is_empty() && !fill.eq_ignore_ascii_case("none");
     let graphic = if is_closed && pts.len() >= 3 {
         SymbolGraphic::Polygon {
             points: pts,
@@ -927,7 +1092,195 @@ fn parse_symbol_path(raw: &str, ox: f64, oy: f64) -> Option<RawSymbolGraphic> {
     } else {
         SymbolGraphic::Polyline { points: pts }
     };
-    Some(RawSymbolGraphic::Points { raw_pts, graphic })
+    vec![RawSymbolGraphic::Points { raw_pts, graphic }]
+}
+
+/// Converts open/unfilled SVG paths containing axis-aligned or circular `A`/`a` commands into
+/// native OrCAD `Arc` (and `Line`) primitives so small arcs (e.g. inductor coils) stay smooth
+/// instead of turning into staircase-quantized polylines.
+fn try_parse_symbol_arc_path(path_str: &str, ox: f64, oy: f64) -> Option<Vec<RawSymbolGraphic>> {
+    if !path_str.contains('A') && !path_str.contains('a') {
+        return None;
+    }
+    let tokens = tokenize_svg_path(path_str);
+    let mut out = Vec::new();
+    let mut cx = 0.0_f64;
+    let mut cy = 0.0_f64;
+    let mut sx = 0.0_f64;
+    let mut sy = 0.0_f64;
+    let mut cmd = "";
+    let mut i = 0;
+
+    let push_line = |out: &mut Vec<RawSymbolGraphic>, ax: f64, ay: f64, bx: f64, by: f64| {
+        let rax = ax - ox;
+        let ray = ay - oy;
+        let rbx = bx - ox;
+        let rby = by - oy;
+        out.push(RawSymbolGraphic::Points {
+            raw_pts: vec![[rax, ray], [rbx, rby]],
+            graphic: SymbolGraphic::Line {
+                x1: rax.round() as i32,
+                y1: ray.round() as i32,
+                x2: rbx.round() as i32,
+                y2: rby.round() as i32,
+            },
+        });
+    };
+
+    while i < tokens.len() {
+        let tok = tokens[i].as_str();
+        if tok.len() == 1 && tok.chars().next()?.is_ascii_alphabetic() {
+            cmd = tok;
+            i += 1;
+            if cmd == "Z" || cmd == "z" {
+                if (cx - sx).hypot(cy - sy) >= 0.01 {
+                    push_line(&mut out, cx, cy, sx, sy);
+                    cx = sx;
+                    cy = sy;
+                }
+                continue;
+            }
+        }
+        match cmd {
+            "M" | "L" if i + 1 < tokens.len() => {
+                let nx = tokens[i].parse::<f64>().ok()?;
+                let ny = tokens[i + 1].parse::<f64>().ok()?;
+                if cmd == "M" {
+                    sx = nx;
+                    sy = ny;
+                    cmd = "L";
+                } else {
+                    push_line(&mut out, cx, cy, nx, ny);
+                }
+                cx = nx;
+                cy = ny;
+                i += 2;
+            }
+            "m" | "l" if i + 1 < tokens.len() => {
+                let nx = cx + tokens[i].parse::<f64>().ok()?;
+                let ny = cy + tokens[i + 1].parse::<f64>().ok()?;
+                if cmd == "m" {
+                    sx = nx;
+                    sy = ny;
+                    cmd = "l";
+                } else {
+                    push_line(&mut out, cx, cy, nx, ny);
+                }
+                cx = nx;
+                cy = ny;
+                i += 2;
+            }
+            "H" | "h" if i < tokens.len() => {
+                let v = tokens[i].parse::<f64>().ok()?;
+                let nx = if cmd == "h" { cx + v } else { v };
+                push_line(&mut out, cx, cy, nx, cy);
+                cx = nx;
+                i += 1;
+            }
+            "V" | "v" if i < tokens.len() => {
+                let v = tokens[i].parse::<f64>().ok()?;
+                let ny = if cmd == "v" { cy + v } else { v };
+                push_line(&mut out, cx, cy, cx, ny);
+                cy = ny;
+                i += 1;
+            }
+            "A" | "a" if i + 6 < tokens.len() => {
+                let rx_in = tokens[i].parse::<f64>().ok()?;
+                let ry_in = tokens[i + 1].parse::<f64>().ok()?;
+                let x_rot = tokens[i + 2].parse::<f64>().ok()?;
+                let large_arc = tokens[i + 3].parse::<f64>().ok()? > 0.5;
+                let sweep = tokens[i + 4].parse::<f64>().ok()? > 0.5;
+                let ex_raw = tokens[i + 5].parse::<f64>().ok()?;
+                let ey_raw = tokens[i + 6].parse::<f64>().ok()?;
+                let (nx, ny) = if cmd == "a" {
+                    (cx + ex_raw, cy + ey_raw)
+                } else {
+                    (ex_raw, ey_raw)
+                };
+
+                let params = compute_svg_arc_params(cx, cy, rx_in, ry_in, x_rot, large_arc, sweep, nx, ny)?;
+                let rot_mod = x_rot.rem_euclid(180.0);
+                let is_circle = (params.rx - params.ry).abs() <= 0.15;
+                let (arx, ary) = if is_circle || rot_mod <= 1.0 || (180.0 - rot_mod) <= 1.0 {
+                    (params.rx, params.ry)
+                } else if (rot_mod - 90.0).abs() <= 1.0 {
+                    (params.ry, params.rx)
+                } else {
+                    return None;
+                };
+
+                let rcx = params.cx - ox;
+                let rcy = params.cy - oy;
+                let x1 = (rcx - arx).round() as i32;
+                let y1 = (rcy - ary).round() as i32;
+                let x2 = (rcx + arx).round() as i32;
+                let y2 = (rcy + ary).round() as i32;
+                if x1 == x2 || y1 == y2 {
+                    push_line(&mut out, cx, cy, nx, ny);
+                } else {
+                    let ax = (cx - ox).round() as i32;
+                    let ay = (cy - oy).round() as i32;
+                    let bx = (nx - ox).round() as i32;
+                    let by = (ny - oy).round() as i32;
+                    if ax == bx && ay == by {
+                        if params.dtheta.abs() >= 5.5 {
+                            out.push(RawSymbolGraphic::Other(SymbolGraphic::Ellipse {
+                                x1,
+                                y1,
+                                x2,
+                                y2,
+                                filled: false,
+                            }));
+                        } else {
+                            return None;
+                        }
+                    } else {
+                        // OrCAD Arc winds counter-clockwise in Y-down space (SVG sweep = false).
+                        let (start_x, start_y, end_x, end_y) = if sweep {
+                            (bx, by, ax, ay)
+                        } else {
+                            (ax, ay, bx, by)
+                        };
+                        let mut min_bx = ax.min(bx);
+                        let mut min_by = ay.min(by);
+                        let mut max_bx = ax.max(bx);
+                        let mut max_by = ay.max(by);
+                        for [px, py] in sample_svg_arc_params(&params, 12) {
+                            let ipx = (px - ox).round() as i32;
+                            let ipy = (py - oy).round() as i32;
+                            min_bx = min_bx.min(ipx);
+                            min_by = min_by.min(ipy);
+                            max_bx = max_bx.max(ipx);
+                            max_by = max_by.max(ipy);
+                        }
+                        out.push(RawSymbolGraphic::Arc {
+                            bounds: [min_bx, min_by, max_bx, max_by],
+                            graphic: SymbolGraphic::Arc {
+                                x1,
+                                y1,
+                                x2,
+                                y2,
+                                start_x,
+                                start_y,
+                                end_x,
+                                end_y,
+                            },
+                        });
+                    }
+                }
+                cx = nx;
+                cy = ny;
+                i += 7;
+            }
+            _ => return None,
+        }
+    }
+
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 fn parse_symbol_text(raw: &str, ox: f64, oy: f64) -> Option<SymbolGraphic> {
@@ -1542,6 +1895,10 @@ fn snap_floor(val: i32, grid: i32) -> i32 {
     val.div_euclid(grid) * grid
 }
 
+fn snap_ceil(val: i32, grid: i32) -> i32 {
+    (val + grid - 1).div_euclid(grid) * grid
+}
+
 pub fn normalize_deg(deg: f64) -> f64 {
     let mut d = deg % 360.0;
     if d < 0.0 {
@@ -1567,8 +1924,7 @@ fn parse_flat_xy_pairs(text: &str) -> Vec<[f64; 2]> {
     pts
 }
 
-/// Samples basic SVG path commands (M, L, H, V, A, Z) into a polyline.
-fn sample_svg_path_points(path_str: &str) -> Vec<[f64; 2]> {
+fn tokenize_svg_path(path_str: &str) -> Vec<String> {
     let mut tokens: Vec<String> = Vec::new();
     let mut cur = String::new();
     for ch in path_str.chars() {
@@ -1595,6 +1951,12 @@ fn sample_svg_path_points(path_str: &str) -> Vec<[f64; 2]> {
     if !cur.is_empty() {
         tokens.push(cur);
     }
+    tokens
+}
+
+/// Samples basic SVG path commands (M, L, H, V, A, Z) into a polyline.
+fn sample_svg_path_points(path_str: &str) -> Vec<[f64; 2]> {
+    let tokens = tokenize_svg_path(path_str);
 
     let mut pts: Vec<[f64; 2]> = Vec::new();
     let mut cx = 0.0_f64;
@@ -1775,8 +2137,19 @@ fn sample_svg_path_points(path_str: &str) -> Vec<[f64; 2]> {
     pts
 }
 
+struct SvgArcParams {
+    cx: f64,
+    cy: f64,
+    rx: f64,
+    ry: f64,
+    sin_phi: f64,
+    cos_phi: f64,
+    theta1: f64,
+    dtheta: f64,
+}
+
 #[allow(clippy::too_many_arguments)]
-fn sample_svg_arc(
+fn compute_svg_arc_params(
     x1: f64,
     y1: f64,
     rx_in: f64,
@@ -1786,12 +2159,11 @@ fn sample_svg_arc(
     sweep: bool,
     x2: f64,
     y2: f64,
-    segments: usize,
-) -> Vec<[f64; 2]> {
+) -> Option<SvgArcParams> {
     let mut rx = rx_in.abs();
     let mut ry = ry_in.abs();
     if rx < 1e-6 || ry < 1e-6 || ((x1 - x2).abs() < 1e-6 && (y1 - y2).abs() < 1e-6) {
-        return vec![[x2, y2]];
+        return None;
     }
 
     let phi = x_rot_deg.to_radians();
@@ -1815,7 +2187,7 @@ fn sample_svg_arc(
     let y1p2 = y1p * y1p;
     let denom = rx2 * y1p2 + ry2 * x1p2;
     if denom.abs() < 1e-12 {
-        return vec![[x2, y2]];
+        return None;
     }
     let num = (rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2).max(0.0);
     let sign = if large_arc == sweep { -1.0 } else { 1.0 };
@@ -1850,16 +2222,48 @@ fn sample_svg_arc(
         dtheta += std::f64::consts::TAU;
     }
 
+    Some(SvgArcParams {
+        cx,
+        cy,
+        rx,
+        ry,
+        sin_phi,
+        cos_phi,
+        theta1,
+        dtheta,
+    })
+}
+
+fn sample_svg_arc_params(params: &SvgArcParams, segments: usize) -> Vec<[f64; 2]> {
     let n = segments.max(4);
     let mut out = Vec::with_capacity(n);
     for s in 1..=n {
-        let t = theta1 + dtheta * (s as f64 / n as f64);
+        let t = params.theta1 + params.dtheta * (s as f64 / n as f64);
         let (st, ct) = t.sin_cos();
-        let px = cos_phi * rx * ct - sin_phi * ry * st + cx;
-        let py = sin_phi * rx * ct + cos_phi * ry * st + cy;
+        let px = params.cos_phi * params.rx * ct - params.sin_phi * params.ry * st + params.cx;
+        let py = params.sin_phi * params.rx * ct + params.cos_phi * params.ry * st + params.cy;
         out.push([px, py]);
     }
     out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_svg_arc(
+    x1: f64,
+    y1: f64,
+    rx_in: f64,
+    ry_in: f64,
+    x_rot_deg: f64,
+    large_arc: bool,
+    sweep: bool,
+    x2: f64,
+    y2: f64,
+    segments: usize,
+) -> Vec<[f64; 2]> {
+    match compute_svg_arc_params(x1, y1, rx_in, ry_in, x_rot_deg, large_arc, sweep, x2, y2) {
+        Some(params) => sample_svg_arc_params(&params, segments),
+        None => vec![[x2, y2]],
+    }
 }
 
 #[cfg(test)]
@@ -2052,6 +2456,228 @@ mod tests {
     }
 
     #[test]
+    fn expands_passive_and_discrete_symbol_bbox_to_orcad_grid() {
+        let assert_orcad_grid_invariant = |label: &str, unit: &SymbolUnitIr, expected_bbox: [i32; 4]| {
+            let [bx1, by1, bx2, by2] = unit.bbox_mil10;
+            assert_eq!(unit.bbox_mil10, expected_bbox, "{label} bbox mismatch");
+            assert_eq!((bx1, by1), (0, 0), "{label} bbox top-left must be (0, 0)");
+            assert!(bx2 >= 10 && bx2 % 10 == 0, "{label} bbox x2 off grid: {bx2}");
+            assert!(by2 >= 10 && by2 % 10 == 0, "{label} bbox y2 off grid: {by2}");
+            let w = bx2 - bx1;
+            let h = by2 - by1;
+            for pin in &unit.pins {
+                for (kind, x, y) in [
+                    ("start", pin.start_x, pin.start_y),
+                    ("hot", pin.hot_x, pin.hot_y),
+                ] {
+                    // Verify all 8 OrCAD rotation/mirror pin offset transforms remain on 100-mil grid.
+                    let transformed = [
+                        (x, y),
+                        (w - x, y),
+                        (y, w - x),
+                        (y, x),
+                        (w - x, h - y),
+                        (x, h - y),
+                        (h - y, x),
+                        (h - y, w - x),
+                    ];
+                    for (idx, (tx, ty)) in transformed.into_iter().enumerate() {
+                        assert_eq!(
+                            (tx.rem_euclid(10), ty.rem_euclid(10)),
+                            (0, 0),
+                            "{label} pin {} {kind} orient#{idx} off grid: ({tx}, {ty})",
+                            pin.number
+                        );
+                    }
+                }
+            }
+        };
+
+        // Resistor (C25804 pattern): 20x8 body centered vertically on y=0
+        let resistor = parse_symbol_unit(
+            &serde_json::json!({
+                "head": { "x": 20, "y": 0 },
+                "shape": [
+                    "P~show~1~2~40~0~0~rep2~0^^40~0^^M 40 -0 h-10~#000000^^0~25~3~0~2~end~~~#000000^^0~35~-1~0~2~start~~~#000000^^0~33~0^^0~",
+                    "P~show~1~1~0~0~180~rep3~0^^0~0^^M 0 -0 h10~#000000^^0~15~3~0~1~start~~~#000000^^0~5~-1~0~1~end~~~#000000^^0~7~0^^0~",
+                    "R~10~-4~~~20~8~#880000~1~0~none~rep4~0"
+                ]
+            }),
+            0,
+        )
+        .expect("parse resistor");
+        assert_orcad_grid_invariant("resistor", &resistor, [0, 0, 20, 20]);
+        assert!(matches!(
+            resistor.graphics[0],
+            SymbolGraphic::Rect { x1: 0, y1: 6, x2: 20, y2: 14, .. }
+        ));
+
+        // Capacitor (C14663 pattern): plates spanning y=-8..8
+        let capacitor = parse_symbol_unit(
+            &serde_json::json!({
+                "head": { "x": 0, "y": 0 },
+                "shape": [
+                    "PL~-2 8 -2 -8~#A00000~1~0~none~gge9~0",
+                    "P~show~0~1~-20~0~180~gge10~0^^-20~0^^M -10 0 h -10~#800^^0~-6~0~0~1~start~~~#800^^0~-14~-4~0~1~end~~~#800^^0~-33~0^^0~",
+                    "PL~10 0 2 0~#A00000~1~0~none~gge19~0",
+                    "PL~2 -8 2 8~#A00000~1~0~none~gge20~0",
+                    "P~show~0~2~20~0~0~gge21~0^^20~0^^M 10 0 h 10~#800^^0~6~0~0~2~end~~~#800^^0~14~-4~0~2~start~~~#800^^0~33~0^^0~",
+                    "PL~-2 0 -10 0~#A00000~1~0~none~gge28~0"
+                ]
+            }),
+            0,
+        )
+        .expect("parse capacitor");
+        assert_orcad_grid_invariant("capacitor", &capacitor, [0, 0, 20, 20]);
+
+        // Inductor (C167220 pattern): short 3-unit stubs with upward coil arcs
+        let inductor = parse_symbol_unit(
+            &serde_json::json!({
+                "head": { "x": 400, "y": 300 },
+                "shape": [
+                    "P~show~0~2~420~300~0~gge3~0^^420~300^^M 420 300 h -3~#800^^0~413~300~0~2~end~~~#800^^0~421~296~0~2~start~~~#800^^0~420~300^^0~",
+                    "P~show~0~1~380~300~180~gge10~0^^380~300^^M 380 300 h 3~#800^^0~387~300~0~1~start~~~#800^^0~379~296~0~1~end~~~#800^^0~380~300^^0~",
+                    "A~M 383.117 299.932 A 4 3.9 0 1 1 391.082 299.936~~#880000~1~0~none~gge17~0",
+                    "A~M 391.6 299.929 A 4 3.9 0 1 1 399.565 299.934~~#880000~1~0~none~gge18~0",
+                    "A~M 400.067 299.929 A 4 3.9 0 1 1 408.032 299.934~~#880000~1~0~none~gge19~0",
+                    "A~M 408.7 299.931 A 4 3.9 0 1 1 416.665 299.936~~#880000~1~0~none~gge20~0"
+                ]
+            }),
+            0,
+        )
+        .expect("parse inductor");
+        assert_orcad_grid_invariant("inductor", &inductor, [0, 0, 40, 10]);
+
+        // Diode (C81598 pattern): height 12 triangle and cathode bar
+        let diode = parse_symbol_unit(
+            &serde_json::json!({
+                "head": { "x": 0, "y": 0 },
+                "shape": [
+                    "PL~-5 6 -5 -6~#880000~1~0~none~gge7~0",
+                    "P~show~0~2~20~0~0~gge8~0^^20~0^^M 20 0 h -15~#880000^^0~2~3~0~A~end~~~#0000FF^^0~11~-1~0~2~start~~~#0000FF^^0~8~0^^0~",
+                    "P~show~0~1~-20~0~180~gge17~0^^-20~0^^M -20 0 h 15~#880000^^0~-2~3~0~K~start~~~#0000FF^^0~-11~-1~0~1~end~~~#0000FF^^0~-8~0^^0~",
+                    "PT~M 5 -6 L -5 0 L 5 6 Z~#880000~1~0~none~gge24~0~"
+                ]
+            }),
+            0,
+        )
+        .expect("parse diode");
+        assert_orcad_grid_invariant("diode", &diode, [0, 0, 10, 20]);
+
+        // MOSFET (C20917 pattern): body graphic protruding to x=14 (non-grid right edge)
+        let mosfet = parse_symbol_unit(
+            &serde_json::json!({
+                "head": { "x": -10, "y": 0 },
+                "shape": [
+                    "PL~14 -2 6 -2~#880000~1~0~none~gge47~0",
+                    "P~show~0~3~0~-20~90~gge48~0^^0~-20^^M 0 -20 v 10~#880000^^0~3~-7~270~D~end~~~#0000FF^^0~-1~-11~270~3~start~~~#0000FF^^0~0~-13^^0~",
+                    "P~show~0~1~-30~0~180~gge55~0^^-30~0^^M -30 0 h 10~#880000^^0~-17~3~0~G~start~~~#0000FF^^0~-21~-1~0~1~end~~~#0000FF^^0~-23~0^^0~",
+                    "P~show~0~2~0~20~270~gge62~0^^0~20^^M 0 20 v -10~#880000^^0~3~7~270~S~start~~~#0000FF^^0~-1~11~270~2~end~~~#0000FF^^0~0~13^^0~"
+                ]
+            }),
+            0,
+        )
+        .expect("parse mosfet");
+        assert_orcad_grid_invariant("mosfet", &mosfet, [0, 0, 40, 20]);
+    }
+
+    #[test]
+    fn preserves_smooth_inductor_arcs_symmetric_bridge_leads_and_hidden_pin_names() {
+        // Real C53462976 (SRG0530-4R7-M) inductor pattern: 4 semicircular r=4 arcs + short h ±4 pins
+        let unit = parse_symbol_unit(
+            &serde_json::json!({
+                "head": { "x": 400, "y": 300 },
+                "shape": [
+                    "P~show~0~2~420~300~0~gge9~0^^420~300^^M 420 300 h -4~#800^^0~412~300~0~2~end~~~#800^^0~421~296~0~2~start~~~#800^^0~419~300^^0~",
+                    "P~show~0~1~380~300~180~gge10~0^^380~300^^M 380 300 h 4~#800^^0~388~300~0~1~start~~~#800^^0~379~296~0~1~end~~~#800^^0~381~300^^0~",
+                    "A~M 384 299.98 A 4 4 0 1 1 392 300.02~~#880000~1~0~none~gge12~0",
+                    "A~M 392 299.98 A 4 4 0 1 1 400 300.02~~#880000~1~0~none~gge18~0",
+                    "A~M 408 299.98 A 4 4 0 1 1 416 300.02~~#880000~1~0~none~gge20~0",
+                    "A~M 400 299.98 A 4 4 0 1 1 408 300.02~~#880000~1~0~none~gge21~0"
+                ]
+            }),
+            0,
+        )
+        .expect("parse inductor");
+
+        assert_eq!(unit.bbox_mil10, [0, 0, 40, 10]);
+        let p1 = unit.pins.iter().find(|p| p.number == "1").unwrap();
+        let p2 = unit.pins.iter().find(|p| p.number == "2").unwrap();
+        assert_eq!((p1.hot_x, p1.hot_y, p1.start_x, p1.start_y), (-10, 10, 0, 10));
+        assert_eq!((p2.start_x, p2.start_y, p2.hot_x, p2.hot_y), (40, 10, 50, 10));
+
+        let arcs: Vec<_> = unit
+            .graphics
+            .iter()
+            .filter_map(|g| match g {
+                SymbolGraphic::Arc {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    start_x,
+                    start_y,
+                    end_x,
+                    end_y,
+                } => Some((*x1, *y1, *x2, *y2, *start_x, *start_y, *end_x, *end_y)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(arcs.len(), 4);
+        assert!(arcs.contains(&(4, 6, 12, 14, 12, 10, 4, 10)));
+        assert!(arcs.contains(&(12, 6, 20, 14, 20, 10, 12, 10)));
+        assert!(arcs.contains(&(20, 6, 28, 14, 28, 10, 20, 10)));
+        assert!(arcs.contains(&(28, 6, 36, 14, 36, 10, 28, 10)));
+
+        // Symmetric bridging lead lines connecting grid-aligned pin roots (0 and 40) to arc ends (4 and 36)
+        assert!(unit
+            .graphics
+            .iter()
+            .any(|g| matches!(g, SymbolGraphic::Line { x1: 0, y1: 10, x2: 4, y2: 10 })));
+        assert!(unit
+            .graphics
+            .iter()
+            .any(|g| matches!(g, SymbolGraphic::Line { x1: 40, y1: 10, x2: 36, y2: 10 })));
+
+        let dummy = LcscComponentIr {
+            lcsc_code: "C53462976".into(),
+            mpn: "SRG0530-4R7-M".into(),
+            manufacturer: "Test".into(),
+            description: "Inductor".into(),
+            package_raw: "IND".into(),
+            footprint_name: "IND".into(),
+            symbol_name: "SRG0530-4R7-M".into(),
+            refdes_prefix: "L".into(),
+            thumb_url: String::new(),
+            product_image_url: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            price: None,
+            stock: None,
+            symbol: SymbolIr {
+                is_heterogeneous: false,
+                units: vec![unit],
+            },
+            footprint: FootprintIr {
+                origin_x_mm: 0.0,
+                origin_y_mm: 0.0,
+                pads: Vec::new(),
+                holes: Vec::new(),
+                graphics: Vec::new(),
+                dimensions: FootprintDimensions::default(),
+            },
+            step_model: None,
+            repairs: Vec::new(),
+            source_attribution: String::new(),
+        };
+        let xml = olb_xml::generate_olb_xml("TEST", "", &[&dummy]);
+        assert!(xml.contains(r#"<IsPinNamesVisible><Defn val="0"/></IsPinNamesVisible>"#));
+        assert!(xml.contains(
+            r#"<Arc><Defn endX="4" endY="10" lineStyle="0" lineWidth="0" startX="12" startY="10" x1="4" x2="12" y1="6" y2="14"/></Arc>"#
+        ));
+    }
+
+    #[test]
     fn verifies_all_cached_real_lcsc_symbols_when_present() {
         let Ok(appdata) = std::env::var("APPDATA") else {
             return;
@@ -2076,21 +2702,39 @@ mod tests {
             crate::lcsc::fixer::normalize_and_repair(&mut ir);
 
             for unit in &ir.symbol.units {
-                // 1. All pins strictly on 100-mil OrCAD grid
+                // 1. SymbolBBox anchored at (0, 0) with 100-mil grid dimensions, and all pins strictly on grid
+                let [bx1, by1, bx2, by2] = unit.bbox_mil10;
+                assert_eq!((bx1, by1), (0, 0), "{code} bbox origin off (0, 0): {:?}", unit.bbox_mil10);
+                assert!(bx2 >= 10 && bx2 % 10 == 0, "{code} bbox x2={bx2} off grid");
+                assert!(by2 >= 10 && by2 % 10 == 0, "{code} bbox y2={by2} off grid");
                 for pin in &unit.pins {
                     assert_eq!(
-                        pin.start_x % 10,
+                        pin.start_x.rem_euclid(10),
                         0,
                         "{code} pin {} start_x={} off grid",
                         pin.number,
                         pin.start_x
                     );
                     assert_eq!(
-                        pin.start_y % 10,
+                        pin.start_y.rem_euclid(10),
                         0,
                         "{code} pin {} start_y={} off grid",
                         pin.number,
                         pin.start_y
+                    );
+                    assert_eq!(
+                        pin.hot_x.rem_euclid(10),
+                        0,
+                        "{code} pin {} hot_x={} off grid",
+                        pin.number,
+                        pin.hot_x
+                    );
+                    assert_eq!(
+                        pin.hot_y.rem_euclid(10),
+                        0,
+                        "{code} pin {} hot_y={} off grid",
+                        pin.number,
+                        pin.hot_y
                     );
                 }
 
@@ -2114,7 +2758,11 @@ mod tests {
                             _ => {}
                         }
                     }
-                    assert_eq!(unit.bbox_mil10, [rx1, ry1, rx2, ry2], "{code} SymbolBBox mismatch with single Rect");
+                    assert_eq!(
+                        unit.bbox_mil10,
+                        [0, 0, snap_ceil(rx2, 10).max(10), snap_ceil(ry2, 10).max(10)],
+                        "{code} SymbolBBox mismatch with snapped single Rect"
+                    );
                 }
 
                 // 3. Stacked cloned pins (same hotspot + original_number set) must hide duplicate numbers

@@ -97,6 +97,18 @@ pub enum SymbolGraphic {
         y2: i32,
         filled: bool,
     },
+    /// Counter-clockwise elliptical arc (OrCAD Y-down convention) inside bounding rect [x1, y1, x2, y2]
+    #[serde(rename_all = "camelCase")]
+    Arc {
+        x1: i32,
+        y1: i32,
+        x2: i32,
+        y2: i32,
+        start_x: i32,
+        start_y: i32,
+        end_x: i32,
+        end_y: i32,
+    },
     Text {
         x: i32,
         y: i32,

@@ -1057,6 +1057,17 @@ export type LcscSymbolGraphic =
   | { kind: "polyline"; points: [number, number][] }
   | { kind: "polygon"; points: [number, number][]; filled: boolean }
   | { kind: "ellipse"; x1: number; y1: number; x2: number; y2: number; filled: boolean }
+  | {
+      kind: "arc";
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      startX: number;
+      startY: number;
+      endX: number;
+      endY: number;
+    }
   | { kind: "text"; x: number; y: number; text: string };
 
 export interface LcscSymbolUnitIr {

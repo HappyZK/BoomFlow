@@ -273,7 +273,12 @@ fn write_lib_part(
     );
     let _ = writeln!(xml, r#"        <IsPinNumbersVisible><Defn val="1"/></IsPinNumbersVisible>"#);
     let _ = writeln!(xml, r#"        <IsPinNamesRotated><Defn val="1"/></IsPinNamesRotated>"#);
-    let _ = writeln!(xml, r#"        <IsPinNamesVisible><Defn val="1"/></IsPinNamesVisible>"#);
+    let pin_names_vis = if unit.pins.is_empty() || unit.pins.iter().any(|p| p.name_visible) {
+        1
+    } else {
+        0
+    };
+    let _ = writeln!(xml, r#"        <IsPinNamesVisible><Defn val="{pin_names_vis}"/></IsPinNamesVisible>"#);
     let _ = writeln!(xml, r#"        <ContentsLibName><Defn name=""/></ContentsLibName>"#);
     let _ = writeln!(xml, r#"        <ContentsViewName><Defn name=""/></ContentsViewName>"#);
     let _ = writeln!(xml, r#"        <ContentsViewType><Defn type="0"/></ContentsViewType>"#);
@@ -437,6 +442,21 @@ fn write_symbol_graphic(xml: &mut String, graphic: &SymbolGraphic, caps: &OlbXsd
             let _ = writeln!(
                 xml,
                 r#"        <Ellipse><Defn fillStyle="{fill_style}" hatchStyle="0" lineStyle="0" lineWidth="0" x1="{x1}" x2="{x2}" y1="{y1}" y2="{y2}"/></Ellipse>"#
+            );
+        }
+        SymbolGraphic::Arc {
+            x1,
+            y1,
+            x2,
+            y2,
+            start_x,
+            start_y,
+            end_x,
+            end_y,
+        } => {
+            let _ = writeln!(
+                xml,
+                r#"        <Arc><Defn endX="{end_x}" endY="{end_y}" lineStyle="0" lineWidth="0" startX="{start_x}" startY="{start_y}" x1="{x1}" x2="{x2}" y1="{y1}" y2="{y2}"/></Arc>"#
             );
         }
         SymbolGraphic::Text { x, y, text } => {

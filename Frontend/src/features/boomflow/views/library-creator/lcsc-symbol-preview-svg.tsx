@@ -47,6 +47,11 @@ export function LcscSymbolPreviewSvg({
         minY = Math.min(minY, g.y1, g.y2);
         maxX = Math.max(maxX, g.x1, g.x2);
         maxY = Math.max(maxY, g.y1, g.y2);
+      } else if (g.kind === "arc") {
+        minX = Math.min(minX, g.startX, g.endX);
+        minY = Math.min(minY, g.startY, g.endY);
+        maxX = Math.max(maxX, g.startX, g.endX);
+        maxY = Math.max(maxY, g.startY, g.endY);
       } else if (g.kind === "polyline" || g.kind === "polygon") {
         for (const [px, py] of g.points) {
           minX = Math.min(minX, px);
@@ -189,6 +194,38 @@ export function LcscSymbolPreviewSvg({
                 rx={rx}
                 ry={ry}
                 fill={g.filled ? "rgba(37, 99, 235, 0.14)" : "none"}
+                stroke="#2563eb"
+                strokeWidth={1.1}
+              />
+            );
+          }
+          if (g.kind === "arc") {
+            const cx = (g.x1 + g.x2) / 2;
+            const cy = (g.y1 + g.y2) / 2;
+            const rx = Math.abs(g.x2 - g.x1) / 2;
+            const ry = Math.abs(g.y2 - g.y1) / 2;
+            if (rx <= 0 || ry <= 0) {
+              return (
+                <line
+                  key={idx}
+                  x1={g.startX}
+                  y1={g.startY}
+                  x2={g.endX}
+                  y2={g.endY}
+                  stroke="#2563eb"
+                  strokeWidth={1.1}
+                />
+              );
+            }
+            const aStart = Math.atan2((g.startY - cy) / ry, (g.startX - cx) / rx);
+            const aEnd = Math.atan2((g.endY - cy) / ry, (g.endX - cx) / rx);
+            const ccwSweep = ((aStart - aEnd) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+            const largeArc = ccwSweep > Math.PI ? 1 : 0;
+            return (
+              <path
+                key={idx}
+                d={`M ${g.startX} ${g.startY} A ${rx} ${ry} 0 ${largeArc} 0 ${g.endX} ${g.endY}`}
+                fill="none"
                 stroke="#2563eb"
                 strokeWidth={1.1}
               />
