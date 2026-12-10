@@ -1,0 +1,130 @@
+name: Sync Release to OTA Server
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "GitHub Release tag (leave empty for latest)"
+        required: false
+        default: ""
+      channel:
+        description: "Target OTA channel"
+        type: choice
+        default: "stable"
+        options:
+          - stable
+          - beta
+
+permissions:
+  contents: read
+
+jobs:
+  sync-windows-ota:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository scripts
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify OTA admin token secret
+        env:
+          BOOMFLOW_OTA_ADMIN_TOKEN: ${{ secrets.BOOMFLOW_OTA_ADMIN_TOKEN }}
+        run: |
+          if [ -z "${BOOMFLOW_OTA_ADMIN_TOKEN// }" ]; then
+            echo "::error::Missing secret BOOMFLOW_OTA_ADMIN_TOKEN. Add it under Settings -> Secrets and variables -> Actions matching OTA_ADMIN_TOKEN on your server."
+            exit 1
+          fi
+
+      - name: Download signed assets from GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          ARTIFACT_DIR="${WORK_DIR}/artifacts"
+          NOTES_FILE="${WORK_DIR}/notes.md"
+          META_FILE="${WORK_DIR}/release.json"
+          mkdir -p "$ARTIFACT_DIR"
+
+          TAG_TRIMMED="$(printf '%s' "$TAG_INPUT" | xargs)"
+          if [ -n "$TAG_TRIMMED" ]; then
+            gh release view "$TAG_TRIMMED" --repo "${{ github.repository }}" --json tagName,body > "$META_FILE"
+          else
+            gh release view --repo "${{ github.repository }}" --json tagName,body > "$META_FILE"
+          fi
+
+          TAG="$(node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log((d.tagName || "").trim());' "$META_FILE")"
+          if [ -z "$TAG" ]; then
+            echo "::error::Could not resolve GitHub Release tag."
+            exit 1
+          fi
+          VERSION="${TAG#[vV]}"
+
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const tag = process.argv[3];
+            let body = String(data.body || "").replace(/\r\n/g, "\n").trim();
+            if (!body && fs.existsSync(`docs/releases/${tag}.md`)) {
+              body = fs.readFileSync(`docs/releases/${tag}.md`, "utf8").replace(/\r\n/g, "\n").trim();
+            }
+            fs.writeFileSync(process.argv[2], body || `BoomFlow ${tag}`, "utf8");
+          ' "$META_FILE" "$NOTES_FILE" "$TAG"
+
+          gh release download "$TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "*.exe" \
+            --pattern "*.nsis.zip" \
+            --pattern "*.msi.zip" \
+            --pattern "*.sig" \
+            --dir "$ARTIFACT_DIR" \
+            --clobber
+
+          ls -lh "$ARTIFACT_DIR"
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "artifact_dir=$ARTIFACT_DIR"
+            echo "notes_file=$NOTES_FILE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Push release to primary OTA server
+        working-directory: Frontend
+        env:
+          BOOMFLOW_OTA_SERVER_URL: ${{ vars.BOOMFLOW_OTA_SERVER_URL }}
+          BOOMFLOW_OTA_ADMIN_TOKEN: ${{ secrets.BOOMFLOW_OTA_ADMIN_TOKEN }}
+          TARGET_CHANNEL: ${{ inputs.channel }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          ARTIFACT_DIR: ${{ steps.release.outputs.artifact_dir }}
+          NOTES_FILE: ${{ steps.release.outputs.notes_file }}
+        run: |
+          set -euo pipefail
+          TARGET_SERVER="$(printf '%s' "${BOOMFLOW_OTA_SERVER_URL:-}" | xargs)"
+          if [ -z "$TARGET_SERVER" ]; then
+            TARGET_SERVER="https://ota.flow.boooom.cn"
+          fi
+
+          for attempt in 1 2 3; do
+            echo "[ota-sync] Attempt ${attempt}/3: ${RELEASE_TAG} (v${RELEASE_VERSION}, ${TARGET_CHANNEL}) -> ${TARGET_SERVER}"
+            if node scripts/publish-tauri-ota.cjs \
+              --server "$TARGET_SERVER" \
+              --artifactDir "$ARTIFACT_DIR" \
+              --channel "$TARGET_CHANNEL" \
+              --platform windows \
+              --arch x86_64 \
+              --version "$RELEASE_VERSION" \
+              --notes-file "$NOTES_FILE"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 5))
+            fi
+          done
+          exit 1

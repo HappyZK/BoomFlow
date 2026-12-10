@@ -699,7 +699,7 @@ async function pickEnvFileTauri(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
-const DEFAULT_GITHUB_RELEASES_URL = "https://github.com/HappyZK/BoomFlow/releases";
+const DEFAULT_GITHUB_RELEASES_URL = "https://github.com/boooomkoko/BoomFlow/releases";
 
 async function openExternalUrlDirect(url: string): Promise<void> {
   const trimmed = String(url || "").trim();

@@ -8,15 +8,15 @@
 
 <br />
 
-[![Release](https://img.shields.io/github/v/release/HappyZK/BoomFlow?style=flat-square&label=Release&labelColor=171717&color=404040)](https://github.com/HappyZK/BoomFlow/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/HappyZK/BoomFlow/ci.yml?style=flat-square&label=Windows%20CI&labelColor=171717)](https://github.com/HappyZK/BoomFlow/actions/workflows/ci.yml)
-[![License](https://img.shields.io/github/license/HappyZK/BoomFlow?style=flat-square&label=License&labelColor=171717&color=404040)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/boooomkoko/BoomFlow?style=flat-square&label=Release&labelColor=171717&color=404040)](https://github.com/boooomkoko/BoomFlow/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/boooomkoko/BoomFlow/ci.yml?style=flat-square&label=Windows%20CI&labelColor=171717)](https://github.com/boooomkoko/BoomFlow/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/boooomkoko/BoomFlow?style=flat-square&label=License&labelColor=171717&color=404040)](LICENSE)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-404040?style=flat-square&labelColor=171717)](#兼容环境)
 [![Cadence](https://img.shields.io/badge/Cadence%20SPB-16.6%20%7C%2017.2%20%7C%2017.4%20%7C%2022.1%2B-404040?style=flat-square&labelColor=171717)](#兼容环境)
 [![Zero Deps](https://img.shields.io/badge/Runtime-Zero%20Node%20%2F%20Python-404040?style=flat-square&labelColor=171717)](#为什么做-boomflow)
 
 <p align="center">
-  <a href="https://github.com/HappyZK/BoomFlow/releases/latest"><strong>下载安装包</strong></a>
+  <a href="https://github.com/boooomkoko/BoomFlow/releases/latest"><strong>下载安装包</strong></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="#v030-核心功能与界面重构">v0.3.0 新功能</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
@@ -237,7 +237,7 @@ flowchart TB
 
 ## 快速上手
 
-1. **下载安装**：前往 [GitHub Releases](https://github.com/HappyZK/BoomFlow/releases/latest) 下载最新的 `BoomFlow_x.x.x_x64-setup.exe` 并安装。
+1. **下载安装**：前往 [GitHub Releases](https://github.com/boooomkoko/BoomFlow/releases/latest) 下载最新的 `BoomFlow_x.x.x_x64-setup.exe` 并安装。
 2. **一键部署 Cadence 桥接**：打开 BoomFlow → 首次启动自动探测本机 Cadence SPB 路径（也可在 **设置页 → Cadence 连接设置** 手动切换多版本并一键部署），幂等写入 `allegro.ilinit` 与 `capAutoLoad/boomflow_autoload.tcl`。
 3. **重启 EDA 开始使用**：重新打开 OrCAD Capture / Allegro PCB Editor，底部状态栏显示「已连接」即可使用全部工具。
 
@@ -257,7 +257,7 @@ flowchart TB
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/HappyZK/BoomFlow.git
+git clone https://github.com/boooomkoko/BoomFlow.git
 cd BoomFlow
 
 # 2. 启动 Tauri 桌面开发模式
@@ -296,9 +296,10 @@ BoomFlow/
 <details>
 <summary><strong>OTA 自动更新与私有部署</strong></summary>
 
-#### 1. 默认模式：GitHub Releases（推荐）
-- 客户端默认访问 `https://github.com/HappyZK/BoomFlow/releases/latest/download/latest.json`（可通过 `BOOMFLOW_GITHUB_REPO=owner/repo` 指向你的 Fork）。
-- 推送 `v*` 标签即可由 `.github/workflows/release.yml` 自动完成 Go 测试、Tauri 打包、签名、`latest.json` 生成与 Release 发布（自动读取 `docs/releases/vX.Y.Z.md`）。
+#### 1. 默认模式：主选国内 OTA + GitHub Releases 自动回退
+- 官方构建默认优先检查并下载 `https://ota.flow.boooom.cn/ota/stable/{{target}}/{{arch}}/{{current_version}}`，异常或超时时自动回退至 `https://github.com/boooomkoko/BoomFlow/releases/latest/download/latest.json`（Fork 仓库在未显式设置 `BOOMFLOW_RESOURCE_OTA_BASE_URL` 时仍仅使用自身 GitHub Releases）。
+- 推送 `v*` 标签即可由 `.github/workflows/release.yml` 自动完成 Go 测试、Tauri 打包、签名、`latest.json` 生成与 Release 发布（自动读取 `docs/releases/vX.Y.Z.md`）；配置 Secret `BOOMFLOW_OTA_ADMIN_TOKEN` 后还会自动反向推送到主选 OTA 服务器。
+- 如需免编译补推已有历史 Release，可在 GitHub Actions 手动触发 `.github/workflows/sync-ota.yml`。
 
 #### 2. 可选模式：私有 / 自托管 OTA
 - 仓库保留了 [Backend/](Backend/README.md) Go OTA 服务端（支持 Docker / 1Panel 部署）：在构建或运行时配置 `BOOMFLOW_RESOURCE_OTA_BASE_URL` 或 `BOOMFLOW_RESOURCE_OTA_FEED_URL` 即可切换。
@@ -332,14 +333,14 @@ BoomFlow/
 
 如果想让 **Claude Desktop、Claude Code、Cursor、Antigravity、Codex、Windsurf** 直接读写和控制正在运行的 OrCAD Capture 与 Allegro PCB，推荐搭配我们的开源通用 MCP Server：
 
-- **[boomflow-cadence-mcp](https://github.com/HappyZK/boomflow-cadence-mcp)** —— 同样零依赖、单 Go 二进制，让 AI 直接查原理图电源域冲突、按 Datasheet 批量改数百个 BTB/SoC 引脚、自动矢量重绘系统框图。
+- **[boomflow-cadence-mcp](https://github.com/boooomkoko/boomflow-cadence-mcp)** —— 同样零依赖、单 Go 二进制，让 AI 直接查原理图电源域冲突、按 Datasheet 批量改数百个 BTB/SoC 引脚、自动矢量重绘系统框图。
 - **BoomFlow Desktop + boomflow-cadence-mcp**：一个负责日常高频可视化点击操作，一个负责复杂多步 AI 自动化，两套工具互不冲突。
 
 ---
 
 ## 参与贡献 & 开源协议
 
-欢迎通过 [Issues](https://github.com/HappyZK/BoomFlow/issues) 反馈问题、提交高频 EDA 效率工具想法，或直接发起 Pull Request。
+欢迎通过 [Issues](https://github.com/boooomkoko/BoomFlow/issues) 反馈问题、提交高频 EDA 效率工具想法，或直接发起 Pull Request。
 
 - 本项目基于 [MIT License](LICENSE) 开源。
 - 立创商城一键建库功能的公开元器件与 3D 数据来源归属 [嘉立创EDA / EasyEDA](https://lceda.cn/)。

@@ -83,6 +83,8 @@ jobs:
         working-directory: Frontend
         env:
           BOOMFLOW_GITHUB_REPO: ${{ github.repository }}
+          BOOMFLOW_RESOURCE_OTA_BASE_URL: ${{ vars.BOOMFLOW_RESOURCE_OTA_BASE_URL }}
+          BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL: ${{ vars.BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL }}
           BOOMFLOW_TAURI_UPDATER_PUBKEY: ${{ vars.BOOMFLOW_TAURI_UPDATER_PUBKEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -121,3 +123,47 @@ jobs:
             Frontend/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
             Frontend/src-tauri/target/release/bundle/nsis/latest.json
           fail_on_unmatched_files: false
+
+      - name: Sync Windows OTA release to primary server
+        if: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.BOOMFLOW_OTA_ADMIN_TOKEN != '' }}
+        working-directory: Frontend
+        shell: pwsh
+        env:
+          BOOMFLOW_OTA_SERVER_URL: ${{ vars.BOOMFLOW_OTA_SERVER_URL }}
+          BOOMFLOW_OTA_ADMIN_TOKEN: ${{ secrets.BOOMFLOW_OTA_ADMIN_TOKEN }}
+          RELEASE_NOTES_INPUT: ${{ inputs.release_notes }}
+        run: |
+          $notes = "$env:RELEASE_NOTES_INPUT".Trim()
+          $notesFile = "${{ steps.meta.outputs.notes_file }}".Trim()
+          $targetServer = if ("$env:BOOMFLOW_OTA_SERVER_URL".Trim() -ne "") {
+            "$env:BOOMFLOW_OTA_SERVER_URL".Trim()
+          } else {
+            "https://ota.flow.boooom.cn"
+          }
+          $cliArgs = @(
+            "scripts/publish-tauri-ota.cjs",
+            "--server", $targetServer,
+            "--channel", "stable",
+            "--platform", "windows",
+            "--arch", "x86_64",
+            "--version", "${{ steps.meta.outputs.version }}"
+          )
+          if ($notes -ne "") {
+            $cliArgs += @("--notes", $notes)
+          } elseif ($notesFile -ne "") {
+            $cliArgs += @("--notes-file", "../$notesFile")
+          } else {
+            $cliArgs += @("--notes", "BoomFlow ${{ steps.meta.outputs.tag }}")
+          }
+          $maxAttempts = 3
+          for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+            Write-Host "[ota-sync] Attempt $attempt/$maxAttempts -> $targetServer"
+            & node @cliArgs
+            if ($LASTEXITCODE -eq 0) {
+              exit 0
+            }
+            if ($attempt -lt $maxAttempts) {
+              Start-Sleep -Seconds ($attempt * 5)
+            }
+          }
+          exit 1

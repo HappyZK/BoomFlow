@@ -36,6 +36,9 @@ func TestPublicArtifactRangeRequest(t *testing.T) {
 	if recorder.Body.String() != "0123" {
 		t.Fatalf("unexpected range body: %q", recorder.Body.String())
 	}
+	if got := recorder.Header().Get("Cache-Control"); got != "public, max-age=86400" {
+		t.Fatalf("unexpected artifact Cache-Control: %q", got)
+	}
 }
 
 func TestPublicLatestRelease(t *testing.T) {
@@ -141,6 +144,9 @@ func TestPublicTauriUpdaterRouteReturnsJSON(t *testing.T) {
 	}
 	if response.URL == "" || response.Signature == "" {
 		t.Fatalf("expected URL and signature in updater response")
+	}
+	if got := recorder.Header().Get("Cache-Control"); got != "public, max-age=60" {
+		t.Fatalf("unexpected updater Cache-Control: %q", got)
 	}
 }
 
@@ -375,6 +381,98 @@ func setupPublishedAppService(t *testing.T, version string) *ota.Service {
 		t.Fatalf("PublishRelease(app) failed: %v", err)
 	}
 	return service
+}
+
+func TestAdminDashboardAndRootRedirect(t *testing.T) {
+	otaService := setupPublishedAppService(t, "0.2.0")
+	router := NewRouter(config.Config{
+		HTTPAddr:      ":8080",
+		PublicBaseURL: "https://ota.flow.boooom.cn",
+		DataDir:       filepath.Join(t.TempDir(), "unused"),
+		AdminToken:    "test-token",
+		ChunkSize:     4 * 1024 * 1024,
+		MaxUploadSize: 2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	rootReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	rootRec := httptest.NewRecorder()
+	router.ServeHTTP(rootRec, rootReq)
+	if rootRec.Code != http.StatusFound || rootRec.Header().Get("Location") != "/admin" {
+		t.Fatalf("expected 302 redirect to /admin, got %d (%q)", rootRec.Code, rootRec.Header().Get("Location"))
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /admin, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("expected Cache-Control no-store on /admin, got %q", got)
+	}
+	body := rec.Body.Bytes()
+	if bytes.Contains(body, []byte("/*__ADMIN_CSS__*/")) || bytes.Contains(body, []byte("/*__ADMIN_JS__*/")) {
+		t.Fatalf("expected embedded CSS and JS placeholders to be replaced")
+	}
+	if !bytes.Contains(body, []byte("BoomFlow OTA")) {
+		t.Fatalf("expected rendered admin HTML title")
+	}
+}
+
+func TestAdminInfoAndUpdateReleaseNotes(t *testing.T) {
+	otaService := setupPublishedAppService(t, "0.3.8")
+	router := NewRouter(config.Config{
+		HTTPAddr:        ":8080",
+		PublicBaseURL:   "https://ota.flow.boooom.cn",
+		DownloadBaseURL: "https://ota.flow.boooom.cn",
+		DataDir:         filepath.Join(t.TempDir(), "unused"),
+		AdminToken:      "test-token",
+		ChunkSize:       4 * 1024 * 1024,
+		MaxUploadSize:   2 * 1024 * 1024 * 1024,
+	}, otaService)
+
+	infoReq := httptest.NewRequest(http.MethodGet, "/api/admin/info", nil)
+	infoReq.Header.Set("Authorization", "Bearer test-token")
+	infoRec := httptest.NewRecorder()
+	router.ServeHTTP(infoRec, infoReq)
+	if infoRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /api/admin/info, got %d: %s", infoRec.Code, infoRec.Body.String())
+	}
+	var info struct {
+		PublicBaseURL      string `json:"publicBaseUrl"`
+		ReleaseCount       int    `json:"releaseCount"`
+		TotalArtifactBytes int64  `json:"totalArtifactBytes"`
+	}
+	if err := json.Unmarshal(infoRec.Body.Bytes(), &info); err != nil {
+		t.Fatalf("decode /api/admin/info: %v", err)
+	}
+	if info.PublicBaseURL != "https://ota.flow.boooom.cn" || info.ReleaseCount != 1 || info.TotalArtifactBytes <= 0 {
+		t.Fatalf("unexpected admin info payload: %+v", info)
+	}
+
+	patchBody := bytes.NewBufferString(`{"channel":"stable","platform":"windows","arch":"x86_64","notes":"## Fixed\n- Faster updates"}`)
+	patchReq := httptest.NewRequest(http.MethodPatch, "/api/admin/releases/notes", patchBody)
+	patchReq.Header.Set("Authorization", "Bearer test-token")
+	patchReq.Header.Set("Content-Type", "application/json")
+	patchRec := httptest.NewRecorder()
+	router.ServeHTTP(patchRec, patchReq)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for PATCH notes, got %d: %s", patchRec.Code, patchRec.Body.String())
+	}
+
+	checkReq := httptest.NewRequest(http.MethodGet, "/ota/stable/windows/x86_64/0.3.7", nil)
+	checkRec := httptest.NewRecorder()
+	router.ServeHTTP(checkRec, checkReq)
+	if checkRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 from updater route, got %d", checkRec.Code)
+	}
+	var update ota.TauriUpdateResponse
+	if err := json.Unmarshal(checkRec.Body.Bytes(), &update); err != nil {
+		t.Fatalf("decode updater response: %v", err)
+	}
+	if update.Notes != "## Fixed\n- Faster updates" {
+		t.Fatalf("unexpected updated notes: %q", update.Notes)
+	}
 }
 
 func upload(t *testing.T, service *ota.Service, version, filename string, content []byte) string {

@@ -604,6 +604,53 @@ func (s *Service) UpdateReleaseVersion(channel, platform, arch, newVersion strin
 	return cloneReleaseRecord(release), nil
 }
 
+func (s *Service) UpdateReleaseNotes(channel, platform, arch, notes string) (*ReleaseRecord, error) {
+	channel = normalizeIdentifier(channel)
+	platform = normalizeIdentifier(platform)
+	arch = normalizeIdentifier(arch)
+
+	if channel == "" || !identifierPattern.MatchString(channel) {
+		return nil, NewError(ErrCodeValidation, "Invalid channel", channel)
+	}
+	if platform == "" || !identifierPattern.MatchString(platform) {
+		return nil, NewError(ErrCodeValidation, "Invalid platform", platform)
+	}
+	if arch == "" || !identifierPattern.MatchString(arch) {
+		return nil, NewError(ErrCodeValidation, "Invalid arch", arch)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := s.releaseKey(channel, platform, arch)
+	release, ok := s.releasesByKey[key]
+	if !ok {
+		return nil, NewError(ErrCodeNotFound, "Release not found", key)
+	}
+
+	previousNotes := release.Notes
+	release.Notes = strings.TrimSpace(notes)
+	if err := s.persistReleasesLocked(); err != nil {
+		release.Notes = previousNotes
+		return nil, err
+	}
+
+	return cloneReleaseRecord(release), nil
+}
+
+func (s *Service) PendingUploadCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	count := 0
+	for _, upload := range s.uploadsByID {
+		if upload.CompletedAt == nil {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *Service) DeleteRelease(channel, platform, arch string) error {
 	channel = normalizeIdentifier(channel)
 	platform = normalizeIdentifier(platform)

@@ -245,7 +245,16 @@ async function main() {
   const platform = trim(args.platform || process.env.BOOMFLOW_TAURI_OTA_PLATFORM || "windows");
   const arch = trim(args.arch || process.env.BOOMFLOW_TAURI_OTA_ARCH || "x86_64");
   const version = trim(args.version || process.env.BOOMFLOW_TAURI_OTA_VERSION || packageJSON.version);
-  const notes = trim(args.notes || process.env.BOOMFLOW_TAURI_OTA_NOTES);
+  let notes = trim(args.notes || process.env.BOOMFLOW_TAURI_OTA_NOTES);
+  const notesFileArg = trim(
+    args["notes-file"] || args.notesFile || process.env.BOOMFLOW_TAURI_OTA_NOTES_FILE
+  );
+  if (!notes && notesFileArg) {
+    const notesPath = path.resolve(process.cwd(), notesFileArg);
+    if (fs.existsSync(notesPath)) {
+      notes = fs.readFileSync(notesPath, "utf8").replace(/\r\n/g, "\n").trim();
+    }
+  }
   const chunkSize = Number(
     args.chunkSize ||
       process.env.BOOMFLOW_TAURI_OTA_CHUNK_SIZE ||

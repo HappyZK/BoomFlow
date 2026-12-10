@@ -3,7 +3,7 @@
 BoomFlow Desktop 使用 Tauri v2 官方 `tauri-plugin-updater` 执行桌面端应用更新，支持两种模式：
 
 1. **默认模式：GitHub Releases 静态 `latest.json`（零服务器成本，推荐开源使用）**
-   - 默认地址：`https://github.com/HappyZK/BoomFlow/releases/latest/download/latest.json`
+   - 默认地址：`https://github.com/boooomkoko/BoomFlow/releases/latest/download/latest.json`
    - 可通过构建/运行环境变量 `BOOMFLOW_GITHUB_REPO`（格式 `owner/repo`）切换到你的 Fork 仓库
    - 推送形如 `v0.1.15` 的 Git Tag 即可通过 `.github/workflows/release.yml` 自动编译 Windows NSIS 安装包、生成 `.sig` 签名与 `latest.json` 并发布到 GitHub Releases
 2. **可选模式：私有部署 / 自托管 OTA 服务（保留完整后端 `Backend/`）**
@@ -430,7 +430,7 @@ BoomFlow Desktop 当前使用 Tauri 官方 updater 执行应用 OTA，更新包�
 1. `BOOMFLOW_TAURI_UPDATER_PUBKEY`：覆盖默认 minisign 公钥，用于公钥轮换或独立环境。
 2. `BOOMFLOW_RESOURCE_OTA_FEED_URL`：完整覆盖 updater feed URL 模板（支持静态 JSON 或占位符模板）。
 3. `BOOMFLOW_RESOURCE_OTA_BASE_URL`：切换为私有自托管 OTA 后端域名，客户端会拼接 `/ota/{channel}/{{target}}/{{arch}}/{{current_version}}`。
-4. 未设置以上私有 OTA 变量时，默认使用 GitHub Releases 静态清单：`https://github.com/{BOOMFLOW_GITHUB_REPO}/releases/latest/download/latest.json`（默认仓库 `HappyZK/BoomFlow`）。
+4. 未设置以上私有 OTA 变量时，默认使用 GitHub Releases 静态清单：`https://github.com/{BOOMFLOW_GITHUB_REPO}/releases/latest/download/latest.json`（默认仓库 `boooomkoko/BoomFlow`）。
 5. 启动统计遥测默认关闭，仅在显式配置 `BOOMFLOW_TELEMETRY_BASE_URL` 时启用。
 
 历史上的 `RESOURCE_OTA` 命名现在仅作为兼容配置名称使用；实际更新路径是 Tauri app updater，不再执行 Electron 时代的资源热更新。轮换公钥时必须同步完成客户端新包构建、服务端新签名发布和旧版本兼容验证。

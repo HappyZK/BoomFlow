@@ -1,12 +1,15 @@
 use std::{
+    cmp::Ordering,
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use reqwest::Url;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{target as updater_target, Update, UpdaterExt};
 
@@ -15,10 +18,22 @@ use crate::{
     models::ResourceUpdateStatus,
 };
 
-const DEFAULT_GITHUB_REPO: &str = "HappyZK/BoomFlow";
+const DEFAULT_PRIMARY_OTA_BASE_URL: &str = "https://ota.flow.boooom.cn";
+const DEFAULT_GITHUB_REPO: &str = "boooomkoko/BoomFlow";
 const DEFAULT_OTA_CHANNEL: &str = "stable";
+const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+const FALLBACK_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const PRIMARY_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+const FINAL_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 const EMBEDDED_CURRENT_RELEASE_NOTES: &str =
     include_str!(concat!(env!("OUT_DIR"), "/current_release_notes.txt"));
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct PendingUpdateMeta {
+    version: String,
+    signature: String,
+    sha256: String,
+}
 
 #[derive(Clone)]
 pub struct ResourceUpdateManager {
@@ -28,6 +43,7 @@ pub struct ResourceUpdateManager {
 #[derive(Clone)]
 struct ResourceUpdateConfig {
     enabled: bool,
+    feed_url_templates: Vec<String>,
     feed_url_template: String,
     manifest_url: String,
     github_repo: String,
@@ -44,6 +60,7 @@ struct ResourceUpdateConfig {
 struct ResourceUpdateRuntime {
     config: ResourceUpdateConfig,
     status: ResourceUpdateStatus,
+    active_endpoint_index: usize,
     available_update: Option<Update>,
     downloaded_update: Option<Update>,
     downloaded_file: Option<PathBuf>,
@@ -104,6 +121,7 @@ impl ResourceUpdateManager {
             inner: Arc::new(Mutex::new(ResourceUpdateRuntime {
                 config,
                 status,
+                active_endpoint_index: 0,
                 available_update: None,
                 downloaded_update: None,
                 downloaded_file: None,
@@ -180,25 +198,28 @@ impl ResourceUpdateManager {
         self.emit_status(&app);
 
         let bytes = fs::read(&file_path).map_err(|error| {
+            cleanup_pending_update_paths(&file_path);
             self.finish_with_error(
                 &app,
                 "APPLY_UPDATE_READ_FAILED",
                 "Failed to read the downloaded update file.",
                 error.to_string(),
+                true,
             )
         })?;
 
         update.install(&bytes).map_err(|error| {
-            let _ = fs::remove_file(&file_path);
+            cleanup_pending_update_paths(&file_path);
             self.finish_with_error(
                 &app,
                 "APPLY_UPDATE_FAILED",
                 "Failed to apply the downloaded app update.",
                 error.to_string(),
+                true,
             )
         })?;
 
-        let _ = fs::remove_file(&file_path);
+        cleanup_pending_update_paths(&file_path);
         app.restart()
     }
 
@@ -222,7 +243,6 @@ impl ResourceUpdateManager {
 
             match action {
                 "check" => {
-                    cleanup_downloaded_file(&runtime.downloaded_file);
                     runtime.available_update = None;
                     runtime.downloaded_update = None;
                     runtime.downloaded_file = None;
@@ -311,227 +331,65 @@ impl ResourceUpdateManager {
             return;
         }
 
-        let endpoint = render_endpoint(&config.feed_url_template, &config.app_version);
-        let endpoint_url = match Url::parse(&endpoint) {
-            Ok(url) => url,
-            Err(error) => {
-                let _ = self.finish_with_error(
-                    &app,
-                    "UPDATER_ENDPOINT_INVALID",
-                    "Failed to resolve the updater endpoint.",
-                    error.to_string(),
-                );
-                return;
-            }
-        };
+        let mut matched: Option<(usize, String, Update)> = None;
+        let mut any_up_to_date: Option<(usize, String)> = None;
+        let mut errors: Vec<String> = Vec::new();
 
-        let updater = match app
-            .updater_builder()
-            .pubkey(config.pubkey.clone())
-            .endpoints(vec![endpoint_url])
-        {
-            Ok(builder) => match builder.build() {
-                Ok(updater) => updater,
-                Err(error) => {
-                    let _ = self.finish_with_error(
-                        &app,
-                        "UPDATER_BUILD_FAILED",
-                        "Failed to build the updater client.",
-                        error.to_string(),
-                    );
-                    return;
-                }
-            },
-            Err(error) => {
-                let _ = self.finish_with_error(
-                    &app,
-                    "UPDATER_ENDPOINT_INVALID",
-                    "Failed to apply the updater endpoint.",
-                    error.to_string(),
-                );
-                return;
-            }
-        };
-
-        match updater.check().await {
-            Ok(Some(update)) => {
-                let should_auto_download = {
-                    let mut runtime = match self.lock_runtime() {
-                        Ok(runtime) => runtime,
-                        Err(_) => return,
-                    };
-                    cleanup_downloaded_file(&runtime.downloaded_file);
-                    runtime.available_update = Some(update.clone());
-                    runtime.downloaded_update = None;
-                    runtime.downloaded_file = None;
-                    runtime.running_action = if runtime.config.auto_download {
-                        Some("download")
-                    } else {
-                        None
-                    };
-                    let release_notes = normalize_release_notes(update.body.as_deref());
-                    let release_url = Some(resolve_update_release_url(&runtime.config, &update));
-                    let release_date = extract_release_date(&update);
-                    runtime.status = build_status_snapshot(
-                        &runtime.config,
-                        ResourceUpdateFields {
-                            phase: if runtime.config.auto_download {
-                                "downloading"
-                            } else {
-                                "available"
-                            },
-                            message: if runtime.config.auto_download {
-                                format!("Update {} found. Downloading now.", update.version)
-                            } else {
-                                format!("Update {} is available.", update.version)
-                            },
-                            reason: "update-available".to_string(),
-                            available_version: Some(update.version.clone()),
-                            pending_version: None,
-                            release_notes,
-                            release_url,
-                            release_date,
-                            download_percent: if runtime.config.auto_download {
-                                Some(0.0)
-                            } else {
-                                None
-                            },
-                            transferred_bytes: if runtime.config.auto_download {
-                                Some(0)
-                            } else {
-                                None
-                            },
-                            total_bytes: None,
-                            last_checked_at: Some(now_ms()),
-                            last_applied_at: runtime.status.last_applied_at,
-                            last_error: None,
-                        },
-                    );
-                    runtime.config.auto_download
-                };
-                self.emit_status(&app);
-
-                if should_auto_download {
-                    self.run_download(app).await;
-                }
-            }
-            Ok(None) => {
-                let fetched_current = if config.current_release_notes.is_none() {
-                    fetch_manifest_current_release_info(
-                        &endpoint,
-                        &config.github_repo,
-                        &config.app_version,
-                    )
-                    .await
-                } else {
-                    None
-                };
-
-                let mut runtime = match self.lock_runtime() {
-                    Ok(runtime) => runtime,
-                    Err(_) => return,
-                };
-                if let Some((notes, date, url)) = fetched_current {
-                    if runtime.config.current_release_notes.is_none() {
-                        runtime.config.current_release_notes = notes;
-                    }
-                    if runtime.config.current_release_date.is_none() {
-                        runtime.config.current_release_date = date;
-                    }
-                    if let Some(resolved_url) = url {
-                        runtime.config.current_release_url = Some(resolved_url);
-                    }
-                }
-                cleanup_downloaded_file(&runtime.downloaded_file);
-                runtime.available_update = None;
-                runtime.downloaded_update = None;
-                runtime.downloaded_file = None;
-                runtime.running_action = None;
-                runtime.status = build_status_snapshot(
-                    &runtime.config,
-                    ResourceUpdateFields {
-                        phase: "not-available",
-                        message: "App is already up to date.".to_string(),
-                        reason: "not-available".to_string(),
-                        available_version: None,
-                        pending_version: None,
-                        release_notes: None,
-                        release_url: None,
-                        release_date: None,
-                        download_percent: None,
-                        transferred_bytes: None,
-                        total_bytes: None,
-                        last_checked_at: Some(now_ms()),
-                        last_applied_at: runtime.status.last_applied_at,
-                        last_error: None,
-                    },
-                );
-                drop(runtime);
-                self.emit_status(&app);
-            }
-            Err(error) => {
-                let _ = self.finish_with_error(
-                    &app,
-                    "CHECK_UPDATE_FAILED",
-                    "Failed to check for app updates.",
-                    error.to_string(),
-                );
-            }
-        }
-    }
-
-    async fn run_download(&self, app: AppHandle) {
-        let update = {
-            let runtime = match self.lock_runtime() {
-                Ok(runtime) => runtime,
-                Err(_) => return,
+        for (index, template) in config.feed_url_templates.iter().enumerate() {
+            let timeout = if any_up_to_date.is_some() {
+                FALLBACK_PROBE_TIMEOUT
+            } else {
+                CHECK_TIMEOUT
             };
-            runtime.available_update.clone()
-        };
-        let Some(update) = update else {
-            if let Ok(mut runtime) = self.lock_runtime() {
-                runtime.running_action = None;
-            }
-            return;
-        };
-
-        let file_path = downloaded_temp_path(&app);
-        let progress_manager = self.clone();
-        let progress_app = app.clone();
-        match update
-            .download(
-                move |chunk_length, content_length| {
-                    progress_manager.update_download_progress(
-                        &progress_app,
-                        chunk_length,
-                        content_length,
-                    );
-                },
-                || {},
+            match check_single_endpoint(
+                &app,
+                &config.pubkey,
+                template,
+                &config.app_version,
+                timeout,
             )
             .await
-        {
-            Ok(bytes) => {
-                if let Err(error) = fs::write(&file_path, &bytes) {
-                    let _ = self.finish_with_error(
-                        &app,
-                        "DOWNLOAD_UPDATE_WRITE_FAILED",
-                        "Failed to write downloaded update to disk.",
-                        error.to_string(),
-                    );
-                    return;
+            {
+                Ok((endpoint, Some(update))) => {
+                    matched = Some((index, endpoint, update));
+                    break;
                 }
+                Ok((endpoint, None)) => {
+                    if any_up_to_date.is_none() {
+                        any_up_to_date = Some((index, endpoint));
+                    }
+                }
+                Err(detail) => {
+                    let rendered = render_endpoint(template, &config.app_version);
+                    log::warn!("Updater check failed for {rendered}: {detail}");
+                    errors.push(format!("{rendered}: {detail}"));
+                }
+            }
+        }
+
+        let file_path = downloaded_temp_path(&app);
+        let meta_path = meta_path_for(&file_path);
+
+        if let Some((index, endpoint, update)) = matched {
+            let cached_size = load_matching_cached_update_size(
+                &file_path,
+                &meta_path,
+                &update.version,
+                &update.signature,
+            );
+            let template = config.feed_url_templates[index].clone();
+
+            if let Some(cached_size) = cached_size {
                 let mut runtime = match self.lock_runtime() {
                     Ok(runtime) => runtime,
                     Err(_) => return,
                 };
-                let transferred_bytes = runtime
-                    .status
-                    .total_bytes
-                    .or(runtime.status.transferred_bytes);
+                runtime.config.feed_url_template = template;
+                runtime.config.manifest_url = endpoint;
+                runtime.active_endpoint_index = index;
+                runtime.available_update = Some(update.clone());
                 runtime.downloaded_update = Some(update.clone());
                 runtime.downloaded_file = Some(file_path);
-                runtime.available_update = Some(update.clone());
                 runtime.running_action = None;
                 let release_notes = normalize_release_notes(update.body.as_deref());
                 let release_url = Some(resolve_update_release_url(&runtime.config, &update));
@@ -548,25 +406,374 @@ impl ResourceUpdateManager {
                         release_url,
                         release_date,
                         download_percent: Some(100.0),
-                        transferred_bytes,
-                        total_bytes: runtime.status.total_bytes,
-                        last_checked_at: runtime.status.last_checked_at,
+                        transferred_bytes: Some(cached_size),
+                        total_bytes: Some(cached_size),
+                        last_checked_at: Some(now_ms()),
                         last_applied_at: runtime.status.last_applied_at,
                         last_error: None,
                     },
                 );
                 drop(runtime);
                 self.emit_status(&app);
+                return;
             }
-            Err(error) => {
-                let _ = self.finish_with_error(
-                    &app,
-                    "DOWNLOAD_UPDATE_FAILED",
-                    "Failed to download the app update.",
-                    error.to_string(),
+
+            cleanup_pending_update_paths(&file_path);
+            let should_auto_download = {
+                let mut runtime = match self.lock_runtime() {
+                    Ok(runtime) => runtime,
+                    Err(_) => return,
+                };
+                runtime.config.feed_url_template = template;
+                runtime.config.manifest_url = endpoint;
+                runtime.active_endpoint_index = index;
+                runtime.available_update = Some(update.clone());
+                runtime.downloaded_update = None;
+                runtime.downloaded_file = None;
+                runtime.running_action = if runtime.config.auto_download {
+                    Some("download")
+                } else {
+                    None
+                };
+                let release_notes = normalize_release_notes(update.body.as_deref());
+                let release_url = Some(resolve_update_release_url(&runtime.config, &update));
+                let release_date = extract_release_date(&update);
+                runtime.status = build_status_snapshot(
+                    &runtime.config,
+                    ResourceUpdateFields {
+                        phase: if runtime.config.auto_download {
+                            "downloading"
+                        } else {
+                            "available"
+                        },
+                        message: if runtime.config.auto_download {
+                            format!("Update {} found. Downloading now.", update.version)
+                        } else {
+                            format!("Update {} is available.", update.version)
+                        },
+                        reason: "update-available".to_string(),
+                        available_version: Some(update.version.clone()),
+                        pending_version: None,
+                        release_notes,
+                        release_url,
+                        release_date,
+                        download_percent: if runtime.config.auto_download {
+                            Some(0.0)
+                        } else {
+                            None
+                        },
+                        transferred_bytes: if runtime.config.auto_download {
+                            Some(0)
+                        } else {
+                            None
+                        },
+                        total_bytes: None,
+                        last_checked_at: Some(now_ms()),
+                        last_applied_at: runtime.status.last_applied_at,
+                        last_error: None,
+                    },
                 );
+                runtime.config.auto_download
+            };
+            self.emit_status(&app);
+
+            if should_auto_download {
+                self.run_download(app).await;
+            }
+            return;
+        }
+
+        if let Some((index, endpoint)) = any_up_to_date {
+            let mut fetched_current = None;
+            if config.current_release_notes.is_none() {
+                for template in &config.feed_url_templates {
+                    let candidate_endpoint = render_endpoint(template, &config.app_version);
+                    if let Some(info) = fetch_manifest_current_release_info(
+                        &candidate_endpoint,
+                        &config.github_repo,
+                        &config.app_version,
+                    )
+                    .await
+                    {
+                        fetched_current = Some(info);
+                        break;
+                    }
+                }
+            }
+
+            cleanup_pending_update_paths(&file_path);
+            let template = config.feed_url_templates[index].clone();
+            let mut runtime = match self.lock_runtime() {
+                Ok(runtime) => runtime,
+                Err(_) => return,
+            };
+            runtime.config.feed_url_template = template;
+            runtime.config.manifest_url = endpoint;
+            runtime.active_endpoint_index = index;
+            if let Some((notes, date, url)) = fetched_current {
+                if runtime.config.current_release_notes.is_none() {
+                    runtime.config.current_release_notes = notes;
+                }
+                if runtime.config.current_release_date.is_none() {
+                    runtime.config.current_release_date = date;
+                }
+                if let Some(resolved_url) = url {
+                    runtime.config.current_release_url = Some(resolved_url);
+                }
+            }
+            runtime.available_update = None;
+            runtime.downloaded_update = None;
+            runtime.downloaded_file = None;
+            runtime.running_action = None;
+            runtime.status = build_status_snapshot(
+                &runtime.config,
+                ResourceUpdateFields {
+                    phase: "not-available",
+                    message: "App is already up to date.".to_string(),
+                    reason: "not-available".to_string(),
+                    available_version: None,
+                    pending_version: None,
+                    release_notes: None,
+                    release_url: None,
+                    release_date: None,
+                    download_percent: None,
+                    transferred_bytes: None,
+                    total_bytes: None,
+                    last_checked_at: Some(now_ms()),
+                    last_applied_at: runtime.status.last_applied_at,
+                    last_error: None,
+                },
+            );
+            drop(runtime);
+            self.emit_status(&app);
+            return;
+        }
+
+        let _ = self.finish_with_error(
+            &app,
+            "CHECK_UPDATE_FAILED",
+            "Failed to check for app updates.",
+            errors.join(" | "),
+            false,
+        );
+    }
+
+    async fn run_download(&self, app: AppHandle) {
+        let (config, initial_update, start_index) = {
+            let runtime = match self.lock_runtime() {
+                Ok(runtime) => runtime,
+                Err(_) => return,
+            };
+            let Some(update) = runtime.available_update.clone() else {
+                drop(runtime);
+                if let Ok(mut runtime) = self.lock_runtime() {
+                    runtime.running_action = None;
+                }
+                return;
+            };
+            let bounded_index = runtime
+                .active_endpoint_index
+                .min(runtime.config.feed_url_templates.len().saturating_sub(1));
+            (runtime.config.clone(), update, bounded_index)
+        };
+
+        let file_path = downloaded_temp_path(&app);
+        let meta_path = meta_path_for(&file_path);
+        let target_version = initial_update.version.clone();
+        let total_candidates = config.feed_url_templates.len().saturating_sub(start_index);
+        let mut errors: Vec<String> = Vec::new();
+
+        for (attempt_offset, index) in (start_index..config.feed_url_templates.len()).enumerate() {
+            let is_last = attempt_offset + 1 >= total_candidates;
+            let template = config.feed_url_templates[index].clone();
+            let (endpoint, mut candidate_update) = if attempt_offset == 0 {
+                (
+                    render_endpoint(&template, &config.app_version),
+                    initial_update.clone(),
+                )
+            } else {
+                match check_single_endpoint(
+                    &app,
+                    &config.pubkey,
+                    &template,
+                    &config.app_version,
+                    CHECK_TIMEOUT,
+                )
+                .await
+                {
+                    Ok((endpoint, Some(update)))
+                        if compare_version_core(&update.version, &target_version)
+                            != Ordering::Less =>
+                    {
+                        self.reset_download_progress(&app, &template, &endpoint, &update);
+                        (endpoint, update)
+                    }
+                    Ok((endpoint, Some(update))) => {
+                        let detail = format!(
+                            "fallback version {} is older than expected {}",
+                            update.version, target_version
+                        );
+                        log::warn!("Skipping updater fallback {endpoint}: {detail}");
+                        errors.push(format!("{endpoint}: {detail}"));
+                        continue;
+                    }
+                    Ok((endpoint, None)) => {
+                        let detail = "fallback endpoint reported no newer release".to_string();
+                        log::warn!("Skipping updater fallback {endpoint}: {detail}");
+                        errors.push(format!("{endpoint}: {detail}"));
+                        continue;
+                    }
+                    Err(detail) => {
+                        let rendered = render_endpoint(&template, &config.app_version);
+                        log::warn!("Updater fallback check failed for {rendered}: {detail}");
+                        errors.push(format!("{rendered}: {detail}"));
+                        continue;
+                    }
+                }
+            };
+
+            candidate_update.timeout = Some(if is_last {
+                FINAL_DOWNLOAD_TIMEOUT
+            } else {
+                PRIMARY_DOWNLOAD_TIMEOUT
+            });
+
+            let progress_manager = self.clone();
+            let progress_app = app.clone();
+            match candidate_update
+                .download(
+                    move |chunk_length, content_length| {
+                        progress_manager.update_download_progress(
+                            &progress_app,
+                            chunk_length,
+                            content_length,
+                        );
+                    },
+                    || {},
+                )
+                .await
+            {
+                Ok(bytes) => {
+                    if let Err(error) = save_pending_update_files(
+                        &file_path,
+                        &meta_path,
+                        &candidate_update.version,
+                        &candidate_update.signature,
+                        &bytes,
+                    ) {
+                        let _ = self.finish_with_error(
+                            &app,
+                            "DOWNLOAD_UPDATE_WRITE_FAILED",
+                            "Failed to write downloaded update to disk.",
+                            error,
+                            true,
+                        );
+                        return;
+                    }
+                    let mut runtime = match self.lock_runtime() {
+                        Ok(runtime) => runtime,
+                        Err(_) => return,
+                    };
+                    let total_size = bytes.len() as u64;
+                    runtime.config.feed_url_template = template;
+                    runtime.config.manifest_url = endpoint;
+                    runtime.active_endpoint_index = index;
+                    runtime.downloaded_update = Some(candidate_update.clone());
+                    runtime.downloaded_file = Some(file_path);
+                    runtime.available_update = Some(candidate_update.clone());
+                    runtime.running_action = None;
+                    let release_notes = normalize_release_notes(candidate_update.body.as_deref());
+                    let release_url = Some(resolve_update_release_url(
+                        &runtime.config,
+                        &candidate_update,
+                    ));
+                    let release_date = extract_release_date(&candidate_update);
+                    runtime.status = build_status_snapshot(
+                        &runtime.config,
+                        ResourceUpdateFields {
+                            phase: "downloaded",
+                            message: format!(
+                                "Update {} is ready to apply.",
+                                candidate_update.version
+                            ),
+                            reason: "downloaded".to_string(),
+                            available_version: Some(candidate_update.version.clone()),
+                            pending_version: Some(candidate_update.version.clone()),
+                            release_notes,
+                            release_url,
+                            release_date,
+                            download_percent: Some(100.0),
+                            transferred_bytes: Some(total_size),
+                            total_bytes: Some(total_size),
+                            last_checked_at: runtime.status.last_checked_at,
+                            last_applied_at: runtime.status.last_applied_at,
+                            last_error: None,
+                        },
+                    );
+                    drop(runtime);
+                    self.emit_status(&app);
+                    return;
+                }
+                Err(error) => {
+                    log::warn!(
+                        "Updater download failed from {}: {}",
+                        candidate_update.download_url,
+                        error
+                    );
+                    errors.push(format!("{}: {error}", candidate_update.download_url));
+                }
             }
         }
+
+        let _ = self.finish_with_error(
+            &app,
+            "DOWNLOAD_UPDATE_FAILED",
+            "Failed to download the app update.",
+            errors.join(" | "),
+            true,
+        );
+    }
+
+    fn reset_download_progress(
+        &self,
+        app: &AppHandle,
+        template: &str,
+        endpoint: &str,
+        update: &Update,
+    ) {
+        let mut runtime = match self.lock_runtime() {
+            Ok(runtime) => runtime,
+            Err(_) => return,
+        };
+        runtime.config.feed_url_template = template.to_string();
+        runtime.config.manifest_url = endpoint.to_string();
+        let release_notes = normalize_release_notes(update.body.as_deref());
+        let release_url = Some(resolve_update_release_url(&runtime.config, update));
+        let release_date = extract_release_date(update);
+        runtime.status = build_status_snapshot(
+            &runtime.config,
+            ResourceUpdateFields {
+                phase: "downloading",
+                message: format!(
+                    "Primary update server unavailable. Downloading {} from backup source.",
+                    update.version
+                ),
+                reason: "downloading".to_string(),
+                available_version: Some(update.version.clone()),
+                pending_version: None,
+                release_notes,
+                release_url,
+                release_date,
+                download_percent: Some(0.0),
+                transferred_bytes: Some(0),
+                total_bytes: None,
+                last_checked_at: runtime.status.last_checked_at,
+                last_applied_at: runtime.status.last_applied_at,
+                last_error: None,
+            },
+        );
+        drop(runtime);
+        self.emit_status(app);
     }
 
     fn update_download_progress(
@@ -625,12 +832,15 @@ impl ResourceUpdateManager {
         code: &str,
         message: &str,
         detail: String,
+        clear_cached_file: bool,
     ) -> CommandError {
         if let Ok(mut runtime) = self.lock_runtime() {
-            cleanup_downloaded_file(&runtime.downloaded_file);
+            if clear_cached_file {
+                cleanup_downloaded_file(&runtime.downloaded_file);
+                runtime.downloaded_update = None;
+                runtime.downloaded_file = None;
+            }
             runtime.running_action = None;
-            runtime.downloaded_update = None;
-            runtime.downloaded_file = None;
             runtime.status = build_status_snapshot(
                 &runtime.config,
                 ResourceUpdateFields {
@@ -673,9 +883,18 @@ impl ResourceUpdateManager {
 impl ResourceUpdateConfig {
     fn new(app_version: &str) -> Self {
         let pubkey = resolve_updater_pubkey();
-        let feed_url_template = resolve_updater_feed_url_template();
-        let manifest_url = render_endpoint(&feed_url_template, app_version);
-        let github_repo = extract_github_repo_from_url(&manifest_url)
+        let feed_url_templates = resolve_updater_feed_url_templates();
+        let feed_url_template = feed_url_templates.first().cloned().unwrap_or_default();
+        let manifest_url = if feed_url_template.is_empty() {
+            String::new()
+        } else {
+            render_endpoint(&feed_url_template, app_version)
+        };
+        let github_repo = feed_url_templates
+            .iter()
+            .find_map(|template| {
+                extract_github_repo_from_url(&render_endpoint(template, app_version))
+            })
             .unwrap_or_else(resolve_github_repo);
         let current_release_notes = normalize_release_notes(Some(EMBEDDED_CURRENT_RELEASE_NOTES));
         let current_release_url = Some(build_github_release_url(
@@ -683,7 +902,8 @@ impl ResourceUpdateConfig {
             current_release_notes.as_ref().map(|_| app_version),
         ));
         Self {
-            enabled: !pubkey.is_empty(),
+            enabled: !pubkey.is_empty() && !feed_url_templates.is_empty(),
+            feed_url_templates,
             feed_url_template,
             manifest_url,
             github_repo,
@@ -764,10 +984,17 @@ fn build_status_snapshot(
 }
 
 fn disabled_status(reason: &str, message: &str) -> ResourceUpdateStatus {
-    let feed_url_template = resolve_updater_feed_url_template();
+    let feed_url_templates = resolve_updater_feed_url_templates();
+    let feed_url_template = feed_url_templates.first().cloned().unwrap_or_default();
     let app_version = env!("CARGO_PKG_VERSION");
-    let manifest_url = render_endpoint(&feed_url_template, app_version);
-    let github_repo = extract_github_repo_from_url(&manifest_url)
+    let manifest_url = if feed_url_template.is_empty() {
+        String::new()
+    } else {
+        render_endpoint(&feed_url_template, app_version)
+    };
+    let github_repo = feed_url_templates
+        .iter()
+        .find_map(|template| extract_github_repo_from_url(&render_endpoint(template, app_version)))
         .unwrap_or_else(resolve_github_repo);
     let current_release_notes = normalize_release_notes(Some(EMBEDDED_CURRENT_RELEASE_NOTES));
     let current_release_url = Some(build_github_release_url(
@@ -776,6 +1003,7 @@ fn disabled_status(reason: &str, message: &str) -> ResourceUpdateStatus {
     ));
     let config = ResourceUpdateConfig {
         enabled: false,
+        feed_url_templates,
         feed_url_template,
         manifest_url,
         github_repo,
@@ -829,32 +1057,177 @@ fn resolve_updater_pubkey() -> String {
         .unwrap_or_default()
 }
 
-fn resolve_updater_feed_url_template() -> String {
-    if let Some(explicit) = non_empty_string(env::var("BOOMFLOW_RESOURCE_OTA_FEED_URL").ok())
-        .or_else(|| non_empty_str(option_env!("BOOMFLOW_RESOURCE_OTA_FEED_URL")))
-        .map(|value| value.trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-    {
-        return explicit;
+fn is_disabled_override(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "none" | "off" | "false" | "disabled"
+    )
+}
+
+fn push_unique_endpoint(endpoints: &mut Vec<String>, candidate: &str) {
+    let normalized = candidate.trim().trim_end_matches('/');
+    if normalized.is_empty() {
+        return;
+    }
+    if !endpoints.iter().any(|existing| existing == normalized) {
+        endpoints.push(normalized.to_string());
+    }
+}
+
+fn build_updater_feed_url_templates(
+    explicit_feed: Option<&str>,
+    explicit_base: Option<&str>,
+    explicit_fallback: Option<&str>,
+    github_repo: &str,
+    channel: &str,
+) -> Vec<String> {
+    let repo = github_repo.trim().trim_matches('/');
+    let repo = if repo.is_empty() {
+        DEFAULT_GITHUB_REPO
+    } else {
+        repo
+    };
+    let channel = channel.trim().trim_matches('/');
+    let channel = if channel.is_empty() {
+        DEFAULT_OTA_CHANNEL
+    } else {
+        channel
+    };
+    let mut endpoints = Vec::new();
+
+    if let Some(raw_feed) = explicit_feed.and_then(|value| non_empty_str(Some(value))) {
+        if !is_disabled_override(&raw_feed) {
+            for item in raw_feed.split(',') {
+                if !is_disabled_override(item) {
+                    push_unique_endpoint(&mut endpoints, item);
+                }
+            }
+        }
+        if let Some(fallback) = explicit_fallback.and_then(|value| non_empty_str(Some(value))) {
+            if !is_disabled_override(&fallback) {
+                for item in fallback.split(',') {
+                    if !is_disabled_override(item) {
+                        push_unique_endpoint(&mut endpoints, item);
+                    }
+                }
+            }
+        }
+        return endpoints;
     }
 
-    // Optional private / self-hosted OTA server mode:
-    // set BOOMFLOW_RESOURCE_OTA_BASE_URL (e.g. https://ota.example.com) to route updates
-    // to a self-hosted Backend/ota-server instance instead of GitHub Releases.
-    if let Some(base) = non_empty_string(env::var("BOOMFLOW_RESOURCE_OTA_BASE_URL").ok())
-        .or_else(|| non_empty_str(option_env!("BOOMFLOW_RESOURCE_OTA_BASE_URL")))
-        .map(|value| value.trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
-    {
-        let channel = resolve_updater_channel();
-        return format!(
-            "{base}/ota/{channel}/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
+    // Primary self-hosted OTA backend (defaults to https://ota.flow.boooom.cn for upstream repo).
+    if let Some(base) = explicit_base.and_then(|value| non_empty_str(Some(value))) {
+        if !is_disabled_override(&base) {
+            let trimmed_base = base.trim_end_matches('/');
+            push_unique_endpoint(
+                &mut endpoints,
+                &format!(
+                    "{trimmed_base}/ota/{channel}/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
+                ),
+            );
+        }
+    } else if repo.eq_ignore_ascii_case(DEFAULT_GITHUB_REPO) {
+        push_unique_endpoint(
+            &mut endpoints,
+            &format!(
+                "{DEFAULT_PRIMARY_OTA_BASE_URL}/ota/{channel}/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}"
+            ),
         );
     }
 
-    // Default open-source mode: GitHub Releases static latest.json manifest.
+    // Fallback feed (defaults to GitHub Releases static latest.json manifest).
+    if let Some(fallback) = explicit_fallback.and_then(|value| non_empty_str(Some(value))) {
+        if !is_disabled_override(&fallback) {
+            for item in fallback.split(',') {
+                if !is_disabled_override(item) {
+                    push_unique_endpoint(&mut endpoints, item);
+                }
+            }
+        }
+    } else {
+        push_unique_endpoint(
+            &mut endpoints,
+            &format!("https://github.com/{repo}/releases/latest/download/latest.json"),
+        );
+    }
+
+    endpoints
+}
+
+fn resolve_updater_feed_url_templates() -> Vec<String> {
+    let explicit_feed = non_empty_string(env::var("BOOMFLOW_RESOURCE_OTA_FEED_URL").ok())
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_RESOURCE_OTA_FEED_URL")));
+    let explicit_base = non_empty_string(env::var("BOOMFLOW_RESOURCE_OTA_BASE_URL").ok())
+        .or_else(|| non_empty_str(option_env!("BOOMFLOW_RESOURCE_OTA_BASE_URL")));
+    let explicit_fallback =
+        non_empty_string(env::var("BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL").ok())
+            .or_else(|| non_empty_str(option_env!("BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL")));
     let repo = resolve_github_repo();
-    format!("https://github.com/{repo}/releases/latest/download/latest.json")
+    let channel = resolve_updater_channel();
+
+    build_updater_feed_url_templates(
+        explicit_feed.as_deref(),
+        explicit_base.as_deref(),
+        explicit_fallback.as_deref(),
+        &repo,
+        &channel,
+    )
+}
+
+async fn check_single_endpoint(
+    app: &AppHandle,
+    pubkey: &str,
+    template: &str,
+    app_version: &str,
+    timeout: Duration,
+) -> Result<(String, Option<Update>), String> {
+    let endpoint = render_endpoint(template, app_version);
+    let endpoint_url = Url::parse(&endpoint).map_err(|error| error.to_string())?;
+    let updater = app
+        .updater_builder()
+        .pubkey(pubkey.to_string())
+        .timeout(timeout)
+        .endpoints(vec![endpoint_url])
+        .map_err(|error| error.to_string())?
+        .build()
+        .map_err(|error| error.to_string())?;
+    let update = updater.check().await.map_err(|error| error.to_string())?;
+    Ok((endpoint, update))
+}
+
+fn compare_version_core(left: &str, right: &str) -> Ordering {
+    let split = |raw: &str| {
+        let normalized = normalize_version_core(raw);
+        let without_build = normalized.split('+').next().unwrap_or_default();
+        let mut parts = without_build.splitn(2, '-');
+        let nums: Vec<u64> = parts
+            .next()
+            .unwrap_or_default()
+            .split('.')
+            .map(|seg| seg.parse::<u64>().unwrap_or(0))
+            .collect();
+        let prerelease = parts.next().map(str::to_string);
+        (nums, prerelease)
+    };
+
+    let (left_nums, left_pre) = split(left);
+    let (right_nums, right_pre) = split(right);
+    let max_len = left_nums.len().max(right_nums.len());
+    for index in 0..max_len {
+        let l = *left_nums.get(index).unwrap_or(&0);
+        let r = *right_nums.get(index).unwrap_or(&0);
+        match l.cmp(&r) {
+            Ordering::Equal => {}
+            other => return other,
+        }
+    }
+
+    match (left_pre, right_pre) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(l), Some(r)) => l.cmp(&r),
+    }
 }
 
 fn resolve_github_repo() -> String {
@@ -1086,9 +1459,88 @@ fn downloaded_temp_path(app: &AppHandle) -> PathBuf {
     dir.join("pending_update.bin")
 }
 
+fn meta_path_for(file_path: &Path) -> PathBuf {
+    file_path.with_extension("json")
+}
+
+fn temp_sibling_for(path: &Path) -> PathBuf {
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("pending_update");
+    path.with_file_name(format!("{file_name}.tmp"))
+}
+
+fn compute_sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hex::encode(hasher.finalize())
+}
+
+fn write_file_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let tmp_path = temp_sibling_for(path);
+    fs::write(&tmp_path, bytes).map_err(|error| error.to_string())?;
+    if path.exists() {
+        let _ = fs::remove_file(path);
+    }
+    fs::rename(&tmp_path, path).map_err(|error| {
+        let _ = fs::remove_file(&tmp_path);
+        error.to_string()
+    })
+}
+
+fn save_pending_update_files(
+    file_path: &Path,
+    meta_path: &Path,
+    version: &str,
+    signature: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    write_file_atomically(file_path, bytes)?;
+    let meta = PendingUpdateMeta {
+        version: version.trim().to_string(),
+        signature: signature.trim().to_string(),
+        sha256: compute_sha256_hex(bytes),
+    };
+    let encoded = serde_json::to_vec(&meta).map_err(|error| error.to_string())?;
+    write_file_atomically(meta_path, &encoded)
+}
+
+fn load_matching_cached_update_size(
+    file_path: &Path,
+    meta_path: &Path,
+    version: &str,
+    signature: &str,
+) -> Option<u64> {
+    let raw_meta = fs::read(meta_path).ok()?;
+    let meta: PendingUpdateMeta = serde_json::from_slice(&raw_meta).ok()?;
+    if normalize_version_core(&meta.version) != normalize_version_core(version) {
+        return None;
+    }
+    if meta.signature.trim() != signature.trim() {
+        return None;
+    }
+    let bytes = fs::read(file_path).ok()?;
+    if !compute_sha256_hex(&bytes).eq_ignore_ascii_case(meta.sha256.trim()) {
+        return None;
+    }
+    Some(bytes.len() as u64)
+}
+
+fn cleanup_pending_update_paths(file_path: &Path) {
+    let meta_path = meta_path_for(file_path);
+    let _ = fs::remove_file(file_path);
+    let _ = fs::remove_file(temp_sibling_for(file_path));
+    let _ = fs::remove_file(&meta_path);
+    let _ = fs::remove_file(temp_sibling_for(&meta_path));
+}
+
 fn cleanup_downloaded_file(path: &Option<PathBuf>) {
     if let Some(file) = path {
-        let _ = fs::remove_file(file);
+        cleanup_pending_update_paths(file);
     }
 }
 
@@ -1141,16 +1593,16 @@ mod tests {
     #[test]
     fn builds_github_release_urls_cleanly() {
         assert_eq!(
-            build_github_release_url("HappyZK/BoomFlow", Some("0.3.2")),
-            "https://github.com/HappyZK/BoomFlow/releases/tag/v0.3.2"
+            build_github_release_url("boooomkoko/BoomFlow", Some("0.3.2")),
+            "https://github.com/boooomkoko/BoomFlow/releases/tag/v0.3.2"
         );
         assert_eq!(
-            build_github_release_url("HappyZK/BoomFlow", Some("v0.3.2")),
-            "https://github.com/HappyZK/BoomFlow/releases/tag/v0.3.2"
+            build_github_release_url("boooomkoko/BoomFlow", Some("v0.3.2")),
+            "https://github.com/boooomkoko/BoomFlow/releases/tag/v0.3.2"
         );
         assert_eq!(
-            build_github_release_url("HappyZK/BoomFlow", None),
-            "https://github.com/HappyZK/BoomFlow/releases"
+            build_github_release_url("boooomkoko/BoomFlow", None),
+            "https://github.com/boooomkoko/BoomFlow/releases"
         );
         assert_eq!(
             build_github_release_url("  /Org/Repo/ ", Some("1.0.0-rc.1")),
@@ -1162,9 +1614,9 @@ mod tests {
     fn extracts_github_repo_and_tag_from_urls() {
         assert_eq!(
             extract_github_repo_from_url(
-                "https://github.com/HappyZK/BoomFlow/releases/latest/download/latest.json"
+                "https://github.com/boooomkoko/BoomFlow/releases/latest/download/latest.json"
             ),
-            Some("HappyZK/BoomFlow".to_string())
+            Some("boooomkoko/BoomFlow".to_string())
         );
         assert_eq!(
             extract_github_repo_from_url("https://ota.example.com/ota/stable/latest.json"),
@@ -1172,12 +1624,12 @@ mod tests {
         );
 
         let dl = Url::parse(
-            "https://github.com/HappyZK/BoomFlow/releases/download/v0.3.1/BoomFlow_0.3.1_x64-setup.exe",
+            "https://github.com/boooomkoko/BoomFlow/releases/download/v0.3.1/BoomFlow_0.3.1_x64-setup.exe",
         )
         .unwrap();
         assert_eq!(
             extract_github_release_from_download_url(&dl),
-            Some(("HappyZK/BoomFlow".to_string(), "v0.3.1".to_string()))
+            Some(("boooomkoko/BoomFlow".to_string(), "v0.3.1".to_string()))
         );
     }
 
@@ -1188,13 +1640,13 @@ mod tests {
             "notes": "## ✨ 新增\n- OTA 日志展示",
             "pub_date": "2026-12-07T08:00:00Z"
         });
-        let parsed = parse_manifest_current_release_info(&matching, "HappyZK/BoomFlow", "0.3.2")
+        let parsed = parse_manifest_current_release_info(&matching, "boooomkoko/BoomFlow", "0.3.2")
             .expect("matching manifest should parse");
         assert_eq!(parsed.0.as_deref(), Some("## ✨ 新增\n- OTA 日志展示"));
         assert_eq!(parsed.1.as_deref(), Some("2026-12-07T08:00:00Z"));
         assert_eq!(
             parsed.2.as_deref(),
-            Some("https://github.com/HappyZK/BoomFlow/releases/tag/v0.3.2")
+            Some("https://github.com/boooomkoko/BoomFlow/releases/tag/v0.3.2")
         );
 
         let mismatched = serde_json::json!({
@@ -1202,7 +1654,112 @@ mod tests {
             "notes": "older release"
         });
         assert!(
-            parse_manifest_current_release_info(&mismatched, "HappyZK/BoomFlow", "0.3.2").is_none()
+            parse_manifest_current_release_info(&mismatched, "boooomkoko/BoomFlow", "0.3.2").is_none()
         );
+    }
+
+    #[test]
+    fn builds_primary_and_github_fallback_endpoints_for_upstream() {
+        let endpoints =
+            build_updater_feed_url_templates(None, None, None, "boooomkoko/BoomFlow", "stable");
+        assert_eq!(
+            endpoints,
+            vec![
+                "https://ota.flow.boooom.cn/ota/stable/{{target}}/{{arch}}/{{current_version}}",
+                "https://github.com/boooomkoko/BoomFlow/releases/latest/download/latest.json",
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_github_only_default_for_forks_without_primary_override() {
+        let endpoints =
+            build_updater_feed_url_templates(None, None, None, "SomeoneElse/BoomFlow", "stable");
+        assert_eq!(
+            endpoints,
+            vec!["https://github.com/SomeoneElse/BoomFlow/releases/latest/download/latest.json"]
+        );
+    }
+
+    #[test]
+    fn supports_disabling_primary_or_fallback_and_explicit_feed_list() {
+        let github_only = build_updater_feed_url_templates(
+            None,
+            Some("none"),
+            None,
+            "boooomkoko/BoomFlow",
+            "stable",
+        );
+        assert_eq!(
+            github_only,
+            vec!["https://github.com/boooomkoko/BoomFlow/releases/latest/download/latest.json"]
+        );
+
+        let primary_only = build_updater_feed_url_templates(
+            None,
+            Some("https://ota.internal.local/"),
+            Some("off"),
+            "boooomkoko/BoomFlow",
+            "beta",
+        );
+        assert_eq!(
+            primary_only,
+            vec!["https://ota.internal.local/ota/beta/{{target}}/{{arch}}/{{current_version}}"]
+        );
+
+        let explicit = build_updater_feed_url_templates(
+            Some("https://a.example.com/latest.json/, https://b.example.com/latest.json"),
+            None,
+            Some("https://a.example.com/latest.json"),
+            "boooomkoko/BoomFlow",
+            "stable",
+        );
+        assert_eq!(
+            explicit,
+            vec![
+                "https://a.example.com/latest.json",
+                "https://b.example.com/latest.json",
+            ]
+        );
+    }
+
+    #[test]
+    fn compares_semver_cores_accurately() {
+        assert_eq!(compare_version_core("0.3.9", "0.3.8"), Ordering::Greater);
+        assert_eq!(compare_version_core("v0.3.10", "0.3.9"), Ordering::Greater);
+        assert_eq!(compare_version_core("0.4.0", "0.4.0-rc.1"), Ordering::Greater);
+        assert_eq!(compare_version_core("0.3.8", "v0.3.8"), Ordering::Equal);
+    }
+
+    #[test]
+    fn reuses_cached_pending_update_only_when_version_signature_and_hash_match() {
+        let dir = env::temp_dir().join(format!("boomflow-ota-cache-test-{}", uuid::Uuid::new_v4()));
+        let file_path = dir.join("pending_update.bin");
+        let meta_path = meta_path_for(&file_path);
+        let payload = b"signed-installer-payload";
+
+        save_pending_update_files(&file_path, &meta_path, "0.3.9", "sig-abc", payload)
+            .expect("save cache");
+        assert_eq!(
+            load_matching_cached_update_size(&file_path, &meta_path, "v0.3.9", "sig-abc"),
+            Some(payload.len() as u64)
+        );
+        assert_eq!(
+            load_matching_cached_update_size(&file_path, &meta_path, "0.3.10", "sig-abc"),
+            None
+        );
+        assert_eq!(
+            load_matching_cached_update_size(&file_path, &meta_path, "0.3.9", "sig-other"),
+            None
+        );
+
+        fs::write(&file_path, b"corrupted").expect("corrupt cache");
+        assert_eq!(
+            load_matching_cached_update_size(&file_path, &meta_path, "0.3.9", "sig-abc"),
+            None
+        );
+
+        cleanup_pending_update_paths(&file_path);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

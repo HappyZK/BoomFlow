@@ -25,11 +25,19 @@ var contentRangePattern = regexp.MustCompile(`^bytes (\d+)-(\d+)/(\d+)$`)
 const allowedPublicCORSOrigin = "https://flow.boooom.cn"
 
 type Server struct {
-	config config.Config
-	ota    *ota.Service
+	config        config.Config
+	ota           *ota.Service
+	ghSync        githubSyncManager
+	githubAPIBase string
+	githubWebBase string
 }
 
 func NewRouter(cfg config.Config, otaService *ota.Service) http.Handler {
+	_, router := newServerWithRouter(cfg, otaService)
+	return router
+}
+
+func newServerWithRouter(cfg config.Config, otaService *ota.Service) (*Server, http.Handler) {
 	server := &Server{
 		config: cfg,
 		ota:    otaService,
@@ -43,10 +51,14 @@ func NewRouter(cfg config.Config, otaService *ota.Service) http.Handler {
 		})
 	})
 
+	router.Get("/", func(writer http.ResponseWriter, request *http.Request) {
+		http.Redirect(writer, request, "/admin", http.StatusFound)
+	})
 	router.Get("/admin", server.handleAdminDashboard)
 
 	router.Route("/api/admin", func(router chi.Router) {
 		router.Use(server.adminAuthMiddleware)
+		router.Get("/info", server.handleAdminInfo)
 		router.Post("/uploads/init", server.handleInitUpload)
 		router.Put("/uploads/{uploadId}", server.handleUploadChunk)
 		router.Post("/uploads/{uploadId}/complete", server.handleCompleteUpload)
@@ -54,6 +66,11 @@ func NewRouter(cfg config.Config, otaService *ota.Service) http.Handler {
 		router.Get("/releases", server.handleListReleases)
 		router.Delete("/releases", server.handleDeleteRelease)
 		router.Patch("/releases/version", server.handleUpdateReleaseVersion)
+		router.Patch("/releases/notes", server.handleUpdateReleaseNotes)
+		router.Get("/github/releases", server.handleListGitHubReleases)
+		router.Post("/github/sync", server.handleStartGitHubSync)
+		router.Get("/github/sync/status", server.handleGitHubSyncStatus)
+		router.Post("/github/sync/cancel", server.handleCancelGitHubSync)
 		router.Get("/telemetry/summary", server.handleTelemetrySummary)
 	})
 
@@ -68,7 +85,7 @@ func NewRouter(cfg config.Config, otaService *ota.Service) http.Handler {
 		router.Get("/ota/{channel}/{platform}/{arch}/{artifact}", server.handlePublicArtifact)
 		router.Options("/ota/{channel}/{platform}/{arch}/{artifact}", handleCORSPreflight)
 	})
-	return router
+	return server, router
 }
 
 func publicCORSMiddleware(next http.Handler) http.Handler {
@@ -90,6 +107,7 @@ func handleCORSPreflight(writer http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) adminAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Cache-Control", "no-store")
 		authHeader := strings.TrimSpace(request.Header.Get("Authorization"))
 		const bearerPrefix = "Bearer "
 		if !strings.HasPrefix(strings.ToLower(authHeader), strings.ToLower(bearerPrefix)) {
@@ -219,6 +237,7 @@ func (s *Server) handlePublicLatestRelease(writer http.ResponseWriter, request *
 		writeAPIError(writer, http.StatusNotFound, ota.NewError(ota.ErrCodeNotFound, "Release not found", ""))
 		return
 	}
+	writer.Header().Set("Cache-Control", "public, max-age=60")
 	writeJSON(writer, http.StatusOK, response)
 }
 
@@ -272,6 +291,7 @@ func (s *Server) handlePublicLatestYML(writer http.ResponseWriter, request *http
 		return
 	}
 
+	writer.Header().Set("Cache-Control", "public, max-age=60")
 	writer.Header().Set("Content-Type", "application/x-yaml; charset=utf-8")
 	_, _ = writer.Write(rewritten)
 }
@@ -337,6 +357,7 @@ func (s *Server) handlePublicArtifact(writer http.ResponseWriter, request *http.
 		return
 	}
 	if handled {
+		writer.Header().Set("Cache-Control", "public, max-age=60")
 		if updateResponse == nil {
 			writer.WriteHeader(http.StatusNoContent)
 			return
@@ -369,6 +390,11 @@ func (s *Server) servePublicArtifact(writer http.ResponseWriter, request *http.R
 	if err != nil {
 		writeAPIError(writer, http.StatusInternalServerError, ota.NewError(ota.ErrCodeInternal, "Failed to stat artifact", err.Error()))
 		return
+	}
+	if strings.EqualFold(artifact, "latest.yml") {
+		writer.Header().Set("Cache-Control", "public, max-age=60")
+	} else {
+		writer.Header().Set("Cache-Control", "public, max-age=86400")
 	}
 	writer.Header().Set("Accept-Ranges", "bytes")
 	http.ServeContent(writer, request, stat.Name(), stat.ModTime(), file)

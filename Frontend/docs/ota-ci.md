@@ -2,16 +2,25 @@
 
 BoomFlow Desktop 使用 Tauri v2 官方 updater 与签名 Windows NSIS 安装包。
 
-## 1. 默认方式：GitHub Actions 发布到 GitHub Releases
+## 1. 默认方式：GitHub Actions 发布到 GitHub Releases 并自动同步主选 OTA 服务器
 
 - Workflow: `.github/workflows/release.yml`
 - Build command: `npm run build:desktop`（开源构建：打包明文 `Cadence/` + 零依赖原生 Go 桥接 `boomflow_bridge_server.exe`，无需安装 Cadence）
+- 客户端默认更新源顺序（仅官方仓库 `boooomkoko/BoomFlow`，Fork 默认仅使用自身 GitHub Releases）：
+  1. 主选：`https://ota.flow.boooom.cn/ota/stable/{{target}}/{{arch}}/{{current_version}}`（可通过 `BOOMFLOW_RESOURCE_OTA_BASE_URL` 覆盖，设为 `none` 可关闭）
+  2. 备选：`https://github.com/boooomkoko/BoomFlow/releases/latest/download/latest.json`（可通过 `BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL` 覆盖，设为 `none` 可关闭）
 - Manifest generator: `node scripts/generate-github-latest-json.cjs`
+- Primary server sync: `node scripts/publish-tauri-ota.cjs`（支持 `--notes-file`，发布完 GitHub Release 后自动分片上传并重试最多 3 次）
+- Manual resync workflow: `.github/workflows/sync-ota.yml`（在 `ubuntu-latest` 上免编译手动触发，可将最新或指定历史 Tag 反向推送到主选 OTA 服务器）
 
 ### 需配置的 GitHub Actions Secrets / Variables
 
-- Secret `TAURI_SIGNING_PRIVATE_KEY`：Tauri minisign 私钥内容（未配置时仍会构建并上传安装包，仅跳过 `.sig` 与 `latest.json`）
+- Secret `TAURI_SIGNING_PRIVATE_KEY`：Tauri minisign 私钥内容（未配置时仍会构建并上传安装包，仅跳过 `.sig`、`latest.json` 与主服同步）
 - Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：私钥密码（无密码可留空）
+- Secret `BOOMFLOW_OTA_ADMIN_TOKEN`：与自托管 `Backend/` 的 `OTA_ADMIN_TOKEN` 一致；配置后发版会自动同步到主选 OTA 服务器
+- Variable `BOOMFLOW_OTA_SERVER_URL`（可选）：主选 OTA 上传地址，默认 `https://ota.flow.boooom.cn`
+- Variable `BOOMFLOW_RESOURCE_OTA_BASE_URL`（可选）：覆盖客户端内置主选 OTA 域名（设为 `none` 则仅走备选源）
+- Variable `BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL`（可选）：覆盖客户端内置备选 updater feed URL（设为 `none` 则关闭回退）
 - Variable `BOOMFLOW_TAURI_UPDATER_PUBKEY`（可选）：覆盖 `src-tauri/tauri.conf.json` 中的默认公钥
 
 触发方式：推送 `v*` 标签（如 `git tag v0.1.15 && git push origin v0.1.15`）或在 GitHub Actions 页面手动触发 `workflow_dispatch`。

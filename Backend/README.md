@@ -13,6 +13,9 @@
 - `OTA_DOWNLOAD_BASE_URL` 可选，用于重写 `latest.yml` 和 Tauri updater JSON 里的下载地址
 - `OTA_DATA_DIR` 默认 `./data/ota`
 - `OTA_ADMIN_TOKEN` 必填
+- `OTA_GITHUB_REPO` 可选，默认 `boooomkoko/BoomFlow`，用于控制台「GitHub 同步」一键拉取发布
+- `OTA_GITHUB_TOKEN` 可选，提高 GitHub API 速率限制（匿名 60 次/小时）
+- `OTA_GITHUB_PROXY_PREFIX` 可选，GitHub Release 下载加速前缀（如 `https://mirror.example.com/`，也支持 `{url}` 占位符）
 - `OTA_CHUNK_SIZE` 默认 `4194304`
 - `OTA_MAX_UPLOAD_SIZE` 默认 `2147483648`
 
@@ -66,6 +69,7 @@ Authorization: Bearer <OTA_ADMIN_TOKEN>
 
 管理接口：
 
+- `GET /api/admin/info`
 - `POST /api/admin/uploads/init`
 - `PUT /api/admin/uploads/{uploadId}`
 - `POST /api/admin/uploads/{uploadId}/complete`
@@ -73,6 +77,12 @@ Authorization: Bearer <OTA_ADMIN_TOKEN>
 - `GET /api/admin/releases`
 - `DELETE /api/admin/releases`
 - `PATCH /api/admin/releases/version`
+- `PATCH /api/admin/releases/notes`
+- `GET /api/admin/github/releases`
+- `POST /api/admin/github/sync`
+- `GET /api/admin/github/sync/status`
+- `POST /api/admin/github/sync/cancel`
+- `GET /api/admin/telemetry/summary`
 
 公开接口：
 

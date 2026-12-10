@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BoomFlow OTA 控制台</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 68.562 75.015'%3E%3Crect width='68.562' height='75.015' rx='16' fill='%2318181b'/%3E%3Cg transform='translate(14 14) scale(0.6)' fill='%23fafafa' fill-rule='evenodd'%3E%3Cpath d='M5.254.169C5.501 1.031 5.422 1.96 5.4 2.852c-.068 2.745.103 5.721.049 8.633-.177 9.502 0 19.029 0 28.825 0 5.534 1.568 10.087 3.658 13.852 1.417 2.552 3.057 4.764 4.975 6.682 4.833 4.833 11.434 8.291 20.924 8.292 5.454 0 10.02-1.86 13.608-3.902 1.223-.696 2.295-1.612 3.366-2.487 3.101-2.537 6.001-5.971 7.803-9.706 2.474-5.124 4.039-12.655 2.438-19.558-1.442-6.225-4.505-11.078-8.535-14.778-2.309-2.146-4.88-4.026-7.999-5.365-3.122-1.341-6.706-2.133-10.974-2.341-.022-.043-.043-.087-.098-.097-.159-1.559-.162-3.759 0-5.316 1.206-.271 2.468-.131 3.609 0 7.933.907 14.062 4.083 18.778 8.291 5.25 4.686 9.653 11.356 11.071 19.851.406 2.435.487 4.768.487 7.267 0 2.375-.476 4.681-.927 6.78-.907 4.226-2.524 7.888-4.487 10.974-4.035 6.348-9.567 11.126-16.924 13.998-3.845 1.501-8.087 2.444-13.12 2.244-4.797-.191-8.954-1.215-12.584-2.877-7.054-3.232-12.567-8.235-16.095-14.828-1.811-3.385-3.248-6.956-4.048-11.413C.107 43.283.169 40.709.169 38.119V1.392c0-.536-.171-1.201.244-1.658C1.809.041 3.881-.119 5.254.169z'/%3E%3C/g%3E%3C/svg%3E">
+  <style>/*__ADMIN_CSS__*/</style>
+</head>
+<body>
+  <!-- SVG Sprite -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="sr-only" aria-hidden="true">
+    <symbol id="brand-mark" viewBox="0 0 68.562 75.015">
+      <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M5.254,0.169C5.501,1.031,5.422,1.96,5.4,2.852c-0.068,2.745,0.103,5.721,0.049,8.633c-0.177,9.502,0,19.029,0,28.825c0,5.534,1.568,10.087,3.658,13.852c1.417,2.552,3.057,4.764,4.975,6.682c4.833,4.833,11.434,8.291,20.924,8.292c5.454,0,10.02-1.86,13.608-3.902c1.223-0.696,2.295-1.612,3.366-2.487c3.101-2.537,6.001-5.971,7.803-9.706c2.474-5.124,4.039-12.655,2.438-19.558c-1.442-6.225-4.505-11.078-8.535-14.778c-2.309-2.146-4.88-4.026-7.999-5.365c-3.122-1.341-6.706-2.133-10.974-2.341c-0.022-0.043-0.043-0.087-0.098-0.097c-0.159-1.559-0.162-3.759,0-5.316c1.206-0.271,2.468-0.131,3.609,0c7.933,0.907,14.062,4.083,18.778,8.291c5.25,4.686,9.653,11.356,11.071,19.851c0.406,2.435,0.487,4.768,0.487,7.267c0,2.375-0.476,4.681-0.927,6.78c-0.907,4.226-2.524,7.888-4.487,10.974c-4.035,6.348-9.567,11.126-16.924,13.998c-3.845,1.501-8.087,2.444-13.12,2.244c-4.797-0.191-8.954-1.215-12.584-2.877c-7.054-3.232-12.567-8.235-16.095-14.828c-1.811-3.385-3.248-6.956-4.048-11.413c-0.403-2.25-0.341-4.824-0.341-7.414c0-12.118,0-24.509,0-36.727c0-0.536-0.171-1.201,0.244-1.658C1.809,0.041,3.881-0.119,5.254,0.169z"/>
+      <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M16.423,0.169c0.162,7.094,0.147,14.162,0.147,21.314c0,4.791,0,9.33,0,14.242c0,2.474,0.05,4.679,0.39,6.828c0.667,4.21,2.369,7.055,4.829,9.608c2.474,2.568,5.311,4.201,9.414,5.024c4.33,0.868,8.869-0.465,11.803-2.146c1.433-0.821,2.782-2.015,3.951-3.268c1.152-1.235,2.229-2.654,2.926-4.292c0.741-1.738,1.239-3.612,1.463-5.755c0.217-2.069,0.036-4.33-0.39-6.584c-0.342-1.808-1.367-3.541-2.341-4.975c-1.021-1.504-2.203-2.756-3.512-3.804c-2.036-1.631-4.336-2.965-7.462-3.512c-0.972-0.17-2.052-0.127-3.024-0.585c-0.042-0.828-0.097-1.838-0.098-2.78c0-0.942-0.121-1.926,0.244-2.585c8.638,0.327,14.525,4.185,18.241,9.658c2.71,3.99,4.831,9.756,3.853,16.729c-0.689,4.914-2.815,8.853-5.512,11.998c-0.547,0.638-1.012,1.304-1.609,1.854c-2.321,2.133-5.335,4.199-8.779,5.17c-3.616,1.019-8.232,1.384-12.242,0.292c-3.676-1-6.786-2.48-9.267-4.682c-3.07-2.595-5.353-5.767-6.877-9.901c-0.773-2.096-1.317-4.452-1.317-7.072c-0.001-7.919-0.208-16.39,0-24.63c0.12-4.795,0.097-9.489,0.097-14.388c0-0.61-0.15-1.298,0.195-1.854C13.096-0.011,14.95,0.014,16.423,0.169z"/>
+      <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M28.129,0.218c0.264,1.673,0.147,3.413,0.147,5.17c-0.001,8.575-0.094,17.566,0.048,26.435c0.024,1.476,0.065,3.298,0,5.024c-0.065,1.734-0.058,3.527,0.391,4.829c0.555,1.61,2.103,3.414,3.804,3.902c1.641,0.471,3.401,0.083,4.438-0.537c2.266-1.352,3.854-4.548,2.585-7.56c-0.52-1.232-1.374-2.135-2.487-2.78c-0.694-0.402-1.567-0.5-2.439-0.927c-0.11-0.792-0.07-1.741-0.049-2.634c0.022-0.916-0.131-1.895,0.147-2.634c1.986-0.078,3.735,0.621,5.121,1.463c1.418,0.862,2.711,1.864,3.609,3.17c1.768,2.256,2.677,5.892,1.854,9.462c-0.679,2.94-2.632,5.396-4.926,6.926c-2.351,1.568-6.143,2.553-9.462,1.415c-4.169-1.43-7.44-4.739-8.047-9.755c-0.207-1.712-0.147-3.61-0.147-5.706c0-10.949,0-21.657,0-32.629c0-0.899-0.149-1.879,0.195-2.731C24.514,0.097,26.685-0.08,28.129,0.218z"/>
+    </symbol>
+    <symbol id="ic-package" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 9.4 7.55 4.24"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/></symbol>
+    <symbol id="ic-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+    <symbol id="ic-terminal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+    <symbol id="ic-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+    <symbol id="ic-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+    <symbol id="ic-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
+    <symbol id="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="ic-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="ic-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+    <symbol id="ic-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></symbol>
+    <symbol id="ic-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="ic-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></symbol>
+    <symbol id="ic-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></symbol>
+    <symbol id="ic-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="ic-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="ic-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="ic-scroll" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></symbol>
+    <symbol id="ic-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+    <symbol id="ic-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></symbol>
+    <symbol id="ic-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></symbol>
+    <symbol id="ic-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="ic-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+    <symbol id="ic-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+  </svg>
+
+  <!-- Auth Gate -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-grid" aria-hidden="true"></div>
+    <button type="button" class="icon-btn auth-theme-btn" data-action="toggle-theme" title="切换主题" aria-label="切换主题">
+      <svg class="ic theme-icon-sun"><use href="#ic-sun"/></svg>
+      <svg class="ic theme-icon-moon"><use href="#ic-moon"/></svg>
+    </button>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-badge brand-badge-lg">
+          <svg class="brand-svg"><use href="#brand-mark"/></svg>
+        </div>
+        <div>
+          <div class="auth-title-row">
+            <h1>BoomFlow OTA</h1>
+            <span class="chip mono">Console</span>
+          </div>
+          <p class="auth-sub">输入服务端的管理令牌以管理版本与产物</p>
+        </div>
+      </div>
+
+      <form id="authForm" class="auth-form" autocomplete="off">
+        <div class="field">
+          <label for="authToken">管理令牌 <span class="mono muted">OTA_ADMIN_TOKEN</span></label>
+          <div class="input-wrap">
+            <input id="authToken" type="password" class="input mono" placeholder="粘贴 Bearer Token..." required spellcheck="false" autocomplete="current-password">
+            <button type="button" class="input-addon-btn" id="toggleTokenVis" aria-label="显示或隐藏令牌">
+              <svg class="ic" id="eyeIcon"><use href="#ic-eye"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="rememberToken" checked>
+          <span>在此浏览器记住登录状态</span>
+        </label>
+
+        <div id="authError" class="inline-alert inline-alert-error hidden" role="alert"></div>
+
+        <button type="submit" id="authSubmit" class="btn btn-primary btn-lg btn-block">
+          <span>进入控制台</span>
+        </button>
+      </form>
+
+      <div class="auth-footer">
+        <span class="status-pill" id="authHealthPill">
+          <span class="status-dot"></span>
+          <span id="authHealthText">检测服务状态...</span>
+        </span>
+        <span class="mono muted truncate" id="authHostLabel"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Console Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="主导航">
+      <div class="sidebar-head">
+        <div class="brand-lockup">
+          <div class="brand-badge">
+            <svg class="brand-svg"><use href="#brand-mark"/></svg>
+          </div>
+          <div class="brand-copy">
+            <span class="brand-name">BoomFlow</span>
+            <span class="brand-tag mono">OTA SERVER</span>
+          </div>
+        </div>
+        <button type="button" class="icon-btn mobile-only" id="closeSidebarBtn" aria-label="关闭菜单">
+          <svg class="ic"><use href="#ic-x"/></svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-label">控制台</div>
+        <button type="button" class="nav-item active" data-nav="releases">
+          <svg class="ic"><use href="#ic-package"/></svg>
+          <span class="nav-text">版本管理</span>
+          <span class="nav-badge mono" id="navReleaseCount">0</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="github">
+          <svg class="ic"><use href="#ic-github"/></svg>
+          <span class="nav-text">GitHub 同步</span>
+          <span class="nav-dot hidden" id="navGithubDot"></span>
+        </button>
+        <button type="button" class="nav-item" data-nav="publish">
+          <svg class="ic"><use href="#ic-upload"/></svg>
+          <span class="nav-text">上传发布</span>
+          <span class="nav-dot hidden" id="navUploadDot"></span>
+        </button>
+        <button type="button" class="nav-item" data-nav="inspector">
+          <svg class="ic"><use href="#ic-terminal"/></svg>
+          <span class="nav-text">接口调试</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="telemetry">
+          <svg class="ic"><use href="#ic-activity"/></svg>
+          <span class="nav-text">遥测统计</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="server-pill" id="sidebarServerPill" title="服务健康状态">
+          <span class="status-dot" id="sidebarHealthDot"></span>
+          <div class="server-pill-copy">
+            <span class="server-pill-status" id="sidebarHealthLabel">在线</span>
+            <span class="server-pill-host mono truncate" id="sidebarHostLabel"></span>
+          </div>
+        </div>
+        <div class="sidebar-actions">
+          <button type="button" class="nav-item nav-item-subtle" id="openLogBtn">
+            <svg class="ic"><use href="#ic-scroll"/></svg>
+            <span class="nav-text">活动日志</span>
+            <span class="nav-badge mono" id="logCountBadge">0</span>
+          </button>
+          <button type="button" class="nav-item nav-item-subtle nav-item-danger" id="logoutBtn">
+            <svg class="ic"><use href="#ic-logout"/></svg>
+            <span class="nav-text">退出登录</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-only" id="openSidebarBtn" aria-label="打开菜单">
+            <svg class="ic"><use href="#ic-menu"/></svg>
+          </button>
+          <div class="topbar-titles">
+            <h1 id="pageTitle">版本管理</h1>
+            <p id="pageDesc">管理线上更新通道、产物下载链接与更新日志</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="sync-hint mono" id="lastSyncLabel"></span>
+          <button type="button" class="btn btn-outline btn-sm" id="refreshAllBtn" title="刷新数据">
+            <svg class="ic" id="refreshIcon"><use href="#ic-refresh"/></svg>
+            <span class="hide-xs">刷新</span>
+          </button>
+          <button type="button" class="icon-btn" data-action="toggle-theme" title="切换主题" aria-label="切换主题">
+            <svg class="ic theme-icon-sun"><use href="#ic-sun"/></svg>
+            <svg class="ic theme-icon-moon"><use href="#ic-moon"/></svg>
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="quickGithubBtn">
+            <svg class="ic"><use href="#ic-github"/></svg>
+            <span class="hide-xs">GitHub 同步</span>
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="quickPublishBtn">
+            <svg class="ic"><use href="#ic-plus"/></svg>
+            <span>发布新版</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- View: Releases -->
+        <section id="view-releases" class="view">
+          <div class="kpi-grid kpi-grid-4" id="overviewKpis"></div>
+
+          <div class="toolbar">
+            <div class="search-box">
+              <svg class="ic search-ic"><use href="#ic-search"/></svg>
+              <input id="releaseSearch" type="search" class="input" placeholder="筛选通道、平台、版本或文件名...">
+            </div>
+            <div class="segmented" id="releaseKindFilter" role="tablist" aria-label="按类型筛选">
+              <button type="button" class="seg-btn active" data-kind="all">全部</button>
+              <button type="button" class="seg-btn" data-kind="app">桌面端</button>
+              <button type="button" class="seg-btn" data-kind="resource">资源包</button>
+            </div>
+          </div>
+
+          <div id="releasesContainer" class="release-list"></div>
+        </section>
+
+        <!-- View: GitHub Sync -->
+        <section id="view-github" class="view hidden">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>从 GitHub Releases 读取</h2>
+                <p>由服务端直接拉取签名安装包与 .sig，校验 SHA-256 后一键原子发布</p>
+              </div>
+              <span class="chip" id="ghTokenStatusChip">检测中...</span>
+            </div>
+            <div class="panel-body stack-md">
+              <form id="ghFetchForm" class="gh-query-grid">
+                <div class="field">
+                  <label for="ghRepoInput">GitHub 仓库 <span class="mono muted">owner/repo</span></label>
+                  <input id="ghRepoInput" class="input mono" value="boooomkoko/BoomFlow" placeholder="boooomkoko/BoomFlow" spellcheck="false">
+                </div>
+                <div class="field">
+                  <label for="ghProxyInput">下载加速前缀 <span class="muted">(可选，支持 {url})</span></label>
+                  <input id="ghProxyInput" class="input mono" placeholder="直连留空，或填 https://mirror.example.com/" spellcheck="false">
+                </div>
+                <div class="field">
+                  <label for="ghChannelTrigger">目标通道</label>
+                  <div id="ghChannelMount"></div>
+                  <input type="hidden" id="ghChannelSelect" value="auto">
+                </div>
+              </form>
+              <div class="toolbar">
+                <span class="muted text-xs" id="ghSourceHint">服务端直连慢时可填写加速前缀，或配置环境变量 <code>HTTPS_PROXY</code> / <code>OTA_GITHUB_PROXY_PREFIX</code></span>
+                <div class="btn-group">
+                  <button type="button" class="btn btn-outline btn-sm" id="ghFetchLatestBtn">
+                    <span>仅读 latest.json</span>
+                  </button>
+                  <button type="button" class="btn btn-primary btn-sm" id="ghFetchBtn">
+                    <svg class="ic" id="ghFetchIcon"><use href="#ic-refresh"/></svg>
+                    <span>读取 Releases</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="ghWarningBanner" class="inline-alert inline-alert-warn hidden">
+            <svg class="ic"><use href="#ic-alert"/></svg>
+            <span id="ghWarningText"></span>
+          </div>
+
+          <div id="ghSyncBanner" class="sync-banner hidden"></div>
+
+          <div id="ghReleasesContainer" class="release-list"></div>
+        </section>
+
+        <!-- View: Publish -->
+        <section id="view-publish" class="view hidden">
+          <div id="cryptoWarning" class="inline-alert inline-alert-warn hidden">
+            <svg class="ic"><use href="#ic-alert"/></svg>
+            <span>当前页面非 HTTPS 且非 localhost，浏览器已禁用 <code>crypto.subtle</code>，分片 SHA-256 校验与上传无法执行。请通过 HTTPS 域名或本地 localhost 访问。</span>
+          </div>
+
+          <div class="publish-layout">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>发布配置</h2>
+                  <p>支持自动识别产物类型、文件名版本号、断点续传与 Markdown 说明</p>
+                </div>
+                <div class="segmented" id="presetSegmented" role="tablist">
+                  <button type="button" class="seg-btn active" data-preset="desktop">桌面端 App</button>
+                  <button type="button" class="seg-btn" data-preset="resource">资源包</button>
+                </div>
+              </div>
+
+              <div class="panel-body stack-lg">
+                <div class="form-grid-4">
+                  <div class="field">
+                    <label for="pubChannel">通道 (Channel)</label>
+                    <input id="pubChannel" class="input mono" value="stable" placeholder="stable">
+                    <div class="chip-row">
+                      <button type="button" class="chip-btn mono" data-channel="stable">stable</button>
+                      <button type="button" class="chip-btn mono" data-channel="beta">beta</button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="pubPlatform">平台 (Platform)</label>
+                    <input id="pubPlatform" class="input mono" value="windows" placeholder="windows">
+                  </div>
+                  <div class="field">
+                    <label for="pubArch">架构 (Arch)</label>
+                    <input id="pubArch" class="input mono" value="x86_64" placeholder="x86_64">
+                  </div>
+                  <div class="field">
+                    <label for="pubVersion">版本号 (Version)</label>
+                    <div class="input-wrap">
+                      <input id="pubVersion" class="input mono" placeholder="例如 0.3.9">
+                      <button type="button" class="input-addon-btn mono" id="bumpPubVerBtn" title="末位版本号 +1">+1</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <div class="field-head">
+                    <label>发布产物</label>
+                    <button type="button" class="link-btn hidden" id="clearFilesBtn">清空文件</button>
+                  </div>
+                  <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="选择或拖拽上传文件">
+                    <div class="dropzone-icon">
+                      <svg class="ic"><use href="#ic-upload"/></svg>
+                    </div>
+                    <div class="dropzone-title">拖拽文件到此处，或 <span>点击浏览</span></div>
+                    <div class="dropzone-hint" id="dropzoneHint">桌面端需配对上传 <code>*-setup.exe</code> 与 <code>.sig</code>；可顺带拖入 <code>.md</code> 自动填充更新日志</div>
+                    <input type="file" id="fileInput" multiple class="sr-only">
+                  </div>
+                  <div id="fileQueue" class="file-queue"></div>
+                </div>
+
+                <div class="field">
+                  <div class="field-head">
+                    <label for="pubNotes">更新日志 <span class="muted">(可选，支持 Markdown)</span></label>
+                    <div class="field-actions">
+                      <button type="button" class="link-btn hidden" id="fillCurrentNotesBtn">带入当前线上说明</button>
+                      <div class="segmented segmented-xs" id="notesModeSeg">
+                        <button type="button" class="seg-btn active" data-notes-mode="edit">编辑</button>
+                        <button type="button" class="seg-btn" data-notes-mode="preview">预览</button>
+                      </div>
+                    </div>
+                  </div>
+                  <textarea id="pubNotes" class="textarea mono" rows="6" placeholder="## 更新内容&#10;- 新增功能或修复说明..."></textarea>
+                  <div id="pubNotesPreview" class="md-preview hidden"></div>
+                </div>
+
+                <div id="uploadSummaryBar" class="upload-summary hidden">
+                  <div class="upload-summary-top">
+                    <span id="uploadSummaryText">准备上传...</span>
+                    <span class="mono" id="uploadSummaryPct">0%</span>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-bar" id="uploadSummaryFill" style="width:0%"></div>
+                  </div>
+                </div>
+
+                <div class="form-footer">
+                  <span class="muted text-xs" id="publishFootHint">上传采用分片 SHA-256 校验，发布时服务端原子切换目录</span>
+                  <div class="btn-group">
+                    <button type="button" class="btn btn-outline hidden" id="cancelUploadBtn">取消上传</button>
+                    <button type="button" class="btn btn-primary" id="publishSubmitBtn">
+                      <svg class="ic"><use href="#ic-upload"/></svg>
+                      <span>上传并发布</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="stack-md">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2>发布前检查</h2>
+                </div>
+                <div class="panel-body">
+                  <ul class="checklist" id="publishChecklist"></ul>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h2>命令行发布</h2>
+                    <p>通过脚本同步本地构建产物</p>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-xs" id="copyCliBtn">
+                    <svg class="ic"><use href="#ic-copy"/></svg>
+                    <span>复制</span>
+                  </button>
+                </div>
+                <div class="panel-body">
+                  <pre class="code-block" id="cliSnippet"></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- View: Inspector -->
+        <section id="view-inspector" class="view hidden">
+          <div class="inspector-layout">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>更新响应模拟</h2>
+                  <p>模拟 Tauri 客户端请求动态更新接口，验证版本判定、下载地址与 CDN 缓存头</p>
+                </div>
+              </div>
+              <div class="panel-body stack-md">
+                <form id="probeForm" class="form-grid-4">
+                  <div class="field">
+                    <label for="probeChannel">Channel</label>
+                    <input id="probeChannel" class="input mono" value="stable">
+                  </div>
+                  <div class="field">
+                    <label for="probePlatform">Platform</label>
+                    <input id="probePlatform" class="input mono" value="windows">
+                  </div>
+                  <div class="field">
+                    <label for="probeArch">Arch</label>
+                    <input id="probeArch" class="input mono" value="x86_64">
+                  </div>
+                  <div class="field">
+                    <label for="probeVersion">模拟当前版本</label>
+                    <input id="probeVersion" class="input mono" value="0.3.7" placeholder="0.3.7">
+                  </div>
+                </form>
+
+                <div class="probe-url-row">
+                  <code class="probe-url mono truncate" id="probeUrlPreview"></code>
+                  <div class="btn-group">
+                    <button type="button" class="btn btn-outline btn-sm" id="copyProbeCurlBtn">
+                      <svg class="ic"><use href="#ic-copy"/></svg>
+                      <span>curl</span>
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm" id="runProbeBtn">
+                      <svg class="ic"><use href="#ic-send"/></svg>
+                      <span>发送检测</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div id="probeResult" class="probe-result empty-inline">
+                  选择目标并填写旧版本号，点击「发送检测」查看实时响应
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>服务端运行配置</h2>
+                  <p>来自环境变量与磁盘当前状态</p>
+                </div>
+                <button type="button" class="btn btn-outline btn-xs" id="pingHealthBtn">测试 /healthz</button>
+              </div>
+              <div class="panel-body">
+                <dl class="kv-list" id="serverInfoList"></dl>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- View: Telemetry -->
+        <section id="view-telemetry" class="view hidden">
+          <div id="telemetryContent"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Slide-over Activity Log Drawer -->
+  <div id="logDrawerBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="logDrawer" class="drawer hidden" aria-label="活动日志">
+    <div class="drawer-head">
+      <div>
+        <h2>活动日志</h2>
+        <p class="muted text-xs">当前会话的操作与上传轨迹</p>
+      </div>
+      <div class="btn-group">
+        <button type="button" class="btn btn-ghost btn-xs" id="copyLogBtn">复制</button>
+        <button type="button" class="btn btn-ghost btn-xs" id="clearLogBtn">清空</button>
+        <button type="button" class="icon-btn" id="closeLogBtn" aria-label="关闭日志">
+          <svg class="ic"><use href="#ic-x"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="drawer-filter">
+      <div class="segmented segmented-xs" id="logFilterSeg">
+        <button type="button" class="seg-btn active" data-level="all">全部</button>
+        <button type="button" class="seg-btn" data-level="success">成功</button>
+        <button type="button" class="seg-btn" data-level="error">错误</button>
+      </div>
+    </div>
+    <div id="logList" class="log-list"></div>
+  </aside>
+
+  <!-- Modal -->
+  <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card" id="modalCard">
+      <div class="modal-head">
+        <div>
+          <h3 id="modalTitle"></h3>
+          <p id="modalSubtitle" class="muted text-xs hidden"></p>
+        </div>
+        <button type="button" class="icon-btn" id="modalCloseBtn" aria-label="关闭弹窗">
+          <svg class="ic"><use href="#ic-x"/></svg>
+        </button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalFooter" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+  <script>/*__ADMIN_JS__*/</script>
+</body>
+</html>

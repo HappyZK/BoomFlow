@@ -58,7 +58,7 @@ function main() {
     args.repo ||
       process.env.GITHUB_REPOSITORY ||
       process.env.BOOMFLOW_GITHUB_REPO ||
-      "HappyZK/BoomFlow"
+      "boooomkoko/BoomFlow"
   )
     .trim()
     .replace(/^\/+|\/+$/g, "");
