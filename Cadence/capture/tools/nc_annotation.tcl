@@ -148,58 +148,6 @@ proc ::BoomFlowCapture::hidePartDisplayProp {partObj propName {normalColor ""}} 
     return $hidden
 }
 
-proc ::BoomFlowCapture::tryDeleteProperty {partObj propName} {
-    if {[::BoomFlowCapture::isNullLike $partObj] || $propName eq ""} {
-        return 0
-    }
-    set existing [::BoomFlowCapture::tryGetPropertyValue $partObj [list $propName [string toupper $propName] [string tolower $propName]]]
-    set status [::BoomFlowCapture::newDboState]
-    set nameCString [::BoomFlowCapture::makeCString $propName]
-
-    foreach method {DeleteEffectiveProp DeleteUserProp} {
-        foreach args [list [list $nameCString] [list $nameCString $status] [list $status $nameCString]] {
-            lassign [::BoomFlowCapture::invokeMethod $partObj $method $args] rc result
-            if {$rc == 0 && ![::BoomFlowCapture::dboStateFailed $result]} {
-                set remaining [::BoomFlowCapture::tryGetPropertyValue $partObj [list $propName [string toupper $propName] [string tolower $propName]]]
-                if {$remaining eq ""} {
-                    catch {$partObj MarkModified [::BoomFlowCapture::newDboState]}
-                    catch {$partObj MarkModified}
-                    return 1
-                }
-            }
-        }
-    }
-
-    if {$existing ne ""} {
-        if {[::BoomFlowCapture::trySetPropertyValue $partObj $propName ""]} {
-            catch {$partObj MarkModified [::BoomFlowCapture::newDboState]}
-            catch {$partObj MarkModified}
-            return 1
-        }
-        return 0
-    }
-    return 1
-}
-
-proc ::BoomFlowCapture::collectSelectedPartInstances {} {
-    set partObjs {}
-    foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
-        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
-        if {[::BoomFlowCapture::isNullLike $baseObj]} {
-            continue
-        }
-        if {[::BoomFlowCapture::isPartInstanceLikeObject $baseObj]} {
-            ::BoomFlowCapture::appendUniqueObject partObjs $baseObj
-            continue
-        }
-        set ownerObj [::BoomFlowCapture::getOwnerObject $baseObj]
-        if {![::BoomFlowCapture::isNullLike $ownerObj] && [::BoomFlowCapture::isPartInstanceLikeObject $ownerObj]} {
-            ::BoomFlowCapture::appendUniqueObject partObjs $ownerObj
-        }
-    }
-    return $partObjs
-}
-
 proc ::BoomFlowCapture::valueHasPrefix {value prefix} {
     if {$prefix eq ""} {
         return 0

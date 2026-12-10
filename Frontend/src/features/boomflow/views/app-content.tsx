@@ -23,6 +23,7 @@ import { CreatePadView } from "@/features/boomflow/views/create-pad-view";
 import { CaptureBomView } from "@/features/boomflow/views/capture-bom-view";
 import { CaptureOffpageView } from "@/features/boomflow/views/capture-offpage-view";
 import { CapturePartAnnotationView } from "@/features/boomflow/views/capture-part-annotation-view";
+import { CapturePropertyManagerView } from "@/features/boomflow/views/capture-property-manager-view";
 import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannotate-view";
 import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/library-creator-view";
 import { CustomSkillView } from "@/features/boomflow/views/custom-skill-view";
@@ -31,7 +32,8 @@ const FLEX_FILL_TOOL_IDS = new Set([
   "lib-path",
   "env-shortcut",
   "export-symbol",
-  "capture-bom"
+  "capture-bom",
+  "capture-property-manager"
 ]);
 
 interface AppContentProps {
@@ -116,6 +118,10 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "capture-part-annotation") {
       return <CapturePartAnnotationView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "capture-property-manager") {
+      return <CapturePropertyManagerView />;
     }
 
     if (currentView === "tool" && selectedToolId === "capture-reannotate") {

@@ -296,6 +296,18 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     tags: ["schematic", "automation"],
     category: "capture",
     icon: { lucide: "BadgeMinus", hugeicons: "UnavailableIcon", remixicon: "RiProhibitedLine" }
+  },
+  {
+    id: "capture-property-manager",
+    title: "Property Manager",
+    titleKey: "constants:tools.capturePropertyManager.title",
+    keyword: "Table · Locate · Edit",
+    keywordKey: "constants:tools.capturePropertyManager.keyword",
+    description: "Inspect and edit Capture part properties with instant click-to-locate on schematics.",
+    descriptionKey: "constants:tools.capturePropertyManager.description",
+    tags: ["schematic", "management"],
+    category: "capture",
+    icon: { lucide: "TableProperties", hugeicons: "Table01Icon", remixicon: "RiTableView" }
   }
 ];
 

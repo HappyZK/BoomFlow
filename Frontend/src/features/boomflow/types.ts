@@ -680,6 +680,103 @@ export interface CaptureInspectSelectedPartsResult {
   message?: string;
 }
 
+export type CapturePropertyManagerScope = "design" | "page" | "selection";
+
+export interface CapturePropertyManagerPageSummary {
+  pageName: string;
+  schematicName: string;
+  rawPageName: string;
+  partCount: number;
+}
+
+export interface CapturePropertyManagerItem {
+  objectId: string;
+  objectKey: string;
+  refdes: string;
+  value: string;
+  footprint: string;
+  partName: string;
+  pageName: string;
+  schematicName: string;
+  rawPageName: string;
+  properties: Record<string, string>;
+  readOnlyKeys: string[];
+}
+
+export interface CapturePropertyManagerDataResult {
+  scope: CapturePropertyManagerScope;
+  designName: string;
+  rootSchematicName: string;
+  activePageName: string;
+  pages: CapturePropertyManagerPageSummary[];
+  propertyColumns: string[];
+  readOnlyColumns: string[];
+  totalCount: number;
+  items: CapturePropertyManagerItem[];
+}
+
+export interface CaptureLocatePartPayload {
+  objectId?: string;
+  refdes?: string;
+  pageName?: string;
+  schematicName?: string;
+  rawPageName?: string;
+  zoom?: boolean;
+  zoomOutSteps?: number;
+}
+
+export interface CaptureLocatePartResult {
+  located: boolean;
+  objectId: string;
+  refdes: string;
+  pageName: string;
+  schematicName?: string;
+  rawPageName?: string;
+  pageSwitched: boolean;
+  zoomed: boolean;
+  selectedCount: number;
+  message?: string;
+}
+
+export interface CapturePartTargetRef {
+  objectId: string;
+  refdes: string;
+  pageName: string;
+}
+
+export interface CaptureUpdatePartPropertiesPayload {
+  propName: string;
+  propValue: string;
+  targets: CapturePartTargetRef[];
+}
+
+export interface CaptureUpdatePartPropertiesResult {
+  propName: string;
+  propValue: string;
+  updatedCount: number;
+  failedCount: number;
+  updatedIds: string[];
+  failures: Array<{ objectId: string; refdes: string; message: string }>;
+}
+
+export interface CaptureDeletePartPropertyPayload {
+  propName: string;
+  targets: CapturePartTargetRef[];
+}
+
+export interface CaptureDeletePartPropertyResult {
+  propName: string;
+  deletedCount: number;
+  failedCount: number;
+  deletedIds: string[];
+  failures: Array<{ objectId: string; refdes: string; message: string }>;
+}
+
+export interface SetWindowSizePayload {
+  width: number;
+  height?: number;
+}
+
 export interface PackageInfo {
   id: string;
   name: string;

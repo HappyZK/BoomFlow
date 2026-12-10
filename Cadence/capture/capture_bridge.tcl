@@ -380,8 +380,9 @@ namespace eval ::BoomFlowCapture {
         library_place   {dbo_common}
         offpage_common  {dbo_common}
         offpage         {dbo_common offpage_common}
-        offpage_audit   {dbo_common offpage_common}
-        debug_selection {dbo_common offpage_common}
+        offpage_audit    {dbo_common offpage_common}
+        debug_selection  {dbo_common offpage_common}
+        property_manager {dbo_common}
     }
     variable commandModules
     catch {array unset commandModules}
@@ -402,6 +403,10 @@ namespace eval ::BoomFlowCapture {
         previewOffpage          {offpage_audit}
         applyOffpage            {offpage_audit}
         placeFromLibrary        {library_place}
+        getPropertyManagerData  {property_manager}
+        locateCapturePart       {property_manager}
+        updatePartProperties    {property_manager}
+        deletePartProperty      {property_manager}
     }
 }
 
@@ -954,6 +959,30 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
         }
         "setActiveDesign" {
             set resultJson [::BoomFlowCapture::setActiveDesignJson $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "getPropertyManagerData" {
+            if {[catch {set resultJson [::BoomFlowCapture::getPropertyManagerDataJson $paramsJson]} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "PROPERTY_MANAGER_READ_ERROR" $err]
+            }
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "locateCapturePart" {
+            if {[catch {set resultJson [::BoomFlowCapture::locateCapturePartJson $paramsJson]} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "LOCATE_PART_ERROR" $err]
+            }
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "updatePartProperties" {
+            if {[catch {set resultJson [::BoomFlowCapture::updatePartPropertiesJson $paramsJson]} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "UPDATE_PART_PROPERTY_ERROR" $err]
+            }
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "deletePartProperty" {
+            if {[catch {set resultJson [::BoomFlowCapture::deletePartPropertyJson $paramsJson]} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "DELETE_PART_PROPERTY_ERROR" $err]
+            }
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         default {

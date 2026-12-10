@@ -49,6 +49,15 @@ import type {
   CaptureInspectSelectedPartsResult,
   CapturePartAnnotationPayload,
   CapturePartAnnotationResult,
+  CapturePropertyManagerScope,
+  CapturePropertyManagerDataResult,
+  CaptureLocatePartPayload,
+  CaptureLocatePartResult,
+  CaptureUpdatePartPropertiesPayload,
+  CaptureUpdatePartPropertiesResult,
+  CaptureDeletePartPropertyPayload,
+  CaptureDeletePartPropertyResult,
+  SetWindowSizePayload,
   CreatePadPayload,
   CreatePadResult,
   ApiError,
@@ -140,6 +149,7 @@ export interface BoomFlowApi {
   setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
   minimizeWindow: () => Promise<void>;
   closeWindow: () => Promise<void>;
+  setWindowSize: (value: SetWindowSizePayload) => Promise<void>;
   getResourceUpdateStatus: () => Promise<ResourceUpdateStatus>;
   checkForResourceUpdates: () => Promise<ResourceUpdateStatus>;
   downloadResourceUpdate: () => Promise<ResourceUpdateStatus>;
@@ -163,6 +173,10 @@ export interface BoomFlowApi {
   auditCaptureOffpage: (value?: { scope?: CaptureOffpageAuditScope }) => Promise<CaptureOffpageAuditResult>;
   applyCaptureOffpageMissing: (value: CaptureOffpageApplyMissingPayload) => Promise<CaptureOffpageResult>;
   selectCaptureOffpageByNet: (value: CaptureOffpageSelectByNetPayload) => Promise<CaptureOffpageSelectByNetResult>;
+  getCapturePropertyManagerData: (value?: { scope?: CapturePropertyManagerScope }) => Promise<CapturePropertyManagerDataResult>;
+  locateCapturePart: (value: CaptureLocatePartPayload) => Promise<CaptureLocatePartResult>;
+  updateCapturePartProperties: (value: CaptureUpdatePartPropertiesPayload) => Promise<CaptureUpdatePartPropertiesResult>;
+  deleteCapturePartProperty: (value: CaptureDeletePartPropertyPayload) => Promise<CaptureDeletePartPropertyResult>;
   silkGetFonts: () => Promise<SilkFontDto[]>;
   silkGetLogos: () => Promise<SilkLogoDto[]>;
   silkBuildText: (value: SilkTextRequest) => Promise<ArrayBuffer>;
@@ -262,6 +276,7 @@ const TAURI_COMMANDS: Record<string, string> = {
   setAlwaysOnTop: "set_always_on_top",
   minimizeWindow: "minimize_window",
   closeWindow: "close_window",
+  setWindowSize: "set_window_size",
   getBridgeStatus: "get_bridge_status",
   setAllegroBridgeTargetPort: "set_allegro_bridge_target_port",
   getCaptureBridgeStatus: "get_capture_bridge_status",
@@ -279,6 +294,10 @@ const TAURI_COMMANDS: Record<string, string> = {
   auditCaptureOffpage: "audit_capture_offpage",
   applyCaptureOffpageMissing: "apply_capture_offpage_missing",
   selectCaptureOffpageByNet: "select_capture_offpage_by_net",
+  getCapturePropertyManagerData: "get_capture_property_manager_data",
+  locateCapturePart: "locate_capture_part",
+  updateCapturePartProperties: "update_capture_part_properties",
+  deleteCapturePartProperty: "delete_capture_part_property",
   silkGetFonts: "silk_get_fonts",
   silkGetLogos: "silk_get_logos",
   silkBuildText: "silk_build_text",
@@ -357,6 +376,7 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   autoDetectAllegro: "payload",
   autoDetectCapture: "payload",
   setAlwaysOnTop: "value",
+  setWindowSize: "payload",
   setAllegroBridgeTargetPort: "payload",
   setCaptureActiveDesign: "payload",
   saveTempSilkBmp: "payload",
@@ -369,6 +389,10 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   auditCaptureOffpage: "payload",
   applyCaptureOffpageMissing: "payload",
   selectCaptureOffpageByNet: "payload",
+  getCapturePropertyManagerData: "payload",
+  locateCapturePart: "payload",
+  updateCapturePartProperties: "payload",
+  deleteCapturePartProperty: "payload",
   silkBuildText: "payload",
   silkLoadImageFile: "payload",
   silkLoadImageBytes: "payload",
@@ -804,6 +828,10 @@ export const boomflowApi: BoomFlowApi = {
   closeWindow: bindApiMethod<[], void>("closeWindow", {
     tauriFallback: () => closeTauriWindow()
   }),
+  setWindowSize: bindApiMethod<[SetWindowSizePayload], void>("setWindowSize", {
+    useFallback: true,
+    fallbackValue: undefined
+  }),
   getResourceUpdateStatus: bindApiMethod<[], ResourceUpdateStatus>("getResourceUpdateStatus", {
     useFallback: true,
     fallbackValue: {
@@ -882,6 +910,10 @@ export const boomflowApi: BoomFlowApi = {
   auditCaptureOffpage: bindApiMethod<[{ scope?: CaptureOffpageAuditScope }?], CaptureOffpageAuditResult>("auditCaptureOffpage"),
   applyCaptureOffpageMissing: bindApiMethod<[CaptureOffpageApplyMissingPayload], CaptureOffpageResult>("applyCaptureOffpageMissing"),
   selectCaptureOffpageByNet: bindApiMethod<[CaptureOffpageSelectByNetPayload], CaptureOffpageSelectByNetResult>("selectCaptureOffpageByNet"),
+  getCapturePropertyManagerData: bindApiMethod<[{ scope?: CapturePropertyManagerScope }?], CapturePropertyManagerDataResult>("getCapturePropertyManagerData"),
+  locateCapturePart: bindApiMethod<[CaptureLocatePartPayload], CaptureLocatePartResult>("locateCapturePart"),
+  updateCapturePartProperties: bindApiMethod<[CaptureUpdatePartPropertiesPayload], CaptureUpdatePartPropertiesResult>("updateCapturePartProperties"),
+  deleteCapturePartProperty: bindApiMethod<[CaptureDeletePartPropertyPayload], CaptureDeletePartPropertyResult>("deleteCapturePartProperty"),
   silkGetFonts: bindApiMethod<[], SilkFontDto[]>("silkGetFonts", {
     useFallback: true,
     fallbackValue: []

@@ -215,6 +215,30 @@ pub fn close_window(window: Window) -> CommandResult<()> {
 }
 
 #[tauri::command]
+pub fn set_window_size(window: Window, payload: Value) -> CommandResult<()> {
+    let width = number_field(&payload, "width", 380.0).clamp(380.0, 1600.0);
+    let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+    let current_height = window
+        .inner_size()
+        .map(|size| (size.height as f64) / scale)
+        .unwrap_or(1000.0);
+    let height = payload
+        .get("height")
+        .and_then(Value::as_f64)
+        .unwrap_or(current_height)
+        .clamp(640.0, 1400.0);
+    window
+        .set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, height)))
+        .map_err(|error| {
+            CommandError::new(
+                "WINDOW_RESIZE_FAILED",
+                "Failed to resize the window.",
+                error.to_string(),
+            )
+        })
+}
+
+#[tauri::command]
 pub async fn save_temp_silk_bmp(
     app: AppHandle,
     payload: Value,
@@ -759,6 +783,198 @@ pub async fn select_capture_offpage_by_net(
               "selectedCount": 0,
               "netName": net_name,
               "message": "No matching off-page connector found."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_capture_property_manager_data(
+    app: AppHandle,
+    payload: Option<Value>,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let raw = payload.unwrap_or_else(|| json!({}));
+        let scope = match string_field(&raw, "scope", "design").to_lowercase().as_str() {
+            "page" => "page",
+            "selection" => "selection",
+            _ => "design",
+        };
+        let result = bridge::capture_command(
+            &app,
+            "getPropertyManagerData",
+            json!({ "scope": scope }),
+            120_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "scope": scope,
+              "designName": "",
+              "rootSchematicName": "",
+              "activePageName": "",
+              "pages": [],
+              "propertyColumns": [],
+              "readOnlyColumns": [],
+              "totalCount": 0,
+              "items": []
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn locate_capture_part(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let object_id = string_field(&payload, "objectId", "");
+        let refdes = string_field(&payload, "refdes", "");
+        let page_name = string_field(&payload, "pageName", "");
+        let schematic_name = string_field(&payload, "schematicName", "");
+        let raw_page_name = string_field(&payload, "rawPageName", "");
+        let zoom = payload.get("zoom").and_then(Value::as_bool).unwrap_or(true);
+        let zoom_out_steps = payload
+            .get("zoomOutSteps")
+            .and_then(Value::as_i64)
+            .unwrap_or(1)
+            .clamp(0, 4);
+        if object_id.is_empty() && refdes.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "objectId or refdes is required to locate a part.",
+                String::new(),
+            ));
+        }
+        let result = bridge::capture_command(
+            &app,
+            "locateCapturePart",
+            json!({
+              "objectId": object_id,
+              "refdes": refdes,
+              "pageName": page_name,
+              "schematicName": schematic_name,
+              "rawPageName": raw_page_name,
+              "zoom": zoom,
+              "zoomOutSteps": zoom_out_steps
+            }),
+            30_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "located": false,
+              "objectId": object_id,
+              "refdes": refdes,
+              "pageName": page_name,
+              "pageSwitched": false,
+              "zoomed": false,
+              "selectedCount": 0,
+              "message": "Target part not found."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn update_capture_part_properties(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let prop_name = string_field(&payload, "propName", "");
+        let prop_value = payload
+            .get("propValue")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let targets = payload
+            .get("targets")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if prop_name.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "Property name is required.",
+                String::new(),
+            ));
+        }
+        if targets.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "At least one target part is required.",
+                String::new(),
+            ));
+        }
+        let result = bridge::capture_command(
+            &app,
+            "updatePartProperties",
+            json!({
+              "propName": prop_name,
+              "propValue": prop_value,
+              "targets": targets
+            }),
+            60_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "propName": prop_name,
+              "propValue": prop_value,
+              "updatedCount": 0,
+              "failedCount": 0,
+              "updatedIds": [],
+              "failures": []
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_capture_part_property(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let prop_name = string_field(&payload, "propName", "");
+        let targets = payload
+            .get("targets")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if prop_name.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "Property name is required.",
+                String::new(),
+            ));
+        }
+        if targets.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "At least one target part is required.",
+                String::new(),
+            ));
+        }
+        let result = bridge::capture_command(
+            &app,
+            "deletePartProperty",
+            json!({
+              "propName": prop_name,
+              "targets": targets
+            }),
+            60_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "propName": prop_name,
+              "deletedCount": 0,
+              "failedCount": 0,
+              "deletedIds": [],
+              "failures": []
             })
         }))
     })

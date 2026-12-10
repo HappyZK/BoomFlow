@@ -1498,3 +1498,226 @@ proc ::BoomFlowCapture::dboStateFailed {stateObj} {
     }
     return 0
 }
+
+proc ::BoomFlowCapture::selectObjectsByIds {objList} {
+    catch {UnSelectAll}
+    set status [::BoomFlowCapture::newDboState]
+    set selectedCount 0
+    foreach obj $objList {
+        if {[::BoomFlowCapture::isNullLike $obj]} {
+            continue
+        }
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $obj GetId $status] rc objId
+        if {$rc == 0 && [string trim "$objId"] ne ""} {
+            if {[catch {SelectObjectById $objId}] == 0} {
+                incr selectedCount
+            }
+        }
+    }
+    return $selectedCount
+}
+
+proc ::BoomFlowCapture::tryDeleteProperty {partObj propName} {
+    if {[::BoomFlowCapture::isNullLike $partObj] || $propName eq ""} {
+        return 0
+    }
+    set existing [::BoomFlowCapture::tryGetPropertyValue $partObj [list $propName [string toupper $propName] [string tolower $propName]]]
+    set status [::BoomFlowCapture::newDboState]
+    set nameCString [::BoomFlowCapture::makeCString $propName]
+
+    foreach method {DeleteEffectiveProp DeleteUserProp} {
+        foreach args [list [list $nameCString] [list $nameCString $status] [list $status $nameCString]] {
+            lassign [::BoomFlowCapture::invokeMethod $partObj $method $args] rc result
+            if {$rc == 0 && ![::BoomFlowCapture::dboStateFailed $result]} {
+                set remaining [::BoomFlowCapture::tryGetPropertyValue $partObj [list $propName [string toupper $propName] [string tolower $propName]]]
+                if {$remaining eq ""} {
+                    catch {$partObj MarkModified [::BoomFlowCapture::newDboState]}
+                    catch {$partObj MarkModified}
+                    return 1
+                }
+            }
+        }
+    }
+
+    if {$existing ne ""} {
+        if {[::BoomFlowCapture::trySetPropertyValue $partObj $propName ""]} {
+            catch {$partObj MarkModified [::BoomFlowCapture::newDboState]}
+            catch {$partObj MarkModified}
+            return 1
+        }
+        return 0
+    }
+    return 1
+}
+
+proc ::BoomFlowCapture::collectSelectedPartInstances {} {
+    set partObjs {}
+    foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
+        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+        if {[::BoomFlowCapture::isNullLike $baseObj]} {
+            continue
+        }
+        if {[::BoomFlowCapture::isPartInstanceLikeObject $baseObj]} {
+            ::BoomFlowCapture::appendUniqueObject partObjs $baseObj
+            continue
+        }
+        set ownerObj [::BoomFlowCapture::getOwnerObject $baseObj]
+        if {![::BoomFlowCapture::isNullLike $ownerObj] && [::BoomFlowCapture::isPartInstanceLikeObject $ownerObj]} {
+            ::BoomFlowCapture::appendUniqueObject partObjs $ownerObj
+        }
+    }
+    return $partObjs
+}
+
+proc ::BoomFlowCapture::registerPageInfo {varName pageObj pageName {schematicName ""} {rawPageName ""}} {
+    upvar 1 $varName pageInfoMap
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return
+    }
+    set pageKey [string trim "$pageObj"]
+    if {$pageKey eq "" || [dict exists $pageInfoMap $pageKey]} {
+        return
+    }
+    set cleanPageName [string trim "$pageName"]
+    set cleanSchName [string trim "$schematicName"]
+    set cleanRawPageName [string trim "$rawPageName"]
+    if {$cleanRawPageName eq ""} {
+        if {$cleanSchName ne "" && [string first "${cleanSchName}/" $cleanPageName] == 0} {
+            set cleanRawPageName [string range $cleanPageName [expr {[string length $cleanSchName] + 1}] end]
+        } else {
+            set slashIdx [string first "/" $cleanPageName]
+            if {$slashIdx > 0} {
+                if {$cleanSchName eq ""} {
+                    set cleanSchName [string range $cleanPageName 0 [expr {$slashIdx - 1}]]
+                }
+                set cleanRawPageName [string range $cleanPageName [expr {$slashIdx + 1}] end]
+            } else {
+                set cleanRawPageName $cleanPageName
+            }
+        }
+    }
+    dict set pageInfoMap $pageKey [dict create \
+        object $pageObj \
+        pageName $cleanPageName \
+        schematicName $cleanSchName \
+        rawPageName $cleanRawPageName \
+    ]
+}
+
+proc ::BoomFlowCapture::getActiveRootSchematicObject {designObj status} {
+    # Trust explicit Make Root schematic (GetRootSchematic) unconditionally first
+    foreach method {GetRootSchematic GetRootView} {
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
+            set schematicObj [::BoomFlowCapture::normalizeSchematicObject $candidate $status]
+            if {![::BoomFlowCapture::isNullLike $schematicObj]} {
+                return $schematicObj
+            }
+        }
+    }
+    return [::BoomFlowCapture::getRootSchematicObject $designObj $status]
+}
+
+proc ::BoomFlowCapture::collectDesignPageInfoMap {designObj status} {
+    set pageInfoMap [dict create]
+
+    # Strictly prioritize the active Make Root schematic so inactive/backup SCHEMATIC folders are ignored
+    set schematicObjs {}
+    set rootSchematicObj [::BoomFlowCapture::getActiveRootSchematicObject $designObj $status]
+    if {![::BoomFlowCapture::isNullLike $rootSchematicObj]} {
+        set schematicObjs [list $rootSchematicObj]
+    } else {
+        set allSchematics [::BoomFlowCapture::collectDesignSchematicObjects $designObj $status "design-schematics"]
+        set schematicObjs [::BoomFlowCapture::filterSchematicsToRoot $designObj $allSchematics $status "design"]
+    }
+
+    foreach schematicObj $schematicObjs {
+        set schematicName [::BoomFlowCapture::tryGetObjectName $schematicObj]
+        if {$schematicName eq ""} {
+            set schematicName "Schematic"
+        }
+
+        set childPageObjs [::BoomFlowCapture::collectSchematicPageObjects $schematicObj $status "design-schematic-pages"]
+        if {[llength $childPageObjs] == 0} {
+            ::BoomFlowCapture::registerPageInfo pageInfoMap $schematicObj $schematicName $schematicName $schematicName
+            continue
+        }
+
+        foreach pageObj $childPageObjs {
+            set rawPageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+            if {$rawPageName eq ""} {
+                set rawPageName $schematicName
+            }
+            set fullPageName [::BoomFlowCapture::composeSchematicPageName $schematicName $rawPageName]
+            ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj $fullPageName $schematicName $rawPageName
+        }
+    }
+
+    # Last-resort fallback only if root schematic traversal yielded no pages
+    if {[dict size $pageInfoMap] == 0} {
+        set designPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
+            $designObj \
+            $status \
+            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
+            {NextPage NextSheet NextView Next} \
+            "design-pages" \
+        ]
+        foreach pageObj $designPageObjs {
+            set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+            if {$pageName eq ""} {
+                set pageName "Unknown Page"
+            }
+            ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj $pageName "" $pageName
+        }
+    }
+
+    return $pageInfoMap
+}
+
+proc ::BoomFlowCapture::openSchematicPageSafe {pageInfoMap targetPageName {schematicName ""} {rawPageName ""}} {
+    set schName [string trim "$schematicName"]
+    set rawName [string trim "$rawPageName"]
+    if {$schName eq "" || $rawName eq ""} {
+        dict for {pageKey pageInfo} $pageInfoMap {
+            set pName [dict get $pageInfo pageName]
+            if {[string equal -nocase $pName $targetPageName]} {
+                if {[dict exists $pageInfo schematicName] && $schName eq ""} {
+                    set schName [dict get $pageInfo schematicName]
+                }
+                if {[dict exists $pageInfo rawPageName] && $rawName eq ""} {
+                    set rawName [dict get $pageInfo rawPageName]
+                }
+                break
+            }
+        }
+    }
+    if {$schName eq "" || $rawName eq ""} {
+        set slashIdx [string first "/" $targetPageName]
+        if {$slashIdx > 0} {
+            if {$schName eq ""} { set schName [string range $targetPageName 0 [expr {$slashIdx - 1}]] }
+            if {$rawName eq ""} { set rawName [string range $targetPageName [expr {$slashIdx + 1}] end] }
+        }
+    }
+    if {$schName eq "" || $rawName eq ""} {
+        return 0
+    }
+    if {[llength [info commands OPage]] > 0} {
+        if {[catch {OPage $schName $rawName} err] == 0} {
+            return 1
+        }
+        ::BoomFlowCapture::log "openSchematicPageSafe: OPage '$schName' '$rawName' failed: $err"
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::getPageNameFromInfoMap {pageInfoMap pageObj {defaultName ""}} {
+    set pageKey [string trim "$pageObj"]
+    if {$pageKey ne "" && [dict exists $pageInfoMap $pageKey]} {
+        return [dict get $pageInfoMap $pageKey pageName]
+    }
+    set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+    if {$pageName ne ""} {
+        return $pageName
+    }
+    return $defaultName
+}

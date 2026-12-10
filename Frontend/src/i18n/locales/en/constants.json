@@ -94,6 +94,11 @@
       "title": "NC Marker",
       "keyword": "No-Connect · NC/***",
       "description": "Batch mark or clear NC/*** Value prefixes on selected parts."
+    },
+    "capturePropertyManager": {
+      "title": "Property Manager",
+      "keyword": "Table · Locate · Edit",
+      "description": "Inspect and edit Capture part properties with instant click-to-locate on schematics."
     }
   },
   "filters": {

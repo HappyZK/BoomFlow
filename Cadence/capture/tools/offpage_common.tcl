@@ -1522,24 +1522,6 @@ proc ::BoomFlowCapture::inferOffpageLogicalDirection {offpageObj} {
     return ""
 }
 
-proc ::BoomFlowCapture::selectObjectsByIds {objList} {
-    catch {UnSelectAll}
-    set status [::BoomFlowCapture::newDboState]
-    set selectedCount 0
-    foreach obj $objList {
-        if {[::BoomFlowCapture::isNullLike $obj]} {
-            continue
-        }
-        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $obj GetId $status] rc objId
-        if {$rc == 0 && [string trim "$objId"] ne ""} {
-            if {[catch {SelectObjectById $objId}] == 0} {
-                incr selectedCount
-            }
-        }
-    }
-    return $selectedCount
-}
-
 proc ::BoomFlowCapture::setObjectDisplayPropsRotation {obj degrees} {
     if {[::BoomFlowCapture::isNullLike $obj]} {
         return 0

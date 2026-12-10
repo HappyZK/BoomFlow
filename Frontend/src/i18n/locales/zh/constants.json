@@ -94,6 +94,11 @@
       "title": "NC 标记",
       "keyword": "空贴 · NC/*** 前缀",
       "description": "为选中元器件批量标记或清除 NC/*** 前缀。"
+    },
+    "capturePropertyManager": {
+      "title": "属性管理",
+      "keyword": "表格 · 点击定位 · 编辑",
+      "description": "读取与编辑 Capture 器件属性，点击即自动跳转并定位原理图器件。"
     }
   },
   "filters": {
