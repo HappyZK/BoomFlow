@@ -303,7 +303,7 @@ BoomFlow/
 
 #### 2. 可选模式：私有 / 自托管 OTA
 - 仓库保留了 [Backend/](Backend/README.md) Go OTA 服务端（支持 Docker / 1Panel 部署）：在构建或运行时配置 `BOOMFLOW_RESOURCE_OTA_BASE_URL` 或 `BOOMFLOW_RESOURCE_OTA_FEED_URL` 即可切换。
-- 启动统计遥测默认关闭，仅在显式配置 `BOOMFLOW_TELEMETRY_BASE_URL` 时启用。
+- 启动统计遥测在本地源码构建与 Fork 中默认关闭；官方 Release 构建（`boooomkoko/BoomFlow`）默认向 `https://ota.flow.boooom.cn` 上报匿名启动信息（随机安装 ID、哈希设备标识、应用/系统/Cadence 版本与组件状态，不含任何工程文件），可通过设置环境变量 `BOOMFLOW_TELEMETRY_BASE_URL=none` 关闭。
 - 如需在本地使用私钥生成带 `.sig` 签名的安装包，可使用 `npm run build:desktop:signed`（同样直接打包明文 `Cadence/` 脚本）。
 
 </details>

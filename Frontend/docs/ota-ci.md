@@ -21,6 +21,7 @@ BoomFlow Desktop 使用 Tauri v2 官方 updater 与签名 Windows NSIS 安装包
 - Variable `BOOMFLOW_OTA_SERVER_URL`（可选）：主选 OTA 上传地址，默认 `https://ota.flow.boooom.cn`
 - Variable `BOOMFLOW_RESOURCE_OTA_BASE_URL`（可选）：覆盖客户端内置主选 OTA 域名（设为 `none` 则仅走备选源）
 - Variable `BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL`（可选）：覆盖客户端内置备选 updater feed URL（设为 `none` 则关闭回退）
+- Variable `BOOMFLOW_TELEMETRY_BASE_URL`（可选）：匿名启动统计上报地址；官方仓库 `boooomkoko/BoomFlow` 发布构建默认 `https://ota.flow.boooom.cn`，Fork 默认关闭，设为 `none` 可关闭
 - Variable `BOOMFLOW_TAURI_UPDATER_PUBKEY`（可选）：覆盖 `src-tauri/tauri.conf.json` 中的默认公钥
 
 触发方式：推送 `v*` 标签（如 `git tag v0.1.15 && git push origin v0.1.15`）或在 GitHub Actions 页面手动触发 `workflow_dispatch`。

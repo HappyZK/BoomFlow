@@ -178,9 +178,16 @@ fn telemetry_identity_path(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|error| error.to_string())
 }
 
+fn is_disabled_override(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "none" | "off" | "false" | "disabled"
+    )
+}
+
 fn telemetry_endpoint() -> Result<Url, String> {
-    // Open-source default: disabled unless BOOMFLOW_TELEMETRY_BASE_URL is explicitly configured
-    // (for private / self-hosted OTA deployments).
+    // Disabled on local/fork builds unless BOOMFLOW_TELEMETRY_BASE_URL is configured;
+    // setting the variable to none/off/false/disabled explicitly opts out at runtime or build time.
     let base = env::var("BOOMFLOW_TELEMETRY_BASE_URL")
         .ok()
         .map(|value| value.trim().trim_end_matches('/').to_string())
@@ -191,6 +198,9 @@ fn telemetry_endpoint() -> Result<Url, String> {
                 .filter(|value| !value.is_empty())
         })
         .ok_or_else(|| "startup telemetry disabled".to_string())?;
+    if is_disabled_override(&base) {
+        return Err("startup telemetry disabled".to_string());
+    }
     let url = format!("{base}/api/public/telemetry/startup");
     Url::parse(&url).map_err(|error| error.to_string())
 }

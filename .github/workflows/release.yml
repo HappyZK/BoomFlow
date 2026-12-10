@@ -81,14 +81,20 @@ jobs:
 
       - name: Build Windows installer & updater artifacts
         working-directory: Frontend
+        shell: pwsh
         env:
           BOOMFLOW_GITHUB_REPO: ${{ github.repository }}
           BOOMFLOW_RESOURCE_OTA_BASE_URL: ${{ vars.BOOMFLOW_RESOURCE_OTA_BASE_URL }}
           BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL: ${{ vars.BOOMFLOW_RESOURCE_OTA_FALLBACK_FEED_URL }}
+          BOOMFLOW_TELEMETRY_BASE_URL: ${{ vars.BOOMFLOW_TELEMETRY_BASE_URL }}
           BOOMFLOW_TAURI_UPDATER_PUBKEY: ${{ vars.BOOMFLOW_TAURI_UPDATER_PUBKEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npm run build:desktop
+        run: |
+          if ("$env:BOOMFLOW_TELEMETRY_BASE_URL".Trim() -eq "" -and "$env:BOOMFLOW_GITHUB_REPO" -ieq "boooomkoko/BoomFlow") {
+            $env:BOOMFLOW_TELEMETRY_BASE_URL = "https://ota.flow.boooom.cn"
+          }
+          npm run build:desktop
 
       - name: Generate GitHub Releases OTA latest.json
         working-directory: Frontend
