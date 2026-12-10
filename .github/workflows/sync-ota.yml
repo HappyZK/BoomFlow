@@ -21,6 +21,7 @@ permissions:
 jobs:
   sync-windows-ota:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository scripts
         uses: actions/checkout@v4
@@ -120,6 +121,7 @@ jobs:
               --platform windows \
               --arch x86_64 \
               --version "$RELEASE_VERSION" \
+              --chunkSize 524288 \
               --notes-file "$NOTES_FILE"; then
               exit 0
             fi

@@ -41,8 +41,13 @@ async function fileSHA256Hex(filePath) {
   return hash.digest("hex");
 }
 
-async function requestJSON(url, options = {}) {
-  const response = await fetch(url, options);
+async function requestJSON(url, options = {}, timeoutMs = 45000) {
+  const signal =
+    options.signal ||
+    (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined);
+  const response = await fetch(url, { ...options, signal });
   const text = await response.text();
   let payload = null;
   if (text) {
@@ -53,6 +58,25 @@ async function requestJSON(url, options = {}) {
     }
   }
   return { response, payload };
+}
+
+function formatMB(bytes) {
+  return (bytes / (1024 * 1024)).toFixed(2);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableStatus(status) {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function formatError(error) {
+  if (!error) return "unknown error";
+  const cause = error.cause?.code || error.cause?.message || "";
+  const base = error.message || String(error);
+  return cause && !base.includes(cause) ? `${base} (${cause})` : base;
 }
 
 function parseExpectedOffset(detail) {
@@ -118,22 +142,29 @@ async function uploadOneFile(context, filename) {
   }
 
   const fileSHA = await fileSHA256Hex(filePath);
-  const initResult = await requestJSON(`${context.serverUrl}/api/admin/uploads/init`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${context.token}`,
-      "Content-Type": "application/json"
+  process.stdout.write(
+    `[init] ${filename} (${formatMB(stat.size)} MB, sha256=${fileSHA.slice(0, 12)}...)\n`
+  );
+  const initResult = await requestJSON(
+    `${context.serverUrl}/api/admin/uploads/init`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${context.token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        channel: context.channel,
+        platform: context.platform,
+        arch: context.arch,
+        version: context.version,
+        filename,
+        size: stat.size,
+        sha256: fileSHA
+      })
     },
-    body: JSON.stringify({
-      channel: context.channel,
-      platform: context.platform,
-      arch: context.arch,
-      version: context.version,
-      filename,
-      size: stat.size,
-      sha256: fileSHA
-    })
-  });
+    30000
+  );
   if (!initResult.response.ok) {
     throw new Error(
       `Init upload failed (${filename}): ${initResult.response.status} ${JSON.stringify(initResult.payload)}`
@@ -141,20 +172,27 @@ async function uploadOneFile(context, filename) {
   }
 
   const uploadID = trim(initResult.payload?.uploadId);
-  let chunkSize = Number(initResult.payload?.chunkSize);
+  const serverChunkSize = Number(initResult.payload?.chunkSize);
+  let chunkSize = context.chunkSize;
+  if (Number.isFinite(serverChunkSize) && serverChunkSize > 0) {
+    chunkSize = Math.min(chunkSize, serverChunkSize);
+  }
   let offset = Number(initResult.payload?.offset);
   if (!uploadID) {
     throw new Error(`Init upload response missing uploadId (${filename}).`);
   }
-  if (!Number.isFinite(chunkSize) || chunkSize <= 0) {
-    chunkSize = context.chunkSize;
-  }
   if (!Number.isFinite(offset) || offset < 0) {
     offset = 0;
   }
+  process.stdout.write(
+    `[init-ok] ${filename} uploadId=${uploadID} offset=${formatMB(offset)}/${formatMB(stat.size)} MB chunkSize=${Math.round(chunkSize / 1024)} KB\n`
+  );
 
+  const minChunkSize = 256 * 1024;
+  const maxChunkAttempts = 5;
   const fileHandle = await fs.promises.open(filePath, "r");
   try {
+    let chunkAttempt = 0;
     while (offset < stat.size) {
       const nextChunkSize = Math.min(chunkSize, stat.size - offset);
       const buffer = Buffer.alloc(nextChunkSize);
@@ -165,30 +203,71 @@ async function uploadOneFile(context, filename) {
       const chunk = buffer.subarray(0, readResult.bytesRead);
       const start = offset;
       const end = offset + readResult.bytesRead - 1;
+      const startedAt = Date.now();
 
-      const uploadResult = await requestJSON(`${context.serverUrl}/api/admin/uploads/${uploadID}`, {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${context.token}`,
-          "Content-Range": `bytes ${start}-${end}/${stat.size}`,
-          "X-Chunk-SHA256": sha256Hex(chunk),
-          "Content-Type": "application/octet-stream"
-        },
-        body: chunk
-      });
+      let uploadResult;
+      try {
+        uploadResult = await requestJSON(
+          `${context.serverUrl}/api/admin/uploads/${uploadID}`,
+          {
+            method: "PUT",
+            headers: {
+              Authorization: `Bearer ${context.token}`,
+              "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+              "X-Chunk-SHA256": sha256Hex(chunk),
+              "Content-Type": "application/octet-stream"
+            },
+            body: chunk
+          },
+          context.chunkTimeoutMs
+        );
+      } catch (error) {
+        chunkAttempt += 1;
+        const reason = formatError(error);
+        if (chunkAttempt >= maxChunkAttempts) {
+          throw new Error(
+            `Chunk upload timed out/errored (${filename} ${start}-${end}) after ${maxChunkAttempts} attempts: ${reason}`
+          );
+        }
+        if (chunkSize > minChunkSize) {
+          chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
+        }
+        const delayMs = chunkAttempt * 2000;
+        process.stdout.write(
+          `[chunk-retry] ${filename} ${start}-${end} attempt ${chunkAttempt}/${maxChunkAttempts} failed: ${reason}; next chunkSize=${Math.round(chunkSize / 1024)} KB after ${delayMs / 1000}s\n`
+        );
+        await sleep(delayMs);
+        continue;
+      }
 
       if (!uploadResult.response.ok) {
+        const status = uploadResult.response.status;
         const errorCode = uploadResult.payload?.error?.code;
         const detail = uploadResult.payload?.error?.detail;
-        if (uploadResult.response.status === 409 && errorCode === "OFFSET_MISMATCH") {
+        if (status === 409 && errorCode === "OFFSET_MISMATCH") {
           const expectedOffset = parseExpectedOffset(detail);
           if (expectedOffset !== null && expectedOffset >= 0) {
+            process.stdout.write(
+              `[chunk-sync] ${filename} advancing offset ${offset} -> ${expectedOffset}\n`
+            );
             offset = expectedOffset;
+            chunkAttempt = 0;
+            continue;
+          }
+        }
+        if (isRetryableStatus(status)) {
+          chunkAttempt += 1;
+          if (chunkAttempt < maxChunkAttempts) {
+            const delayMs = chunkAttempt * 2000;
+            process.stdout.write(
+              `[chunk-retry] ${filename} ${start}-${end} HTTP ${status} (attempt ${chunkAttempt}/${maxChunkAttempts}); retrying after ${delayMs / 1000}s\n`
+            );
+            await sleep(delayMs);
             continue;
           }
         }
         throw new Error(
-          `Chunk upload failed (${filename} ${start}-${end}): ${uploadResult.response.status} ${JSON.stringify(uploadResult.payload)}`
+          `Chunk upload failed (${filename} ${start}-${end}): ${status} ${JSON.stringify(uploadResult.payload)}`
         );
       }
 
@@ -196,25 +275,36 @@ async function uploadOneFile(context, filename) {
       if (!Number.isFinite(nextOffset) || nextOffset <= offset) {
         throw new Error(`Chunk upload returned invalid next offset (${filename}).`);
       }
+      const elapsedSec = Math.max(0.01, (Date.now() - startedAt) / 1000);
+      const speedKBs = Math.round((readResult.bytesRead / 1024) / elapsedSec);
       offset = nextOffset;
+      chunkAttempt = 0;
+      const pct = ((offset / stat.size) * 100).toFixed(1);
+      process.stdout.write(
+        `[chunk] ${filename} ${formatMB(offset)}/${formatMB(stat.size)} MB (${pct}%) ${elapsedSec.toFixed(1)}s (${speedKBs} KB/s)\n`
+      );
     }
   } finally {
     await fileHandle.close();
   }
 
-  const completeResult = await requestJSON(`${context.serverUrl}/api/admin/uploads/${uploadID}/complete`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${context.token}`
-    }
-  });
+  const completeResult = await requestJSON(
+    `${context.serverUrl}/api/admin/uploads/${uploadID}/complete`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${context.token}`
+      }
+    },
+    30000
+  );
   if (!completeResult.response.ok) {
     throw new Error(
       `Complete upload failed (${filename}): ${completeResult.response.status} ${JSON.stringify(completeResult.payload)}`
     );
   }
 
-  process.stdout.write(`Uploaded ${filename} (${(stat.size / (1024 * 1024)).toFixed(2)} MB)\n`);
+  process.stdout.write(`Uploaded ${filename} (${formatMB(stat.size)} MB)\n`);
   return uploadID;
 }
 
@@ -261,6 +351,9 @@ async function main() {
       process.env.BOOMFLOW_RESOURCE_OTA_CHUNK_SIZE ||
       4 * 1024 * 1024
   );
+  const chunkTimeoutMs = Number(
+    args.timeoutMs || process.env.BOOMFLOW_TAURI_OTA_TIMEOUT_MS || 45000
+  );
 
   if (!serverUrl) {
     throw new Error("Missing OTA server URL. Use --server or BOOMFLOW_OTA_SERVER_URL.");
@@ -300,7 +393,8 @@ async function main() {
     platform,
     arch,
     version,
-    chunkSize
+    chunkSize,
+    chunkTimeoutMs: Number.isFinite(chunkTimeoutMs) && chunkTimeoutMs > 0 ? chunkTimeoutMs : 45000
   };
 
   const uploadIDs = [];
