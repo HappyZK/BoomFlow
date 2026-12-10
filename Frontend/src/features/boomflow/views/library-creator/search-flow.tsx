@@ -17,9 +17,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Empty,
   EmptyDescription,
@@ -57,6 +61,7 @@ import {
   loadLcscPrefs,
   resolveDatasheetDir,
   saveLcscPrefs,
+  type LcscPersistedPrefs,
 } from "./lcsc-prefs";
 
 interface QueueEntry {
@@ -100,8 +105,10 @@ export function SearchFlow() {
     "photo" | "model3d" | "symbol" | "footprint" | null
   >(null);
   const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
-  const [autoPlaceOnOpen, setAutoPlaceOnOpen] = useState(false);
-  const [dialogTargetOverride, setDialogTargetOverride] = useState<string[] | null>(null);
+  const [quickPlacePathOpen, setQuickPlacePathOpen] = useState(false);
+  const [quickPlaceTargetCode, setQuickPlaceTargetCode] = useState<string | null>(null);
+  const [quickPlacePathMode, setQuickPlacePathMode] = useState<"new" | "append">("new");
+  const [quickPlacePathValue, setQuickPlacePathValue] = useState("");
   const [quickPlacing, setQuickPlacing] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
 
@@ -303,6 +310,56 @@ export function SearchFlow() {
 
   const quickPlaceCode = activePreviewCode || checkedCodes[0] || null;
 
+  const executeQuickGenerateAndPlace = useCallback(
+    async (code: string, prefs: LcscPersistedPrefs) => {
+      if (quickPlacing) return;
+      setQuickPlacing(true);
+      const toastId = toast.loading(`正在生成 ${code} 并准备放置到 Capture...`);
+      try {
+        const payload = buildQuickPlaceGeneratePayload(code, prefs);
+        const res = await boomflowApi.lcscGenerateCadenceLib(payload);
+        const first = res.components[0];
+        if (
+          !res.olbPath ||
+          !first ||
+          first.olbStatus === "failed" ||
+          first.olbStatus === "fallback_edif"
+        ) {
+          toast.error("未能生成可用 .olb 原理图库", {
+            id: toastId,
+            description:
+              res.warnings[0] || "请点击「生成封装库」检查本机 Cadence 路径配置。",
+          });
+          return;
+        }
+
+        toast.info(
+          `已调起 OrCAD Capture 放置 ${first.symbolName}，请切换到原理图点击放置（Esc 取消）`,
+          { id: toastId }
+        );
+        const placeRes = await boomflowApi.lcscPlaceInCapture({
+          olbPath: res.olbPath,
+          symbolName: first.symbolName,
+        });
+        if (placeRes.placed === false) {
+          toast.info(`已取消放置：${first.symbolName}`);
+        } else {
+          toast.success(`已成功放置到 OrCAD Capture：${first.symbolName}`);
+        }
+      } catch (err: unknown) {
+        const meta = (err as { meta?: { message?: string; detail?: string } })?.meta;
+        toast.error(meta?.message || "生成并放置到 Capture 失败", {
+          id: toastId,
+          description:
+            meta?.detail || (err instanceof Error ? err.message : undefined),
+        });
+      } finally {
+        setQuickPlacing(false);
+      }
+    },
+    [quickPlacing]
+  );
+
   const handleQuickGenerateAndPlace = useCallback(async () => {
     if (!quickPlaceCode || quickPlacing) return;
     if (!captureBridgeReady) {
@@ -312,57 +369,54 @@ export function SearchFlow() {
 
     const prefs = loadLcscPrefs();
     if (!hasConfiguredOutputTarget(prefs)) {
-      toast.info("首次使用请先选择输出目录，生成完成后将自动放入 Capture");
-      setDialogTargetOverride([quickPlaceCode]);
-      setAutoPlaceOnOpen(true);
-      setGenerateDialogOpen(true);
+      setQuickPlaceTargetCode(quickPlaceCode);
+      setQuickPlacePathMode(prefs.mode);
+      setQuickPlacePathValue(
+        prefs.mode === "append" ? prefs.appendOlbFile : prefs.outputDir
+      );
+      setQuickPlacePathOpen(true);
       return;
     }
 
-    setQuickPlacing(true);
-    const toastId = toast.loading(`正在生成 ${quickPlaceCode} 并准备放置到 Capture...`);
-    try {
-      const payload = buildQuickPlaceGeneratePayload(quickPlaceCode, prefs);
-      const res = await boomflowApi.lcscGenerateCadenceLib(payload);
-      const first = res.components[0];
-      if (
-        !res.olbPath ||
-        !first ||
-        first.olbStatus === "failed" ||
-        first.olbStatus === "fallback_edif"
-      ) {
-        toast.error("未能生成可用 .olb 原理图库", {
-          id: toastId,
-          description:
-            res.warnings[0] || "请点击「生成封装库」检查本机 Cadence 路径配置。",
-        });
-        return;
-      }
+    await executeQuickGenerateAndPlace(quickPlaceCode, prefs);
+  }, [quickPlaceCode, quickPlacing, captureBridgeReady, executeQuickGenerateAndPlace]);
 
-      toast.info(
-        `已调起 OrCAD Capture 放置 ${first.symbolName}，请切换到原理图点击放置（Esc 取消）`,
-        { id: toastId }
-      );
-      const placeRes = await boomflowApi.lcscPlaceInCapture({
-        olbPath: res.olbPath,
-        symbolName: first.symbolName,
-      });
-      if (placeRes.placed === false) {
-        toast.info(`已取消放置：${first.symbolName}`);
-      } else {
-        toast.success(`已成功放置到 OrCAD Capture：${first.symbolName}`);
-      }
-    } catch (err: unknown) {
-      const meta = (err as { meta?: { message?: string; detail?: string } })?.meta;
-      toast.error(meta?.message || "生成并放置到 Capture 失败", {
-        id: toastId,
-        description:
-          meta?.detail || (err instanceof Error ? err.message : undefined),
-      });
-    } finally {
-      setQuickPlacing(false);
+  const handlePickQuickPlacePath = useCallback(async () => {
+    const picked =
+      quickPlacePathMode === "append"
+        ? await boomflowApi.pickOlbFile()
+        : await boomflowApi.pickDirectory();
+    if (picked) {
+      setQuickPlacePathValue(picked);
     }
-  }, [quickPlaceCode, quickPlacing, captureBridgeReady]);
+  }, [quickPlacePathMode]);
+
+  const handleConfirmQuickPlacePath = useCallback(async () => {
+    const trimmed = quickPlacePathValue.trim();
+    const targetCode = quickPlaceTargetCode;
+    if (!trimmed || !targetCode) return;
+
+    const latest = loadLcscPrefs();
+    const nextPrefs: LcscPersistedPrefs =
+      quickPlacePathMode === "append"
+        ? { ...latest, mode: "append", appendOlbFile: trimmed }
+        : { ...latest, mode: "new", outputDir: trimmed };
+    saveLcscPrefs(nextPrefs);
+    setQuickPlacePathOpen(false);
+    setQuickPlaceTargetCode(null);
+
+    if (!captureBridgeReady) {
+      toast.info("已保存输出路径，请先启动 OrCAD Capture 并打开原理图页面");
+      return;
+    }
+    await executeQuickGenerateAndPlace(targetCode, nextPrefs);
+  }, [
+    quickPlacePathValue,
+    quickPlaceTargetCode,
+    quickPlacePathMode,
+    captureBridgeReady,
+    executeQuickGenerateAndPlace,
+  ]);
 
   const allQueueChecked = queue.length > 0 && checkedCodes.length === queue.length;
   const activePreviewIr = activePreviewCode ? previewCache[activePreviewCode] : null;
@@ -783,8 +837,6 @@ export function SearchFlow() {
                   size="sm"
                   disabled={targetGenerateCodes.length === 0 || quickPlacing}
                   onClick={() => {
-                    setDialogTargetOverride(null);
-                    setAutoPlaceOnOpen(false);
                     setGenerateDialogOpen(true);
                   }}
                 >
@@ -1194,19 +1246,83 @@ export function SearchFlow() {
         </DialogContent>
       </Dialog>
 
+      {/* Standalone Output Path Dialog for Quick Place in Capture */}
+      <Dialog
+        open={quickPlacePathOpen}
+        onOpenChange={(next) => {
+          setQuickPlacePathOpen(next);
+          if (!next) {
+            setQuickPlaceTargetCode(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {quickPlacePathMode === "append" ? "选择目标原理图库" : "选择输出目录"}
+            </DialogTitle>
+            <DialogDescription>
+              {quickPlacePathMode === "append"
+                ? `当前为追加到已有库模式，确认后将保存路径并把 ${quickPlaceTargetCode ?? "所选器件"} 放入 OrCAD Capture。`
+                : `保存后将生成 ${quickPlaceTargetCode ?? "所选器件"} 并直接放入 OrCAD Capture，后续默认沿用此路径。`}
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleConfirmQuickPlacePath();
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="quick-place-output-path" className="text-xs">
+                {quickPlacePathMode === "append" ? "目标 .olb 文件" : "封装库输出目录"}
+              </Label>
+              <div className="flex gap-1.5">
+                <Input
+                  id="quick-place-output-path"
+                  value={quickPlacePathValue}
+                  onChange={(e) => setQuickPlacePathValue(e.target.value)}
+                  placeholder={
+                    quickPlacePathMode === "append"
+                      ? "选择已有 .olb 原理图库文件..."
+                      : "选择封装库保存文件夹..."
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handlePickQuickPlacePath()}
+                >
+                  浏览
+                </Button>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setQuickPlacePathOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                disabled={!quickPlacePathValue.trim() || !quickPlaceTargetCode || quickPlacing}
+              >
+                确认并放入
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* Generate Cadence Library Dialog */}
       <LcscGenerateDialog
         open={generateDialogOpen}
-        onOpenChange={(next) => {
-          setGenerateDialogOpen(next);
-          if (!next) {
-            setAutoPlaceOnOpen(false);
-            setDialogTargetOverride(null);
-          }
-        }}
-        lcscCodes={dialogTargetOverride ?? targetGenerateCodes}
+        onOpenChange={setGenerateDialogOpen}
+        lcscCodes={targetGenerateCodes}
         cadenceEnv={cadenceEnv}
-        autoPlaceAfterGenerate={autoPlaceOnOpen}
       />
     </div>
   );

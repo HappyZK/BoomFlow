@@ -239,3 +239,60 @@
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"].cn-toast [data-description] {
   color: var(--muted-foreground);
 }
+
+[data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"]:not([data-rich-colors="true"]).cn-toast [data-close-button].cn-toast-close {
+  background: var(--popover);
+  background-clip: padding-box;
+  color: var(--muted-foreground);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  transition:
+    opacity 150ms ease,
+    color 150ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+[data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"]:not([data-rich-colors="true"]).cn-toast:hover [data-close-button].cn-toast-close:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  border-color: var(--border);
+}
+
+[data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"].cn-toast [data-close-button].cn-toast-close:focus-visible {
+  outline: none;
+  color: var(--popover-foreground);
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+[data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"].cn-toast [data-close-button].cn-toast-close > svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  flex-shrink: 0;
+}
+
+.style-lyra [data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"].cn-toast [data-close-button].cn-toast-close {
+  border-radius: 0;
+}
+
+.style-lyra [data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"].cn-toast [data-close-button].cn-toast-close:focus-visible {
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+.style-mira [data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"].cn-toast [data-close-button].cn-toast-close {
+  border-radius: var(--radius-sm);
+}
+
+.style-luma [data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"]:not([data-rich-colors="true"]).cn-toast [data-close-button].cn-toast-close {
+  background: var(--secondary);
+}
+
+.style-luma [data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"]:not([data-rich-colors="true"]).cn-toast:hover [data-close-button].cn-toast-close:hover {
+  background: var(--accent);
+}
+
+.dark [data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"]:not([data-rich-colors="true"]).cn-toast [data-close-button].cn-toast-close {
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+}

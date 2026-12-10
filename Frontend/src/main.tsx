@@ -30,6 +30,7 @@ createRoot(rootElement).render(
         </HashRouter>
         <Toaster
           position="top-center"
+          closeButton
           offset={{ top: 68 }}
           mobileOffset={{ top: 68, left: 16, right: 16 }}
         />

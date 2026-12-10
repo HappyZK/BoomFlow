@@ -1,10 +1,11 @@
 "use client"
 
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder"
+import { cn } from "@/lib/utils"
 import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
-const Toaster = ({ ...props }: ToasterProps) => {
+const Toaster = ({ icons, style, toastOptions, ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
 
   return (
@@ -52,6 +53,15 @@ const Toaster = ({ ...props }: ToasterProps) => {
             className="size-4 animate-spin"
           />
         ),
+        close: (
+          <IconPlaceholder
+            lucide="XIcon"
+            hugeicons="Cancel01Icon"
+            remixicon="RiCloseLine"
+            className="size-3"
+          />
+        ),
+        ...icons,
       }}
       style={
         {
@@ -59,11 +69,15 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          ...style,
         } as React.CSSProperties
       }
       toastOptions={{
+        ...toastOptions,
         classNames: {
-          toast: "cn-toast",
+          ...toastOptions?.classNames,
+          toast: cn("cn-toast", toastOptions?.classNames?.toast),
+          closeButton: cn("cn-toast-close", toastOptions?.classNames?.closeButton),
         },
       }}
       {...props}
