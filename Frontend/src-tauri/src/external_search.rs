@@ -307,22 +307,35 @@ fn search_snapeda(query: &str, limit: usize) -> Result<Vec<ExternalComponentSear
     Ok(results)
 }
 
+fn pick_exact_lcsc_meta(
+    mut items: Vec<crate::lcsc::client::SearchProductMeta>,
+    code: &str,
+) -> Option<crate::lcsc::client::SearchProductMeta> {
+    items
+        .iter()
+        .position(|m| m.lcsc_code.eq_ignore_ascii_case(code))
+        .map(|idx| items.remove(idx))
+        .or_else(|| items.into_iter().next())
+}
+
 fn search_szlcsc(query: &str, limit: usize) -> Result<Vec<ExternalComponentSearchResult>, String> {
     // 1. If the user entered one or more space/comma-separated LCSC C-codes (e.g. "C165948 C529580"),
-    //    query each code precisely via pro.lceda.cn API.
+    //    query each code precisely via pro.lceda.cn product API, falling back to the official LCSC
+    //    device library API so discontinued/delisted SKUs still carry full metadata.
     if let Some(codes) = crate::lcsc::client::extract_lcsc_codes_if_batch(query) {
         let mut results = Vec::new();
         for code in codes.into_iter().take(limit.max(20)) {
-            if let Ok(items) = crate::lcsc::client::search_pro_lceda(&code, 5) {
-                let exact = items
-                    .iter()
-                    .find(|m| m.lcsc_code.eq_ignore_ascii_case(&code))
-                    .cloned()
-                    .or_else(|| items.into_iter().next());
-                if let Some(meta) = exact {
-                    results.push(map_pro_lceda_meta(meta));
-                    continue;
-                }
+            let meta = crate::lcsc::client::search_pro_lceda(&code, 5)
+                .ok()
+                .and_then(|items| pick_exact_lcsc_meta(items, &code))
+                .or_else(|| {
+                    crate::lcsc::client::search_pro_lceda_devices(&code, 5)
+                        .ok()
+                        .and_then(|items| pick_exact_lcsc_meta(items, &code))
+                });
+            if let Some(meta) = meta {
+                results.push(map_pro_lceda_meta(meta));
+                continue;
             }
             // Fallback stub so user can still attempt direct EasyEDA component fetch
             results.push(ExternalComponentSearchResult {
@@ -345,14 +358,40 @@ fn search_szlcsc(query: &str, limit: usize) -> Result<Vec<ExternalComponentSearc
         return Ok(results);
     }
 
-    // 2. Primary fast keyword search via pro.lceda.cn JSON API
-    if let Ok(items) = crate::lcsc::client::search_pro_lceda(query, limit) {
-        if !items.is_empty() {
-            return Ok(items.into_iter().map(map_pro_lceda_meta).collect());
+    // 2. Primary fast keyword search via pro.lceda.cn mall product JSON API
+    let trimmed_query = query.trim();
+    let mut merged = crate::lcsc::client::search_pro_lceda(trimmed_query, limit).unwrap_or_default();
+    let has_exact_match = merged.iter().any(|item| {
+        item.mpn.eq_ignore_ascii_case(trimmed_query)
+            || item.lcsc_code.eq_ignore_ascii_case(trimmed_query)
+    });
+
+    // 3. Supplement / fall back to JLCEDA Pro's official LCSC device library search when mall
+    //    search has no hits or lacks an exact match with room left (covers delisted parts such as
+    //    C891005 / FDMF5820DC that remain available in EasyEDA's official library).
+    if merged.is_empty() || (!has_exact_match && merged.len() < limit) {
+        if let Ok(device_items) = crate::lcsc::client::search_pro_lceda_devices(trimmed_query, limit)
+        {
+            for item in device_items {
+                if merged.len() >= limit {
+                    break;
+                }
+                let dup = !item.lcsc_code.is_empty()
+                    && merged
+                        .iter()
+                        .any(|existing| existing.lcsc_code.eq_ignore_ascii_case(&item.lcsc_code));
+                if !dup {
+                    merged.push(item);
+                }
+            }
         }
     }
 
-    // 3. Fallback legacy HTML scrape of so.szlcsc.com
+    if !merged.is_empty() {
+        return Ok(merged.into_iter().map(map_pro_lceda_meta).collect());
+    }
+
+    // 4. Fallback legacy HTML scrape of so.szlcsc.com
     let client = build_client("BoomFlow/1.0")?;
     let url = format!("{SZLCSC_SEARCH_URL}?k={}", urlencoding::encode(query));
     let html = client

@@ -19,6 +19,8 @@ const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/5
 
 const LCEDA_COMPONENT_API: &str = "https://lceda.cn/api/products";
 const PRO_LCEDA_SEARCH_API: &str = "https://pro.lceda.cn/api/eda/product/search";
+const PRO_LCEDA_DEVICE_SEARCH_API: &str = "https://pro.lceda.cn/api/devices/search";
+const LCSC_OFFICIAL_OWNER_UUID: &str = "0819f05c4eef4c71ace90d822a990e87";
 const LCEDA_STEP_BASE_URL: &str = "https://modules.lceda.cn/qAxj6KHrDKw4blvCG8QJPs7Y";
 const LCEDA_OBJ_BASE_URL: &str = "https://modules.lceda.cn/3dmodel";
 const SZLCSC_ATTACH_BASE: &str = "https://atta.szlcsc.com";
@@ -126,6 +128,42 @@ fn fetch_bytes_once(client: &Client, url: &str, accept: &str) -> Result<Vec<u8>,
     resp.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string())
 }
 
+fn post_form_bytes_once(
+    client: &Client,
+    url: &str,
+    form: &[(&str, String)],
+    accept: &str,
+) -> Result<Vec<u8>, String> {
+    let resp = client
+        .post(url)
+        .header(ACCEPT, accept)
+        .form(form)
+        .send()
+        .map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {status}"));
+    }
+    resp.bytes().map(|b| b.to_vec()).map_err(|e| e.to_string())
+}
+
+fn post_form_json_direct_then_proxy(
+    url: &str,
+    form: &[(&str, String)],
+) -> Result<Value, String> {
+    const ACCEPT_JSON: &str = "application/json, text/plain, */*";
+    let direct = build_direct_client()?;
+    let bytes = match post_form_bytes_once(&direct, url, form, ACCEPT_JSON) {
+        Ok(bytes) => bytes,
+        Err(direct_err) => {
+            let proxy = build_proxy_client()?;
+            post_form_bytes_once(&proxy, url, form, ACCEPT_JSON)
+                .map_err(|proxy_err| format!("direct: {direct_err}; proxy: {proxy_err}"))?
+        }
+    };
+    serde_json::from_slice::<Value>(&bytes).map_err(|e| format!("Invalid JSON: {e}"))
+}
+
 fn get_json_direct_then_proxy(url: &str) -> Result<Value, String> {
     let bytes = get_bytes_direct_then_proxy(url, "application/json, text/plain, */*")?;
     serde_json::from_slice::<Value>(&bytes).map_err(|e| format!("Invalid JSON: {e}"))
@@ -151,6 +189,139 @@ pub fn search_pro_lceda(query: &str, limit: usize) -> Result<Vec<SearchProductMe
         }
     }
     Ok(out)
+}
+
+/// Queries the official JLCEDA Pro LCSC device library (`POST /api/devices/search`).
+/// Covers discontinued or mall-delisted parts (e.g. `C891005` / `FDMF5820DC`) that no longer
+/// appear in `api/eda/product/search` yet still have full EasyEDA symbol/footprint/3D data.
+pub fn search_pro_lceda_devices(
+    query: &str,
+    limit: usize,
+) -> Result<Vec<SearchProductMeta>, String> {
+    let page_size = limit.clamp(1, 30);
+    let form = [
+        ("wd", query.trim().to_string()),
+        ("page", "1".to_string()),
+        ("pageSize", page_size.to_string()),
+        ("path", LCSC_OFFICIAL_OWNER_UUID.to_string()),
+    ];
+    let data = post_form_json_direct_then_proxy(PRO_LCEDA_DEVICE_SEARCH_API, &form)?;
+    let list = data
+        .pointer("/result/lists/lcsc")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut out = Vec::new();
+    for item in list {
+        if out.len() >= limit {
+            break;
+        }
+        if let Some(meta) = parse_pro_device_item(&item) {
+            out.push(meta);
+        }
+    }
+    Ok(out)
+}
+
+fn parse_pro_device_item(item: &Value) -> Option<SearchProductMeta> {
+    let attrs = item.get("attributes").and_then(Value::as_object);
+    let attr_str = |key: &str| -> String {
+        attrs
+            .and_then(|m| m.get(key))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+
+    let raw_code = item
+        .get("product_code")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| attr_str("Supplier Part"));
+    let code = raw_code.trim().to_uppercase();
+    if code.is_empty() || !code.starts_with('C') || !code[1..].chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+
+    let display_title = item
+        .get("display_title")
+        .and_then(Value::as_str)
+        .or_else(|| item.get("title").and_then(Value::as_str))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let mpn_attr = attr_str("Manufacturer Part");
+    let mpn = if !mpn_attr.is_empty() {
+        mpn_attr
+    } else if !display_title.is_empty() {
+        display_title.clone()
+    } else {
+        code.clone()
+    };
+    let name_attr = attr_str("LCSC Part Name");
+    let name = if !name_attr.is_empty() {
+        name_attr
+    } else if !display_title.is_empty() {
+        display_title
+    } else {
+        mpn.clone()
+    };
+    let manufacturer = attr_str("Manufacturer");
+    let package_name = attr_str("Supplier Footprint");
+    let device_desc = item
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let tag_name = item
+        .pointer("/tags/child_tag/name_cn")
+        .or_else(|| item.pointer("/tags/parent_tag/name_cn"))
+        .or_else(|| item.pointer("/tags/child_tag/name"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    let mut desc_parts = Vec::new();
+    if !name.is_empty() {
+        desc_parts.push(name.clone());
+    }
+    if !package_name.is_empty() {
+        desc_parts.push(format!("封装: {package_name}"));
+    }
+    if !device_desc.is_empty() {
+        desc_parts.push(device_desc);
+    } else if !tag_name.is_empty() {
+        desc_parts.push(tag_name);
+    }
+
+    let product_image_url = item
+        .pointer("/images/0")
+        .and_then(Value::as_str)
+        .map(normalize_http_url)
+        .unwrap_or_default();
+    let datasheet_url = normalize_http_url(&attr_str("Datasheet"));
+    let product_url = format!("https://so.szlcsc.com/global.html?k={code}");
+
+    Some(SearchProductMeta {
+        lcsc_code: code,
+        mpn,
+        manufacturer,
+        name,
+        description: desc_parts.join(" | "),
+        package_name,
+        product_image_url,
+        datasheet_url,
+        product_url,
+        price: None,
+        stock: None,
+        has_device: true,
+    })
 }
 
 fn parse_pro_search_item(item: &Value) -> Option<SearchProductMeta> {
@@ -384,14 +555,16 @@ pub fn fetch_component_raw(
         ));
     }
 
+    let pick_for_code = |mut list: Vec<SearchProductMeta>| {
+        list.iter()
+            .position(|item| item.lcsc_code.eq_ignore_ascii_case(lcsc_code))
+            .map(|idx| list.remove(idx))
+            .or_else(|| list.into_iter().next())
+    };
     let search_meta = search_pro_lceda(lcsc_code, 5)
         .ok()
-        .and_then(|mut list| {
-            list.iter()
-                .position(|item| item.lcsc_code.eq_ignore_ascii_case(lcsc_code))
-                .map(|idx| list.remove(idx))
-                .or_else(|| list.into_iter().next())
-        });
+        .and_then(pick_for_code)
+        .or_else(|| search_pro_lceda_devices(lcsc_code, 5).ok().and_then(pick_for_code));
 
     let bundle = RawComponentBundle {
         component_json,
@@ -561,4 +734,47 @@ pub fn download_datasheet_pdf_to_path(
         )
     })?;
     Ok(dest_path.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_pro_device_library_item_for_unlisted_lcsc_part() {
+        let raw = json!({
+            "title": "fdmf5820dc",
+            "display_title": "FDMF5820DC",
+            "description": "类型:MOSFET;连续漏极电流(Id):60A;",
+            "product_code": "C891005",
+            "images": [],
+            "attributes": {
+                "LCSC Part Name": "FDMF5820DC",
+                "Supplier Part": "C891005",
+                "Manufacturer": "onsemi(安森美)",
+                "Manufacturer Part": "FDMF5820DC",
+                "Supplier Footprint": "PQFN-31(5x5)",
+                "Datasheet": "https://item.szlcsc.com/datasheet/FDMF5820DC/956475.html"
+            }
+        });
+        let meta = parse_pro_device_item(&raw).expect("valid device meta");
+        assert_eq!(meta.lcsc_code, "C891005");
+        assert_eq!(meta.mpn, "FDMF5820DC");
+        assert_eq!(meta.manufacturer, "onsemi(安森美)");
+        assert_eq!(meta.package_name, "PQFN-31(5x5)");
+        assert!(meta.has_device);
+        assert!(meta.description.contains("PQFN-31(5x5)"));
+        assert!(meta.description.contains("60A"));
+    }
+
+    #[test]
+    fn rejects_pro_device_item_without_lcsc_code() {
+        let raw = json!({
+            "display_title": "CUSTOM_PART",
+            "product_code": "",
+            "attributes": { "Manufacturer Part": "CUSTOM_PART" }
+        });
+        assert!(parse_pro_device_item(&raw).is_none());
+    }
 }

@@ -182,9 +182,18 @@ pub fn build_allegro_batch(
         }
     }
 
+    let effective_cadence_root = cadence_root
+        .map(Path::to_path_buf)
+        .or_else(|| crate::system::infer_cadence_root_from_exe(allegro_exe));
+    let target_version = detect_target_cadence_version(effective_cadence_root.as_deref(), allegro_exe);
+    // SPB 16.6 lacks the `axlStepSet` SKILL API (added in 17.0+), so bind STEP models
+    // via the native `step pkg map` (`FORM pkgmap3d`) script commands instead.
+    let use_legacy_step_form = is_legacy_16x_version(target_version);
+
     let skill_path = work_dir.join("build_all.il");
     let scr_path = work_dir.join("runner.scr");
     let receipt_path = work_dir.join("allegro_receipt.txt");
+    let jrl_path = work_dir.join("allegro_batch.jrl");
 
     let skill_src = render_batch_skill(
         pcb_out_dir,
@@ -196,6 +205,7 @@ pub fn build_allegro_batch(
         &active_components,
         step_files_by_code,
         bind_step_3d,
+        use_legacy_step_form,
         thermal_paste_windowing,
         &receipt_path,
     );
@@ -205,6 +215,8 @@ pub fn build_allegro_batch(
         &skill_path,
         &shapes,
         &active_components,
+        step_files_by_code,
+        bind_step_3d && use_legacy_step_form,
     );
 
     fs::write(&skill_path, skill_src).map_err(|e| {
@@ -222,10 +234,6 @@ pub fn build_allegro_batch(
         )
     })?;
 
-    let effective_cadence_root = cadence_root
-        .map(Path::to_path_buf)
-        .or_else(|| crate::system::infer_cadence_root_from_exe(allegro_exe));
-
     // In encrypted-environment mode, also generate a self-contained helper .bat right next to
     // the scripts so if DLP still interferes, the user can double-click to run manually.
     let bat_path = work_dir.join("run_allegro_build.bat");
@@ -241,6 +249,7 @@ pub fn build_allegro_batch(
 
     let _ui_guard = AllegroUiStateGuard::capture();
 
+    let mut tried_launch_labels: Vec<String> = Vec::new();
     let output = if encrypted_env_mode {
         // Encrypted / DLP compatibility mode:
         // - Visible GUI Allegro window (NO `-nographic`, NO `CREATE_NO_WINDOW`) so DLP UI/Qt
@@ -249,17 +258,20 @@ pub fn build_allegro_batch(
         //   process) transparently decrypts its own `pcbenv/allegro.ini` & license cache.
         // - Still apply strict single-version Cadence `CDSROOT`/`PATH` isolation to prevent
         //   cross-version 0xC000007B DLL conflicts.
-        let detected_product = detect_user_allegro_product(effective_cadence_root.as_deref());
-        let run_visible_allegro =
-            |product: Option<&str>| -> CommandResult<std::process::Output> {
+        let pcbenv_dirs = candidate_pcbenv_dirs(effective_cadence_root.as_deref());
+        let plan = build_visible_launch_plan(&pcbenv_dirs, target_version);
+        execute_allegro_plan(
+            &plan,
+            &mut tried_launch_labels,
+            |spec| {
+                let _ = fs::remove_file(&jrl_path);
                 let mut cmd = Command::new(allegro_exe);
                 cmd.current_dir(pcb_out_dir);
                 if let Some(root) = effective_cadence_root.as_deref() {
                     crate::system::apply_cadence_process_env(&mut cmd, root);
                 }
-                if let Some(prod) = product {
-                    cmd.arg("-product").arg(prod);
-                }
+                spec.apply_args(&mut cmd);
+                cmd.arg("-j").arg(&jrl_path);
                 cmd.arg("-s").arg(&scr_path);
                 cmd.output().map_err(|e| {
                     CommandError::new(
@@ -268,68 +280,76 @@ pub fn build_allegro_batch(
                         format!("{}: {}", allegro_exe.display(), e),
                     )
                 })
-            };
-
-        let mut res = run_visible_allegro(detected_product.as_deref())?;
-        if detected_product.is_some() && res.status.code() == Some(2) {
-            res = run_visible_allegro(None)?;
-        }
-        res
+            },
+        )?
     } else {
         // Standard silent headless mode:
-        // Isolate Allegro's HOME/pcbenv, prefer `-safe -product <base_license>` so Allegro itself
-        // NEVER reads/writes user UI layout (`allegro.ini`, `.geo`, `.mru`, or Qt `dockState`/`windowState`),
-        // wrap with a recursive Windows Registry UI guard, and apply strict single-version
-        // Cadence `CDSROOT`/`PATH` isolation.
+        // Isolate Allegro's HOME/pcbenv, prefer `-safe -product <base_license>` matching the target
+        // Cadence major.minor version (avoiding cross-version 17.2+ product names on SPB 16.6) so
+        // Allegro itself NEVER reads/writes user UI layout (`allegro.ini`, `.geo`, `.mru`, or Qt
+        // `dockState`/`windowState`), wrap with a recursive Windows Registry UI guard, and apply
+        // strict single-version Cadence `CDSROOT`/`PATH` isolation.
         let isolated_home = work_dir.join("isolated_home");
         let isolated_pcbenv = isolated_home.join("pcbenv");
         let _ = fs::create_dir_all(&isolated_pcbenv);
-        let detected_product =
-            seed_isolated_pcbenv(&isolated_pcbenv, effective_cadence_root.as_deref());
+        let pcbenv_dirs = candidate_pcbenv_dirs(effective_cadence_root.as_deref());
+        let plan = seed_isolated_pcbenv_and_plan(&isolated_pcbenv, &pcbenv_dirs, target_version);
 
-        let run_allegro = |safe_product: Option<&str>| -> CommandResult<std::process::Output> {
-            let mut cmd = Command::new(allegro_exe);
-            cmd.current_dir(pcb_out_dir);
-            if let Some(root) = effective_cadence_root.as_deref() {
-                crate::system::apply_cadence_process_env(&mut cmd, root);
-            }
-            cmd.env("HOME", &isolated_home);
-            if let Some(prod) = safe_product {
-                cmd.arg("-safe").arg("-product").arg(prod);
-            }
-            cmd.arg("-nographic").arg("-s").arg(&scr_path);
-            #[cfg(windows)]
-            cmd.creation_flags(CREATE_NO_WINDOW);
-            cmd.output().map_err(|e| {
-                CommandError::new(
-                    "ALLEGRO_EXEC_FAILED",
-                    "Failed to launch Allegro PCB Editor batch process.",
-                    format!("{}: {}", allegro_exe.display(), e),
-                )
-            })
-        };
-
-        let mut res = run_allegro(detected_product.as_deref())?;
-        // If `-safe -product <name>` failed license checkout (exit code 2), fall back once
-        // without `-safe` (still protected by isolated HOME + recursive AllegroUiStateGuard).
-        if detected_product.is_some() && res.status.code() == Some(2) {
-            res = run_allegro(None)?;
-        }
-        res
+        execute_allegro_plan(
+            &plan,
+            &mut tried_launch_labels,
+            |spec| {
+                let _ = fs::remove_file(&jrl_path);
+                let mut cmd = Command::new(allegro_exe);
+                cmd.current_dir(pcb_out_dir);
+                if let Some(root) = effective_cadence_root.as_deref() {
+                    crate::system::apply_cadence_process_env(&mut cmd, root);
+                }
+                cmd.env("HOME", &isolated_home);
+                spec.apply_args(&mut cmd);
+                cmd.arg("-nographic")
+                    .arg("-j")
+                    .arg(&jrl_path)
+                    .arg("-s")
+                    .arg(&scr_path);
+                #[cfg(windows)]
+                cmd.creation_flags(CREATE_NO_WINDOW);
+                cmd.output().map_err(|e| {
+                    CommandError::new(
+                        "ALLEGRO_EXEC_FAILED",
+                        "Failed to launch Allegro PCB Editor batch process.",
+                        format!("{}: {}", allegro_exe.display(), e),
+                    )
+                })
+            },
+        )?
     };
     drop(_ui_guard);
 
     let mut warnings = Vec::new();
     let receipt_map = parse_receipt(&receipt_path);
+    let jrl_text = if bind_step_3d && use_legacy_step_form {
+        fs::read_to_string(&jrl_path).unwrap_or_default()
+    } else {
+        String::new()
+    };
     let mut had_failure = false;
 
-    for comp in &active_components {
+    for (idx, comp) in active_components.iter().enumerate() {
         let dra = pcb_out_dir.join(format!("{}.dra", comp.footprint_name));
         let psm = pcb_out_dir.join(format!("{}.psm", comp.footprint_name));
         let step_bound = receipt_map
             .get(&format!("STEP:{}", comp.lcsc_code))
             .map(|v| v == "OK")
-            .unwrap_or(false);
+            .unwrap_or_else(|| {
+                bind_step_3d
+                    && use_legacy_step_form
+                    && comp.step_model.is_some()
+                    && step_files_by_code
+                        .get(&comp.lcsc_code)
+                        .map(|name| journal_confirms_legacy_step_map(&jrl_text, idx, name))
+                        .unwrap_or(false)
+            });
 
         if dra.is_file() && psm.is_file() {
             per_component.insert(
@@ -366,9 +386,13 @@ pub fn build_allegro_batch(
                 .get(&format!("ERR:{}", comp.lcsc_code))
                 .cloned()
                 .unwrap_or_else(|| {
-                    format_allegro_failure_note(
+                    let jrl_errors = extract_journal_errors(&jrl_path);
+                    format_allegro_failure_note_detailed(
                         output.status.code(),
+                        String::from_utf8_lossy(&output.stdout).trim(),
                         String::from_utf8_lossy(&output.stderr).trim(),
+                        &jrl_errors,
+                        &tried_launch_labels,
                         encrypted_env_mode,
                     )
                 });
@@ -437,16 +461,28 @@ pub fn write_device_txt(devices_dir: &Path, comp: &LcscComponentIr) -> CommandRe
     Ok(path)
 }
 
+fn clean_script_zero(v: f64) -> f64 {
+    if v.abs() < 1e-6 {
+        0.0
+    } else {
+        v
+    }
+}
+
 fn render_runner_scr(
     pcb_out_dir: &Path,
     work_dir: &Path,
     skill_path: &Path,
     shapes: &[ShapeDef],
     components: &[&LcscComponentIr],
+    step_files_by_code: &BTreeMap<String, String>,
+    use_legacy_step_form: bool,
 ) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "setwindow pcb");
     let _ = writeln!(s, "set noconfirm");
+    // SPB 16.6 defaults long name size to 31 when `-safe` skips user pcbenv/env.
+    let _ = writeln!(s, "set allegro_long_name_size = 255");
     let _ = writeln!(s, "skill load(\"{}\")", to_skill_path(skill_path));
 
     // 1. Build irregular shape symbols (.ssm)
@@ -481,10 +517,103 @@ fn render_runner_scr(
             to_skill_path(&dra_path)
         );
         let _ = writeln!(s, "skill bf_lcsc_build_pkg_{idx}()");
+        if use_legacy_step_form {
+            if let (Some(step_name), Some(step_meta)) = (
+                step_files_by_code.get(&comp.lcsc_code),
+                comp.step_model.as_ref(),
+            ) {
+                let _ = writeln!(s, "step pkg map");
+                let _ = writeln!(s, "setwindow form.pkgmap3d");
+                let _ = writeln!(s, "FORM pkgmap3d stplist {step_name}");
+                let _ = writeln!(
+                    s,
+                    "FORM pkgmap3d rotation_x {:.2}",
+                    clean_script_zero(step_meta.rotation_x_deg)
+                );
+                let _ = writeln!(
+                    s,
+                    "FORM pkgmap3d rotation_y {:.2}",
+                    clean_script_zero(step_meta.rotation_y_deg)
+                );
+                let _ = writeln!(
+                    s,
+                    "FORM pkgmap3d rotation_z {:.2}",
+                    clean_script_zero(step_meta.rotation_z_deg)
+                );
+                let _ = writeln!(
+                    s,
+                    "FORM pkgmap3d offset_x {:.4}",
+                    clean_script_zero(step_meta.offset_x_mm)
+                );
+                let _ = writeln!(
+                    s,
+                    "FORM pkgmap3d offset_y {:.4}",
+                    clean_script_zero(step_meta.offset_y_mm)
+                );
+                let _ = writeln!(
+                    s,
+                    "FORM pkgmap3d offset_z {:.4}",
+                    clean_script_zero(step_meta.offset_z_mm)
+                );
+                // Optional on earlier SPB 16.6 ISRs; Allegro ignores unknown form lines safely.
+                let _ = writeln!(s, "FORM pkgmap3d use_step_color YES");
+                let _ = writeln!(s, "FORM pkgmap3d save_current");
+                let _ = writeln!(s, "FORM pkgmap3d done");
+                let _ = writeln!(s, "setwindow pcb");
+                let _ = writeln!(s, "skill bf_lcsc_finish_pkg_{idx}()");
+            }
+        }
     }
 
     let _ = writeln!(s, "exit");
     s
+}
+
+fn journal_confirms_legacy_step_map(jrl_text: &str, idx: usize, step_name: &str) -> bool {
+    let start_marker = format!("bf_lcsc_build_pkg_{idx}()");
+    let end_marker = format!("bf_lcsc_finish_pkg_{idx}()");
+    let Some(start) = jrl_text.find(&start_marker) else {
+        return false;
+    };
+    let slice = &jrl_text[start..];
+    let slice = slice
+        .find(&end_marker)
+        .map(|end| &slice[..end])
+        .unwrap_or(slice);
+    let mut saw_step = false;
+    let mut saw_save = false;
+    for line in slice.lines() {
+        let trimmed = line.trim();
+        let body = trimmed
+            .strip_prefix("\\e")
+            .or_else(|| trimmed.strip_prefix("\\w"))
+            .or_else(|| trimmed.strip_prefix("\\i"))
+            .unwrap_or(trimmed)
+            .trim();
+        let body_no_ts = body
+            .strip_prefix('(')
+            .and_then(|rest| rest.split_once(')').map(|(_, tail)| tail.trim()))
+            .unwrap_or(body);
+        if body_no_ts.contains("Command not found")
+            && body_no_ts.to_ascii_lowercase().contains("step")
+        {
+            return false;
+        }
+        if (trimmed.starts_with("\\e")
+            || body_no_ts.starts_with("E-")
+            || body_no_ts.starts_with("ERROR("))
+            && !body_no_ts.contains("use_step_color")
+        {
+            return false;
+        }
+        if body_no_ts.contains("FORM pkgmap3d stplist") && body_no_ts.contains(step_name) {
+            saw_step = true;
+        }
+        if body_no_ts.contains("FORM pkgmap3d save_current") {
+            saw_save = true;
+        }
+    }
+    saw_step && saw_save
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -498,6 +627,7 @@ fn render_batch_skill(
     components: &[&LcscComponentIr],
     step_files_by_code: &BTreeMap<String, String>,
     bind_step_3d: bool,
+    use_legacy_step_form: bool,
     thermal_paste_windowing: bool,
     receipt_path: &Path,
 ) -> String {
@@ -508,7 +638,7 @@ fn render_batch_skill(
     let receipt_str = to_skill_path(receipt_path);
 
     let mut il = String::with_capacity(16384);
-    let _ = writeln!(il, "; BoomFlow LCSC Allegro Batch Builder (SPB 17.2+)");
+    let _ = writeln!(il, "; BoomFlow LCSC Allegro Batch Builder (SPB 16.6+)");
     let _ = writeln!(
         il,
         "procedure( _bfLcscLog(line)\n\
@@ -521,7 +651,12 @@ fn render_batch_skill(
     let _ = writeln!(
         il,
         "procedure( _bfLcscInitEnv()\n\
-           let((padPath psmPath stepPath)\n\
+           let((padPath psmPath stepPath maxLen)\n\
+             errset(axlSetVariable(\"allegro_long_name_size\" 255))\n\
+             maxLen = car(errset(axlDBControl('maxNameLength)))\n\
+             when(numberp(maxLen) && maxLen < 255\n\
+               errset(axlDBControl('maxNameLength 255))\n\
+             )\n\
              padPath = axlGetVariable(\"PADPATH\")\n\
              when(stringp(padPath) padPath = parseString(padPath \" \"))\n\
              axlSetVariable(\"PADPATH\" cons(\"{pcb_str}\" padPath))\n\
@@ -531,6 +666,30 @@ fn render_batch_skill(
              stepPath = axlGetVariable(\"STEPPATH\")\n\
              when(stringp(stepPath) stepPath = parseString(stepPath \" \"))\n\
              axlSetVariable(\"STEPPATH\" cons(\"{step_str}\" stepPath))\n\
+           )\n\
+         )\n"
+    );
+    let _ = writeln!(
+        il,
+        "procedure( _bfLcscCompileSymbol(symName symType)\n\
+           let((r)\n\
+             r = errset(axlCompileSymbol(?symbol symName ?type symType ?silent t ?silentOnOverwrite t))\n\
+             unless(r\n\
+               r = errset(axlCompileSymbol(?symbol symName ?type symType ?silent t))\n\
+             )\n\
+             r\n\
+           )\n\
+         )\n"
+    );
+    let _ = writeln!(
+        il,
+        "procedure( _bfLcscSaveDesign(designPath)\n\
+           let((r)\n\
+             r = errset(axlSaveDesign(?design designPath ?noConfirm t ?noMru t))\n\
+             unless(r\n\
+               r = errset(axlSaveDesign(?design designPath ?noConfirm t))\n\
+             )\n\
+             r\n\
            )\n\
          )\n"
     );
@@ -596,14 +755,11 @@ fn render_batch_skill(
             let _ = writeln!(il, "    axlDBCreateShape(path t \"ETCH/TOP\")");
             let _ = writeln!(
                 il,
-                "    axlCompileSymbol(?symbol \"{}\" ?type \"shape\" ?silent t ?silentOnOverwrite t)",
+                "    _bfLcscCompileSymbol(\"{}\" \"shape\")",
                 shape.name
             );
         }
-        let _ = writeln!(
-            il,
-            "    errset(axlSaveDesign(?design \"{shape_dra}\" ?noConfirm t ?noMru t))"
-        );
+        let _ = writeln!(il, "    _bfLcscSaveDesign(\"{shape_dra}\")");
         let _ = writeln!(il, "  )\n)\n");
     }
 
@@ -621,10 +777,7 @@ fn render_batch_skill(
         emit_npth_padstack_skill(&mut il, hole);
     }
 
-    let _ = writeln!(
-        il,
-        "    errset(axlSaveDesign(?design \"{scratch_dra}\" ?noConfirm t ?noMru t))"
-    );
+    let _ = writeln!(il, "    _bfLcscSaveDesign(\"{scratch_dra}\")");
     let _ = writeln!(il, "  )\n)\n");
 
     // 3. Package symbol builders
@@ -636,6 +789,7 @@ fn render_batch_skill(
             comp,
             step_file,
             bind_step_3d,
+            use_legacy_step_form,
             thermal_paste_windowing,
             pcb_out_dir,
         );
@@ -813,12 +967,14 @@ fn emit_npth_padstack_skill(il: &mut String, hole: &HoleIr) {
     let _ = writeln!(il, "    errset(axlPadstackToDisk(\"{}\"))", hole.padstack_name);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_package_skill(
     il: &mut String,
     idx: usize,
     comp: &LcscComponentIr,
     step_file: Option<&str>,
     bind_step_3d: bool,
+    use_legacy_step_form: bool,
     thermal_paste_windowing: bool,
     pcb_out_dir: &Path,
 ) {
@@ -1020,38 +1176,64 @@ fn emit_package_skill(
         "    errset(axlDBCreateText(\"{ref_text}\" {ref_x:.4}:{asm_y:.4} refOrient \"REF DES/ASSEMBLY_TOP\"))"
     );
 
-    // Optional native SPB 17.2+ 3D STEP binding via self-calibrating _bfLcscBindStep
-    if bind_step_3d {
-        if let (Some(step_name), Some(step_meta)) = (step_file, comp.step_model.as_ref()) {
-            let _ = writeln!(
-                il,
-                "    when(isCallable('axlStepSet)\n\
-                   stepRes = _bfLcscBindStep(\"{step_name}\" {rx:.2} {ry:.2} {rz:.2} {ox:.4} {oy:.4} {oz:.4})\n\
-                   if(stepRes then _bfLcscLog(\"STEP:{code}=OK\") else _bfLcscLog(\"STEP:{code}=FAIL\"))\n\
-                 )",
-                rx = step_meta.rotation_x_deg,
-                ry = step_meta.rotation_y_deg,
-                rz = step_meta.rotation_z_deg,
-                ox = step_meta.offset_x_mm,
-                oy = step_meta.offset_y_mm,
-                oz = step_meta.offset_z_mm,
-                code = comp.lcsc_code,
-            );
-        }
-    }
+    let deferred_legacy_step =
+        bind_step_3d && use_legacy_step_form && step_file.is_some() && comp.step_model.is_some();
 
-    // Compile .psm and save .dra
-    let _ = writeln!(
-        il,
-        "    errset(axlCompileSymbol(?symbol \"{}\" ?type \"package\" ?silent t ?silentOnOverwrite t))",
-        comp.footprint_name
-    );
-    let _ = writeln!(
-        il,
-        "    errset(axlSaveDesign(?design \"{dra_path}\" ?noConfirm t ?noMru t))"
-    );
-    let _ = writeln!(il, "    _bfLcscLog(\"PKG:{}=DONE\")", comp.lcsc_code);
-    let _ = writeln!(il, "  )\n)\n");
+    if deferred_legacy_step {
+        // Save the drawing cleanly before `runner.scr` runs `step pkg map` so Allegro 16.6
+        // does not pause on an unsaved-design confirmation dialog; `bf_lcsc_finish_pkg_{idx}`
+        // compiles the `.psm` and re-saves `.dra` immediately after `FORM pkgmap3d done`.
+        let _ = writeln!(il, "    _bfLcscSaveDesign(\"{dra_path}\")");
+        let _ = writeln!(il, "  )\n)\n");
+        let _ = writeln!(il, "procedure( bf_lcsc_finish_pkg_{idx}()");
+        let _ = writeln!(il, "  let((g)");
+        let _ = writeln!(
+            il,
+            "    when(isCallable('axlStepGet)\n\
+               g = car(errset(axlStepGet(nil 'primary nil)))\n\
+               if(g then _bfLcscLog(\"STEP:{code}=OK\") else _bfLcscLog(\"STEP:{code}=FAIL\"))\n\
+             )",
+            code = comp.lcsc_code,
+        );
+        let _ = writeln!(
+            il,
+            "    _bfLcscCompileSymbol(\"{}\" \"package\")",
+            comp.footprint_name
+        );
+        let _ = writeln!(il, "    _bfLcscSaveDesign(\"{dra_path}\")");
+        let _ = writeln!(il, "    _bfLcscLog(\"PKG:{}=DONE\")", comp.lcsc_code);
+        let _ = writeln!(il, "  )\n)\n");
+    } else {
+        // Optional native SPB 17.2+ 3D STEP binding via self-calibrating _bfLcscBindStep
+        if bind_step_3d {
+            if let (Some(step_name), Some(step_meta)) = (step_file, comp.step_model.as_ref()) {
+                let _ = writeln!(
+                    il,
+                    "    when(isCallable('axlStepSet)\n\
+                       stepRes = _bfLcscBindStep(\"{step_name}\" {rx:.2} {ry:.2} {rz:.2} {ox:.4} {oy:.4} {oz:.4})\n\
+                       if(stepRes then _bfLcscLog(\"STEP:{code}=OK\") else _bfLcscLog(\"STEP:{code}=FAIL\"))\n\
+                     )",
+                    rx = step_meta.rotation_x_deg,
+                    ry = step_meta.rotation_y_deg,
+                    rz = step_meta.rotation_z_deg,
+                    ox = step_meta.offset_x_mm,
+                    oy = step_meta.offset_y_mm,
+                    oz = step_meta.offset_z_mm,
+                    code = comp.lcsc_code,
+                );
+            }
+        }
+
+        // Compile .psm and save .dra
+        let _ = writeln!(
+            il,
+            "    _bfLcscCompileSymbol(\"{}\" \"package\")",
+            comp.footprint_name
+        );
+        let _ = writeln!(il, "    _bfLcscSaveDesign(\"{dra_path}\")");
+        let _ = writeln!(il, "    _bfLcscLog(\"PKG:{}=DONE\")", comp.lcsc_code);
+        let _ = writeln!(il, "  )\n)\n");
+    }
 }
 
 fn emit_thermal_paste_windows_skill(
@@ -1163,13 +1345,74 @@ fn render_manual_bat(
     lines.join("\r\n") + "\r\n"
 }
 
+fn compact_diagnostic_snippet(raw: &str, max_chars: usize) -> String {
+    let collapsed = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    if collapsed.chars().count() <= max_chars {
+        collapsed
+    } else {
+        let mut s: String = collapsed.chars().take(max_chars).collect();
+        s.push_str("...");
+        s
+    }
+}
+
+fn extract_journal_errors(jrl_path: &Path) -> String {
+    let Ok(text) = fs::read_to_string(jrl_path) else {
+        return String::new();
+    };
+    let errs: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("E-") || l.starts_with("E (") || l.starts_with("ERROR("))
+        .collect();
+    if errs.is_empty() {
+        return String::new();
+    }
+    let tail_start = errs.len().saturating_sub(2);
+    compact_diagnostic_snippet(&errs[tail_start..].join("\n"), 240)
+}
+
+#[cfg(test)]
 fn format_allegro_failure_note(
     exit_code: Option<i32>,
     stderr: &str,
     encrypted_env_mode: bool,
 ) -> String {
-    let base = format!("Allegro exit={exit_code:?} stderr={stderr}");
+    format_allegro_failure_note_detailed(exit_code, "", stderr, "", &[], encrypted_env_mode)
+}
+
+fn format_allegro_failure_note_detailed(
+    exit_code: Option<i32>,
+    stdout: &str,
+    stderr: &str,
+    jrl_errors: &str,
+    tried: &[String],
+    encrypted_env_mode: bool,
+) -> String {
+    let stderr_compact = compact_diagnostic_snippet(stderr, 240);
+    let stdout_compact = compact_diagnostic_snippet(stdout, 240);
+    let mut base = format!("Allegro exit={exit_code:?}");
+    if !stdout_compact.is_empty() {
+        let _ = write!(base, " stdout={stdout_compact}");
+    }
+    let _ = write!(base, " stderr={stderr_compact}");
+    if !jrl_errors.is_empty() {
+        let _ = write!(base, " jrl={jrl_errors}");
+    }
+    if exit_code == Some(2) && !tried.is_empty() {
+        let _ = write!(base, " tried=[{}]", tried.join(", "));
+    }
     match exit_code {
+        Some(2) if !stderr_compact.to_ascii_lowercase().contains("copyright") => {
+            format!(
+                "{base}（提示：exit=2 通常表示未能检出当前 Cadence 版本可用的 Allegro 产品 License；多版本共存时请确认当前版本的 License 已配置且可正常手动打开 Allegro PCB Editor）"
+            )
+        }
         // 0xC0000005 (STATUS_ACCESS_VIOLATION)
         Some(-1073741819) => {
             if encrypted_env_mode {
@@ -1192,16 +1435,262 @@ fn format_allegro_failure_note(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ProductSelector {
+    Product(String),
+    LegacyFlag(&'static str),
+    Default,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AllegroLaunchSpec {
+    safe: bool,
+    selector: ProductSelector,
+}
+
+impl AllegroLaunchSpec {
+    fn apply_args(&self, cmd: &mut Command) {
+        if self.safe {
+            cmd.arg("-safe");
+        }
+        match &self.selector {
+            ProductSelector::Product(prod) => {
+                cmd.arg("-product").arg(prod);
+            }
+            ProductSelector::LegacyFlag(flag) => {
+                cmd.arg(flag);
+            }
+            ProductSelector::Default => {}
+        }
+    }
+
+    fn label(&self) -> String {
+        let core = match &self.selector {
+            ProductSelector::Product(prod) => prod.clone(),
+            ProductSelector::LegacyFlag(flag) => (*flag).to_string(),
+            ProductSelector::Default => "default".to_string(),
+        };
+        if self.safe {
+            core
+        } else {
+            format!("{core}(no-safe)")
+        }
+    }
+}
+
+const PREFERRED_LEGACY_16X: &[&str] = &[
+    "Allegro_performance",
+    "Allegro_PCB_Design_GXL",
+    "PCB_design_expert",
+    "PCB_design_studio",
+    "Allegro_PCB_Design_XL",
+    "Allegro_PCB_Design_L",
+    "OrCAD_PCB_Designer",
+    "orcad_pcb_expert_suite",
+    "OrCAD_PCB_Designer_PSpice",
+    "OrCAD_PCB_Editor_Basics",
+    "OrCAD_PCB_Designer_Basics",
+    "orcad_ee_expert_suite",
+    "PCB_librarian_expert",
+];
+
+const PREFERRED_MODERN: &[&str] = &[
+    "Allegro_Venture_PCB_Designer",
+    "Allegro_Enterprise_PCB_Designe",
+    "Allegro_performance",
+    "OrCAD_PCB_Designer",
+    "orcad_pcb_expert_suite",
+    "OrCAD_PCB_Designer_PSpice",
+    "OrCAD_PCB_Editor_Basics",
+    "PCB_design_expert",
+    "PCB_design_studio",
+    "Allegro_PCB_Design_GXL",
+    "OrCAD_PCB_Designer_Basics",
+    "orcad_ee_expert_suite",
+    "PCB_librarian_expert",
+];
+
+const FALLBACK_PROBES_LEGACY_16X: &[&str] = &[
+    "Allegro_performance",
+    "Allegro_PCB_Design_GXL",
+    "PCB_design_expert",
+    "PCB_design_studio",
+    "OrCAD_PCB_Designer",
+    "OrCAD_PCB_Editor_Basics",
+];
+
+const FALLBACK_PROBES_MODERN: &[&str] = &[
+    "Allegro_Venture_PCB_Designer",
+    "Allegro_Enterprise_PCB_Designe",
+    "Allegro_performance",
+    "OrCAD_PCB_Designer",
+    "OrCAD_PCB_Editor_Basics",
+];
+
+const LEGACY_TIER_FLAGS: &[&str] = &["-designer", "-expert", "-gxl", "-pcb"];
+
+fn is_legacy_16x_version(target_version: Option<(u32, u32)>) -> bool {
+    target_version.map(|v| v < (17, 2)).unwrap_or(false)
+}
+
+fn is_modern_only_product(name: &str) -> bool {
+    name.eq_ignore_ascii_case("Allegro_Venture_PCB_Designer")
+        || name.eq_ignore_ascii_case("Allegro_Enterprise_PCB_Designe")
+}
+
+fn parse_major_minor_in_str(text: &str) -> Option<(u32, u32)> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let maj_start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i < bytes.len()
+                && bytes[i] == b'.'
+                && i + 1 < bytes.len()
+                && bytes[i + 1].is_ascii_digit()
+            {
+                let min_start = i + 1;
+                let mut j = min_start;
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if let (Ok(maj), Ok(min)) = (
+                    text[maj_start..i].parse::<u32>(),
+                    text[min_start..j].parse::<u32>(),
+                ) {
+                    if (10..=99).contains(&maj) {
+                        return Some((maj, min));
+                    }
+                }
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn detect_target_cadence_version(
+    cadence_root: Option<&Path>,
+    allegro_exe: &Path,
+) -> Option<(u32, u32)> {
+    if let Some(root) = cadence_root {
+        let ver_str = crate::system::cadence_version_from_path(&root.to_string_lossy());
+        if let Some(v) = parse_major_minor_in_str(&ver_str) {
+            return Some(v);
+        }
+    }
+    let ver_str = crate::system::cadence_version_from_path(&allegro_exe.to_string_lossy());
+    parse_major_minor_in_str(&ver_str)
+}
+
+fn should_retry_allegro_license(output: &std::process::Output) -> bool {
+    if output.status.code() != Some(2) {
+        return false;
+    }
+    let stderr_l = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+    // Once Allegro prints its copyright banner, license checkout has already succeeded.
+    if stderr_l.contains("copyright") {
+        return false;
+    }
+    let stdout_l = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+    for fatal in [
+        "cannot connect to license server",
+        "license server machine is down",
+        "license file does not exist",
+    ] {
+        if stdout_l.contains(fatal) || stderr_l.contains(fatal) {
+            return false;
+        }
+    }
+    true
+}
+
+fn execute_allegro_plan<F>(
+    plan: &[AllegroLaunchSpec],
+    tried_labels: &mut Vec<String>,
+    mut runner: F,
+) -> CommandResult<std::process::Output>
+where
+    F: FnMut(&AllegroLaunchSpec) -> CommandResult<std::process::Output>,
+{
+    let default_spec = AllegroLaunchSpec {
+        safe: false,
+        selector: ProductSelector::Default,
+    };
+    let specs = if plan.is_empty() {
+        std::slice::from_ref(&default_spec)
+    } else {
+        plan
+    };
+    let mut last_out: Option<std::process::Output> = None;
+    let mut safe_rejected = false;
+    for spec in specs {
+        let mut effective = spec.clone();
+        if safe_rejected && effective.safe {
+            effective.safe = false;
+        }
+        let label = effective.label();
+        if tried_labels.iter().any(|t| t.eq_ignore_ascii_case(&label)) {
+            continue;
+        }
+        tried_labels.push(label);
+        let out = runner(&effective)?;
+        if !should_retry_allegro_license(&out) {
+            return Ok(out);
+        }
+        if effective.safe {
+            let combined = format!(
+                "{} {}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .to_ascii_lowercase();
+            if combined.contains("-safe")
+                && (combined.contains("unknown")
+                    || combined.contains("invalid")
+                    || combined.contains("illegal")
+                    || combined.contains("unrecognized"))
+            {
+                safe_rejected = true;
+                let retry_no_safe = AllegroLaunchSpec {
+                    safe: false,
+                    selector: effective.selector.clone(),
+                };
+                tried_labels.push(retry_no_safe.label());
+                let retry_out = runner(&retry_no_safe)?;
+                if !should_retry_allegro_license(&retry_out) {
+                    return Ok(retry_out);
+                }
+                last_out = Some(retry_out);
+                continue;
+            }
+        }
+        last_out = Some(out);
+    }
+    Ok(last_out.expect("allegro launch plan always contains at least one spec"))
+}
+
 fn candidate_pcbenv_dirs(cadence_root: Option<&Path>) -> Vec<PathBuf> {
     let mut candidate_homes: Vec<PathBuf> = Vec::new();
-    if let Some(h) = std::env::var_os("HOME") {
-        if !h.is_empty() {
-            candidate_homes.push(PathBuf::from(h));
+    for env_key in ["HOME", "CDSHOME"] {
+        if let Some(h) = std::env::var_os(env_key) {
+            if !h.is_empty() {
+                candidate_homes.push(PathBuf::from(h));
+            }
         }
     }
     if let Some(root) = cadence_root {
         if let Some(parent) = root.parent() {
             candidate_homes.push(parent.join("SPB_Data"));
+        }
+        // SPB 16.6 Windows installer defaults HOME to `<drive>:\SPB_Data` (e.g. `C:\SPB_Data`).
+        if let Some(drive_root) = root.ancestors().last() {
+            candidate_homes.push(drive_root.join("SPB_Data"));
         }
     }
     if let Some(up) = std::env::var_os("USERPROFILE") {
@@ -1227,76 +1716,255 @@ fn candidate_pcbenv_dirs(cadence_root: Option<&Path>) -> Vec<PathBuf> {
     dirs
 }
 
-fn detect_user_allegro_product(cadence_root: Option<&Path>) -> Option<String> {
-    for src_pcbenv in candidate_pcbenv_dirs(cadence_root) {
+#[derive(Debug, Default)]
+struct ParsedAllegroIni {
+    version: Option<(u32, u32)>,
+    base_license: Option<String>,
+}
+
+fn parse_allegro_ini(ini_text: &str) -> ParsedAllegroIni {
+    let mut out = ParsedAllegroIni::default();
+    let mut in_allegro_section = true;
+    for line in ini_text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            let section = trimmed[1..trimmed.len() - 1].trim();
+            in_allegro_section = section.eq_ignore_ascii_case("allegro");
+            continue;
+        }
+        if !in_allegro_section {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim();
+            let val = v.trim();
+            if key.eq_ignore_ascii_case("version") && out.version.is_none() {
+                out.version = parse_major_minor_in_str(val);
+            } else if key.eq_ignore_ascii_case("base_license")
+                && out.base_license.is_none()
+                && is_valid_allegro_product_name(val)
+            {
+                out.base_license = Some(val.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn push_unique_product(target: &mut Vec<String>, seen: &mut BTreeSet<String>, prod: &str) {
+    let key = prod.to_ascii_lowercase();
+    if !key.is_empty() && seen.insert(key) {
+        target.push(prod.to_string());
+    }
+}
+
+struct DiscoveredLicenseHints {
+    matching_ini_path: Option<PathBuf>,
+    matching_cache_files: Vec<(String, PathBuf)>,
+    ordered_products: Vec<String>,
+    version_denied: BTreeSet<String>,
+}
+
+fn discover_license_hints(
+    pcbenv_dirs: &[PathBuf],
+    target_version: Option<(u32, u32)>,
+) -> DiscoveredLicenseHints {
+    let legacy_16x = is_legacy_16x_version(target_version);
+    let mut matching_ini_path: Option<PathBuf> = None;
+    let mut ordered_products: Vec<String> = Vec::new();
+    let mut seen_products: BTreeSet<String> = BTreeSet::new();
+    let mut version_denied: BTreeSet<String> = BTreeSet::new();
+
+    struct CacheEntry {
+        version_matches: bool,
+        version_untagged: bool,
+        is_allegro: bool,
+        name: String,
+        path: PathBuf,
+    }
+    let mut caches: Vec<CacheEntry> = Vec::new();
+
+    for src_pcbenv in pcbenv_dirs {
         let ini_src = src_pcbenv.join("allegro.ini");
         if ini_src.is_file() {
             if let Ok(text) = fs::read_to_string(&ini_src) {
-                if let Some(prod) = parse_allegro_ini_base_license(&text) {
-                    return Some(prod);
-                }
-            }
-        }
-        if let Ok(entries) = fs::read_dir(&src_pcbenv) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                let lower = name.to_ascii_lowercase();
-                if lower.starts_with("license_cache")
-                    && lower.ends_with(".txt")
-                    && entry.path().is_file()
-                {
-                    if let Ok(text) = fs::read_to_string(entry.path()) {
-                        if let Some(prod) = parse_license_cache_product(&text) {
-                            return Some(prod);
-                        }
+                let parsed = parse_allegro_ini(&text);
+                let version_compatible = match (target_version, parsed.version) {
+                    (Some(t), Some(iv)) => t == iv,
+                    _ => true,
+                };
+                let prod_compatible = parsed
+                    .base_license
+                    .as_deref()
+                    .map(|p| !(legacy_16x && parsed.version.is_none() && is_modern_only_product(p)))
+                    .unwrap_or(true);
+                if version_compatible && prod_compatible {
+                    if matching_ini_path.is_none() {
+                        matching_ini_path = Some(ini_src.clone());
+                    }
+                    if let Some(prod) = parsed.base_license {
+                        push_unique_product(&mut ordered_products, &mut seen_products, &prod);
                     }
                 }
             }
         }
+        if let Ok(entries) = fs::read_dir(src_pcbenv) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                let lower = name.to_ascii_lowercase();
+                if lower.starts_with("license_cache") && lower.ends_with(".txt") {
+                    let cache_ver = parse_major_minor_in_str(&lower);
+                    let version_matches = target_version.is_some() && cache_ver == target_version;
+                    let version_untagged = cache_ver.is_none();
+                    let is_allegro = lower.starts_with("license_cache_allegro");
+                    caches.push(CacheEntry {
+                        version_matches,
+                        version_untagged,
+                        is_allegro,
+                        name,
+                        path,
+                    });
+                }
+            }
+        }
     }
-    None
+
+    caches.sort_by(|a, b| {
+        b.version_matches
+            .cmp(&a.version_matches)
+            .then_with(|| b.is_allegro.cmp(&a.is_allegro))
+            .then_with(|| b.version_untagged.cmp(&a.version_untagged))
+            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+    });
+
+    let mut matching_cache_files: Vec<(String, PathBuf)> = Vec::new();
+    let mut seen_cache_names: BTreeSet<String> = BTreeSet::new();
+    for cache in caches {
+        let copy_to_isolated =
+            target_version.is_none() || cache.version_matches || cache.version_untagged;
+        if copy_to_isolated && seen_cache_names.insert(cache.name.to_ascii_lowercase()) {
+            matching_cache_files.push((cache.name.clone(), cache.path.clone()));
+        }
+        let Ok(text) = fs::read_to_string(&cache.path) else {
+            continue;
+        };
+        let (yes_products, no_products) = parse_license_cache_entries(&text, legacy_16x);
+        if cache.version_matches && cache.is_allegro {
+            for denied in no_products {
+                version_denied.insert(denied.to_ascii_lowercase());
+            }
+        }
+        for prod in yes_products {
+            if !cache.version_matches
+                && (version_denied.contains(&prod.to_ascii_lowercase())
+                    || (legacy_16x && is_modern_only_product(&prod)))
+            {
+                continue;
+            }
+            push_unique_product(&mut ordered_products, &mut seen_products, &prod);
+        }
+    }
+
+    DiscoveredLicenseHints {
+        matching_ini_path,
+        matching_cache_files,
+        ordered_products,
+        version_denied,
+    }
 }
 
-/// Seeds an isolated `pcbenv` directory with copies of the user's `allegro.ini`
-/// and `license_cache*.txt` and extracts the configured `base_license` product name
-/// so we can run `allegro.exe -safe -product <product> -nographic` without ever
-/// reading or writing the user's real `pcbenv` or Qt dock layout registry keys.
-fn seed_isolated_pcbenv(isolated_pcbenv: &Path, cadence_root: Option<&Path>) -> Option<String> {
-    let mut detected_product: Option<String> = None;
+fn build_visible_launch_plan(
+    pcbenv_dirs: &[PathBuf],
+    target_version: Option<(u32, u32)>,
+) -> Vec<AllegroLaunchSpec> {
+    let hints = discover_license_hints(pcbenv_dirs, target_version);
+    let mut plan: Vec<AllegroLaunchSpec> = hints
+        .ordered_products
+        .into_iter()
+        .map(|prod| AllegroLaunchSpec {
+            safe: false,
+            selector: ProductSelector::Product(prod),
+        })
+        .collect();
+    plan.push(AllegroLaunchSpec {
+        safe: false,
+        selector: ProductSelector::Default,
+    });
+    plan
+}
 
-    for src_pcbenv in candidate_pcbenv_dirs(cadence_root) {
-        let ini_src = src_pcbenv.join("allegro.ini");
-        if ini_src.is_file() {
-            let _ = fs::copy(&ini_src, isolated_pcbenv.join("allegro.ini"));
-            if detected_product.is_none() {
-                if let Ok(text) = fs::read_to_string(&ini_src) {
-                    detected_product = parse_allegro_ini_base_license(&text);
-                }
-            }
-        }
-        if let Ok(entries) = fs::read_dir(&src_pcbenv) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                let lower = name.to_ascii_lowercase();
-                if lower.starts_with("license_cache")
-                    && lower.ends_with(".txt")
-                    && entry.path().is_file()
-                {
-                    let _ = fs::copy(entry.path(), isolated_pcbenv.join(&name));
-                    if detected_product.is_none() {
-                        if let Ok(text) = fs::read_to_string(entry.path()) {
-                            detected_product = parse_license_cache_product(&text);
-                        }
-                    }
-                }
-            }
-        }
-        if isolated_pcbenv.join("allegro.ini").is_file() {
-            break;
+/// Seeds an isolated `pcbenv` directory with version-compatible copies of the user's
+/// `allegro.ini` and `license_cache*.txt`, then returns an ordered headless launch plan
+/// so multi-version installs (e.g. SPB 16.6 alongside SPB 17.2+) never abort on a foreign
+/// version's `base_license` or a missing `-product` in `-nographic` mode.
+fn seed_isolated_pcbenv_and_plan(
+    isolated_pcbenv: &Path,
+    pcbenv_dirs: &[PathBuf],
+    target_version: Option<(u32, u32)>,
+) -> Vec<AllegroLaunchSpec> {
+    let legacy_16x = is_legacy_16x_version(target_version);
+    let hints = discover_license_hints(pcbenv_dirs, target_version);
+
+    if let Some(ini_src) = &hints.matching_ini_path {
+        let _ = fs::copy(ini_src, isolated_pcbenv.join("allegro.ini"));
+    }
+    for (name, path) in &hints.matching_cache_files {
+        let _ = fs::copy(path, isolated_pcbenv.join(name));
+    }
+
+    let mut plan: Vec<AllegroLaunchSpec> = Vec::new();
+    let mut seen_products: BTreeSet<String> = BTreeSet::new();
+    let first_product = hints.ordered_products.first().cloned();
+
+    for prod in hints.ordered_products {
+        if seen_products.insert(prod.to_ascii_lowercase()) {
+            plan.push(AllegroLaunchSpec {
+                safe: true,
+                selector: ProductSelector::Product(prod),
+            });
         }
     }
 
-    detected_product
+    let fallback_probes = if legacy_16x {
+        FALLBACK_PROBES_LEGACY_16X
+    } else {
+        FALLBACK_PROBES_MODERN
+    };
+    for &prod in fallback_probes {
+        let key = prod.to_ascii_lowercase();
+        if !hints.version_denied.contains(&key) && seen_products.insert(key) {
+            plan.push(AllegroLaunchSpec {
+                safe: true,
+                selector: ProductSelector::Product(prod.to_string()),
+            });
+        }
+    }
+
+    for &flag in LEGACY_TIER_FLAGS {
+        plan.push(AllegroLaunchSpec {
+            safe: true,
+            selector: ProductSelector::LegacyFlag(flag),
+        });
+    }
+
+    if let Some(prod) = first_product {
+        plan.push(AllegroLaunchSpec {
+            safe: false,
+            selector: ProductSelector::Product(prod),
+        });
+    }
+    plan.push(AllegroLaunchSpec {
+        safe: false,
+        selector: ProductSelector::Default,
+    });
+    plan
 }
 
 fn is_valid_allegro_product_name(val: &str) -> bool {
@@ -1309,31 +1977,14 @@ fn is_valid_allegro_product_name(val: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
 
-fn parse_allegro_ini_base_license(ini_text: &str) -> Option<String> {
-    for line in ini_text.lines() {
-        let trimmed = line.trim();
-        if let Some((k, v)) = trimmed.split_once('=') {
-            if k.trim().eq_ignore_ascii_case("base_license") {
-                let val = v.trim();
-                if is_valid_allegro_product_name(val) {
-                    return Some(val.to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
-fn parse_license_cache_product(cache_text: &str) -> Option<String> {
-    const PREFERRED: &[&str] = &[
-        "Allegro_Venture_PCB_Designer",
-        "Allegro_Enterprise_PCB_Designe",
-        "Allegro_performance",
-        "OrCAD_PCB_Designer",
-        "orcad_pcb_expert_suite",
-        "OrCAD_PCB_Editor_Basics",
-    ];
+fn parse_license_cache_entries(cache_text: &str, legacy_16x: bool) -> (Vec<String>, Vec<String>) {
+    let preferred = if legacy_16x {
+        PREFERRED_LEGACY_16X
+    } else {
+        PREFERRED_MODERN
+    };
     let mut available: Vec<String> = Vec::new();
+    let mut denied: Vec<String> = Vec::new();
     for line in cache_text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -1343,15 +1994,18 @@ fn parse_license_cache_product(cache_text: &str) -> Option<String> {
         if let (Some(prod), Some(flag)) = (parts.next(), parts.next()) {
             if flag.eq_ignore_ascii_case("YES") {
                 available.push(prod.to_string());
+            } else if flag.eq_ignore_ascii_case("NO") {
+                denied.push(prod.to_string());
             }
         }
     }
-    for pref in PREFERRED {
+    let mut ordered_yes = Vec::new();
+    for pref in preferred {
         if let Some(found) = available.iter().find(|p| p.eq_ignore_ascii_case(pref)) {
-            return Some(found.clone());
+            ordered_yes.push(found.clone());
         }
     }
-    None
+    (ordered_yes, denied)
 }
 
 /// RAII guard that recursively snapshots Cadence Allegro/Symbol Qt window/dock layout
@@ -1470,6 +2124,7 @@ mod tests {
             &active,
             &step_map,
             false,
+            false,
             true,
             Path::new("C:/tmp/work/receipt.txt"),
         ));
@@ -1515,6 +2170,288 @@ mod tests {
         assert!(av_enc.contains("run_allegro_build.bat"));
         let dll = format_allegro_failure_note(Some(-1073741701), "", false);
         assert!(dll.contains("0xC000007B"));
+        let lic = format_allegro_failure_note_detailed(
+            Some(2),
+            "No licenses available, exiting program.",
+            "",
+            "",
+            &["Allegro_performance".to_string(), "-designer".to_string()],
+            false,
+        );
+        assert!(lic.contains("stdout=No licenses available, exiting program."));
+        assert!(lic.contains("tried=[Allegro_performance, -designer]"));
+        assert!(lic.contains("License"));
+    }
+
+    #[test]
+    fn spb_166_skips_172_base_license_and_prioritizes_166_products() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("bf-alg-plan-166-{stamp}"));
+        let src_pcbenv = root.join("src_pcbenv");
+        let iso_pcbenv = root.join("iso_pcbenv");
+        fs::create_dir_all(&src_pcbenv).unwrap();
+        fs::create_dir_all(&iso_pcbenv).unwrap();
+
+        fs::write(
+            src_pcbenv.join("allegro.ini"),
+            "[allegro]\nversion=17.2\nbase_license=Allegro_Venture_PCB_Designer\n",
+        )
+        .unwrap();
+        fs::write(
+            src_pcbenv.join("license_cache_allegro_17.2-2016.txt"),
+            "Allegro_Venture_PCB_Designer YES\nAllegro_Enterprise_PCB_Designe YES\nAllegro_performance YES\n",
+        )
+        .unwrap();
+        fs::write(
+            src_pcbenv.join("license_cache_allegro_16.6-2015.txt"),
+            "Allegro_performance NO\nPCB_design_studio YES\nOrCAD_PCB_Designer YES\nAllegro_Viewer_Plus YES\n",
+        )
+        .unwrap();
+
+        let plan = seed_isolated_pcbenv_and_plan(&iso_pcbenv, &[src_pcbenv], Some((16, 6)));
+        // Foreign 17.2 allegro.ini and license cache must not be copied into isolated SPB 16.6 HOME.
+        assert!(!iso_pcbenv.join("allegro.ini").exists());
+        assert!(!iso_pcbenv
+            .join("license_cache_allegro_17.2-2016.txt")
+            .exists());
+        assert!(iso_pcbenv
+            .join("license_cache_allegro_16.6-2015.txt")
+            .is_file());
+
+        assert_eq!(
+            plan[0],
+            AllegroLaunchSpec {
+                safe: true,
+                selector: ProductSelector::Product("PCB_design_studio".to_string()),
+            }
+        );
+        assert_eq!(
+            plan[1],
+            AllegroLaunchSpec {
+                safe: true,
+                selector: ProductSelector::Product("OrCAD_PCB_Designer".to_string()),
+            }
+        );
+        assert!(
+            !plan.iter().any(|s| matches!(
+                &s.selector,
+                ProductSelector::Product(p)
+                    if p.eq_ignore_ascii_case("Allegro_Venture_PCB_Designer")
+                        || p.eq_ignore_ascii_case("Allegro_Enterprise_PCB_Designe")
+                        || p.eq_ignore_ascii_case("Allegro_Viewer_Plus")
+                        || p.eq_ignore_ascii_case("Allegro_performance")
+            )),
+            "SPB 16.6 plan must exclude 17.2-only products, Viewer, and 16.6-denied features: {plan:?}"
+        );
+        assert!(
+            plan.iter()
+                .any(|s| matches!(s.selector, ProductSelector::LegacyFlag("-designer"))),
+            "SPB 16.6 plan should include legacy tier flag fallback"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn spb_166_filters_cross_version_172_cache_when_no_166_cache_exists() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("bf-alg-plan-xver-{stamp}"));
+        let src_pcbenv = root.join("src_pcbenv");
+        let iso_pcbenv = root.join("iso_pcbenv");
+        fs::create_dir_all(&src_pcbenv).unwrap();
+        fs::create_dir_all(&iso_pcbenv).unwrap();
+
+        fs::write(
+            src_pcbenv.join("allegro.ini"),
+            "[allegro]\nversion=17.2\nbase_license=Allegro_Venture_PCB_Designer\n",
+        )
+        .unwrap();
+        fs::write(
+            src_pcbenv.join("license_cache_allegro_17.2-2016.txt"),
+            "Allegro_Venture_PCB_Designer YES\nAllegro_performance YES\n",
+        )
+        .unwrap();
+
+        let plan = seed_isolated_pcbenv_and_plan(&iso_pcbenv, &[src_pcbenv], Some((16, 6)));
+        assert_eq!(
+            plan[0],
+            AllegroLaunchSpec {
+                safe: true,
+                selector: ProductSelector::Product("Allegro_performance".to_string()),
+            }
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn spb_172_keeps_matching_allegro_ini_base_license_first() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("bf-alg-plan-172-{stamp}"));
+        let src_pcbenv = root.join("src_pcbenv");
+        let iso_pcbenv = root.join("iso_pcbenv");
+        fs::create_dir_all(&src_pcbenv).unwrap();
+        fs::create_dir_all(&iso_pcbenv).unwrap();
+
+        fs::write(
+            src_pcbenv.join("allegro.ini"),
+            "[allegro]\nversion=17.2\nbase_license=Allegro_Venture_PCB_Designer\n",
+        )
+        .unwrap();
+        let plan = seed_isolated_pcbenv_and_plan(&iso_pcbenv, &[src_pcbenv], Some((17, 2)));
+        assert!(iso_pcbenv.join("allegro.ini").is_file());
+        assert_eq!(
+            plan[0],
+            AllegroLaunchSpec {
+                safe: true,
+                selector: ProductSelector::Product("Allegro_Venture_PCB_Designer".to_string()),
+            }
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn runner_scr_enables_long_names_for_spb_166() {
+        let step_map = BTreeMap::new();
+        let scr = render_runner_scr(
+            Path::new("C:/tmp/pcb"),
+            Path::new("C:/tmp/work"),
+            Path::new("C:/tmp/work/build_all.il"),
+            &[],
+            &[],
+            &step_map,
+            false,
+        );
+        assert!(scr.contains("set allegro_long_name_size = 255"));
+    }
+
+    #[test]
+    fn legacy_spb_166_emits_step_pkg_map_sequence_and_finish_hook() {
+        use super::super::ir::{FootprintIr, StepModelIr, SymbolIr};
+        let comp = LcscComponentIr {
+            lcsc_code: "C891005".to_string(),
+            mpn: "FDMF5820DC".to_string(),
+            manufacturer: "onsemi".to_string(),
+            description: String::new(),
+            package_raw: "PQFN-31".to_string(),
+            footprint_name: "PQFN-31".to_string(),
+            symbol_name: "FDMF5820DC".to_string(),
+            refdes_prefix: "U".to_string(),
+            thumb_url: String::new(),
+            product_image_url: String::new(),
+            datasheet_url: String::new(),
+            product_url: String::new(),
+            price: None,
+            stock: None,
+            symbol: SymbolIr {
+                is_heterogeneous: false,
+                units: Vec::new(),
+            },
+            footprint: FootprintIr {
+                origin_x_mm: 0.0,
+                origin_y_mm: 0.0,
+                pads: Vec::new(),
+                holes: Vec::new(),
+                graphics: Vec::new(),
+                dimensions: Default::default(),
+            },
+            step_model: Some(StepModelIr {
+                uuid: "abc".to_string(),
+                title: "FDMF5820DC".to_string(),
+                file_name: "FDMF5820DC.step".to_string(),
+                width_mm: 5.0,
+                height_mm: 5.0,
+                offset_x_mm: -0.0,
+                offset_y_mm: 0.25,
+                offset_z_mm: 0.05,
+                rotation_x_deg: 0.0,
+                rotation_y_deg: 0.0,
+                rotation_z_deg: 90.0,
+                model_height_mm: Some(0.8),
+                offset_calibrated: true,
+            }),
+            repairs: Vec::new(),
+            source_attribution: String::new(),
+        };
+        let mut step_map = BTreeMap::new();
+        step_map.insert("C891005".to_string(), "FDMF5820DC.step".to_string());
+        let active = vec![&comp];
+
+        let scr = render_runner_scr(
+            Path::new("C:/tmp/pcb"),
+            Path::new("C:/tmp/work"),
+            Path::new("C:/tmp/work/build_all.il"),
+            &[],
+            &active,
+            &step_map,
+            true,
+        );
+        assert!(scr.contains("skill bf_lcsc_build_pkg_0()"));
+        assert!(scr.contains("step pkg map\nsetwindow form.pkgmap3d\nFORM pkgmap3d stplist FDMF5820DC.step"));
+        assert!(scr.contains("FORM pkgmap3d rotation_z 90.00"));
+        assert!(scr.contains("FORM pkgmap3d offset_x 0.0000"));
+        assert!(scr.contains("FORM pkgmap3d use_step_color YES"));
+        assert!(scr.contains("FORM pkgmap3d save_current\nFORM pkgmap3d done"));
+        assert!(scr.contains("skill bf_lcsc_finish_pkg_0()"));
+
+        let il = render_batch_skill(
+            Path::new("C:/tmp/pcb"),
+            Some(Path::new("C:/tmp/3d")),
+            Path::new("C:/tmp/work"),
+            &[],
+            &[],
+            &[],
+            &active,
+            &step_map,
+            true,
+            true,
+            true,
+            Path::new("C:/tmp/work/receipt.txt"),
+        );
+        assert!(il.contains("procedure( bf_lcsc_finish_pkg_0()"));
+        assert!(!il.contains("_bfLcscBindStep(\"FDMF5820DC.step\""));
+
+        let ok_jrl = "\\i (00:00:04) skill bf_lcsc_build_pkg_0()\n\
+                      \\i (00:00:04) step pkg map\n\
+                      \\i (00:00:04) FORM pkgmap3d stplist FDMF5820DC.step\n\
+                      \\e (00:00:04) E- Field 'use_step_color' not found\n\
+                      \\i (00:00:04) FORM pkgmap3d save_current\n\
+                      \\i (00:00:04) FORM pkgmap3d done\n\
+                      \\i (00:00:05) skill bf_lcsc_finish_pkg_0()\n";
+        assert!(journal_confirms_legacy_step_map(ok_jrl, 0, "FDMF5820DC.step"));
+
+        let missing_cmd_jrl = "\\i (00:00:04) skill bf_lcsc_build_pkg_0()\n\
+                               \\e (00:00:04) E- Command not found: step pkg map\n\
+                               \\i (00:00:05) skill bf_lcsc_finish_pkg_0()\n";
+        assert!(!journal_confirms_legacy_step_map(missing_cmd_jrl, 0, "FDMF5820DC.step"));
+    }
+
+    #[test]
+    fn detects_cadence_major_minor_ignoring_parent_dir_digits() {
+        assert_eq!(
+            detect_target_cadence_version(
+                Some(Path::new(r"D:\Tools_20.1\Cadence\SPB_16.6")),
+                Path::new(r"D:\Tools_20.1\Cadence\SPB_16.6\tools\bin\allegro.exe")
+            ),
+            Some((16, 6))
+        );
+        assert_eq!(
+            detect_target_cadence_version(
+                Some(Path::new(r"C:\OrCAD\OrCAD_16.6_Lite")),
+                Path::new(r"C:\OrCAD\OrCAD_16.6_Lite\tools\bin\allegro.exe")
+            ),
+            Some((16, 6))
+        );
     }
 
     #[test]
