@@ -247,7 +247,8 @@ pub fn build_allegro_batch(
         let _ = fs::write(&bat_path, bat_src);
     }
 
-    let _ui_guard = AllegroUiStateGuard::capture();
+    let guard_pcbenv_dirs = candidate_pcbenv_dirs(effective_cadence_root.as_deref());
+    let _ui_guard = AllegroUiStateGuard::capture(&guard_pcbenv_dirs);
 
     let mut tried_launch_labels: Vec<String> = Vec::new();
     let output = if encrypted_env_mode {
@@ -431,6 +432,228 @@ pub fn build_allegro_batch(
         per_component,
         warnings,
         retained_script_path,
+    })
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub(crate) struct AllegroScriptRun {
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub failure_note: String,
+    pub tried_labels: Vec<String>,
+}
+
+pub(crate) fn discover_pcbenv_dirs(cadence_root: Option<&Path>) -> Vec<PathBuf> {
+    candidate_pcbenv_dirs(cadence_root)
+}
+
+fn run_command_with_timeout(
+    cmd: &mut Command,
+    timeout: std::time::Duration,
+    err_code: &str,
+    err_msg: &str,
+    exe_display: &Path,
+) -> CommandResult<(std::process::Output, bool)> {
+    use std::io::Read;
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| {
+        CommandError::new(err_code, err_msg, format!("{}: {}", exe_display.display(), e))
+    })?;
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let t_out = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = stdout_pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let t_err = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = stderr_pipe {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let deadline = std::time::Instant::now() + timeout;
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    timed_out = true;
+                    let _ = child.kill();
+                    break child.wait().map_err(|e| {
+                        CommandError::new(
+                            err_code,
+                            err_msg,
+                            format!("{}: {}", exe_display.display(), e),
+                        )
+                    })?;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err(CommandError::new(
+                    err_code,
+                    err_msg,
+                    format!("{}: {}", exe_display.display(), e),
+                ));
+            }
+        }
+    };
+    let stdout = t_out.join().unwrap_or_default();
+    let stderr = t_err.join().unwrap_or_default();
+    Ok((
+        std::process::Output {
+            status,
+            stdout,
+            stderr,
+        },
+        timed_out,
+    ))
+}
+
+/// Shared isolated Allegro script runner reusing multi-version PATH isolation,
+/// license-plan retry, `HOME/pcbenv` isolation (`-safe -nographic`), DLP visible
+/// fallback, RAII registry dock-layout guard, and a hard wall-clock timeout.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_allegro_script_batch(
+    allegro_exe: &Path,
+    cadence_root: Option<&Path>,
+    working_dir: &Path,
+    scr_path: &Path,
+    jrl_path: &Path,
+    work_dir: &Path,
+    encrypted_env_mode: bool,
+    timeout: std::time::Duration,
+) -> CommandResult<AllegroScriptRun> {
+    fs::create_dir_all(work_dir).map_err(|e| {
+        CommandError::new(
+            "ALLEGRO_WORK_DIR_FAILED",
+            "Failed to create Allegro work directory.",
+            e.to_string(),
+        )
+    })?;
+    let effective_cadence_root = cadence_root
+        .map(Path::to_path_buf)
+        .or_else(|| crate::system::infer_cadence_root_from_exe(allegro_exe));
+    let target_version = detect_target_cadence_version(effective_cadence_root.as_deref(), allegro_exe);
+    let pcbenv_dirs = candidate_pcbenv_dirs(effective_cadence_root.as_deref());
+    let _ui_guard = AllegroUiStateGuard::capture(&pcbenv_dirs);
+    let mut tried_labels: Vec<String> = Vec::new();
+    let mut any_timed_out = false;
+
+    let output = if encrypted_env_mode {
+        let mut plan = build_visible_launch_plan(&pcbenv_dirs, target_version);
+        let cache_key = format!("vis:{}", allegro_exe.to_string_lossy().to_ascii_lowercase());
+        promote_cached_launch_spec(&cache_key, &mut plan);
+        let mut winner: Option<AllegroLaunchSpec> = None;
+        let out = execute_allegro_plan(&plan, &mut tried_labels, |spec| {
+            let _ = fs::remove_file(jrl_path);
+            let mut cmd = Command::new(allegro_exe);
+            cmd.current_dir(working_dir);
+            if let Some(root) = effective_cadence_root.as_deref() {
+                crate::system::apply_cadence_process_env(&mut cmd, root);
+            }
+            spec.apply_args(&mut cmd);
+            cmd.arg("-j").arg(jrl_path).arg("-s").arg(scr_path);
+            let (out, timed_out) = run_command_with_timeout(
+                &mut cmd,
+                timeout,
+                "ALLEGRO_EXEC_FAILED",
+                "Failed to launch Allegro PCB Editor window process.",
+                allegro_exe,
+            )?;
+            if timed_out {
+                any_timed_out = true;
+            } else if !should_retry_allegro_license(&out) {
+                winner = Some(spec.clone());
+            }
+            Ok(out)
+        })?;
+        if let Some(w) = winner {
+            remember_cached_launch_spec(&cache_key, w);
+        }
+        out
+    } else {
+        let isolated_home = work_dir.join("isolated_home");
+        let isolated_pcbenv = isolated_home.join("pcbenv");
+        let _ = fs::create_dir_all(&isolated_pcbenv);
+        let mut plan = seed_isolated_pcbenv_and_plan(&isolated_pcbenv, &pcbenv_dirs, target_version);
+        let cache_key = format!("nogui:{}", allegro_exe.to_string_lossy().to_ascii_lowercase());
+        promote_cached_launch_spec(&cache_key, &mut plan);
+        let mut winner: Option<AllegroLaunchSpec> = None;
+        let out = execute_allegro_plan(&plan, &mut tried_labels, |spec| {
+            let _ = fs::remove_file(jrl_path);
+            let mut cmd = Command::new(allegro_exe);
+            cmd.current_dir(working_dir);
+            if let Some(root) = effective_cadence_root.as_deref() {
+                crate::system::apply_cadence_process_env(&mut cmd, root);
+            }
+            cmd.env("HOME", &isolated_home);
+            spec.apply_args(&mut cmd);
+            cmd.arg("-nographic")
+                .arg("-j")
+                .arg(jrl_path)
+                .arg("-s")
+                .arg(scr_path);
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            let (out, timed_out) = run_command_with_timeout(
+                &mut cmd,
+                timeout,
+                "ALLEGRO_EXEC_FAILED",
+                "Failed to launch Allegro PCB Editor batch process.",
+                allegro_exe,
+            )?;
+            if timed_out {
+                any_timed_out = true;
+            } else if !should_retry_allegro_license(&out) {
+                winner = Some(spec.clone());
+            }
+            Ok(out)
+        })?;
+        if let Some(w) = winner {
+            remember_cached_launch_spec(&cache_key, w);
+        }
+        out
+    };
+    drop(_ui_guard);
+
+    let jrl_errors = extract_journal_errors(jrl_path);
+    let failure_note = if any_timed_out {
+        format!(
+            "Allegro 批处理执行超时（>{}s）{}",
+            timeout.as_secs(),
+            if jrl_errors.is_empty() {
+                String::new()
+            } else {
+                format!(": {jrl_errors}")
+            }
+        )
+    } else {
+        format_allegro_failure_note_detailed(
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).trim(),
+            String::from_utf8_lossy(&output.stderr).trim(),
+            &jrl_errors,
+            &tried_labels,
+            encrypted_env_mode,
+        )
+    };
+
+    Ok(AllegroScriptRun {
+        exit_code: output.status.code(),
+        timed_out: any_timed_out,
+        failure_note,
+        tried_labels,
     })
 }
 
@@ -1610,6 +1833,24 @@ fn should_retry_allegro_license(output: &std::process::Output) -> bool {
     true
 }
 
+static LAST_GOOD_LAUNCH_SPECS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, AllegroLaunchSpec>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+fn promote_cached_launch_spec(key: &str, plan: &mut Vec<AllegroLaunchSpec>) {
+    if let Ok(map) = LAST_GOOD_LAUNCH_SPECS.lock() {
+        if let Some(cached) = map.get(key) {
+            plan.insert(0, cached.clone());
+        }
+    }
+}
+
+fn remember_cached_launch_spec(key: &str, spec: AllegroLaunchSpec) {
+    if let Ok(mut map) = LAST_GOOD_LAUNCH_SPECS.lock() {
+        map.insert(key.to_string(), spec);
+    }
+}
+
 fn execute_allegro_plan<F>(
     plan: &[AllegroLaunchSpec],
     tried_labels: &mut Vec<String>,
@@ -2008,58 +2249,304 @@ fn parse_license_cache_entries(cache_text: &str, legacy_16x: bool) -> (Vec<Strin
     (ordered_yes, denied)
 }
 
-/// RAII guard that recursively snapshots Cadence Allegro/Symbol Qt window/dock layout
-/// registry values before headless `-nographic` execution and restores any changed
-/// values immediately afterward.
-struct AllegroUiStateGuard {
-    #[cfg(windows)]
-    snapshots: Vec<(String, Vec<(String, winreg::RegValue)>)>,
+static ALLEGRO_UI_GUARD_LOCK: std::sync::LazyLock<std::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
+
+const UI_GUARD_REG_ROOT: &str = "Software\\Cadence Design Systems";
+const UI_GUARD_MAX_DEPTH: usize = 8;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct SavedRegValue {
+    name: String,
+    vtype: u32,
+    bytes: Vec<u8>,
 }
 
-impl AllegroUiStateGuard {
-    fn capture() -> Self {
-        #[cfg(windows)]
-        {
-            use winreg::{
-                enums::{HKEY_CURRENT_USER, KEY_READ},
-                RegKey,
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct SavedRegKey {
+    path: String,
+    values: Vec<SavedRegValue>,
+    subkeys: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct SavedUiFile {
+    path: String,
+    bytes: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct PersistedAllegroUiSnapshot {
+    root_existed: bool,
+    root_path: String,
+    keys: Vec<SavedRegKey>,
+    files: Vec<SavedUiFile>,
+}
+
+fn pending_ui_guard_path() -> PathBuf {
+    std::env::temp_dir().join("boomflow_allegro_ui_guard_pending.json")
+}
+
+#[cfg(windows)]
+fn reg_type_to_u32(rt: &winreg::enums::RegType) -> u32 {
+    use winreg::enums::RegType::*;
+    match rt {
+        REG_NONE => 0,
+        REG_SZ => 1,
+        REG_EXPAND_SZ => 2,
+        REG_BINARY => 3,
+        REG_DWORD => 4,
+        REG_DWORD_BIG_ENDIAN => 5,
+        REG_LINK => 6,
+        REG_MULTI_SZ => 7,
+        REG_RESOURCE_LIST => 8,
+        REG_FULL_RESOURCE_DESCRIPTOR => 9,
+        REG_RESOURCE_REQUIREMENTS_LIST => 10,
+        REG_QWORD => 11,
+    }
+}
+
+#[cfg(windows)]
+fn u32_to_reg_type(code: u32) -> winreg::enums::RegType {
+    use winreg::enums::RegType::*;
+    match code {
+        0 => REG_NONE,
+        1 => REG_SZ,
+        2 => REG_EXPAND_SZ,
+        3 => REG_BINARY,
+        4 => REG_DWORD,
+        5 => REG_DWORD_BIG_ENDIAN,
+        6 => REG_LINK,
+        7 => REG_MULTI_SZ,
+        8 => REG_RESOURCE_LIST,
+        9 => REG_FULL_RESOURCE_DESCRIPTOR,
+        10 => REG_RESOURCE_REQUIREMENTS_LIST,
+        11 => REG_QWORD,
+        _ => REG_BINARY,
+    }
+}
+
+#[cfg(windows)]
+fn should_skip_ui_guard_subkey(sub_name: &str) -> bool {
+    sub_name.eq_ignore_ascii_case("Cadence Switch Release")
+        || sub_name.eq_ignore_ascii_case("File Associations")
+}
+
+#[cfg(windows)]
+fn capture_ui_snapshot_for_root(
+    root_path: &str,
+    pcbenv_dirs: &[PathBuf],
+) -> PersistedAllegroUiSnapshot {
+    use winreg::{
+        enums::{HKEY_CURRENT_USER, KEY_READ},
+        RegKey,
+    };
+
+    fn collect_recursive(hkcu: &RegKey, path: &str, depth: usize, out: &mut Vec<SavedRegKey>) {
+        if depth > UI_GUARD_MAX_DEPTH {
+            return;
+        }
+        let Ok(key) = hkcu.open_subkey_with_flags(path, KEY_READ) else {
+            return;
+        };
+        let values: Vec<SavedRegValue> = key
+            .enum_values()
+            .flatten()
+            .map(|(name, rv)| SavedRegValue {
+                name,
+                vtype: reg_type_to_u32(&rv.vtype),
+                bytes: rv.bytes,
+            })
+            .collect();
+        let mut subkeys = Vec::new();
+        for sub_name in key.enum_keys().flatten() {
+            if should_skip_ui_guard_subkey(&sub_name) {
+                continue;
+            }
+            subkeys.push(sub_name);
+        }
+        let children_to_walk = subkeys.clone();
+        out.push(SavedRegKey {
+            path: path.to_string(),
+            values,
+            subkeys,
+        });
+        for sub_name in children_to_walk {
+            let child = format!("{path}\\{sub_name}");
+            collect_recursive(hkcu, &child, depth + 1, out);
+        }
+    }
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let root_existed = hkcu.open_subkey_with_flags(root_path, KEY_READ).is_ok();
+    let mut keys = Vec::new();
+    if root_existed {
+        collect_recursive(&hkcu, root_path, 0, &mut keys);
+    }
+
+    let mut files = Vec::new();
+    let mut seen = BTreeSet::new();
+    for dir in pcbenv_dirs {
+        for fname in ["allegro.ini", "allegro.geo"] {
+            let p = dir.join(fname);
+            let norm = crate::system::normalize_windows_path(p.to_string_lossy());
+            if seen.insert(norm.to_ascii_lowercase()) && p.is_file() {
+                files.push(SavedUiFile {
+                    path: norm,
+                    bytes: fs::read(&p).ok(),
+                });
+            }
+        }
+    }
+
+    PersistedAllegroUiSnapshot {
+        root_existed,
+        root_path: root_path.to_string(),
+        keys,
+        files,
+    }
+}
+
+#[cfg(windows)]
+fn restore_ui_snapshot(snap: &PersistedAllegroUiSnapshot) {
+    use winreg::{
+        enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, KEY_WRITE},
+        RegKey, RegValue,
+    };
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if !snap.root_existed {
+        let _ = hkcu.delete_subkey_all(&snap.root_path);
+    } else {
+        for saved in &snap.keys {
+            let Ok((sub_key, _)) = hkcu.create_subkey_with_flags(&saved.path, KEY_READ | KEY_WRITE)
+            else {
+                continue;
             };
-            fn collect_recursive(
-                hkcu: &RegKey,
-                path: &str,
-                depth: usize,
-                out: &mut Vec<(String, Vec<(String, winreg::RegValue)>)>,
-            ) {
-                if depth > 4 {
-                    return;
+            let orig_val_names: BTreeSet<String> = saved
+                .values
+                .iter()
+                .map(|v| v.name.to_ascii_lowercase())
+                .collect();
+            let cur_val_names: Vec<String> = sub_key
+                .enum_values()
+                .flatten()
+                .map(|(n, _)| n)
+                .collect();
+            for cur_name in cur_val_names {
+                if !orig_val_names.contains(&cur_name.to_ascii_lowercase()) {
+                    let _ = sub_key.delete_value(&cur_name);
                 }
-                let Ok(key) = hkcu.open_subkey_with_flags(path, KEY_READ) else {
-                    return;
-                };
-                let vals: Vec<(String, winreg::RegValue)> = key.enum_values().flatten().collect();
-                if !vals.is_empty() {
-                    out.push((path.to_string(), vals));
-                }
-                for sub_name in key.enum_keys().flatten() {
-                    // Skip unrelated large file-association trees
-                    if sub_name.eq_ignore_ascii_case("Cadence Switch Release")
-                        || sub_name.eq_ignore_ascii_case("File Associations")
-                    {
-                        continue;
+            }
+            for orig in &saved.values {
+                let target_type = u32_to_reg_type(orig.vtype);
+                let unchanged = sub_key
+                    .get_raw_value(&orig.name)
+                    .map(|cur| cur.vtype == target_type && cur.bytes == orig.bytes)
+                    .unwrap_or(false);
+                if !unchanged {
+                    let rv = RegValue {
+                        bytes: orig.bytes.clone(),
+                        vtype: target_type,
+                    };
+                    if let Ok(wk) = hkcu.open_subkey_with_flags(&saved.path, KEY_SET_VALUE) {
+                        let _ = wk.set_raw_value(&orig.name, &rv);
                     }
-                    let child = format!("{path}\\{sub_name}");
-                    collect_recursive(hkcu, &child, depth + 1, out);
                 }
             }
 
-            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-            let mut snapshots = Vec::new();
-            collect_recursive(&hkcu, "Software\\Cadence Design Systems", 0, &mut snapshots);
-            Self { snapshots }
+            let orig_subs: BTreeSet<String> = saved
+                .subkeys
+                .iter()
+                .map(|s| s.to_ascii_lowercase())
+                .collect();
+            let cur_subs: Vec<String> = sub_key.enum_keys().flatten().collect();
+            for cur_sub in cur_subs {
+                if !should_skip_ui_guard_subkey(&cur_sub)
+                    && !orig_subs.contains(&cur_sub.to_ascii_lowercase())
+                {
+                    let _ = sub_key.delete_subkey_all(&cur_sub);
+                }
+            }
+        }
+    }
+
+    for f in &snap.files {
+        let p = Path::new(&f.path);
+        if let Some(orig_bytes) = &f.bytes {
+            let unchanged = fs::read(p).map(|cur| cur == *orig_bytes).unwrap_or(false);
+            if !unchanged {
+                let _ = fs::write(p, orig_bytes);
+            }
+        }
+    }
+}
+
+fn recover_pending_ui_state_locked() {
+    let pending = pending_ui_guard_path();
+    if !pending.is_file() {
+        return;
+    }
+    if let Ok(raw) = fs::read_to_string(&pending) {
+        if let Ok(snap) = serde_json::from_str::<PersistedAllegroUiSnapshot>(&raw) {
+            #[cfg(windows)]
+            restore_ui_snapshot(&snap);
+            #[cfg(not(windows))]
+            let _ = snap;
+        }
+    }
+    let _ = fs::remove_file(&pending);
+}
+
+/// Restores any pending Cadence Allegro UI snapshot left behind if BoomFlow exited abruptly
+/// while a headless Allegro batch process was running.
+pub(crate) fn recover_pending_allegro_ui_state() {
+    let _lock = ALLEGRO_UI_GUARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    recover_pending_ui_state_locked();
+}
+
+/// Waits until no guarded headless Allegro batch process holds the registry UI snapshot,
+/// ensuring interactive Allegro launches never read transient `-nographic` dock state.
+pub(crate) fn wait_for_allegro_ui_guard() {
+    let _lock = ALLEGRO_UI_GUARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    recover_pending_ui_state_locked();
+}
+
+/// Process-wide, crash-safe RAII guard that snapshots Cadence Allegro/Symbol Qt dock/window
+/// registry state (including child-key lists so newly created keys/values are also removed)
+/// plus `pcbenv/allegro.ini` and `allegro.geo`, persists a pending recovery file before launch,
+/// and restores everything cleanly before releasing the global guard lock.
+struct AllegroUiStateGuard {
+    #[cfg(windows)]
+    snapshot: PersistedAllegroUiSnapshot,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl AllegroUiStateGuard {
+    fn capture(pcbenv_dirs: &[PathBuf]) -> Self {
+        let lock = ALLEGRO_UI_GUARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // If an earlier run crashed before Drop executed, heal the registry BEFORE snapshotting
+        // so we never treat transient `-nographic` dock state as the baseline.
+        recover_pending_ui_state_locked();
+        #[cfg(windows)]
+        {
+            let snapshot = capture_ui_snapshot_for_root(UI_GUARD_REG_ROOT, pcbenv_dirs);
+            let pending = pending_ui_guard_path();
+            let tmp = pending.with_extension("json.tmp");
+            if let Ok(json) = serde_json::to_string(&snapshot) {
+                if fs::write(&tmp, json).is_ok() {
+                    let _ = fs::rename(&tmp, &pending);
+                }
+            }
+            Self {
+                snapshot,
+                _lock: lock,
+            }
         }
         #[cfg(not(windows))]
         {
-            Self {}
+            let _ = pcbenv_dirs;
+            Self { _lock: lock }
         }
     }
 }
@@ -2067,34 +2554,977 @@ impl AllegroUiStateGuard {
 impl Drop for AllegroUiStateGuard {
     fn drop(&mut self) {
         #[cfg(windows)]
-        {
-            use winreg::{
-                enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE},
-                RegKey,
-            };
-            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-            for (full_path, vals) in &self.snapshots {
-                if let Ok(sub_key) =
-                    hkcu.open_subkey_with_flags(full_path, KEY_READ | KEY_SET_VALUE)
-                {
-                    for (name, orig_val) in vals {
-                        let unchanged = sub_key
-                            .get_raw_value(name)
-                            .map(|cur| cur.vtype == orig_val.vtype && cur.bytes == orig_val.bytes)
-                            .unwrap_or(false);
-                        if !unchanged {
-                            let _ = sub_key.set_raw_value(name, orig_val);
-                        }
+        restore_ui_snapshot(&self.snapshot);
+        let _ = fs::remove_file(pending_ui_guard_path());
+    }
+}
+
+/// Tiny loopback stdio<->TCP relay invoked via `boomflow.exe --bfh-worker-relay <addr> <token>`.
+/// Lets a persistent headless Allegro SKILL worker wait synchronously with `ipcReadProcess`
+/// (sub-millisecond wakeup, 0% idle CPU) without external binaries or console windows.
+pub fn run_worker_relay(addr: &str, token: &str) {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::{Shutdown, SocketAddr, TcpStream},
+    };
+
+    let Ok(sock_addr) = addr.parse::<SocketAddr>() else {
+        return;
+    };
+    let Ok(stream) = TcpStream::connect_timeout(&sock_addr, std::time::Duration::from_secs(10))
+    else {
+        return;
+    };
+    let _ = stream.set_nodelay(true);
+    let Ok(mut writer) = stream.try_clone() else {
+        return;
+    };
+    if writeln!(writer, "AUTH {token}").is_err() || writer.flush().is_err() {
+        return;
+    }
+
+    std::thread::spawn(move || {
+        let stdin = std::io::stdin();
+        let mut locked = stdin.lock();
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match locked.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if writer.write_all(line.as_bytes()).is_err() || writer.flush().is_err() {
+                        break;
                     }
+                }
+            }
+        }
+        let _ = writer.shutdown(Shutdown::Both);
+        std::process::exit(0);
+    });
+
+    let mut reader = BufReader::new(stream);
+    let stdout = std::io::stdout();
+    let mut out_lock = stdout.lock();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                if out_lock.write_all(line.as_bytes()).is_err() || out_lock.flush().is_err() {
+                    break;
+                }
+            }
+        }
+    }
+    std::process::exit(0);
+}
+
+#[cfg(windows)]
+mod win_job {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    type Handle = *mut c_void;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct JobObjectBasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub(super) struct JobObjectExtendedLimitInformation {
+        basic_limit_information: JobObjectBasicLimitInformation,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    extern "system" {
+        fn CreateJobObjectW(security_attributes: *mut c_void, name: *const u16) -> Handle;
+        fn SetInformationJobObject(
+            job: Handle,
+            info_class: u32,
+            info: *const c_void,
+            info_len: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+
+    pub(super) struct KillOnCloseJob(Handle);
+
+    // Win32 job object handles are kernel objects safe to move across threads when guarded by a mutex.
+    unsafe impl Send for KillOnCloseJob {}
+
+    impl KillOnCloseJob {
+        pub(super) fn new() -> Option<Self> {
+            unsafe {
+                let handle = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+                if handle.is_null() {
+                    return None;
+                }
+                let mut info = JobObjectExtendedLimitInformation::default();
+                info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    handle,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    (&info as *const JobObjectExtendedLimitInformation).cast::<c_void>(),
+                    std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+                );
+                if ok == 0 {
+                    CloseHandle(handle);
+                    return None;
+                }
+                Some(Self(handle))
+            }
+        }
+
+        pub(super) fn assign(&self, child: &std::process::Child) {
+            unsafe {
+                let _ = AssignProcessToJobObject(self.0, child.as_raw_handle());
+            }
+        }
+    }
+
+    impl Drop for KillOnCloseJob {
+        fn drop(&mut self) {
+            unsafe {
+                if !self.0.is_null() {
+                    CloseHandle(self.0);
+                    self.0 = std::ptr::null_mut();
                 }
             }
         }
     }
 }
 
+enum WarmWorkerTransport {
+    Relay {
+        writer: std::io::BufWriter<std::net::TcpStream>,
+        reader: std::io::BufReader<std::net::TcpStream>,
+    },
+    Poll {
+        req_file: PathBuf,
+        quit_file: PathBuf,
+        alive_file: PathBuf,
+    },
+}
+
+/// Persistent background headless Allegro (`-nographic`) worker kept warm across footprint reads.
+/// Wraps startup, each dispatched job, and shutdown in fresh `AllegroUiStateGuard` snapshots so
+/// `HKCU\Software\Cadence Design Systems` stays clean while idle and preserves live GUI changes.
+pub(crate) struct WarmAllegroWorker {
+    allegro_exe_key: String,
+    pcbenv_dirs: Vec<PathBuf>,
+    work_dir: PathBuf,
+    child: std::process::Child,
+    #[cfg(windows)]
+    _job: Option<win_job::KillOnCloseJob>,
+    transport: WarmWorkerTransport,
+    next_job_id: u64,
+}
+
+fn render_warm_worker_boot_skill(
+    common_lib_path: &Path,
+    blank_brd_path: &Path,
+    relay_cmd: Option<&str>,
+    ready_poll_path: &Path,
+    req_file_path: &Path,
+    quit_file_path: &Path,
+    alive_file_path: &Path,
+    work_dir: &Path,
+) -> String {
+    let lib_lit = crate::bridge::to_skill_path_literal(&common_lib_path.to_string_lossy());
+    let blank_lit = crate::bridge::to_skill_path_literal(&blank_brd_path.to_string_lossy());
+    let relay_lit = crate::bridge::to_skill_literal(relay_cmd.unwrap_or(""));
+    let ready_poll_lit = crate::bridge::to_skill_path_literal(&ready_poll_path.to_string_lossy());
+    let req_lit = crate::bridge::to_skill_path_literal(&req_file_path.to_string_lossy());
+    let quit_lit = crate::bridge::to_skill_path_literal(&quit_file_path.to_string_lossy());
+    let alive_lit = crate::bridge::to_skill_path_literal(&alive_file_path.to_string_lossy());
+    let work_lit = crate::bridge::to_skill_path_literal(&work_dir.to_string_lossy());
+
+    format!(
+        r#"; BoomFlow persistent headless Footprint Hub worker
+load({lib_lit})
+
+bfh_blankBrd = {blank_lit}
+bfh_psmSinceReset = 0
+bfh_lastPadKey = ""
+bfh_lastPsmKey = ""
+
+procedure(bfh_ensureLayoutBoard()
+    let((dtype needReset)
+        dtype = upperCase(or(axlDesignType(nil) ""))
+        needReset = or(!equal(dtype "LAYOUT") bfh_psmSinceReset >= 200)
+        when(needReset
+            if(isFile(bfh_blankBrd) then
+                or(
+                    car(errset(axlOpenDesignForBatch(bfh_blankBrd "wfl") nil))
+                    car(errset(axlOpenDesignForBatch(bfh_blankBrd "wf") nil))
+                )
+            else
+                errset(axlKillDesign() nil)
+            )
+            unless(car(errset(axlDBChangeDesignUnits("millimeters" 3) nil))
+                errset(axlDBChangeDesignUnits(list("millimeters" 3)) nil)
+            )
+            bfh_psmSinceReset = 0
+        )
+        equal(upperCase(or(axlDesignType(nil) "")) "LAYOUT")
+    )
+)
+
+procedure(bfh_applyPaths(padKey padList psmKey psmList)
+    when(!equal(bfh_lastPadKey padKey)
+        axlSetVariable("padpath" padList)
+        bfh_lastPadKey = padKey
+    )
+    when(!equal(bfh_lastPsmKey psmKey)
+        axlSetVariable("psmpath" psmList)
+        bfh_lastPsmKey = psmKey
+    )
+    t
+)
+
+procedure(bfh_workerWriteFlag(path text)
+    let((p)
+        p = outfile(path "w")
+        when(p
+            fprintf(p "%s\n" text)
+            close(p)
+        )
+    )
+)
+
+procedure(bfh_workerStripCr(s)
+    let((n)
+        n = strlen(s)
+        if(n > 0 && equal(substring(s n 1) "\r") then
+            if(n > 1 then substring(s 1 n - 1) else "")
+        else
+            s
+        )
+    )
+)
+
+procedure(bfh_workerMain()
+    let((relayCmd cid useRelay rxBuf running chunk nlIdx line parts cmd jobId ilPath donePath p)
+        unless(car(errset(axlDBChangeDesignUnits("millimeters" 3) nil))
+            errset(axlDBChangeDesignUnits(list("millimeters" 3)) nil)
+        )
+        errset(axlSaveDesign(?design bfh_blankBrd ?noMru t ?noConfirm t) nil)
+        relayCmd = {relay_lit}
+        cid = nil
+        useRelay = nil
+        when(!equal(relayCmd "")
+            when(and(getd('ipcBeginProcess) getd('ipcIsAliveProcess) getd('ipcReadProcess) getd('ipcWriteProcess))
+                let((r)
+                    r = errset(ipcBeginProcess(relayCmd) nil)
+                    when(listp(r)
+                        cid = car(r)
+                    )
+                )
+                when(cid
+                    let((w)
+                        w = errset(ipcWriteProcess(cid "READY\n") nil)
+                        if(listp(w) && car(w) then
+                            useRelay = t
+                        else
+                            when(getd('ipcKillProcess) errset(ipcKillProcess(cid) nil))
+                            cid = nil
+                        )
+                    )
+                )
+            )
+        )
+        if(useRelay then
+            rxBuf = ""
+            running = t
+            while(running
+                chunk = errset(ipcReadProcess(cid 2) nil)
+                chunk = when(listp(chunk) car(chunk))
+                when(stringp(chunk)
+                    rxBuf = strcat(rxBuf chunk)
+                    while(and(running setq(nlIdx nindex(rxBuf "\n")))
+                        line = if(nlIdx > 1 then substring(rxBuf 1 nlIdx - 1) else "")
+                        rxBuf = if(nlIdx < strlen(rxBuf) then substring(rxBuf nlIdx + 1) else "")
+                        line = bfh_workerStripCr(line)
+                        parts = parseString(line "\t")
+                        cmd = car(parts)
+                        cond(
+                            (equal(cmd "QUIT")
+                                running = nil
+                            )
+                            (and(equal(cmd "JOB") cadr(parts) caddr(parts))
+                                jobId = cadr(parts)
+                                ilPath = caddr(parts)
+                                errset(load(ilPath) t)
+                                errset(ipcWriteProcess(cid sprintf(nil "DONE\t%s\n" jobId)) nil)
+                            )
+                        )
+                    )
+                )
+                when(running
+                    let((alive)
+                        alive = errset(ipcIsAliveProcess(cid) nil)
+                        unless(listp(alive) && car(alive)
+                            running = nil
+                        )
+                    )
+                )
+            )
+            when(getd('ipcKillProcess) errset(ipcKillProcess(cid) nil))
+        else
+            bfh_workerWriteFlag({ready_poll_lit} "READY")
+            running = t
+            while(running
+                cond(
+                    (or(isFile({quit_lit}) !isFile({alive_lit}))
+                        running = nil
+                    )
+                    (isFile({req_lit})
+                        line = nil
+                        p = infile({req_lit})
+                        when(p
+                            gets(line p)
+                            close(p)
+                        )
+                        errset(deleteFile({req_lit}) nil)
+                        when(stringp(line)
+                            line = rexReplace(line "[\r\n]+$" "" 0)
+                            parts = parseString(line "\t")
+                            when(and(car(parts) cadr(parts))
+                                jobId = car(parts)
+                                ilPath = cadr(parts)
+                                errset(load(ilPath) t)
+                                donePath = sprintf(nil "%s/done_%s.flag" {work_lit} jobId)
+                                bfh_workerWriteFlag(donePath "OK")
+                            )
+                        )
+                    )
+                    (t
+                        if(getd('axlSleep) then
+                            axlSleep(1)
+                        else
+                            sleep(1)
+                        )
+                    )
+                )
+            )
+        )
+        t
+    )
+)
+
+errset(bfh_workerMain() t)
+"#
+    )
+}
+
+impl WarmAllegroWorker {
+    pub(crate) fn is_alive_for(&mut self, allegro_exe: &Path) -> bool {
+        let key = allegro_exe.to_string_lossy().to_ascii_lowercase();
+        self.allegro_exe_key == key && matches!(self.child.try_wait(), Ok(None))
+    }
+
+    pub(crate) fn start(
+        allegro_exe: &Path,
+        cadence_root: Option<&Path>,
+        preload_skill_lib: &str,
+        cancel: &dyn Fn() -> bool,
+        startup_timeout: std::time::Duration,
+    ) -> CommandResult<Self> {
+        use std::{
+            io::{BufRead, BufReader, BufWriter, ErrorKind},
+            net::{Ipv4Addr, TcpListener},
+            process::Stdio,
+            time::{Duration, Instant},
+        };
+
+        let effective_cadence_root = cadence_root
+            .map(Path::to_path_buf)
+            .or_else(|| crate::system::infer_cadence_root_from_exe(allegro_exe));
+        let target_version =
+            detect_target_cadence_version(effective_cadence_root.as_deref(), allegro_exe);
+        let pcbenv_dirs = candidate_pcbenv_dirs(effective_cadence_root.as_deref());
+
+        let work_dir = std::env::temp_dir()
+            .join(format!("boomflow_bfh_worker_{}", uuid::Uuid::new_v4().simple()));
+        let isolated_home = work_dir.join("isolated_home");
+        let isolated_pcbenv = isolated_home.join("pcbenv");
+        fs::create_dir_all(&isolated_pcbenv).map_err(|e| {
+            CommandError::new(
+                "WORKER_DIR_FAILED",
+                "Failed to create warm Allegro worker directory.",
+                e.to_string(),
+            )
+        })?;
+
+        let common_lib_path = work_dir.join("common_lib.il");
+        let blank_brd_path = work_dir.join("blank.brd");
+        let boot_il_path = work_dir.join("worker_boot.il");
+        let scr_path = work_dir.join("worker.scr");
+        let jrl_path = work_dir.join("worker.jrl");
+        let ready_poll_path = work_dir.join("ready_poll.flag");
+        let req_file_path = work_dir.join("next_job.txt");
+        let quit_file_path = work_dir.join("quit.flag");
+        let alive_file_path = work_dir.join("alive.flag");
+        let stdout_log_path = work_dir.join("stdout.log");
+        let stderr_log_path = work_dir.join("stderr.log");
+
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok();
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let relay_cmd = listener.as_ref().and_then(|l| {
+            let _ = l.set_nonblocking(true);
+            let addr = l.local_addr().ok()?;
+            let exe = std::env::current_exe().ok()?;
+            let exe_slash = exe.to_string_lossy().replace('\\', "/");
+            Some(format!("\"{exe_slash}\" --bfh-worker-relay {addr} {token}"))
+        });
+
+        let boot_skill = render_warm_worker_boot_skill(
+            &common_lib_path,
+            &blank_brd_path,
+            relay_cmd.as_deref(),
+            &ready_poll_path,
+            &req_file_path,
+            &quit_file_path,
+            &alive_file_path,
+            &work_dir,
+        );
+        let scr_body = format!(
+            "setwindow pcb\nskill load({})\nskill axlKillDesign()\nexit\n",
+            crate::bridge::to_skill_path_literal(&boot_il_path.to_string_lossy())
+        );
+
+        let write_res = fs::write(&common_lib_path, preload_skill_lib)
+            .and_then(|_| fs::write(&boot_il_path, boot_skill))
+            .and_then(|_| fs::write(&scr_path, scr_body))
+            .and_then(|_| fs::write(&alive_file_path, "1\n"));
+        if let Err(e) = write_res {
+            let _ = fs::remove_dir_all(&work_dir);
+            return Err(CommandError::new(
+                "WORKER_SCRIPT_FAILED",
+                "Failed to write warm Allegro worker scripts.",
+                e.to_string(),
+            ));
+        }
+
+        let mut plan =
+            seed_isolated_pcbenv_and_plan(&isolated_pcbenv, &pcbenv_dirs, target_version);
+        let exe_key = allegro_exe.to_string_lossy().to_ascii_lowercase();
+        let cache_key = format!("nogui:{exe_key}");
+        promote_cached_launch_spec(&cache_key, &mut plan);
+        if plan.is_empty() {
+            plan.push(AllegroLaunchSpec {
+                safe: false,
+                selector: ProductSelector::Default,
+            });
+        }
+
+        let _ui_guard = AllegroUiStateGuard::capture(&pcbenv_dirs);
+        let mut tried_labels: Vec<String> = Vec::new();
+        let mut safe_rejected = false;
+        let mut last_note = String::from("Warm Allegro worker exited before becoming ready.");
+
+        let mut i = 0usize;
+        while i < plan.len() {
+            if cancel() {
+                let _ = fs::remove_dir_all(&work_dir);
+                return Err(CommandError::new(
+                    "WORKER_CANCELLED",
+                    "Warm Allegro worker startup cancelled.",
+                    "",
+                ));
+            }
+            let mut spec = plan[i].clone();
+            i += 1;
+            if safe_rejected && spec.safe {
+                spec.safe = false;
+            }
+            let label = spec.label();
+            if tried_labels.iter().any(|t| t.eq_ignore_ascii_case(&label)) {
+                continue;
+            }
+            tried_labels.push(label.clone());
+
+            let _ = fs::remove_file(&jrl_path);
+            let _ = fs::remove_file(&ready_poll_path);
+            let _ = fs::remove_file(&quit_file_path);
+            let stdout_file = fs::File::create(&stdout_log_path)
+                .map(Stdio::from)
+                .unwrap_or_else(|_| Stdio::null());
+            let stderr_file = fs::File::create(&stderr_log_path)
+                .map(Stdio::from)
+                .unwrap_or_else(|_| Stdio::null());
+
+            let mut cmd = Command::new(allegro_exe);
+            cmd.current_dir(&work_dir);
+            if let Some(root) = effective_cadence_root.as_deref() {
+                crate::system::apply_cadence_process_env(&mut cmd, root);
+            }
+            cmd.env("HOME", &isolated_home);
+            spec.apply_args(&mut cmd);
+            cmd.arg("-nographic")
+                .arg("-j")
+                .arg(&jrl_path)
+                .arg("-s")
+                .arg(&scr_path)
+                .stdin(Stdio::null())
+                .stdout(stdout_file)
+                .stderr(stderr_file);
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+
+            let mut child = match cmd.spawn() {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = fs::remove_dir_all(&work_dir);
+                    return Err(CommandError::new(
+                        "ALLEGRO_EXEC_FAILED",
+                        "Failed to launch warm headless Allegro worker.",
+                        e.to_string(),
+                    ));
+                }
+            };
+            #[cfg(windows)]
+            let job = win_job::KillOnCloseJob::new().inspect(|j| j.assign(&child));
+
+            let deadline = Instant::now() + startup_timeout;
+            let expected_auth = format!("AUTH {token}");
+            let mut authed_relay: Option<(BufWriter<std::net::TcpStream>, BufReader<std::net::TcpStream>)> =
+                None;
+            let mut ready_transport: Option<WarmWorkerTransport> = None;
+            let mut early_status: Option<std::process::ExitStatus> = None;
+
+            while Instant::now() < deadline {
+                if cancel() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = fs::remove_dir_all(&work_dir);
+                    return Err(CommandError::new(
+                        "WORKER_CANCELLED",
+                        "Warm Allegro worker startup cancelled.",
+                        "",
+                    ));
+                }
+
+                if authed_relay.is_none() {
+                    if let Some(ref l) = listener {
+                        if let Ok((stream, _)) = l.accept() {
+                            let _ = stream.set_nonblocking(false);
+                            let _ = stream.set_nodelay(true);
+                            let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                            if let Ok(writer_stream) = stream.try_clone() {
+                                let mut reader = BufReader::new(stream);
+                                let mut first = String::new();
+                                if reader.read_line(&mut first).is_ok()
+                                    && first.trim() == expected_auth
+                                {
+                                    let _ = reader
+                                        .get_ref()
+                                        .set_read_timeout(Some(Duration::from_millis(25)));
+                                    authed_relay = Some((BufWriter::new(writer_stream), reader));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Some((writer, mut reader)) = authed_relay.take() {
+                    let mut line = String::new();
+                    match reader.read_line(&mut line) {
+                        Ok(0) => {
+                            // Relay disconnected unexpectedly; allow poll fallback or early exit handling.
+                        }
+                        Ok(_) if line.trim() == "READY" => {
+                            ready_transport = Some(WarmWorkerTransport::Relay { writer, reader });
+                            break;
+                        }
+                        Ok(_) => {
+                            authed_relay = Some((writer, reader));
+                        }
+                        Err(e)
+                            if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                        {
+                            authed_relay = Some((writer, reader));
+                        }
+                        Err(_) => {}
+                    }
+                }
+
+                if ready_poll_path.is_file() {
+                    ready_transport = Some(WarmWorkerTransport::Poll {
+                        req_file: req_file_path.clone(),
+                        quit_file: quit_file_path.clone(),
+                        alive_file: alive_file_path.clone(),
+                    });
+                    break;
+                }
+
+                if let Ok(Some(status)) = child.try_wait() {
+                    early_status = Some(status);
+                    break;
+                }
+
+                if authed_relay.is_none() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+
+            if let Some(transport) = ready_transport {
+                remember_cached_launch_spec(&cache_key, spec);
+                return Ok(Self {
+                    allegro_exe_key: exe_key,
+                    pcbenv_dirs,
+                    work_dir,
+                    child,
+                    #[cfg(windows)]
+                    _job: job,
+                    transport,
+                    next_job_id: 0,
+                });
+            }
+
+            let status = match early_status {
+                Some(s) => s,
+                None => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    last_note = format!("Warm Allegro worker timed out on launch spec [{label}].");
+                    break;
+                }
+            };
+            let stdout = fs::read(&stdout_log_path).unwrap_or_default();
+            let stderr = fs::read(&stderr_log_path).unwrap_or_default();
+            let synthetic = std::process::Output {
+                status,
+                stdout,
+                stderr,
+            };
+            if should_retry_allegro_license(&synthetic) {
+                if spec.safe {
+                    let combined = format!(
+                        "{} {}",
+                        String::from_utf8_lossy(&synthetic.stdout),
+                        String::from_utf8_lossy(&synthetic.stderr)
+                    )
+                    .to_ascii_lowercase();
+                    if combined.contains("-safe")
+                        && (combined.contains("unknown")
+                            || combined.contains("invalid")
+                            || combined.contains("illegal")
+                            || combined.contains("unrecognized"))
+                    {
+                        safe_rejected = true;
+                        plan.insert(
+                            i,
+                            AllegroLaunchSpec {
+                                safe: false,
+                                selector: spec.selector.clone(),
+                            },
+                        );
+                    }
+                }
+                last_note = format!("License retry needed for [{label}] (exit={status}).");
+                continue;
+            }
+            last_note = format!(
+                "Warm Allegro worker exited on [{label}] with status {status}."
+            );
+            break;
+        }
+
+        let _ = fs::remove_dir_all(&work_dir);
+        Err(CommandError::new(
+            "WORKER_START_FAILED",
+            "Failed to initialize warm headless Allegro worker.",
+            last_note,
+        ))
+    }
+
+    pub(crate) fn run_job_skill(
+        &mut self,
+        job_il_path: &Path,
+        timeout: std::time::Duration,
+    ) -> CommandResult<()> {
+        use std::{
+            io::{BufRead, ErrorKind, Write},
+            time::{Duration, Instant},
+        };
+
+        if !matches!(self.child.try_wait(), Ok(None)) {
+            return Err(CommandError::new(
+                "WORKER_EXITED",
+                "Warm Allegro worker is no longer running.",
+                "",
+            ));
+        }
+
+        let _ui_guard = AllegroUiStateGuard::capture(&self.pcbenv_dirs);
+        self.next_job_id += 1;
+        let job_id = self.next_job_id.to_string();
+        let il_slash = job_il_path.to_string_lossy().replace('\\', "/");
+        let deadline = Instant::now() + timeout;
+
+        match &mut self.transport {
+            WarmWorkerTransport::Relay { writer, reader } => {
+                writeln!(writer, "JOB\t{job_id}\t{il_slash}")
+                    .and_then(|_| writer.flush())
+                    .map_err(|e| {
+                        CommandError::new("WORKER_IO_ERROR", "Worker relay write failed.", e.to_string())
+                    })?;
+                let _ = reader
+                    .get_ref()
+                    .set_read_timeout(Some(Duration::from_millis(200)));
+                let expected = format!("DONE\t{job_id}");
+                let mut line = String::new();
+                while Instant::now() < deadline {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) => {
+                            return Err(CommandError::new(
+                                "WORKER_EXITED",
+                                "Warm Allegro worker relay closed.",
+                                "",
+                            ));
+                        }
+                        Ok(_) if line.trim() == expected => return Ok(()),
+                        Ok(_) => {}
+                        Err(e)
+                            if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                        {
+                            if !matches!(self.child.try_wait(), Ok(None)) {
+                                return Err(CommandError::new(
+                                    "WORKER_EXITED",
+                                    "Warm Allegro worker terminated during job.",
+                                    "",
+                                ));
+                            }
+                        }
+                        Err(e) => {
+                            return Err(CommandError::new(
+                                "WORKER_IO_ERROR",
+                                "Worker relay read failed.",
+                                e.to_string(),
+                            ));
+                        }
+                    }
+                }
+                Err(CommandError::new(
+                    "WORKER_TIMEOUT",
+                    "Warm Allegro worker timed out executing job.",
+                    il_slash,
+                ))
+            }
+            WarmWorkerTransport::Poll { req_file, .. } => {
+                let done_file = self.work_dir.join(format!("done_{job_id}.flag"));
+                let req_tmp = self.work_dir.join("next_job.tmp");
+                let _ = fs::remove_file(&done_file);
+                fs::write(&req_tmp, format!("{job_id}\t{il_slash}\n"))
+                    .and_then(|_| fs::rename(&req_tmp, &req_file))
+                    .map_err(|e| {
+                        CommandError::new("WORKER_IO_ERROR", "Worker request write failed.", e.to_string())
+                    })?;
+                while Instant::now() < deadline {
+                    if done_file.is_file() {
+                        if let Ok(txt) = fs::read_to_string(&done_file) {
+                            if txt.contains("OK") {
+                                let _ = fs::remove_file(&done_file);
+                                return Ok(());
+                            }
+                        }
+                    }
+                    if !matches!(self.child.try_wait(), Ok(None)) {
+                        return Err(CommandError::new(
+                            "WORKER_EXITED",
+                            "Warm Allegro worker terminated during job.",
+                            "",
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(CommandError::new(
+                    "WORKER_TIMEOUT",
+                    "Warm Allegro worker timed out executing job.",
+                    il_slash,
+                ))
+            }
+        }
+    }
+
+    pub(crate) fn shutdown(mut self) {
+        use std::{
+            io::Write,
+            time::{Duration, Instant},
+        };
+
+        let _ui_guard = AllegroUiStateGuard::capture(&self.pcbenv_dirs);
+        match &mut self.transport {
+            WarmWorkerTransport::Relay { writer, .. } => {
+                let _ = writeln!(writer, "QUIT");
+                let _ = writer.flush();
+                let _ = writer.get_ref().shutdown(std::net::Shutdown::Both);
+            }
+            WarmWorkerTransport::Poll {
+                quit_file,
+                alive_file,
+                ..
+            } => {
+                let _ = fs::write(&quit_file, "1\n");
+                let _ = fs::remove_file(&alive_file);
+            }
+        }
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < deadline {
+            if !matches!(self.child.try_wait(), Ok(None)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        let _ = fs::remove_dir_all(&self.work_dir);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(windows, target_pointer_width = "64"))]
+    #[test]
+    fn kill_on_close_job_layout_and_create() {
+        assert_eq!(
+            std::mem::size_of::<win_job::JobObjectExtendedLimitInformation>(),
+            144
+        );
+        assert!(win_job::KillOnCloseJob::new().is_some());
+    }
+
+    #[test]
+    fn warm_worker_boot_skill_parens_balanced() {
+        let code = render_warm_worker_boot_skill(
+            Path::new("C:/tmp/lib.il"),
+            Path::new("C:/tmp/blank.brd"),
+            Some("\"C:/tmp/boomflow.exe\" --bfh-worker-relay 127.0.0.1:12345 tok"),
+            Path::new("C:/tmp/ready.flag"),
+            Path::new("C:/tmp/req.txt"),
+            Path::new("C:/tmp/quit.flag"),
+            Path::new("C:/tmp/alive.flag"),
+            Path::new("C:/tmp"),
+        );
+        let mut depth = 0i32;
+        let mut in_str = false;
+        let mut esc = false;
+        for line in code.lines() {
+            for ch in line.chars() {
+                if in_str {
+                    if esc {
+                        esc = false;
+                    } else if ch == '\\' {
+                        esc = true;
+                    } else if ch == '"' {
+                        in_str = false;
+                    }
+                } else if ch == ';' {
+                    break;
+                } else if ch == '"' {
+                    in_str = true;
+                } else if ch == '(' {
+                    depth += 1;
+                } else if ch == ')' {
+                    depth -= 1;
+                    assert!(depth >= 0, "negative paren depth at line: {line}");
+                }
+            }
+        }
+        assert!(!in_str, "unclosed string literal in warm worker boot SKILL");
+        assert_eq!(depth, 0, "unbalanced parentheses in warm worker boot SKILL");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ui_snapshot_restores_modified_deleted_and_extra_registry_and_files() {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey, RegValue, enums::RegType};
+
+        let root = format!("Software\\BoomFlowUiGuardTest_{}", uuid::Uuid::new_v4().simple());
+        let sym = format!("{root}\\17.2\\symbol");
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (sym_key, _) = hkcu.create_subkey(&sym).unwrap();
+        let orig_bytes = vec![0u8, 1, 0, 0, 0, 42];
+        sym_key
+            .set_raw_value(
+                "dockState",
+                &RegValue {
+                    vtype: RegType::REG_BINARY,
+                    bytes: orig_bytes.clone(),
+                },
+            )
+            .unwrap();
+
+        let tmp_dir = std::env::temp_dir().join(format!("bf_uiguard_test_{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let ini_path = tmp_dir.join("allegro.ini");
+        fs::write(&ini_path, b"control_dock=1\n").unwrap();
+
+        let snap = capture_ui_snapshot_for_root(&root, std::slice::from_ref(&tmp_dir));
+
+        // Simulate headless Allegro clobbering dockState, creating stray value/subkey, and editing allegro.ini
+        sym_key
+            .set_raw_value(
+                "dockState",
+                &RegValue {
+                    vtype: RegType::REG_BINARY,
+                    bytes: vec![2u8, 2, 2, 2, 2, 2],
+                },
+            )
+            .unwrap();
+        sym_key.set_value("strayVal", &"bad").unwrap();
+        let _ = sym_key.create_subkey("StrayChild");
+        fs::write(&ini_path, b"control_dock=-1\n").unwrap();
+
+        let roundtrip: PersistedAllegroUiSnapshot =
+            serde_json::from_str(&serde_json::to_string(&snap).unwrap()).unwrap();
+        restore_ui_snapshot(&roundtrip);
+
+        let restored = sym_key.get_raw_value("dockState").unwrap();
+        assert_eq!(restored.bytes, orig_bytes);
+        assert!(sym_key.get_raw_value("strayVal").is_err());
+        assert!(sym_key.open_subkey("StrayChild").is_err());
+        assert_eq!(fs::read(&ini_path).unwrap(), b"control_dock=1\n");
+
+        let _ = hkcu.delete_subkey_all(&root);
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
     use crate::lcsc::{client, fixer, parser_std};
 
     #[test]

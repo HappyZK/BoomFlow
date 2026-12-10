@@ -1146,37 +1146,46 @@ fn build_skill_call_expression(func_name: &str, params: &[Value]) -> Option<Stri
     ))
 }
 
-pub fn allegro_expression(
+/// Returns connected Allegro TCP bridge ports that may host a layout (`.brd`/`.mcm`/`.sip`/`.mdd`)
+/// design, preferring the user-selected port and excluding obvious symbol-editor sessions (`.dra`, etc.).
+pub fn candidate_allegro_layout_ports() -> Vec<u16> {
+    let sessions = scan_allegro_bridge_sessions();
+    if sessions.is_empty() {
+        return Vec::new();
+    }
+    let selected = current_selected_allegro_port();
+    let mut ranked: Vec<(u8, u16)> = sessions
+        .into_iter()
+        .filter_map(|s| {
+            let name = s.design_name.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+            if [".dra", ".bsm", ".fsm", ".ssm", ".osm"]
+                .iter()
+                .any(|ext| name.ends_with(ext))
+            {
+                return None;
+            }
+            let is_layout_ext = [".brd", ".mcm", ".sip", ".mdd"]
+                .iter()
+                .any(|ext| name.ends_with(ext));
+            let rank = match (selected == Some(s.port), is_layout_ext) {
+                (true, true) => 0,
+                (false, true) => 1,
+                (true, false) => 2,
+                (false, false) => 3,
+            };
+            Some((rank, s.port))
+        })
+        .collect();
+    ranked.sort_by_key(|&(rank, port)| (rank, port));
+    ranked.into_iter().map(|(_, port)| port).collect()
+}
+
+pub fn allegro_expression_on_port(
     app: &AppHandle,
+    target_port: u16,
     expression: &str,
     timeout_ms: u64,
 ) -> CommandResult<BridgeCommandResult> {
-    let settings = settings::read_settings(app);
-    let target_port = match resolve_allegro_target_port_for_command(&settings) {
-        Ok(port) => port,
-        Err(error) if error.code == "NO_ACTIVE_ALLEGRO" => {
-            return Err(CommandError::new(
-                "NO_ACTIVE_ALLEGRO",
-                "Allegro is not running.",
-                format!(
-                    "Please start Allegro manually, then run: skill load(\"{}\")",
-                    get_boomflow_main_path(app)?
-                ),
-            ));
-        }
-        Err(error) if error.code == "SESSION_BRIDGE_OFFLINE" => {
-            return Err(CommandError::new(
-                "SESSION_BRIDGE_OFFLINE",
-                "Allegro is running, but the current session bridge is offline.",
-                format!(
-                    "In the open Allegro session, run: skill load(\"{}\")",
-                    get_boomflow_main_path(app)?
-                ),
-            ));
-        }
-        Err(error) => return Err(error),
-    };
-
     let request_id = create_bridge_request_id();
     emit_log(
         app,
@@ -1226,6 +1235,40 @@ pub fn allegro_expression(
         status: status_text,
         result: response.get("result").cloned(),
     })
+}
+
+pub fn allegro_expression(
+    app: &AppHandle,
+    expression: &str,
+    timeout_ms: u64,
+) -> CommandResult<BridgeCommandResult> {
+    let settings = settings::read_settings(app);
+    let target_port = match resolve_allegro_target_port_for_command(&settings) {
+        Ok(port) => port,
+        Err(error) if error.code == "NO_ACTIVE_ALLEGRO" => {
+            return Err(CommandError::new(
+                "NO_ACTIVE_ALLEGRO",
+                "Allegro is not running.",
+                format!(
+                    "Please start Allegro manually, then run: skill load(\"{}\")",
+                    get_boomflow_main_path(app)?
+                ),
+            ));
+        }
+        Err(error) if error.code == "SESSION_BRIDGE_OFFLINE" => {
+            return Err(CommandError::new(
+                "SESSION_BRIDGE_OFFLINE",
+                "Allegro is running, but the current session bridge is offline.",
+                format!(
+                    "In the open Allegro session, run: skill load(\"{}\")",
+                    get_boomflow_main_path(app)?
+                ),
+            ));
+        }
+        Err(error) => return Err(error),
+    };
+
+    allegro_expression_on_port(app, target_port, expression, timeout_ms)
 }
 
 pub fn execute_allegro_command(

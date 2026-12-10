@@ -26,11 +26,18 @@ import { CapturePropertyManagerView } from "@/features/boomflow/views/capture-pr
 import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannotate-view";
 import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/library-creator-view";
 import { CustomSkillView } from "@/features/boomflow/views/custom-skill-view";
+import { FootprintHubView } from "@/features/boomflow/views/footprint-hub/footprint-hub-view";
 
 const FLEX_FILL_TOOL_IDS = new Set([
+  "footprint-hub",
   "lib-path",
   "env-shortcut",
   "export-symbol",
+  "capture-property-manager"
+]);
+
+const FULL_WIDTH_TOOL_IDS = new Set([
+  "footprint-hub",
   "capture-property-manager"
 ]);
 
@@ -47,7 +54,7 @@ export function AppContent({
 
   const shouldRenderHome = currentView === "home";
   const isFlexFill = currentView === "tool" && FLEX_FILL_TOOL_IDS.has(selectedToolId);
-  const isFullWidth = currentView === "tool" && selectedToolId === "capture-property-manager";
+  const isFullWidth = currentView === "tool" && FULL_WIDTH_TOOL_IDS.has(selectedToolId);
   const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
 
   const renderToolBody = () => {
@@ -109,6 +116,10 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "custom-skill") {
       return <CustomSkillView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "footprint-hub") {
+      return <FootprintHubView />;
     }
 
     if (currentView === "tool" && selectedToolId === "capture-part-annotation") {

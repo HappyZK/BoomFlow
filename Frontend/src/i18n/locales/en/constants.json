@@ -35,6 +35,11 @@
       "keyword": "AD · PADS · KiCad",
       "description": "One-click KiCad / AD / PADS / custom 192-color PCB themes with GND highlighting, transparency, board capture and rollback."
     },
+    "footprintHub": {
+      "title": "Footprint Workbench",
+      "keyword": "Browse · Diff · Audit",
+      "description": "Browse local .dra/.psm libraries by pins & pitch, overlay datasheet images with 2-point calibration, visual diff two footprints, audit & batch recompile .psm, normalize rules, and light-edit .dra files."
+    },
     "libPath": {
       "title": "Library Paths",
       "keyword": "psm · pad · step",

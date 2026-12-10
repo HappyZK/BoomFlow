@@ -35,6 +35,11 @@
       "keyword": "AD · PADS · KiCad",
       "description": "一键切换 KiCad / AD / PADS / 自定义 192 色板层主题，支持 GND 着色、透明度调节、跨板提取与一键还原。"
     },
+    "footprintHub": {
+      "title": "封装库工作台",
+      "keyword": "预览 · 叠图 · 体检 · 批改",
+      "description": "本地 .dra/.psm 缩略图检索与按尺寸间距反查、Datasheet 截图两点校准叠图核对、封装 Visual Diff、全库体检与一键重编 .psm、批量规范化及轻量单件微调。"
+    },
     "libPath": {
       "title": "封装库路径管理",
       "keyword": "psm · pad · step",

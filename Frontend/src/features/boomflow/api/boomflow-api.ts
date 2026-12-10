@@ -91,6 +91,18 @@ import type {
   SilkTextRequest,
   CreateFootprintPayload,
   CreateFootprintResult,
+  BatchActionResult,
+  BatchNormalizePayload,
+  CompilePsmPayload,
+  EditDraPayload,
+  EditDraResult,
+  FootprintDetailResult,
+  FootprintEngineStatus,
+  FootprintHubConfig,
+  FootprintHubEnvDetect,
+  FootprintScanResult,
+  IndexBatchPayload,
+  IndexBatchResult,
   CreateSymbolPayload,
   CreateSymbolResult,
   ExternalComponentSearchPayload,
@@ -256,9 +268,25 @@ export interface BoomFlowApi {
   customSkillLaunch: (value: CustomSkillLaunchPayload) => Promise<SkillHostResponse>;
   customSkillDispatchEvent: (value: CustomSkillDispatchPayload) => Promise<SkillHostResponse>;
   customSkillCloseForm: (value: CustomSkillCloseFormPayload) => Promise<SkillHostResponse>;
+  footprintHubWarmupWorker: (value: FootprintHubConfig) => Promise<FootprintEngineStatus>;
+  footprintHubShutdownWorker: () => Promise<void>;
+  footprintHubDetectDirs: () => Promise<FootprintHubEnvDetect>;
+  footprintHubScan: (value: FootprintHubConfig) => Promise<FootprintScanResult>;
+  footprintHubClearCache: () => Promise<void>;
+  footprintHubCancelIndex: () => Promise<void>;
+  footprintHubIndexBatch: (value: IndexBatchPayload) => Promise<IndexBatchResult>;
+  footprintHubGetDetail: (value: { config: FootprintHubConfig; id: string; sourcePath?: string; force?: boolean }) => Promise<FootprintDetailResult>;
+  footprintHubCompilePsm: (value: CompilePsmPayload) => Promise<BatchActionResult>;
+  footprintHubBatchNormalize: (value: BatchNormalizePayload) => Promise<BatchActionResult>;
+  footprintHubEditDra: (value: EditDraPayload) => Promise<EditDraResult>;
+  footprintHubOpenInAllegro: (value: { path: string }) => Promise<void>;
+  footprintHubRevealInExplorer: (value: { path: string }) => Promise<void>;
+  footprintHubRefreshInBoard: (value: { symbolName: string }) => Promise<BridgeCommandResult>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
   onLcscProgress: (handler: (entry: unknown) => void) => () => void;
+  onFootprintHubProgress: (handler: (entry: unknown) => void) => () => void;
+  onFootprintHubEngine: (handler: (entry: unknown) => void) => () => void;
 }
 
 const TAURI_COMMANDS: Record<string, string> = {
@@ -371,7 +399,21 @@ const TAURI_COMMANDS: Record<string, string> = {
   customSkillPreviewStaticForm: "custom_skill_preview_static_form",
   customSkillLaunch: "custom_skill_launch",
   customSkillDispatchEvent: "custom_skill_dispatch_event",
-  customSkillCloseForm: "custom_skill_close_form"
+  customSkillCloseForm: "custom_skill_close_form",
+  footprintHubWarmupWorker: "footprint_hub_warmup_worker",
+  footprintHubShutdownWorker: "footprint_hub_shutdown_worker",
+  footprintHubDetectDirs: "footprint_hub_detect_dirs",
+  footprintHubScan: "footprint_hub_scan",
+  footprintHubClearCache: "footprint_hub_clear_cache",
+  footprintHubCancelIndex: "footprint_hub_cancel_index",
+  footprintHubIndexBatch: "footprint_hub_index_batch",
+  footprintHubGetDetail: "footprint_hub_get_detail",
+  footprintHubCompilePsm: "footprint_hub_compile_psm",
+  footprintHubBatchNormalize: "footprint_hub_batch_normalize",
+  footprintHubEditDra: "footprint_hub_edit_dra",
+  footprintHubOpenInAllegro: "footprint_hub_open_in_allegro",
+  footprintHubRevealInExplorer: "footprint_hub_reveal_in_explorer",
+  footprintHubRefreshInBoard: "footprint_hub_refresh_in_board"
 };
 
 const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
@@ -452,7 +494,17 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   customSkillPreviewStaticForm: "payload",
   customSkillLaunch: "payload",
   customSkillDispatchEvent: "payload",
-  customSkillCloseForm: "payload"
+  customSkillCloseForm: "payload",
+  footprintHubWarmupWorker: "payload",
+  footprintHubScan: "payload",
+  footprintHubIndexBatch: "payload",
+  footprintHubGetDetail: "payload",
+  footprintHubCompilePsm: "payload",
+  footprintHubBatchNormalize: "payload",
+  footprintHubEditDra: "payload",
+  footprintHubOpenInAllegro: "payload",
+  footprintHubRevealInExplorer: "payload",
+  footprintHubRefreshInBoard: "payload"
 };
 
 function isTauriRuntime(): boolean {
@@ -1079,7 +1131,53 @@ export const boomflowApi: BoomFlowApi = {
   customSkillCloseForm: bindApiMethod<[CustomSkillCloseFormPayload], SkillHostResponse>(
     "customSkillCloseForm"
   ),
+  footprintHubWarmupWorker: bindApiMethod<[FootprintHubConfig], FootprintEngineStatus>(
+    "footprintHubWarmupWorker",
+    {
+      useFallback: true,
+      fallbackValue: { mode: "on_demand", detail: "" }
+    }
+  ),
+  footprintHubShutdownWorker: bindApiMethod<[], void>("footprintHubShutdownWorker", {
+    useFallback: true,
+    fallbackValue: undefined
+  }),
+  footprintHubDetectDirs: bindApiMethod<[], FootprintHubEnvDetect>("footprintHubDetectDirs", {
+    useFallback: true,
+    fallbackValue: {
+      allegroDetected: false,
+      cadenceVersion: "",
+      cadenceRoot: "",
+      allegroExe: "",
+      envFilesRead: [],
+      draDirs: [],
+      psmDirs: [],
+      padDirs: [],
+      defaultPsmOutputDir: "",
+      padCount: 0
+    }
+  }),
+  footprintHubScan: bindApiMethod<[FootprintHubConfig], FootprintScanResult>("footprintHubScan"),
+  footprintHubClearCache: bindApiMethod<[], void>("footprintHubClearCache"),
+  footprintHubCancelIndex: bindApiMethod<[], void>("footprintHubCancelIndex"),
+  footprintHubIndexBatch: bindApiMethod<[IndexBatchPayload], IndexBatchResult>("footprintHubIndexBatch"),
+  footprintHubGetDetail: bindApiMethod<
+    [{ config: FootprintHubConfig; id: string; sourcePath?: string; force?: boolean }],
+    FootprintDetailResult
+  >("footprintHubGetDetail"),
+  footprintHubCompilePsm: bindApiMethod<[CompilePsmPayload], BatchActionResult>("footprintHubCompilePsm"),
+  footprintHubBatchNormalize: bindApiMethod<[BatchNormalizePayload], BatchActionResult>(
+    "footprintHubBatchNormalize"
+  ),
+  footprintHubEditDra: bindApiMethod<[EditDraPayload], EditDraResult>("footprintHubEditDra"),
+  footprintHubOpenInAllegro: bindApiMethod<[{ path: string }], void>("footprintHubOpenInAllegro"),
+  footprintHubRevealInExplorer: bindApiMethod<[{ path: string }], void>("footprintHubRevealInExplorer"),
+  footprintHubRefreshInBoard: bindApiMethod<[{ symbolName: string }], BridgeCommandResult>(
+    "footprintHubRefreshInBoard"
+  ),
   onLog: bindSubscriptionMethod("onLog", "allegro:log"),
   onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus", "resource-update:status"),
-  onLcscProgress: bindSubscriptionMethod("onLcscProgress", "lcsc-job-progress")
+  onLcscProgress: bindSubscriptionMethod("onLcscProgress", "lcsc-job-progress"),
+  onFootprintHubProgress: bindSubscriptionMethod("onFootprintHubProgress", "footprint-hub:progress"),
+  onFootprintHubEngine: bindSubscriptionMethod("onFootprintHubEngine", "footprint-hub:engine")
 };

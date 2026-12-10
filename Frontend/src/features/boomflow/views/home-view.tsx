@@ -60,7 +60,7 @@ import { cn } from "@/lib/utils";
 
 const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape"]);
 const BETA_TOOL_IDS = new Set(["custom-skill"]);
-const NEW_TOOL_IDS = new Set(["library-creator", "diff-via-keepout", "pad-corner-void", "color-preset", "lib-path", "env-shortcut"]);
+const NEW_TOOL_IDS = new Set(["library-creator", "footprint-hub", "diff-via-keepout", "pad-corner-void", "color-preset", "lib-path", "env-shortcut"]);
 const HERO_TOOL_ID = "library-creator";
 const HOME_CARD_ORDER_STORAGE_KEY = "boomflow-home-card-order-v1";
 

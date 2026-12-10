@@ -7,6 +7,7 @@ mod env_shortcut;
 mod error;
 mod external_search;
 mod footprint;
+mod footprint_hub;
 mod install;
 mod lcsc;
 mod models;
@@ -18,6 +19,10 @@ mod system;
 mod telemetry;
 
 use tauri::Manager;
+
+pub fn run_footprint_worker_relay(addr: &str, token: &str) {
+    lcsc::allegro_builder::run_worker_relay(addr, token);
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -36,6 +41,7 @@ pub fn run() {
             "CARGO_PKG_VERSION"
         )))
         .manage(silk::SilkEngineState::new())
+        .manage(footprint_hub::FootprintHubState::new())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -44,6 +50,7 @@ pub fn run() {
                         .build(),
                 )?;
             }
+            lcsc::allegro_builder::recover_pending_allegro_ui_state();
             let resource_update_manager = app.state::<resource_update::ResourceUpdateManager>();
             resource_update_manager.initialize(&app.handle());
             telemetry::report_startup(&app.handle());
@@ -166,8 +173,29 @@ pub fn run() {
             custom_skill::custom_skill_preview_static_form,
             custom_skill::custom_skill_launch,
             custom_skill::custom_skill_dispatch_event,
-            custom_skill::custom_skill_close_form
+            custom_skill::custom_skill_close_form,
+            footprint_hub::footprint_hub_warmup_worker,
+            footprint_hub::footprint_hub_shutdown_worker,
+            footprint_hub::footprint_hub_detect_dirs,
+            footprint_hub::footprint_hub_scan,
+            footprint_hub::footprint_hub_clear_cache,
+            footprint_hub::footprint_hub_cancel_index,
+            footprint_hub::footprint_hub_index_batch,
+            footprint_hub::footprint_hub_get_detail,
+            footprint_hub::footprint_hub_compile_psm,
+            footprint_hub::footprint_hub_batch_normalize,
+            footprint_hub::footprint_hub_edit_dra,
+            footprint_hub::footprint_hub_open_in_allegro,
+            footprint_hub::footprint_hub_reveal_in_explorer,
+            footprint_hub::footprint_hub_refresh_in_board
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                app_handle
+                    .state::<footprint_hub::FootprintHubState>()
+                    .shutdown_worker_sync();
+            }
+        });
 }

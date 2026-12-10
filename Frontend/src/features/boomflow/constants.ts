@@ -77,6 +77,18 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "CircuitBoard", hugeicons: "ChipIcon", remixicon: "RiCpuLine" }
   },
   {
+    id: "footprint-hub",
+    title: "Footprint Workbench",
+    titleKey: "constants:tools.footprintHub.title",
+    keyword: "Browse · Diff · Audit",
+    keywordKey: "constants:tools.footprintHub.keyword",
+    description: "Browse local .dra/.psm thumbnails by pin count & pitch, overlay datasheet screenshots, visual diff two footprints, audit health issues, batch normalize, and light-edit .dra files.",
+    descriptionKey: "constants:tools.footprintHub.description",
+    tags: ["management", "graphics", "automation"],
+    category: "allegro",
+    icon: { lucide: "LayoutGrid", hugeicons: "GridViewIcon", remixicon: "RiLayoutGridLine" }
+  },
+  {
     id: "lib-path",
     title: "Library Paths",
     titleKey: "constants:tools.libPath.title",

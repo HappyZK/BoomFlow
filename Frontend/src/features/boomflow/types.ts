@@ -1892,6 +1892,290 @@ export interface EnvShortcutApplyTemplatePayload {
   scope?: EnvShortcutScope;
 }
 
+// ── Footprint Hub (Library Browser, Overlay/Diff, Audit, Batch Normalize & Light Edit) ──
+
+export interface FootprintHubConfig {
+  draDirs: string[];
+  psmDirs: string[];
+  padDirs: string[];
+  psmOutputDir: string;
+  includeSubdirs: boolean;
+  encryptedEnvMode: boolean;
+}
+
+export interface FootprintHubEnvDetect {
+  allegroDetected: boolean;
+  cadenceVersion: string;
+  cadenceRoot: string;
+  allegroExe: string;
+  envFilesRead: string[];
+  draDirs: string[];
+  psmDirs: string[];
+  padDirs: string[];
+  defaultPsmOutputDir: string;
+  padCount: number;
+}
+
+export interface FootprintAuditIssue {
+  code: string;
+  severity: "error" | "warn" | "info" | string;
+  message: string;
+}
+
+export interface FootprintPreview {
+  bb: [number, number, number, number];
+  pads: [number, number, number, number, number][];
+  lines: [number, number, number, number, number][];
+}
+
+export interface FootprintCatalogItem {
+  id: string;
+  name: string;
+  nameKey: string;
+  draPath?: string | null;
+  draSize: number;
+  draMtimeMs: number;
+  psmPath?: string | null;
+  psmSize: number;
+  psmMtimeMs: number;
+  sourceKind: "both" | "dra_only" | "psm_only" | string;
+  psmOutdated: boolean;
+  duplicateDraPaths: string[];
+  duplicatePsmPaths: string[];
+  indexed: boolean;
+  indexedFrom?: "dra" | "psm" | string | null;
+  loadError?: string | null;
+  units: string;
+  symbolType: string;
+  widthMm: number;
+  heightMm: number;
+  bBoxMm: [number, number, number, number];
+  pinCount: number;
+  thCount: number;
+  smdCount: number;
+  mountType: "SMD" | "PTH" | "MIX" | "NONE" | string;
+  estimatedPitchMm?: number | null;
+  padstacks: string[];
+  missingPadstacks: string[];
+  hasPlaceBound: boolean;
+  placeBoundHeightMax?: string | null;
+  hasSilk: boolean;
+  hasAssembly: boolean;
+  hasRefDesSilk: boolean;
+  hasRefDesAssy: boolean;
+  hasSolderMask: boolean;
+  hasPaste: boolean;
+  silkOverPadCount: number;
+  missingMaskPinCount: number;
+  missingPastePinCount: number;
+  pathCount: number;
+  shapeCount: number;
+  textCount: number;
+  issues: FootprintAuditIssue[];
+  preview?: FootprintPreview | null;
+}
+
+export interface FootprintAuditSummary {
+  total: number;
+  indexed: number;
+  bothCount: number;
+  draOnlyCount: number;
+  psmOnlyCount: number;
+  outdatedCount: number;
+  duplicateNameCount: number;
+  loadErrorCount: number;
+  missingPadstackCount: number;
+  missingPlaceBoundCount: number;
+  missingHeightCount: number;
+  missingRefDesCount: number;
+  silkOverPadItems: number;
+  missingMaskPasteItems: number;
+  itemsWithErrors: number;
+  itemsWithWarnings: number;
+  totalPadFiles: number;
+  orphanPads: string[];
+  orphanPadsComplete: boolean;
+}
+
+export interface FootprintScanResult {
+  items: FootprintCatalogItem[];
+  padNames: string[];
+  summary: FootprintAuditSummary;
+  cacheDir: string;
+  scanMs: number;
+}
+
+export interface FootprintHubProgress {
+  phase: "index" | "compile" | "done" | string;
+  done: number;
+  total: number;
+  current: string;
+  succeeded: number;
+  failed: number;
+  cancelled: boolean;
+}
+
+export interface FootprintDetailPin {
+  n: string;
+  x: number;
+  y: number;
+  r: number;
+  ps: string;
+  th: boolean;
+  p: Partial<Record<"ET" | "EB" | "SMT" | "SMB" | "PMT" | "PMB", string>>;
+  h: { t: string; w: number; h: number; ox: number; oy: number } | null;
+}
+
+export interface FootprintDetailData {
+  name: string;
+  symbolType?: string;
+  sourceKind?: "dra" | "psm";
+  units?: string;
+  heightMax?: string | null;
+  bBox?: [number, number, number, number];
+  layers: string[];
+  textBlocks?: { id: string; h: number; w: number; pw: number }[];
+  padGeoms: Record<string, unknown[][]>;
+  pins: FootprintDetailPin[];
+  paths: { l: string; s: (string | number)[][] }[];
+  shapes: { l: string; o: (string | number)[][]; v?: (string | number)[][][] }[];
+  texts: {
+    l: string;
+    t: string;
+    x: number;
+    y: number;
+    r: number;
+    j: string;
+    m: boolean;
+    h: number;
+    w?: number;
+    pw?: number;
+    tb?: string;
+    st?: [number, number][][];
+  }[];
+}
+
+export interface FootprintDetailResult {
+  item?: FootprintCatalogItem | null;
+  detail: FootprintDetailData;
+  fromCache?: boolean;
+}
+
+export interface FootprintEngineStatus {
+  mode: "gui_bridge" | "warming" | "warm_worker" | "on_demand" | "stopped";
+  detail: string;
+}
+
+export interface IndexBatchPayload {
+  config: FootprintHubConfig;
+  ids?: string[];
+  force?: boolean;
+  batchSize?: number;
+}
+
+export interface IndexBatchResult {
+  requested: number;
+  succeeded: number;
+  failed: number;
+  cancelled: boolean;
+  elapsedMs: number;
+  warning?: string | null;
+  scan: FootprintScanResult;
+}
+
+export interface CompilePsmPayload {
+  config: FootprintHubConfig;
+  draPaths: string[];
+  outputDir?: string;
+}
+
+export interface BatchFileReceipt {
+  draPath: string;
+  name: string;
+  ok: boolean;
+  psmPath?: string | null;
+  backupPath?: string | null;
+  message: string;
+}
+
+export interface BatchActionResult {
+  total: number;
+  succeeded: number;
+  failed: number;
+  elapsedMs: number;
+  results: BatchFileReceipt[];
+  scan: FootprintScanResult;
+}
+
+export interface NormalizeOps {
+  silkWidthMm?: number;
+  refDesTextBlock?: string;
+  centerRefDes?: boolean;
+  centerValue?: boolean;
+  originMode?: "pins_center" | "pin1" | "place_bound_center";
+  replacePadFrom?: string;
+  replacePadTo?: string;
+  placeBoundHeightMax?: string;
+}
+
+export interface BatchNormalizePayload {
+  config: FootprintHubConfig;
+  draPaths: string[];
+  createBackup?: boolean;
+  compilePsm?: boolean;
+  psmOutputDir?: string;
+  ops: NormalizeOps;
+}
+
+export interface PinEditOp {
+  op: "update" | "add" | "delete";
+  origNumber: string;
+  origXMm: number;
+  origYMm: number;
+  number: string;
+  xMm: number;
+  yMm: number;
+  rotation: number;
+  padstack: string;
+}
+
+export interface TextEditOp {
+  op: "update" | "add" | "delete";
+  layer: string;
+  origText: string;
+  origXMm: number;
+  origYMm: number;
+  text: string;
+  xMm: number;
+  yMm: number;
+  rotation: number;
+  justify: string;
+  mirrored: boolean;
+  textBlock: string;
+}
+
+export interface EditDraPayload {
+  config: FootprintHubConfig;
+  id: string;
+  draPath: string;
+  createBackup?: boolean;
+  compilePsm?: boolean;
+  psmOutputDir?: string;
+  pinEdits: PinEditOp[];
+  textEdits: TextEditOp[];
+}
+
+export interface EditDraResult {
+  ok: boolean;
+  draPath: string;
+  psmPath?: string | null;
+  backupPath?: string | null;
+  appliedNotes: string[];
+  elapsedMs: number;
+  item: FootprintCatalogItem;
+  detail?: FootprintDetailData | null;
+}
+
 // ── Utility aliases ──
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;
