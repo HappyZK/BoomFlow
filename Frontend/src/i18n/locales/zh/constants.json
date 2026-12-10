@@ -91,9 +91,9 @@
       "description": "为选中的网络添加 Off-Page 连接器或导线+网络标号。"
     },
     "capturePartAnnotation": {
-      "title": "DNP / NC",
-      "keyword": "不焊 · 悬空标记",
-      "description": "为选中的元器件标记 DNP 或 NC，含 BOM 属性与显示属性。"
+      "title": "NC 标记",
+      "keyword": "空贴 · NC/*** 前缀",
+      "description": "为选中元器件批量标记或清除 NC/*** 前缀。"
     }
   },
   "filters": {

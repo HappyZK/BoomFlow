@@ -533,16 +533,21 @@ export interface CaptureOffpageResult {
   message?: string;
 }
 
-export type CapturePartAnnotationMarker = "dnp" | "nc";
 export type CapturePartAnnotationAction = "mark" | "clear" | "toggle";
 
 export interface CapturePartAnnotationPayload {
-  marker: CapturePartAnnotationMarker;
   action: CapturePartAnnotationAction;
   valuePrefix?: string;
-  updateValue?: boolean;
-  showDisplayProp?: boolean;
   greyPart?: boolean;
+}
+
+export interface CapturePartAnnotationItem {
+  refdes: string;
+  action: string;
+  oldValue: string;
+  newValue: string;
+  ok: boolean;
+  error?: string;
 }
 
 export interface CapturePartAnnotationResult {
@@ -551,7 +556,26 @@ export interface CapturePartAnnotationResult {
   failedCount: number;
   markedCount: number;
   clearedCount: number;
+  items?: CapturePartAnnotationItem[];
   failures: Array<{ refdes: string; error: string }>;
+  message?: string;
+}
+
+export interface CaptureInspectSelectedPartsPayload {
+  ncPrefix?: string;
+}
+
+export interface CaptureSelectedPartInfo {
+  refdes: string;
+  value: string;
+  isNc: boolean;
+  partColor: number;
+  valueColor: number;
+}
+
+export interface CaptureInspectSelectedPartsResult {
+  selectedCount: number;
+  items: CaptureSelectedPartInfo[];
   message?: string;
 }
 

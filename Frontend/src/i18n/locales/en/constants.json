@@ -91,9 +91,9 @@
       "description": "Add Off-Page connectors or wire + net labels for selected nets."
     },
     "capturePartAnnotation": {
-      "title": "DNP / NC",
-      "keyword": "BOM & Display Props",
-      "description": "Mark selected parts as DNP or NC with BOM properties and display props."
+      "title": "NC Marker",
+      "keyword": "No-Connect · NC/***",
+      "description": "Batch mark or clear NC/*** Value prefixes on selected parts."
     }
   },
   "filters": {

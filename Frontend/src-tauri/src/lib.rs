@@ -80,6 +80,7 @@ pub fn run() {
             commands::capture_ping,
             commands::get_capture_bom_data,
             commands::annotate_capture_parts,
+            commands::inspect_capture_selected_parts,
             commands::capture_reannotate,
             commands::create_capture_offpage,
             silk::silk_get_fonts,

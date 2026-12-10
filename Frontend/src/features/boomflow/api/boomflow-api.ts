@@ -39,6 +39,8 @@ import type {
   CaptureOffpageDirection,
   CaptureOffpageMode,
   CaptureOffpageResult,
+  CaptureInspectSelectedPartsPayload,
+  CaptureInspectSelectedPartsResult,
   CapturePartAnnotationPayload,
   CapturePartAnnotationResult,
   CreatePadPayload,
@@ -146,6 +148,7 @@ export interface BoomFlowApi {
   capturePing: () => Promise<BridgeCommandResult>;
   getCaptureBomData: (value?: Record<string, unknown>) => Promise<BomDataResult>;
   annotateCaptureParts: (value: CapturePartAnnotationPayload) => Promise<CapturePartAnnotationResult>;
+  inspectCaptureSelectedParts: (value?: CaptureInspectSelectedPartsPayload) => Promise<CaptureInspectSelectedPartsResult>;
   captureReannotate: (value: ReannotatePayload) => Promise<ReannotateResult>;
   createCaptureOffpage: (value: { direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }) => Promise<CaptureOffpageResult>;
   silkGetFonts: () => Promise<SilkFontDto[]>;
@@ -255,6 +258,7 @@ const TAURI_COMMANDS: Record<string, string> = {
   capturePing: "capture_ping",
   getCaptureBomData: "get_capture_bom_data",
   annotateCaptureParts: "annotate_capture_parts",
+  inspectCaptureSelectedParts: "inspect_capture_selected_parts",
   captureReannotate: "capture_reannotate",
   createCaptureOffpage: "create_capture_offpage",
   silkGetFonts: "silk_get_fonts",
@@ -340,6 +344,7 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   saveTempSilkBmp: "payload",
   getCaptureBomData: "payload",
   annotateCaptureParts: "payload",
+  inspectCaptureSelectedParts: "payload",
   captureReannotate: "payload",
   createCaptureOffpage: "payload",
   silkBuildText: "payload",
@@ -844,6 +849,9 @@ export const boomflowApi: BoomFlowApi = {
   capturePing: bindApiMethod<[], BridgeCommandResult>("capturePing"),
   getCaptureBomData: bindApiMethod<[Record<string, unknown>?], BomDataResult>("getCaptureBomData"),
   annotateCaptureParts: bindApiMethod<[CapturePartAnnotationPayload], CapturePartAnnotationResult>("annotateCaptureParts"),
+  inspectCaptureSelectedParts: bindApiMethod<[CaptureInspectSelectedPartsPayload?], CaptureInspectSelectedPartsResult>(
+    "inspectCaptureSelectedParts"
+  ),
   captureReannotate: bindApiMethod<[ReannotatePayload], ReannotateResult>("captureReannotate"),
   createCaptureOffpage: bindApiMethod<[{ direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }], CaptureOffpageResult>("createCaptureOffpage"),
   silkGetFonts: bindApiMethod<[], SilkFontDto[]>("silkGetFonts", {
