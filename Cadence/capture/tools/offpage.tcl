@@ -35,8 +35,11 @@ proc ::BoomFlowCapture::estimateNetAliasWidthDoc {netName} {
     return $widthDoc
 }
 
-proc ::BoomFlowCapture::computeWireNetHorizontalLengthDoc {netNames} {
+proc ::BoomFlowCapture::computeWireNetHorizontalLengthDoc {netNames {minLengthDoc 100}} {
     set horizontalLengthDoc 100
+    if {$minLengthDoc ne "" && [string is integer -strict $minLengthDoc] && $minLengthDoc > 0} {
+        set horizontalLengthDoc $minLengthDoc
+    }
     foreach netName $netNames {
         set labelWidthDoc [::BoomFlowCapture::estimateNetAliasWidthDoc $netName]
         set requiredHorizontalDoc [expr {$labelWidthDoc + 25 + 10}]
@@ -52,12 +55,12 @@ proc ::BoomFlowCapture::computeWireNetPlacementDoc {srcXDoc srcYDoc dirX dirY ne
     set pinClearanceDoc 20
     set aliasInsetDoc 10
     set horizontalLengthDoc 100
+    if {$horizontalLengthOverrideDoc ne "" && [string is integer -strict $horizontalLengthOverrideDoc] && $horizontalLengthOverrideDoc > 0} {
+        set horizontalLengthDoc $horizontalLengthOverrideDoc
+    }
     set requiredHorizontalDoc [expr {$labelWidthDoc + $pinClearanceDoc + $aliasInsetDoc}]
     if {$horizontalLengthDoc < $requiredHorizontalDoc} {
         set horizontalLengthDoc $requiredHorizontalDoc
-    }
-    if {$horizontalLengthOverrideDoc ne "" && $horizontalLengthDoc < $horizontalLengthOverrideDoc} {
-        set horizontalLengthDoc $horizontalLengthOverrideDoc
     }
     set horizontalLengthDoc [::BoomFlowCapture::snapToGrid $horizontalLengthDoc 10]
     set verticalLengthDoc $horizontalLengthDoc
@@ -364,36 +367,250 @@ proc ::BoomFlowCapture::inferOffpageRotationForNameAlign {offpageObj} {
     return 0
 }
 
-proc ::BoomFlowCapture::realignSelectedOffpageNamesJson {paramsJson} {
-    set selectedObjs [::BoomFlowCapture::getSelectedObjectsList]
-    set alignedCount 0
-    set skippedCount 0
-    foreach selectedObj $selectedObjs {
-        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
-        if {![::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
-            incr skippedCount
+proc ::BoomFlowCapture::rotationToPhysicalDirection {rotation {fallback "right"}} {
+    set normalized [expr {int($rotation) % 360}]
+    if {$normalized < 0} {
+        set normalized [expr {$normalized + 360}]
+    }
+    switch -- $normalized {
+        0   { return "right" }
+        90  { return "up" }
+        180 { return "left" }
+        270 { return "down" }
+        default { return $fallback }
+    }
+}
+
+proc ::BoomFlowCapture::getExistingOffpageOrientation {offpageObj {fallbackDir "right"}} {
+    set rot [::BoomFlowCapture::inferOffpageRotationForNameAlign $offpageObj]
+    if {[lsearch -exact {0 90 180 270} $rot] < 0} {
+        set rot 0
+    }
+    set originPoint [::BoomFlowCapture::tryGetPointDocByMethod $offpageObj GetLocation 1]
+    set hotPoint [::BoomFlowCapture::getOffpagePlacementPointDoc $offpageObj $fallbackDir]
+    if {$originPoint ne "" && $hotPoint ne ""} {
+        lassign $originPoint originX originY
+        lassign $hotPoint hotX hotY
+        set dx [expr {double($hotX) - double($originX)}]
+        set dy [expr {double($hotY) - double($originY)}]
+        switch -- $rot {
+            0 {
+                if {$dx > 5.0} { set rot 180 }
+            }
+            180 {
+                if {$dx < 2.0} { set rot 0 }
+            }
+            90 {
+                if {$dy < 2.0} { set rot 270 }
+            }
+            270 {
+                if {$dy > 5.0} { set rot 90 }
+            }
+        }
+    }
+    set physDir [::BoomFlowCapture::rotationToPhysicalDirection $rot $fallbackDir]
+    return [list $physDir $rot]
+}
+
+proc ::BoomFlowCapture::pageContainsOffpage {pageObj targetObj} {
+    set targetKey [string trim "$targetObj"]
+    if {$targetKey eq ""} {
+        return 0
+    }
+    foreach obj [::BoomFlowCapture::collectPageOffpages $pageObj] {
+        if {[string trim "$obj"] eq $targetKey} {
+            return 1
+        }
+    }
+    return 0
+}
+
+proc ::BoomFlowCapture::deleteOffpageConnectorSafe {pageObj offpageObj} {
+    if {[::BoomFlowCapture::isNullLike $pageObj] || [::BoomFlowCapture::isNullLike $offpageObj]} {
+        return 0
+    }
+    set status [::BoomFlowCapture::newDboState]
+    set deleted 0
+
+    # Strategy 1: Native GUI select-by-ID + Delete (keeps display cache & Undo stack synced)
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $offpageObj GetId $status] rc objId
+    if {$rc == 0 && [string trim "$objId"] ne ""} {
+        catch {UnSelectAll}
+        if {[catch {SelectObjectById $objId}] == 0} {
+            foreach delCmd [list {Delete} {Menu "Edit::Delete"}] {
+                if {[catch {uplevel #0 $delCmd}] == 0} {
+                    if {![::BoomFlowCapture::pageContainsOffpage $pageObj $offpageObj]} {
+                        set deleted 1
+                        break
+                    }
+                }
+            }
+        }
+        catch {UnSelectAll}
+    }
+
+    # Strategy 2: Direct DboPage::DeleteOffPageConnector fallback
+    if {!$deleted} {
+        foreach args [list [list $offpageObj] [list $offpageObj $status] [list $status $offpageObj]] {
+            lassign [::BoomFlowCapture::invokeMethod $pageObj DeleteOffPageConnector $args] delRc delRes
+            if {$delRc == 0 && ![::BoomFlowCapture::dboStateFailed $delRes]} {
+                if {![::BoomFlowCapture::pageContainsOffpage $pageObj $offpageObj]} {
+                    set deleted 1
+                    break
+                }
+            }
+        }
+    }
+
+    if {$deleted} {
+        catch {$pageObj MarkModified [::BoomFlowCapture::newDboState]}
+        catch {$pageObj MarkModified}
+        catch {DboTclHelper_sEvalPage $pageObj}
+    }
+    return $deleted
+}
+
+proc ::BoomFlowCapture::findExistingOffpageNearPoint {pageObj xDoc yDoc {netName ""} {tolerance 8.0}} {
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return ""
+    }
+    set bestMatch ""
+    set bestDist 999999.0
+    set bestNetMatch 0
+    foreach offpageObj [::BoomFlowCapture::collectPageOffpages $pageObj] {
+        set offPt [::BoomFlowCapture::getOffpagePlacementPointDoc $offpageObj "right"]
+        if {$offPt eq ""} {
             continue
         }
+        lassign $offPt ox oy
+        set dx [expr {double($ox) - double($xDoc)}]
+        set dy [expr {double($oy) - double($yDoc)}]
+        set dist [expr {sqrt($dx * $dx + $dy * $dy)}]
+        if {$dist > $tolerance} {
+            continue
+        }
+        set offNet [::BoomFlowCapture::getObjectNetName $offpageObj]
+        set isNetMatch [expr {$netName ne "" && [string equal -nocase $offNet $netName]}]
+        if {$bestMatch eq "" || ($isNetMatch && !$bestNetMatch) || ($isNetMatch == $bestNetMatch && $dist < $bestDist)} {
+            set bestMatch $offpageObj
+            set bestDist $dist
+            set bestNetMatch $isNetMatch
+        }
+    }
+    return $bestMatch
+}
 
-        set rotation [::BoomFlowCapture::inferOffpageRotationForNameAlign $baseObj]
+proc ::BoomFlowCapture::findExistingOffpageAtWire {pageObj wireObj {netName ""}} {
+    if {[::BoomFlowCapture::isNullLike $pageObj] || [::BoomFlowCapture::isNullLike $wireObj]} {
+        return ""
+    }
+    set endpoints [::BoomFlowCapture::getWireEndpointsDoc $wireObj]
+    if {$endpoints eq ""} {
+        return ""
+    }
+    lassign $endpoints startX startY endX endY
+    set startHit [::BoomFlowCapture::findExistingOffpageNearPoint $pageObj $startX $startY $netName 8.0]
+    set endHit [::BoomFlowCapture::findExistingOffpageNearPoint $pageObj $endX $endY $netName 8.0]
+
+    set chosenHit ""
+    set anchorX 0.0
+    set anchorY 0.0
+    set otherX 0.0
+    set otherY 0.0
+    if {$endHit ne "" && $startHit eq ""} {
+        set chosenHit $endHit
+        set anchorX $endX; set anchorY $endY
+        set otherX $startX; set otherY $startY
+    } elseif {$startHit ne "" && $endHit eq ""} {
+        set chosenHit $startHit
+        set anchorX $startX; set anchorY $startY
+        set otherX $endX; set otherY $endY
+    } elseif {$endHit ne "" && $startHit ne ""} {
+        set endNet [::BoomFlowCapture::getObjectNetName $endHit]
+        if {$netName ne "" && [string equal -nocase $endNet $netName]} {
+            set chosenHit $endHit
+            set anchorX $endX; set anchorY $endY
+            set otherX $startX; set otherY $startY
+        } else {
+            set chosenHit $startHit
+            set anchorX $startX; set anchorY $startY
+            set otherX $endX; set otherY $endY
+        }
+    } else {
+        return ""
+    }
+
+    set dirName [::BoomFlowCapture::directionNameFromVectorDoc \
+        [expr {double($anchorX) - double($otherX)}] \
+        [expr {double($anchorY) - double($otherY)}] \
+        "" \
+    ]
+    return [dict create \
+        offpageObj $chosenHit \
+        point [list $anchorX $anchorY] \
+        connectedPoint [list $otherX $otherY] \
+        directionName $dirName \
+    ]
+}
+
+proc ::BoomFlowCapture::realignSelectedOffpageNamesJson {paramsJson} {
+    set scope [string tolower [::BoomFlowCapture::jsonGetString $paramsJson scope "selection"]]
+    set fallbackToPage [::BoomFlowCapture::jsonGetBoolean $paramsJson fallbackToPage 1]
+    set activePageObj [::BoomFlowCapture::getActivePageObject]
+
+    set targetOffpages {}
+    set effectiveScope "selection"
+    if {$scope ne "page"} {
+        foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
+            set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+            if {[::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
+                ::BoomFlowCapture::appendUniqueObject targetOffpages $baseObj
+            } elseif {[::BoomFlowCapture::isWireLikeObject $baseObj] && ![::BoomFlowCapture::isNullLike $activePageObj]} {
+                set wireNet [::BoomFlowCapture::getObjectNetName $baseObj]
+                set hitInfo [::BoomFlowCapture::findExistingOffpageAtWire $activePageObj $baseObj $wireNet]
+                if {$hitInfo ne ""} {
+                    ::BoomFlowCapture::appendUniqueObject targetOffpages [dict get $hitInfo offpageObj]
+                }
+            }
+        }
+    }
+    if {[llength $targetOffpages] == 0 && ($scope eq "page" || $fallbackToPage) && ![::BoomFlowCapture::isNullLike $activePageObj]} {
+        set targetOffpages [::BoomFlowCapture::collectPageOffpages $activePageObj]
+        set effectiveScope "page"
+    }
+
+    set alignedCount 0
+    set skippedCount 0
+    set explicitSymbol [::BoomFlowCapture::jsonGetString $paramsJson symbolName ""]
+    foreach offpageObj $targetOffpages {
+        lassign [::BoomFlowCapture::getExistingOffpageOrientation $offpageObj "right"] _ rotation
         if {[lsearch -exact {0 90 180 270} $rotation] < 0} {
             incr skippedCount
             continue
         }
-
-        set symbolName [::BoomFlowCapture::jsonGetString $paramsJson symbolName ""]
+        set symbolName $explicitSymbol
         if {$symbolName eq ""} {
-            set symbolName [::BoomFlowCapture::guessOffpageSymbolNameForAlignment $baseObj]
+            set symbolName [::BoomFlowCapture::getOffpageSymbolName $offpageObj]
         }
-        if {[::BoomFlowCapture::alignOffpageNameDisplayProp $baseObj $symbolName $rotation]} {
+        if {[::BoomFlowCapture::alignOffpageNameDisplayProp $offpageObj $symbolName $rotation]} {
             incr alignedCount
         } else {
             incr skippedCount
         }
     }
+
+    if {$alignedCount > 0 && ![::BoomFlowCapture::isNullLike $activePageObj]} {
+        catch {$activePageObj MarkModified [::BoomFlowCapture::newDboState]}
+        catch {DboTclHelper_sEvalPage $activePageObj}
+        catch {Menu "View::Zoom::Redraw"}
+    }
+
+    set message [format "Aligned %d off-page label(s) (%s)." $alignedCount $effectiveScope]
     return [::BoomFlowCapture::jsonObject [list \
         "alignedCount" $alignedCount \
         "skippedCount" $skippedCount \
+        "scope" [::BoomFlowCapture::jsonString $effectiveScope] \
+        "message" [::BoomFlowCapture::jsonString $message] \
     ]]
 }
 
@@ -935,16 +1152,290 @@ proc ::BoomFlowCapture::placeWireNetSourceEntry {activePageObj sourceEntry conne
     return [dict create placedCount 1 failedCount 0 failureJson ""]
 }
 
+proc ::BoomFlowCapture::inspectOffpageSelectionJson {paramsJson} {
+    set activePageObj [::BoomFlowCapture::getActivePageObject]
+    set activePageName ""
+    if {![::BoomFlowCapture::isNullLike $activePageObj]} {
+        set activePageName [::BoomFlowCapture::tryGetObjectName $activePageObj]
+    }
+    set selectedObjs [::BoomFlowCapture::getSelectedObjectsList]
+
+    set countOffpage 0
+    set countWire 0
+    set countPin 0
+    set countPort 0
+    set countPart 0
+    set itemJsonList {}
+
+    foreach selectedObj $selectedObjs {
+        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+        if {[::BoomFlowCapture::isNullLike $baseObj]} {
+            continue
+        }
+        set kind ""
+        set netName ""
+        set logicalDir ""
+        set hasExisting 0
+        set pinCount 0
+
+        if {[::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
+            set kind "offpage"
+            incr countOffpage
+            set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+            set logicalDir [::BoomFlowCapture::inferOffpageLogicalDirection $baseObj]
+            set hasExisting 1
+        } elseif {[::BoomFlowCapture::isWireLikeObject $baseObj]} {
+            set kind "wire"
+            incr countWire
+            set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+            if {$netName eq ""} {
+                set netName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $baseObj GetNetName]]
+            }
+            if {![::BoomFlowCapture::isNullLike $activePageObj]} {
+                set hitInfo [::BoomFlowCapture::findExistingOffpageAtWire $activePageObj $baseObj $netName]
+                if {$hitInfo ne ""} {
+                    set hasExisting 1
+                    set logicalDir [::BoomFlowCapture::inferOffpageLogicalDirection [dict get $hitInfo offpageObj]]
+                }
+            }
+        } elseif {[::BoomFlowCapture::isPinLikeObject $baseObj]} {
+            set kind "pin"
+            incr countPin
+            set netName [::BoomFlowCapture::getPinNetAliasName $baseObj]
+            if {![::BoomFlowCapture::isNullLike $activePageObj]} {
+                set pt [::BoomFlowCapture::getPinPlacementPointDoc $baseObj "right"]
+                if {$pt ne ""} {
+                    lassign $pt px py
+                    set hitObj [::BoomFlowCapture::findExistingOffpageNearPoint $activePageObj $px $py $netName 8.0]
+                    if {$hitObj ne ""} {
+                        set hasExisting 1
+                        set logicalDir [::BoomFlowCapture::inferOffpageLogicalDirection $hitObj]
+                    }
+                }
+            }
+        } elseif {[::BoomFlowCapture::isPortLikeObject $baseObj]} {
+            set kind "port"
+            incr countPort
+            set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+        } elseif {[::BoomFlowCapture::isPartInstanceLikeObject $baseObj]} {
+            set kind "part"
+            incr countPart
+            set netName [::BoomFlowCapture::resolvePartRefdes $baseObj]
+            if {$netName eq ""} {
+                set netName [::BoomFlowCapture::tryGetObjectName $baseObj]
+            }
+            set tmpMap [dict create]
+            set expandStats [::BoomFlowCapture::collectUnconnectedPinNetSourcesFromPart tmpMap $baseObj]
+            set pinCount [dict get $expandStats addedCount]
+        } else {
+            continue
+        }
+
+        lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+            "netName" [::BoomFlowCapture::jsonString $netName] \
+            "kind" [::BoomFlowCapture::jsonString $kind] \
+            "direction" [::BoomFlowCapture::jsonString $logicalDir] \
+            "hasExistingOffpage" [expr {$hasExisting ? "true" : "false"}] \
+            "pinCount" $pinCount \
+        ]]
+    }
+
+    set summaryJson [::BoomFlowCapture::jsonObject [list \
+        "offpage" $countOffpage \
+        "wire" $countWire \
+        "pin" $countPin \
+        "port" $countPort \
+        "part" $countPart \
+    ]]
+
+    return [::BoomFlowCapture::jsonObject [list \
+        "activePageName" [::BoomFlowCapture::jsonString $activePageName] \
+        "selectedCount" [llength $itemJsonList] \
+        "summary" $summaryJson \
+        "items" [::BoomFlowCapture::jsonArray $itemJsonList] \
+    ]]
+}
+
+proc ::BoomFlowCapture::flipOffpageDirectionJson {paramsJson} {
+    set activePageObj [::BoomFlowCapture::getActivePageObject]
+    if {[::BoomFlowCapture::isNullLike $activePageObj]} {
+        return [::BoomFlowCapture::jsonObject [list \
+            "placedCount" 0 \
+            "createdCount" 0 \
+            "replacedCount" 0 \
+            "skippedCount" 0 \
+            "failedCount" 0 \
+            "items" "\[\]" \
+            "failures" "\[\]" \
+            "message" [::BoomFlowCapture::jsonString "No active page found."] \
+        ]]
+    }
+
+    variable offpageLibPath
+    if {$offpageLibPath eq ""} {
+        ::BoomFlowCapture::resolveOffpageLibrary
+    }
+    set libraryPath $offpageLibPath
+
+    set targetOffpages {}
+    foreach selectedObj [::BoomFlowCapture::getSelectedObjectsList] {
+        set baseObj [::BoomFlowCapture::normalizeSelectionObject $selectedObj]
+        if {[::BoomFlowCapture::isNullLike $baseObj]} {
+            continue
+        }
+        if {[::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
+            ::BoomFlowCapture::appendUniqueObject targetOffpages $baseObj
+        } elseif {[::BoomFlowCapture::isWireLikeObject $baseObj]} {
+            set wireNet [::BoomFlowCapture::getObjectNetName $baseObj]
+            set hitInfo [::BoomFlowCapture::findExistingOffpageAtWire $activePageObj $baseObj $wireNet]
+            if {$hitInfo ne ""} {
+                ::BoomFlowCapture::appendUniqueObject targetOffpages [dict get $hitInfo offpageObj]
+            }
+        }
+    }
+
+    if {[llength $targetOffpages] == 0} {
+        return [::BoomFlowCapture::jsonObject [list \
+            "placedCount" 0 \
+            "createdCount" 0 \
+            "replacedCount" 0 \
+            "skippedCount" 0 \
+            "failedCount" 0 \
+            "items" "\[\]" \
+            "failures" "\[\]" \
+            "message" [::BoomFlowCapture::jsonString "No off-page connectors selected to flip."] \
+        ]]
+    }
+
+    # Snapshot all targets BEFORE modifying the page
+    set planList {}
+    set skippedCount 0
+    foreach offObj $targetOffpages {
+        set netName [::BoomFlowCapture::getObjectNetName $offObj]
+        set curDir [::BoomFlowCapture::inferOffpageLogicalDirection $offObj]
+        if {$curDir eq "input"} {
+            set nextDir "output"
+        } elseif {$curDir eq "output"} {
+            set nextDir "input"
+        } else {
+            incr skippedCount
+            continue
+        }
+        set targetPt [::BoomFlowCapture::getOffpagePlacementPointDoc $offObj "right"]
+        if {$targetPt eq "" || $netName eq ""} {
+            incr skippedCount
+            continue
+        }
+        lassign [::BoomFlowCapture::getExistingOffpageOrientation $offObj "right"] physDir rotation
+        lappend planList [dict create \
+            oldObj $offObj \
+            netName $netName \
+            nextDir $nextDir \
+            physDir $physDir \
+            rotation $rotation \
+            targetPt $targetPt \
+        ]
+    }
+
+    set replacedCount 0
+    set failedCount 0
+    set itemJsonList {}
+    set failureJsonList {}
+    set newlyPlacedOffpages {}
+
+    foreach plan $planList {
+        set oldObj [dict get $plan oldObj]
+        set netName [dict get $plan netName]
+        set nextDir [dict get $plan nextDir]
+        set physDir [dict get $plan physDir]
+        set rotation [dict get $plan rotation]
+        lassign [dict get $plan targetPt] targetXDoc targetYDoc
+        set targetX [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetXDoc]]
+        set targetY [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetYDoc]]
+        set physicalSide [::BoomFlowCapture::connectorSideFromDirectionName $physDir "right"]
+        set symbolName [::BoomFlowCapture::chooseOffpageSymbolName $physicalSide $nextDir]
+
+        if {![::BoomFlowCapture::deleteOffpageConnectorSafe $activePageObj $oldObj]} {
+            incr failedCount
+            set errMsg "Failed to remove existing off-page connector."
+            lappend failureJsonList [::BoomFlowCapture::buildPlacementFailureJson $netName $errMsg]
+            lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+                "netName" [::BoomFlowCapture::jsonString $netName] \
+                "action" "\"failed\"" \
+                "direction" [::BoomFlowCapture::jsonString $nextDir] \
+                "symbolName" [::BoomFlowCapture::jsonString $symbolName] \
+                "error" [::BoomFlowCapture::jsonString $errMsg] \
+            ]]
+            continue
+        }
+
+        if {[catch {
+            ::BoomFlowCapture::placeOffpageConnector \
+                $activePageObj \
+                $targetX $targetY \
+                $libraryPath $symbolName \
+                $netName $physicalSide \
+                1 $targetXDoc $targetYDoc \
+                $rotation $physDir $nextDir
+        } placeResult] == 0} {
+            incr replacedCount
+            variable lastPlacedOffpageObj
+            if {![::BoomFlowCapture::isNullLike $lastPlacedOffpageObj]} {
+                lappend newlyPlacedOffpages $lastPlacedOffpageObj
+            }
+            lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+                "netName" [::BoomFlowCapture::jsonString $netName] \
+                "action" "\"replaced\"" \
+                "direction" [::BoomFlowCapture::jsonString $nextDir] \
+                "symbolName" [::BoomFlowCapture::jsonString $placeResult] \
+                "error" "\"\"" \
+            ]]
+        } else {
+            incr failedCount
+            lappend failureJsonList [::BoomFlowCapture::buildPlacementFailureJson $netName $placeResult]
+            lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+                "netName" [::BoomFlowCapture::jsonString $netName] \
+                "action" "\"failed\"" \
+                "direction" [::BoomFlowCapture::jsonString $nextDir] \
+                "symbolName" [::BoomFlowCapture::jsonString $symbolName] \
+                "error" [::BoomFlowCapture::jsonString $placeResult] \
+            ]]
+        }
+    }
+
+    catch {DboTclHelper_sEvalPage $activePageObj}
+    catch {Menu "View::Zoom::Redraw"}
+    if {[llength $newlyPlacedOffpages] > 0} {
+        ::BoomFlowCapture::selectObjectsByIds $newlyPlacedOffpages
+    }
+
+    set message [format "Flipped %d off-page connector(s) (skipped %d, failed %d)." $replacedCount $skippedCount $failedCount]
+    return [::BoomFlowCapture::jsonObject [list \
+        "placedCount" $replacedCount \
+        "createdCount" 0 \
+        "replacedCount" $replacedCount \
+        "skippedCount" $skippedCount \
+        "failedCount" $failedCount \
+        "items" [::BoomFlowCapture::jsonArray $itemJsonList] \
+        "failures" [::BoomFlowCapture::jsonArray $failureJsonList] \
+        "message" [::BoomFlowCapture::jsonString $message] \
+    ]]
+}
+
 proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
     set direction [::BoomFlowCapture::jsonGetString $paramsJson direction "input"]
     set mode [::BoomFlowCapture::jsonGetString $paramsJson mode "offpage"]
     set expandPartPins [::BoomFlowCapture::jsonGetBoolean $paramsJson expandPartPins [expr {$mode eq "wire-net"}]]
+    set wireLengthDoc [::BoomFlowCapture::jsonGetInt $paramsJson wireLengthDoc 0]
 
     set activePageObj [::BoomFlowCapture::getActivePageObject]
     if {[::BoomFlowCapture::isNullLike $activePageObj]} {
         return [::BoomFlowCapture::jsonObject [list \
             "placedCount" 0 \
+            "createdCount" 0 \
+            "replacedCount" 0 \
             "failedCount" 0 \
+            "items" "\[\]" \
             "failures" "\[\]" \
             "message" [::BoomFlowCapture::jsonString "No active page found."] \
         ]]
@@ -954,15 +1445,17 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
     if {[llength $selectedObjs] == 0} {
         return [::BoomFlowCapture::jsonObject [list \
             "placedCount" 0 \
+            "createdCount" 0 \
+            "replacedCount" 0 \
             "failedCount" 0 \
+            "items" "\[\]" \
             "failures" "\[\]" \
-            "message" [::BoomFlowCapture::jsonString "No objects selected. Select pins, wires, ports, or parts first."] \
+            "message" [::BoomFlowCapture::jsonString "No objects selected. Select pins, wires, ports, off-page connectors, or parts first."] \
         ]]
     }
 
-    # Collect unique net names from selected objects
+    # Collect unique sources from selected objects
     set netSourceMap [dict create]
-    set skippedOffpageCount 0
     set expandedPartPinCount 0
     set expandedPartCount 0
     set skippedConnectedPinCount 0
@@ -984,12 +1477,12 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
             continue
         } elseif {[::BoomFlowCapture::isOffpageLikeObject $baseObj]} {
             set sourceKind "offpage"
-            if {$mode ne "wire-net"} {
-                incr skippedOffpageCount
-                ::BoomFlowCapture::log "createOffpage: skipped selected off-page connector; use pins, wires, or ports as sources."
-                continue
-            }
             set netName [::BoomFlowCapture::getObjectNetName $baseObj]
+            if {$netName ne ""} {
+                set offKey "offpage:[string trim "$baseObj"]"
+                ::BoomFlowCapture::registerNetSourceWithMeta netSourceMap $baseObj $netName "offpage" [dict create existingOffpage $baseObj] $offKey
+            }
+            continue
         } elseif {[::BoomFlowCapture::isWireLikeObject $baseObj]} {
             set sourceKind "wire"
             set netName [::BoomFlowCapture::getObjectNetName $baseObj]
@@ -1026,25 +1519,23 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
     }
 
     if {[dict size $netSourceMap] == 0} {
-        if {$skippedOffpageCount > 0} {
-            return [::BoomFlowCapture::jsonObject [list \
-                "placedCount" 0 \
-                "failedCount" 0 \
-                "failures" "\[\]" \
-                "message" [::BoomFlowCapture::jsonString "Selected off-page connector(s) were ignored. Select pins, wires, or ports to create off-page connectors."] \
-            ]]
-        }
         if {$mode eq "wire-net" && ($expandedPartCount > 0 || $skippedConnectedPinCount > 0)} {
             return [::BoomFlowCapture::jsonObject [list \
                 "placedCount" 0 \
+                "createdCount" 0 \
+                "replacedCount" 0 \
                 "failedCount" 0 \
+                "items" "\[\]" \
                 "failures" "\[\]" \
                 "message" [::BoomFlowCapture::jsonString "No unconnected named pins were found. Connected pins are skipped in Wire + Net Alias mode."] \
             ]]
         }
         return [::BoomFlowCapture::jsonObject [list \
             "placedCount" 0 \
+            "createdCount" 0 \
+            "replacedCount" 0 \
             "failedCount" 0 \
+            "items" "\[\]" \
             "failures" "\[\]" \
             "message" [::BoomFlowCapture::jsonString "No named nets found in selection."] \
         ]]
@@ -1057,8 +1548,10 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
         default { set connectorSide "left" }
     }
 
-    set placedCount 0
+    set createdCount 0
+    set replacedCount 0
     set failedCount 0
+    set itemJsonList {}
     set failureJsonList {}
     set sortedSourceEntries [::BoomFlowCapture::getSortedSourceEntries $netSourceMap]
 
@@ -1066,27 +1559,48 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
         if {[::BoomFlowCapture::isMetricPage $activePageObj]} {
             return [::BoomFlowCapture::jsonObject [list \
                 "placedCount" 0 \
+                "createdCount" 0 \
+                "replacedCount" 0 \
                 "failedCount" 0 \
+                "items" "\[\]" \
                 "failures" "\[\]" \
                 "message" [::BoomFlowCapture::jsonString "Wire + Net Alias mode is disabled on metric pages because PlaceWire/PlaceNetAlias use inch coordinates."] \
             ]]
         }
 
-        # Wire + Net Alias mode - PlaceWire/PlaceNetAlias expect inches
-        # Doc units / 100 = inches (OrCAD convention: 1 inch = 100 doc units)
         set batchNetNames [::BoomFlowCapture::collectNetNamesFromSourceEntries $sortedSourceEntries]
-        set batchWireLengthDoc [::BoomFlowCapture::computeWireNetHorizontalLengthDoc $batchNetNames]
-        ::BoomFlowCapture::log "wire-net: batch horizontal length=$batchWireLengthDoc nets=[llength $batchNetNames]"
+        set batchWireLengthDoc [::BoomFlowCapture::computeWireNetHorizontalLengthDoc $batchNetNames $wireLengthDoc]
+        ::BoomFlowCapture::log "wire-net: batch horizontal length=$batchWireLengthDoc (override=$wireLengthDoc) nets=[llength $batchNetNames]"
         foreach sourceEntry $sortedSourceEntries {
+            lassign $sourceEntry sourceKey sourceInfo
+            set entryNet [::BoomFlowCapture::getSourceInfoNetName $sourceKey $sourceInfo]
             set placeStats [::BoomFlowCapture::placeWireNetSourceEntry $activePageObj $sourceEntry $connectorSide $batchWireLengthDoc]
-            incr placedCount [dict get $placeStats placedCount]
-            incr failedCount [dict get $placeStats failedCount]
+            set okCount [dict get $placeStats placedCount]
+            set errCount [dict get $placeStats failedCount]
+            incr createdCount $okCount
+            incr failedCount $errCount
+            if {$okCount > 0} {
+                lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $entryNet] \
+                    "action" "\"placed\"" \
+                    "direction" "\"\"" \
+                    "symbolName" "\"WIRE+NET\"" \
+                    "error" "\"\"" \
+                ]]
+            }
             if {[dict get $placeStats failureJson] ne ""} {
                 lappend failureJsonList [dict get $placeStats failureJson]
+                lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $entryNet] \
+                    "action" "\"failed\"" \
+                    "direction" "\"\"" \
+                    "symbolName" "\"WIRE+NET\"" \
+                    "error" [::BoomFlowCapture::jsonString "PlaceWire/PlaceNetAlias failed"] \
+                ]]
             }
         }
     } else {
-        # Offpage connector mode
+        # Offpage connector mode (with seamless in-place replacement!)
         variable offpageLibPath
         if {$offpageLibPath eq ""} {
             ::BoomFlowCapture::resolveOffpageLibrary
@@ -1094,19 +1608,63 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
         set libraryPath $offpageLibPath
         ::BoomFlowCapture::log "createOffpage: using library = $libraryPath"
 
+        # Pre-resolve all placement plans BEFORE mutating the page so deletions never invalidate coords
+        set placementPlans {}
+        set handledExistingMap [dict create]
         foreach sourceEntry $sortedSourceEntries {
             lassign $sourceEntry sourceKey sourceInfo
             set netName [::BoomFlowCapture::getSourceInfoNetName $sourceKey $sourceInfo]
             set sourceObject [dict get $sourceInfo object]
+            set sourceKind [dict get $sourceInfo sourceKind]
 
-            # Physical direction controls where the connector touches the selected source.
-            # Logical input/output only controls the symbol family.
-            set pinDirection [::BoomFlowCapture::getSourcePlacementDirectionDoc $activePageObj $sourceObject $connectorSide]
+            set existingOffpage ""
+            set targetPointDoc ""
+            set pinDirection ""
+            set forcedRotation ""
+
+            if {$sourceKind eq "offpage"} {
+                set existingOffpage $sourceObject
+                set targetPointDoc [::BoomFlowCapture::getOffpagePlacementPointDoc $sourceObject $connectorSide]
+                lassign [::BoomFlowCapture::getExistingOffpageOrientation $sourceObject $connectorSide] pinDirection forcedRotation
+            } elseif {$sourceKind eq "wire"} {
+                set wireHit [::BoomFlowCapture::findExistingOffpageAtWire $activePageObj $sourceObject $netName]
+                if {$wireHit ne ""} {
+                    set existingOffpage [dict get $wireHit offpageObj]
+                    set targetPointDoc [dict get $wireHit point]
+                    set pinDirection [dict get $wireHit directionName]
+                    if {$pinDirection eq ""} {
+                        lassign [::BoomFlowCapture::getExistingOffpageOrientation $existingOffpage $connectorSide] pinDirection forcedRotation
+                    }
+                } else {
+                    set pinDirection [::BoomFlowCapture::getSourcePlacementDirectionDoc $activePageObj $sourceObject $connectorSide]
+                    set targetPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide $activePageObj]
+                }
+            } else {
+                set pinDirection [::BoomFlowCapture::getSourcePlacementDirectionDoc $activePageObj $sourceObject $connectorSide]
+                set targetPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide $activePageObj]
+                if {$targetPointDoc ne ""} {
+                    lassign $targetPointDoc tx ty
+                    set existingOffpage [::BoomFlowCapture::findExistingOffpageNearPoint $activePageObj $tx $ty $netName 8.0]
+                }
+            }
+
+            if {![::BoomFlowCapture::isNullLike $existingOffpage]} {
+                set existingKey [string trim "$existingOffpage"]
+                if {[dict exists $handledExistingMap $existingKey]} {
+                    # Already queued for replacement (e.g., user box-selected wire + its existing off-page together)
+                    continue
+                }
+                dict set handledExistingMap $existingKey 1
+            }
+
             set physicalSide [::BoomFlowCapture::connectorSideFromDirectionName $pinDirection $connectorSide]
+            if {$forcedRotation ne ""} {
+                set rotation $forcedRotation
+                set symbolName [::BoomFlowCapture::chooseOffpageSymbolName $physicalSide $direction]
+            } else {
+                lassign [::BoomFlowCapture::chooseOffpageSymbolWithRotation $physicalSide $pinDirection $direction] symbolName rotation
+            }
 
-            lassign [::BoomFlowCapture::chooseOffpageSymbolWithRotation $physicalSide $pinDirection $direction] symbolName rotation
-
-            set targetPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide $activePageObj]
             if {$targetPointDoc ne ""} {
                 lassign $targetPointDoc targetXDoc targetYDoc
                 set targetX [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetXDoc]]
@@ -1120,7 +1678,56 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
                 set hasTargetDoc 0
             }
 
-            ::BoomFlowCapture::log "createOffpage: placing $netName lib=$libraryPath sym=$symbolName physicalDir=$pinDirection rot=$rotation logicalSide=$connectorSide physicalSide=$physicalSide at ($targetX,$targetY)"
+            lappend placementPlans [dict create \
+                netName $netName \
+                existingOffpage $existingOffpage \
+                targetX $targetX \
+                targetY $targetY \
+                hasTargetDoc $hasTargetDoc \
+                targetXDoc $targetXDoc \
+                targetYDoc $targetYDoc \
+                symbolName $symbolName \
+                rotation $rotation \
+                pinDirection $pinDirection \
+                physicalSide $physicalSide \
+            ]
+        }
+
+        set newlyPlacedOffpages {}
+        foreach plan $placementPlans {
+            set netName [dict get $plan netName]
+            set existingOffpage [dict get $plan existingOffpage]
+            set targetX [dict get $plan targetX]
+            set targetY [dict get $plan targetY]
+            set hasTargetDoc [dict get $plan hasTargetDoc]
+            set targetXDoc [dict get $plan targetXDoc]
+            set targetYDoc [dict get $plan targetYDoc]
+            set symbolName [dict get $plan symbolName]
+            set rotation [dict get $plan rotation]
+            set pinDirection [dict get $plan pinDirection]
+            set physicalSide [dict get $plan physicalSide]
+
+            set isReplacement 0
+            if {![::BoomFlowCapture::isNullLike $existingOffpage]} {
+                if {[::BoomFlowCapture::deleteOffpageConnectorSafe $activePageObj $existingOffpage]} {
+                    set isReplacement 1
+                } else {
+                    ::BoomFlowCapture::log "createOffpage: failed to remove existing off-page for $netName"
+                    incr failedCount
+                    set errMsg "Failed to replace existing off-page connector."
+                    lappend failureJsonList [::BoomFlowCapture::buildPlacementFailureJson $netName $errMsg]
+                    lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+                        "netName" [::BoomFlowCapture::jsonString $netName] \
+                        "action" "\"failed\"" \
+                        "direction" [::BoomFlowCapture::jsonString $direction] \
+                        "symbolName" [::BoomFlowCapture::jsonString $symbolName] \
+                        "error" [::BoomFlowCapture::jsonString $errMsg] \
+                    ]]
+                    continue
+                }
+            }
+
+            ::BoomFlowCapture::log "createOffpage: [expr {$isReplacement ? "replacing" : "placing"}] $netName lib=$libraryPath sym=$symbolName physicalDir=$pinDirection rot=$rotation logicalSide=$connectorSide physicalSide=$physicalSide at ($targetX,$targetY)"
 
             if {[catch {
                 ::BoomFlowCapture::placeOffpageConnector \
@@ -1131,23 +1738,58 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
                     $hasTargetDoc $targetXDoc $targetYDoc \
                     $rotation $pinDirection $direction
             } placeResult] == 0} {
-                ::BoomFlowCapture::log "createOffpage: SUCCESS $netName"
-                incr placedCount
+                ::BoomFlowCapture::log "createOffpage: SUCCESS $netName ([expr {$isReplacement ? "replaced" : "placed"}])"
+                if {$isReplacement} {
+                    incr replacedCount
+                } else {
+                    incr createdCount
+                }
+                variable lastPlacedOffpageObj
+                if {![::BoomFlowCapture::isNullLike $lastPlacedOffpageObj]} {
+                    lappend newlyPlacedOffpages $lastPlacedOffpageObj
+                }
+                lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $netName] \
+                    "action" [::BoomFlowCapture::jsonString [expr {$isReplacement ? "replaced" : "placed"}]] \
+                    "direction" [::BoomFlowCapture::jsonString $direction] \
+                    "symbolName" [::BoomFlowCapture::jsonString $placeResult] \
+                    "error" "\"\"" \
+                ]]
             } else {
                 ::BoomFlowCapture::log "createOffpage: FAILED $netName - $placeResult"
                 incr failedCount
                 lappend failureJsonList [::BoomFlowCapture::buildPlacementFailureJson $netName $placeResult]
+                lappend itemJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $netName] \
+                    "action" "\"failed\"" \
+                    "direction" [::BoomFlowCapture::jsonString $direction] \
+                    "symbolName" [::BoomFlowCapture::jsonString $symbolName] \
+                    "error" [::BoomFlowCapture::jsonString $placeResult] \
+                ]]
             }
+        }
+
+        # Re-select newly placed/replaced off-pages so user can immediately switch direction again!
+        catch {DboTclHelper_sEvalPage $activePageObj}
+        catch {Menu "View::Zoom::Redraw"}
+        if {[llength $newlyPlacedOffpages] > 0} {
+            ::BoomFlowCapture::selectObjectsByIds $newlyPlacedOffpages
         }
     }
 
-    # Refresh Capture UI
-    catch {DboTclHelper_sEvalPage $activePageObj}
-    catch {Menu "View::Zoom::Redraw"}
+    if {$mode eq "wire-net"} {
+        catch {DboTclHelper_sEvalPage $activePageObj}
+        catch {Menu "View::Zoom::Redraw"}
+    }
 
+    set placedCount [expr {$createdCount + $replacedCount}]
     set modeLabel [expr {$mode eq "wire-net" ? "wire+net" : "offpage"}]
-    set message [format "Created %d %s connector(s) for direction '%s'." $placedCount $modeLabel $direction]
-    if {$mode eq "wire-net" && $expandedPartPinCount > 0} {
+    if {$mode ne "wire-net" && $replacedCount > 0} {
+        set message [format "Off-page complete (%s): %d created, %d replaced." $direction $createdCount $replacedCount]
+    } else {
+        set message [format "Created %d %s connector(s) for direction '%s'." $placedCount $modeLabel $direction]
+    }
+    if {$expandedPartPinCount > 0} {
         set message [format "%s Expanded %d unconnected pin(s)." $message $expandedPartPinCount]
     }
     if {$mode eq "wire-net" && $skippedConnectedPinCount > 0} {
@@ -1162,7 +1804,10 @@ proc ::BoomFlowCapture::createOffpageConnectors {paramsJson} {
 
     return [::BoomFlowCapture::jsonObject [list \
         "placedCount" $placedCount \
+        "createdCount" $createdCount \
+        "replacedCount" $replacedCount \
         "failedCount" $failedCount \
+        "items" [::BoomFlowCapture::jsonArray $itemJsonList] \
         "failures" [::BoomFlowCapture::jsonArray $failureJsonList] \
         "message" [::BoomFlowCapture::jsonString $message] \
     ]]

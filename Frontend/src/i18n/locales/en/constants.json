@@ -87,8 +87,8 @@
     },
     "captureOffpage": {
       "title": "Off-Page",
-      "keyword": "Off-Page · Labels",
-      "description": "Add Off-Page connectors or wire + net labels for selected nets."
+      "keyword": "Place · Replace · Audit",
+      "description": "Place or replace Off-Page connectors, auto-wire labels, and audit cross-page nets."
     },
     "capturePartAnnotation": {
       "title": "NC Marker",

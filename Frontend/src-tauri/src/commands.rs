@@ -544,13 +544,24 @@ pub async fn create_capture_offpage(app: AppHandle, payload: Value) -> CommandRe
         };
         let mode = string_field(&payload, "mode", "offpage").to_lowercase();
         let normalized_mode = if mode == "wire-net" { "wire-net" } else { "offpage" };
+        let expand_part_pins = payload
+            .get("expandPartPins")
+            .and_then(Value::as_bool)
+            .unwrap_or(normalized_mode == "wire-net");
+        let wire_length_doc = payload
+            .get("wireLengthDoc")
+            .and_then(Value::as_i64)
+            .filter(|v| *v >= 0 && *v <= 500)
+            .unwrap_or(0);
 
         let result = bridge::capture_command(
             &app,
             "createOffpage",
             json!({
               "direction": normalized_direction,
-              "mode": normalized_mode
+              "mode": normalized_mode,
+              "expandPartPins": expand_part_pins,
+              "wireLengthDoc": wire_length_doc
             }),
             300_000,
         )?;
@@ -558,9 +569,196 @@ pub async fn create_capture_offpage(app: AppHandle, payload: Value) -> CommandRe
         Ok(result.result.unwrap_or_else(|| {
             json!({
               "placedCount": 0,
+              "createdCount": 0,
+              "replacedCount": 0,
               "failedCount": 0,
+              "items": [],
               "failures": [],
               "message": "No connectors were created. Check that objects are selected in Capture."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn inspect_capture_offpage_selection(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let result = bridge::capture_command(&app, "inspectOffpageSelection", json!({}), 30_000)?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "activePageName": "",
+              "selectedCount": 0,
+              "summary": { "offpage": 0, "wire": 0, "pin": 0, "port": 0, "part": 0 },
+              "items": []
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn flip_capture_offpage_direction(app: AppHandle) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let result = bridge::capture_command(&app, "flipOffpageDirection", json!({}), 120_000)?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "placedCount": 0,
+              "createdCount": 0,
+              "replacedCount": 0,
+              "skippedCount": 0,
+              "failedCount": 0,
+              "items": [],
+              "failures": [],
+              "message": "No off-page connectors selected to flip."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn realign_capture_offpage_names(
+    app: AppHandle,
+    payload: Option<Value>,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let payload = payload.unwrap_or_else(|| json!({}));
+        let scope = string_field(&payload, "scope", "selection").to_lowercase();
+        let normalized_scope = if scope == "page" { "page" } else { "selection" };
+        let fallback_to_page = payload
+            .get("fallbackToPage")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let result = bridge::capture_command(
+            &app,
+            "realignOffpageNames",
+            json!({
+              "scope": normalized_scope,
+              "fallbackToPage": fallback_to_page
+            }),
+            60_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "alignedCount": 0,
+              "skippedCount": 0,
+              "scope": normalized_scope,
+              "message": "No off-page labels aligned."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn audit_capture_offpage(
+    app: AppHandle,
+    payload: Option<Value>,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let payload = payload.unwrap_or_else(|| json!({}));
+        let scope = string_field(&payload, "scope", "page").to_lowercase();
+        let normalized_scope = if scope == "design" { "design" } else { "page" };
+        let result = bridge::capture_command(
+            &app,
+            "auditOffpage",
+            json!({ "scope": normalized_scope }),
+            180_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "scope": normalized_scope,
+              "designName": "",
+              "rootSchematicName": "",
+              "activePageName": "",
+              "scannedPageCount": 0,
+              "totalOffpages": 0,
+              "connectedCount": 0,
+              "missingItems": [],
+              "orphanItems": [],
+              "message": "No audit data returned."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apply_capture_offpage_missing(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let direction = string_field(&payload, "direction", "input").to_lowercase();
+        let normalized_direction = match direction.as_str() {
+            "output" => "output",
+            "bidirectional" => "bidirectional",
+            _ => "input",
+        };
+        let scope = string_field(&payload, "scope", "page").to_lowercase();
+        let normalized_scope = if scope == "design" { "design" } else { "page" };
+        let connector_side = if normalized_direction == "input" {
+            "left"
+        } else {
+            "right"
+        };
+        let selected_items = payload
+            .get("selectedItems")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
+
+        let result = bridge::capture_command(
+            &app,
+            "applyOffpage",
+            json!({
+              "mode": "smart",
+              "scope": normalized_scope,
+              "direction": normalized_direction,
+              "connectorSide": connector_side,
+              "selectedItems": selected_items
+            }),
+            300_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "placedCount": 0,
+              "skippedCount": 0,
+              "failedCount": 0,
+              "failures": [],
+              "message": "No missing off-page items applied."
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn select_capture_offpage_by_net(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let net_name = string_field(&payload, "netName", "");
+        let page_name = string_field(&payload, "pageName", "");
+        let schematic_name = string_field(&payload, "schematicName", "");
+        let raw_page_name = string_field(&payload, "rawPageName", "");
+        let result = bridge::capture_command(
+            &app,
+            "selectOffpageByNet",
+            json!({
+              "netName": net_name,
+              "pageName": page_name,
+              "schematicName": schematic_name,
+              "rawPageName": raw_page_name
+            }),
+            30_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "selectedCount": 0,
+              "netName": net_name,
+              "message": "No matching off-page connector found."
             })
         }))
     })

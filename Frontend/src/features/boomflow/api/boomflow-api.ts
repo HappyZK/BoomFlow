@@ -36,9 +36,15 @@ import type {
   BomDataResult,
   BridgeCommandResult,
   CaptureBridgeStatus,
-  CaptureOffpageDirection,
-  CaptureOffpageMode,
+  CaptureOffpageApplyMissingPayload,
+  CaptureOffpageAuditResult,
+  CaptureOffpageAuditScope,
+  CaptureOffpageCreatePayload,
+  CaptureOffpageRealignResult,
   CaptureOffpageResult,
+  CaptureOffpageSelectByNetPayload,
+  CaptureOffpageSelectByNetResult,
+  CaptureOffpageSelectionResult,
   CaptureInspectSelectedPartsPayload,
   CaptureInspectSelectedPartsResult,
   CapturePartAnnotationPayload,
@@ -150,7 +156,13 @@ export interface BoomFlowApi {
   annotateCaptureParts: (value: CapturePartAnnotationPayload) => Promise<CapturePartAnnotationResult>;
   inspectCaptureSelectedParts: (value?: CaptureInspectSelectedPartsPayload) => Promise<CaptureInspectSelectedPartsResult>;
   captureReannotate: (value: ReannotatePayload) => Promise<ReannotateResult>;
-  createCaptureOffpage: (value: { direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }) => Promise<CaptureOffpageResult>;
+  createCaptureOffpage: (value: CaptureOffpageCreatePayload) => Promise<CaptureOffpageResult>;
+  inspectCaptureOffpageSelection: () => Promise<CaptureOffpageSelectionResult>;
+  flipCaptureOffpageDirection: () => Promise<CaptureOffpageResult>;
+  realignCaptureOffpageNames: (value?: { scope?: "selection" | "page"; fallbackToPage?: boolean }) => Promise<CaptureOffpageRealignResult>;
+  auditCaptureOffpage: (value?: { scope?: CaptureOffpageAuditScope }) => Promise<CaptureOffpageAuditResult>;
+  applyCaptureOffpageMissing: (value: CaptureOffpageApplyMissingPayload) => Promise<CaptureOffpageResult>;
+  selectCaptureOffpageByNet: (value: CaptureOffpageSelectByNetPayload) => Promise<CaptureOffpageSelectByNetResult>;
   silkGetFonts: () => Promise<SilkFontDto[]>;
   silkGetLogos: () => Promise<SilkLogoDto[]>;
   silkBuildText: (value: SilkTextRequest) => Promise<ArrayBuffer>;
@@ -261,6 +273,12 @@ const TAURI_COMMANDS: Record<string, string> = {
   inspectCaptureSelectedParts: "inspect_capture_selected_parts",
   captureReannotate: "capture_reannotate",
   createCaptureOffpage: "create_capture_offpage",
+  inspectCaptureOffpageSelection: "inspect_capture_offpage_selection",
+  flipCaptureOffpageDirection: "flip_capture_offpage_direction",
+  realignCaptureOffpageNames: "realign_capture_offpage_names",
+  auditCaptureOffpage: "audit_capture_offpage",
+  applyCaptureOffpageMissing: "apply_capture_offpage_missing",
+  selectCaptureOffpageByNet: "select_capture_offpage_by_net",
   silkGetFonts: "silk_get_fonts",
   silkGetLogos: "silk_get_logos",
   silkBuildText: "silk_build_text",
@@ -347,6 +365,10 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   inspectCaptureSelectedParts: "payload",
   captureReannotate: "payload",
   createCaptureOffpage: "payload",
+  realignCaptureOffpageNames: "payload",
+  auditCaptureOffpage: "payload",
+  applyCaptureOffpageMissing: "payload",
+  selectCaptureOffpageByNet: "payload",
   silkBuildText: "payload",
   silkLoadImageFile: "payload",
   silkLoadImageBytes: "payload",
@@ -853,7 +875,13 @@ export const boomflowApi: BoomFlowApi = {
     "inspectCaptureSelectedParts"
   ),
   captureReannotate: bindApiMethod<[ReannotatePayload], ReannotateResult>("captureReannotate"),
-  createCaptureOffpage: bindApiMethod<[{ direction: CaptureOffpageDirection; mode?: CaptureOffpageMode }], CaptureOffpageResult>("createCaptureOffpage"),
+  createCaptureOffpage: bindApiMethod<[CaptureOffpageCreatePayload], CaptureOffpageResult>("createCaptureOffpage"),
+  inspectCaptureOffpageSelection: bindApiMethod<[], CaptureOffpageSelectionResult>("inspectCaptureOffpageSelection"),
+  flipCaptureOffpageDirection: bindApiMethod<[], CaptureOffpageResult>("flipCaptureOffpageDirection"),
+  realignCaptureOffpageNames: bindApiMethod<[{ scope?: "selection" | "page"; fallbackToPage?: boolean }?], CaptureOffpageRealignResult>("realignCaptureOffpageNames"),
+  auditCaptureOffpage: bindApiMethod<[{ scope?: CaptureOffpageAuditScope }?], CaptureOffpageAuditResult>("auditCaptureOffpage"),
+  applyCaptureOffpageMissing: bindApiMethod<[CaptureOffpageApplyMissingPayload], CaptureOffpageResult>("applyCaptureOffpageMissing"),
+  selectCaptureOffpageByNet: bindApiMethod<[CaptureOffpageSelectByNetPayload], CaptureOffpageSelectByNetResult>("selectCaptureOffpageByNet"),
   silkGetFonts: bindApiMethod<[], SilkFontDto[]>("silkGetFonts", {
     useFallback: true,
     fallbackValue: []

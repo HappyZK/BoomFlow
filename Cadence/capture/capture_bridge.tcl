@@ -394,7 +394,11 @@ namespace eval ::BoomFlowCapture {
         inspectSelectedParts    {nc_annotation}
         annotateSelectedParts   {nc_annotation}
         createOffpage           {offpage}
+        inspectOffpageSelection {offpage}
+        flipOffpageDirection    {offpage}
         realignOffpageNames     {offpage}
+        auditOffpage            {offpage_audit}
+        selectOffpageByNet      {offpage_audit}
         previewOffpage          {offpage_audit}
         applyOffpage            {offpage_audit}
         placeFromLibrary        {library_place}
@@ -907,6 +911,26 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
             if {[catch {set resultJson [::BoomFlowCapture::createOffpageConnectors $paramsJson]} err]} {
                 return [::BoomFlowCapture::buildErrorResponse $id "CREATE_OFFPAGE_ERROR" $err]
             }
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "inspectOffpageSelection" {
+            set resultJson [::BoomFlowCapture::inspectOffpageSelectionJson $paramsJson]
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "flipOffpageDirection" {
+            if {[catch {set resultJson [::BoomFlowCapture::flipOffpageDirectionJson $paramsJson]} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "FLIP_OFFPAGE_ERROR" $err]
+            }
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "auditOffpage" {
+            if {[catch {set resultJson [::BoomFlowCapture::auditOffpageJson $paramsJson]} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "AUDIT_OFFPAGE_ERROR" $err]
+            }
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "selectOffpageByNet" {
+            set resultJson [::BoomFlowCapture::selectOffpageByNetJson $paramsJson]
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }
         "testPlaceWire" {

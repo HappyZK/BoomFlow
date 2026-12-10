@@ -526,10 +526,111 @@ export interface ReannotateResult extends BridgeCommandResult {
 export type CaptureOffpageDirection = "input" | "output" | "bidirectional";
 export type CaptureOffpageMode = "offpage" | "wire-net";
 
+export interface CaptureOffpageCreatePayload {
+  direction: CaptureOffpageDirection;
+  mode?: CaptureOffpageMode;
+  expandPartPins?: boolean;
+  wireLengthDoc?: number;
+}
+
+export interface CaptureOffpageActionItem {
+  netName: string;
+  action: "placed" | "replaced" | "failed" | string;
+  direction?: string;
+  symbolName?: string;
+  error?: string;
+}
+
 export interface CaptureOffpageResult {
   placedCount: number;
+  createdCount?: number;
+  replacedCount?: number;
+  skippedCount?: number;
   failedCount: number;
+  items?: CaptureOffpageActionItem[];
   failures: Array<{ netName: string; error: string }>;
+  message?: string;
+}
+
+export interface CaptureOffpageSelectedItem {
+  netName: string;
+  kind: "offpage" | "wire" | "pin" | "port" | "part" | string;
+  direction: string;
+  hasExistingOffpage: boolean;
+  pinCount: number;
+}
+
+export interface CaptureOffpageSelectionResult {
+  activePageName: string;
+  selectedCount: number;
+  summary: {
+    offpage: number;
+    wire: number;
+    pin: number;
+    port: number;
+    part: number;
+  };
+  items: CaptureOffpageSelectedItem[];
+}
+
+export interface CaptureOffpageRealignResult {
+  alignedCount: number;
+  skippedCount: number;
+  scope?: string;
+  message?: string;
+}
+
+export type CaptureOffpageAuditScope = "page" | "design";
+
+export interface CaptureOffpageAuditMissingItem {
+  netName: string;
+  pageName: string;
+  schematicName?: string;
+  rawPageName?: string;
+  sourceKind: string;
+  matchingPageCount: number;
+  referencePages: string[];
+}
+
+export interface CaptureOffpageAuditOrphanItem {
+  netName: string;
+  pageName?: string;
+  schematicName?: string;
+  rawPageName?: string;
+  direction: string;
+  symbolName: string;
+  count: number;
+}
+
+export interface CaptureOffpageAuditResult {
+  scope?: CaptureOffpageAuditScope;
+  designName: string;
+  rootSchematicName?: string;
+  activePageName: string;
+  scannedPageCount?: number;
+  totalOffpages: number;
+  connectedCount: number;
+  missingItems: CaptureOffpageAuditMissingItem[];
+  orphanItems: CaptureOffpageAuditOrphanItem[];
+  message?: string;
+}
+
+export interface CaptureOffpageApplyMissingPayload {
+  scope?: CaptureOffpageAuditScope;
+  direction: CaptureOffpageDirection;
+  selectedItems: Array<{ netName: string; pageName: string }>;
+}
+
+export interface CaptureOffpageSelectByNetPayload {
+  netName: string;
+  pageName?: string;
+  schematicName?: string;
+  rawPageName?: string;
+}
+
+export interface CaptureOffpageSelectByNetResult {
+  selectedCount: number;
+  netName: string;
   message?: string;
 }
 

@@ -87,8 +87,8 @@
     },
     "captureOffpage": {
       "title": "跨页连接",
-      "keyword": "Off-Page · 标号",
-      "description": "为选中的网络添加 Off-Page 连接器或导线+网络标号。"
+      "keyword": "放置 · 替换 · 体检",
+      "description": "放置与原地替换 Off-Page、自动引线标号，并检查跨页缺失与孤立网络。"
     },
     "capturePartAnnotation": {
       "title": "NC 标记",

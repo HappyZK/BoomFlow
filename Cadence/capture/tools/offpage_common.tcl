@@ -1480,6 +1480,66 @@ proc ::BoomFlowCapture::alignOffpageNameDisplayProp {offpageObj symbolName rotat
     return 1
 }
 
+proc ::BoomFlowCapture::getOffpageSymbolName {offpageObj} {
+    if {[::BoomFlowCapture::isNullLike $offpageObj]} {
+        return ""
+    }
+    foreach method {GetSourceSymbolName GetSymbolName} {
+        set symName [::BoomFlowCapture::tryGetTextByMethod $offpageObj $method]
+        if {$symName ne ""} {
+            return $symName
+        }
+    }
+    set status [::BoomFlowCapture::newDboState]
+    lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $offpageObj GetSymbol $status] rc symObj
+    if {$rc == 0 && ![::BoomFlowCapture::isNullLike $symObj]} {
+        set symName [::BoomFlowCapture::tryGetObjectName $symObj]
+        if {$symName ne ""} {
+            return $symName
+        }
+    }
+    set propSym [::BoomFlowCapture::tryGetPropertyValue $offpageObj {"Source Symbol" "Graphic" "Symbol"}]
+    if {$propSym ne ""} {
+        return $propSym
+    }
+    return [::BoomFlowCapture::guessOffpageSymbolNameForAlignment $offpageObj]
+}
+
+proc ::BoomFlowCapture::inferOffpageLogicalDirection {offpageObj} {
+    set symName [string toupper [string trim "[::BoomFlowCapture::getOffpageSymbolName $offpageObj]"]]
+    if {$symName eq ""} {
+        return ""
+    }
+    if {[string match "*INOUT*" $symName] || [string match "*BIDIR*" $symName]} {
+        return "bidirectional"
+    }
+    if {[string match "*-IN" $symName] || [string match "*OFFPAGELEFT-L*" $symName] || [regexp {[^A-Z]IN$} $symName]} {
+        return "input"
+    }
+    if {[string match "*-OUT" $symName] || [string match "*OFFPAGELEFT-R*" $symName] || [regexp {[^A-Z]OUT$} $symName]} {
+        return "output"
+    }
+    return ""
+}
+
+proc ::BoomFlowCapture::selectObjectsByIds {objList} {
+    catch {UnSelectAll}
+    set status [::BoomFlowCapture::newDboState]
+    set selectedCount 0
+    foreach obj $objList {
+        if {[::BoomFlowCapture::isNullLike $obj]} {
+            continue
+        }
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $obj GetId $status] rc objId
+        if {$rc == 0 && [string trim "$objId"] ne ""} {
+            if {[catch {SelectObjectById $objId}] == 0} {
+                incr selectedCount
+            }
+        }
+    }
+    return $selectedCount
+}
+
 proc ::BoomFlowCapture::setObjectDisplayPropsRotation {obj degrees} {
     if {[::BoomFlowCapture::isNullLike $obj]} {
         return 0
@@ -1881,6 +1941,8 @@ proc ::BoomFlowCapture::getPinAnchorPointDoc {pinObj} {
 }
 
 proc ::BoomFlowCapture::placeOffpageConnector {pageObj xUser yUser libraryPath symbolName netName connectorSide hasTargetDoc targetXDoc targetYDoc {rotation 0} {pinDirection ""} {direction ""}} {
+    variable lastPlacedOffpageObj
+    set lastPlacedOffpageObj ""
     set errorMessages {}
     foreach candidate [::BoomFlowCapture::buildOffpagePlaceCandidates $libraryPath $symbolName $connectorSide $direction] {
         set candidateLibrary [dict get $candidate libraryPath]
@@ -1909,6 +1971,7 @@ proc ::BoomFlowCapture::placeOffpageConnector {pageObj xUser yUser libraryPath s
             }
             set placedOffpageObj [::BoomFlowCapture::findPlacedOffpageConnector $pageObj $previousOffpageMap $netName]
             if {![::BoomFlowCapture::isNullLike $placedOffpageObj]} {
+                set lastPlacedOffpageObj $placedOffpageObj
                 if {$rotation != 0} {
                     if {![::BoomFlowCapture::setObjectRotation $placedOffpageObj $rotation]} {
                         if {[::BoomFlowCapture::rotateConnector $placedOffpageObj $rotation]} {

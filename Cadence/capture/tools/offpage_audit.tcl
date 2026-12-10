@@ -46,6 +46,115 @@ proc ::BoomFlowCapture::appendUniqueValue {varName value} {
     }
 }
 
+proc ::BoomFlowCapture::collectPageGlobals {pageObj} {
+    set globalObjs {}
+    if {[::BoomFlowCapture::isNullLike $pageObj]} {
+        return $globalObjs
+    }
+    set status [::BoomFlowCapture::newDboState]
+    set nullObj NULL
+    set globalsIter ""
+    foreach args [list [list $status] [list]] {
+        lassign [::BoomFlowCapture::invokeMethod $pageObj NewGlobalsIter $args] rc iterObj
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+            set globalsIter $iterObj
+            break
+        }
+    }
+    if {[::BoomFlowCapture::isNullLike $globalsIter]} {
+        return $globalObjs
+    }
+    set globalObj ""
+    foreach nextArgs [list [list $status] [list]] {
+        lassign [::BoomFlowCapture::invokeMethod $globalsIter NextGlobal $nextArgs] nextRc candidate
+        if {$nextRc == 0} {
+            set globalObj $candidate
+            break
+        }
+    }
+    while {$globalObj != $nullObj && ![::BoomFlowCapture::isNullLike $globalObj]} {
+        ::BoomFlowCapture::appendUniqueObject globalObjs $globalObj
+        set globalObj ""
+        foreach nextArgs [list [list $status] [list]] {
+            lassign [::BoomFlowCapture::invokeMethod $globalsIter NextGlobal $nextArgs] nextRc candidate
+            if {$nextRc == 0} {
+                set globalObj $candidate
+                break
+            }
+        }
+        if {$globalObj eq ""} {
+            break
+        }
+    }
+    catch {delete_DboPageGlobalsIter $globalsIter}
+    catch {$globalsIter -delete}
+    return $globalObjs
+}
+
+proc ::BoomFlowCapture::getGlobalNetName {globalObj} {
+    set name [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $globalObj GetName]]
+    if {$name ne ""} {
+        return $name
+    }
+    return [::BoomFlowCapture::getObjectNetName $globalObj]
+}
+
+proc ::BoomFlowCapture::collectDesignGlobalNetMap {designObj pageInfoMap status} {
+    set globalNetMap [dict create]
+
+    # Source 1: Every DboGlobal (Power / Ground symbol) placed on any page in the design
+    dict for {pageKey pageInfo} $pageInfoMap {
+        set pageObj [dict get $pageInfo object]
+        foreach globalObj [::BoomFlowCapture::collectPageGlobals $pageObj] {
+            set gName [::BoomFlowCapture::getGlobalNetName $globalObj]
+            if {$gName ne ""} {
+                dict set globalNetMap [string toupper $gName] 1
+            }
+        }
+    }
+
+    # Source 2: Design-level flat nets explicitly marked global (e.g. hidden global power/ground pins)
+    if {![::BoomFlowCapture::isNullLike $designObj]} {
+        set flatIter ""
+        foreach args [list [list $status] [list]] {
+            lassign [::BoomFlowCapture::invokeMethod $designObj NewFlatNetsIter $args] rc iterObj
+            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $iterObj]} {
+                set flatIter $iterObj
+                break
+            }
+        }
+        if {![::BoomFlowCapture::isNullLike $flatIter]} {
+            set nullObj NULL
+            set guard 0
+            while {$guard < 50000} {
+                incr guard
+                set flatNet ""
+                foreach nextArgs [list [list $status] [list]] {
+                    lassign [::BoomFlowCapture::invokeMethod $flatIter NextFlatNet $nextArgs] nextRc candidate
+                    if {$nextRc == 0} {
+                        set flatNet $candidate
+                        break
+                    }
+                }
+                if {$flatNet eq "" || $flatNet == $nullObj || [::BoomFlowCapture::isNullLike $flatNet]} {
+                    break
+                }
+                lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $flatNet GetIsGlobal $status] gRc isGlobal
+                if {$gRc == 0 && [string is integer -strict $isGlobal] && $isGlobal == 1} {
+                    set fName [::BoomFlowCapture::normalizeNetName [::BoomFlowCapture::tryGetTextByMethod $flatNet GetName]]
+                    if {$fName ne ""} {
+                        dict set globalNetMap [string toupper $fName] 1
+                    }
+                }
+            }
+            catch {delete_DboDesignFlatNetsIter $flatIter}
+            catch {$flatIter -delete}
+        }
+    }
+
+    return $globalNetMap
+}
+
 proc ::BoomFlowCapture::collectPageNetSources {pageObj} {
     set sourceMap [dict create]
     foreach wireObj [::BoomFlowCapture::collectPageWires $pageObj] {
@@ -111,10 +220,17 @@ proc ::BoomFlowCapture::collectPageReferenceNetNames {pageObj} {
         }
         ::BoomFlowCapture::appendUniqueValue netNames $netName
     }
+    foreach globalObj [::BoomFlowCapture::collectPageGlobals $pageObj] {
+        set netName [::BoomFlowCapture::getGlobalNetName $globalObj]
+        if {$netName eq ""} {
+            continue
+        }
+        ::BoomFlowCapture::appendUniqueValue netNames $netName
+    }
     return $netNames
 }
 
-proc ::BoomFlowCapture::registerPageInfo {varName pageObj pageName} {
+proc ::BoomFlowCapture::registerPageInfo {varName pageObj pageName {schematicName ""} {rawPageName ""}} {
     upvar 1 $varName pageInfoMap
     if {[::BoomFlowCapture::isNullLike $pageObj]} {
         return
@@ -123,40 +239,57 @@ proc ::BoomFlowCapture::registerPageInfo {varName pageObj pageName} {
     if {$pageKey eq "" || [dict exists $pageInfoMap $pageKey]} {
         return
     }
+    set cleanPageName [string trim "$pageName"]
+    set cleanSchName [string trim "$schematicName"]
+    set cleanRawPageName [string trim "$rawPageName"]
+    if {$cleanRawPageName eq ""} {
+        if {$cleanSchName ne "" && [string first "${cleanSchName}/" $cleanPageName] == 0} {
+            set cleanRawPageName [string range $cleanPageName [expr {[string length $cleanSchName] + 1}] end]
+        } else {
+            set slashIdx [string first "/" $cleanPageName]
+            if {$slashIdx > 0} {
+                if {$cleanSchName eq ""} {
+                    set cleanSchName [string range $cleanPageName 0 [expr {$slashIdx - 1}]]
+                }
+                set cleanRawPageName [string range $cleanPageName [expr {$slashIdx + 1}] end]
+            } else {
+                set cleanRawPageName $cleanPageName
+            }
+        }
+    }
     dict set pageInfoMap $pageKey [dict create \
         object $pageObj \
-        pageName [string trim "$pageName"] \
+        pageName $cleanPageName \
+        schematicName $cleanSchName \
+        rawPageName $cleanRawPageName \
     ]
+}
+
+proc ::BoomFlowCapture::getActiveRootSchematicObject {designObj status} {
+    # Trust explicit Make Root schematic (GetRootSchematic) unconditionally first
+    foreach method {GetRootSchematic GetRootView} {
+        lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc candidate
+        if {$rc == 0 && ![::BoomFlowCapture::isNullLike $candidate]} {
+            set schematicObj [::BoomFlowCapture::normalizeSchematicObject $candidate $status]
+            if {![::BoomFlowCapture::isNullLike $schematicObj]} {
+                return $schematicObj
+            }
+        }
+    }
+    return [::BoomFlowCapture::getRootSchematicObject $designObj $status]
 }
 
 proc ::BoomFlowCapture::collectDesignPageInfoMap {designObj status} {
     set pageInfoMap [dict create]
 
-    set designPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
-        $designObj \
-        $status \
-        {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
-        {NextPage NextSheet NextView Next} \
-        "offpage-design-pages" \
-    ]
-    foreach pageObj $designPageObjs {
-        set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
-        if {$pageName eq ""} {
-            set pageName "Unknown Page"
-        }
-        ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj $pageName
-    }
-
-    set schematicObjs [::BoomFlowCapture::collectDesignSchematicObjects $designObj $status "offpage-schematics"]
-    set schematicObjs [::BoomFlowCapture::filterSchematicsToRoot $designObj $schematicObjs $status "offpage"]
-    if {[llength $schematicObjs] == 0} {
-        foreach method {GetRootSchematic GetSchematic} {
-            lassign [::BoomFlowCapture::invokeMethodWithOptionalStatus $designObj $method $status] rc schematicObj
-            if {$rc == 0 && ![::BoomFlowCapture::isNullLike $schematicObj]} {
-                lappend schematicObjs $schematicObj
-                break
-            }
-        }
+    # Strictly prioritize the active Make Root schematic so inactive/backup SCHEMATIC folders are ignored
+    set schematicObjs {}
+    set rootSchematicObj [::BoomFlowCapture::getActiveRootSchematicObject $designObj $status]
+    if {![::BoomFlowCapture::isNullLike $rootSchematicObj]} {
+        set schematicObjs [list $rootSchematicObj]
+    } else {
+        set allSchematics [::BoomFlowCapture::collectDesignSchematicObjects $designObj $status "offpage-schematics"]
+        set schematicObjs [::BoomFlowCapture::filterSchematicsToRoot $designObj $allSchematics $status "offpage"]
     }
 
     foreach schematicObj $schematicObjs {
@@ -167,20 +300,75 @@ proc ::BoomFlowCapture::collectDesignPageInfoMap {designObj status} {
 
         set childPageObjs [::BoomFlowCapture::collectSchematicPageObjects $schematicObj $status "offpage-schematic-pages"]
         if {[llength $childPageObjs] == 0} {
-            ::BoomFlowCapture::registerPageInfo pageInfoMap $schematicObj $schematicName
+            ::BoomFlowCapture::registerPageInfo pageInfoMap $schematicObj $schematicName $schematicName $schematicName
             continue
         }
 
         foreach pageObj $childPageObjs {
+            set rawPageName [::BoomFlowCapture::tryGetObjectName $pageObj]
+            if {$rawPageName eq ""} {
+                set rawPageName $schematicName
+            }
+            set fullPageName [::BoomFlowCapture::composeSchematicPageName $schematicName $rawPageName]
+            ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj $fullPageName $schematicName $rawPageName
+        }
+    }
+
+    # Last-resort fallback only if root schematic traversal yielded no pages
+    if {[dict size $pageInfoMap] == 0} {
+        set designPageObjs [::BoomFlowCapture::collectIteratorItemsAll \
+            $designObj \
+            $status \
+            {NewPagesIter NewPageIter NewSheetsIter NewSheetIter NewViewsIter NewViewIter} \
+            {NextPage NextSheet NextView Next} \
+            "offpage-design-pages" \
+        ]
+        foreach pageObj $designPageObjs {
             set pageName [::BoomFlowCapture::tryGetObjectName $pageObj]
             if {$pageName eq ""} {
-                set pageName $schematicName
+                set pageName "Unknown Page"
             }
-            ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj [::BoomFlowCapture::composeSchematicPageName $schematicName $pageName]
+            ::BoomFlowCapture::registerPageInfo pageInfoMap $pageObj $pageName "" $pageName
         }
     }
 
     return $pageInfoMap
+}
+
+proc ::BoomFlowCapture::openSchematicPageSafe {pageInfoMap targetPageName {schematicName ""} {rawPageName ""}} {
+    set schName [string trim "$schematicName"]
+    set rawName [string trim "$rawPageName"]
+    if {$schName eq "" || $rawName eq ""} {
+        dict for {pageKey pageInfo} $pageInfoMap {
+            set pName [dict get $pageInfo pageName]
+            if {[string equal -nocase $pName $targetPageName]} {
+                if {[dict exists $pageInfo schematicName] && $schName eq ""} {
+                    set schName [dict get $pageInfo schematicName]
+                }
+                if {[dict exists $pageInfo rawPageName] && $rawName eq ""} {
+                    set rawName [dict get $pageInfo rawPageName]
+                }
+                break
+            }
+        }
+    }
+    if {$schName eq "" || $rawName eq ""} {
+        set slashIdx [string first "/" $targetPageName]
+        if {$slashIdx > 0} {
+            if {$schName eq ""} { set schName [string range $targetPageName 0 [expr {$slashIdx - 1}]] }
+            if {$rawName eq ""} { set rawName [string range $targetPageName [expr {$slashIdx + 1}] end] }
+        }
+    }
+    if {$schName eq "" || $rawName eq ""} {
+        return 0
+    }
+    if {[llength [info commands OPage]] > 0} {
+        if {[catch {OPage $schName $rawName} err] == 0} {
+            return 1
+        }
+        ::BoomFlowCapture::log "openSchematicPageSafe: OPage '$schName' '$rawName' failed: $err"
+    }
+    return 0
 }
 
 proc ::BoomFlowCapture::getPageNameFromInfoMap {pageInfoMap pageObj {defaultName ""}} {
@@ -236,7 +424,7 @@ proc ::BoomFlowCapture::prepareOffpagePreviewData {paramsJson} {
     }
     if {$mode eq "batch"} {
         set scope "selection"
-    } elseif {$scope ne "page"} {
+    } elseif {[lsearch -exact {page design} $scope] < 0} {
         set scope "selection"
     }
     if {$connectorSide ne "left"} {
@@ -259,7 +447,7 @@ proc ::BoomFlowCapture::prepareOffpagePreviewData {paramsJson} {
     }
 
     set activePageObj [::BoomFlowCapture::getActivePageObject]
-    if {[::BoomFlowCapture::isNullLike $activePageObj]} {
+    if {$scope ne "design" && [::BoomFlowCapture::isNullLike $activePageObj]} {
         error "Unable to resolve the active schematic page."
     }
 
@@ -269,93 +457,157 @@ proc ::BoomFlowCapture::prepareOffpagePreviewData {paramsJson} {
     }
 
     set pageInfoMap [::BoomFlowCapture::collectDesignPageInfoMap $designObj $status]
-    set activePageName [::BoomFlowCapture::getPageNameFromInfoMap $pageInfoMap $activePageObj "Active Page"]
+    set activePageName ""
+    if {![::BoomFlowCapture::isNullLike $activePageObj]} {
+        set activePageName [::BoomFlowCapture::getPageNameFromInfoMap $pageInfoMap $activePageObj "Active Page"]
+    }
     set netPageMap [::BoomFlowCapture::buildDesignNetPageMap $pageInfoMap]
-    set currentOffpageCounts [::BoomFlowCapture::collectPageExistingOffpageCounts $activePageObj]
+    set upperNetPages [dict create]
+    dict for {nName pList} $netPageMap {
+        set uKey [string toupper $nName]
+        if {![dict exists $upperNetPages $uKey]} {
+            dict set upperNetPages $uKey {}
+        }
+        set merged [dict get $upperNetPages $uKey]
+        foreach p $pList {
+            if {[lsearch -exact $merged $p] < 0} {
+                lappend merged $p
+            }
+        }
+        dict set upperNetPages $uKey $merged
+    }
+    set designGlobalNetMap [::BoomFlowCapture::collectDesignGlobalNetMap $designObj $pageInfoMap $status]
     set libraryPath [::BoomFlowCapture::resolveOffpageLibrary]
 
-    if {$mode eq "smart" && $scope eq "page"} {
-        set sourceMap [::BoomFlowCapture::collectPageNetSources $activePageObj]
+    # Build list of target pages to evaluate
+    set targetPageEntries {}
+    if {$mode eq "smart" && $scope eq "design"} {
+        dict for {pageKey pageInfo} $pageInfoMap {
+            lappend targetPageEntries $pageInfo
+        }
     } else {
-        set sourceMap [::BoomFlowCapture::collectSelectedNetSources]
+        set activeKey [string trim "$activePageObj"]
+        if {$activeKey ne "" && [dict exists $pageInfoMap $activeKey]} {
+            lappend targetPageEntries [dict get $pageInfoMap $activeKey]
+        } else {
+            lappend targetPageEntries [dict create \
+                object $activePageObj \
+                pageName $activePageName \
+                schematicName "" \
+                rawPageName $activePageName \
+            ]
+        }
     }
 
-    set totalCandidates [dict size $sourceMap]
+    set totalCandidates 0
     set skippedCount 0
     set candidateItems {}
-
     set requiresReferenceMatch [expr {$mode eq "smart"}]
-    dict for {netName sourceInfo} $sourceMap {
-        set existingOffpageCount 0
-        if {[dict exists $currentOffpageCounts $netName]} {
-            set existingOffpageCount [dict get $currentOffpageCounts $netName]
+
+    foreach targetEntry $targetPageEntries {
+        set pageObj [dict get $targetEntry object]
+        set pageName [dict get $targetEntry pageName]
+        set schName ""
+        if {[dict exists $targetEntry schematicName]} {
+            set schName [dict get $targetEntry schematicName]
+        }
+        set rawName ""
+        if {[dict exists $targetEntry rawPageName]} {
+            set rawName [dict get $targetEntry rawPageName]
         }
 
-        set referencePages {}
-        if {[dict exists $netPageMap $netName]} {
-            set referencePages [::BoomFlowCapture::filterReferencePages [dict get $netPageMap $netName] $activePageName]
+        set pageOffpageMap [dict create]
+        foreach offObj [::BoomFlowCapture::collectPageOffpages $pageObj] {
+            set oNet [::BoomFlowCapture::getObjectNetName $offObj]
+            if {$oNet ne ""} {
+                dict set pageOffpageMap [string toupper $oNet] 1
+            }
         }
 
-        if {$existingOffpageCount > 0} {
-            incr skippedCount
-            continue
-        }
-
-        if {$requiresReferenceMatch && [llength $referencePages] == 0} {
-            incr skippedCount
-            continue
-        }
-
-        set sourceObject [dict get $sourceInfo object]
-        set targetPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide $activePageObj]
-        if {$targetPointDoc ne ""} {
-            lassign $targetPointDoc targetXDoc targetYDoc
-            set targetX [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetXDoc]]
-            set targetY [format "%.4f" [::BoomFlowCapture::docToUser $activePageObj $targetYDoc]]
-            set hasTargetDoc 1
+        if {$mode eq "smart" && ($scope eq "page" || $scope eq "design")} {
+            set sourceMap [::BoomFlowCapture::collectPageNetSources $pageObj]
         } else {
-            set placement [::BoomFlowCapture::computeOffpagePlacement $activePageObj $sourceObject $connectorSide]
-            lassign $placement targetX targetY
-            set targetXDoc 0.0
-            set targetYDoc 0.0
-            set hasTargetDoc 0
+            set sourceMap [::BoomFlowCapture::collectSelectedNetSources]
         }
-        set physicalDirection [::BoomFlowCapture::getSourcePlacementDirectionDoc $activePageObj $sourceObject $connectorSide]
-        set physicalSide [::BoomFlowCapture::connectorSideFromDirectionName $physicalDirection $connectorSide]
-        lassign [::BoomFlowCapture::chooseOffpageSymbolWithRotation $physicalSide $physicalDirection $direction] symbolName rotation
-        lappend candidateItems [dict create \
-            pageObj $activePageObj \
-            netName $netName \
-            pageName $activePageName \
-            sourceObject $sourceObject \
-            sourceKind [dict get $sourceInfo sourceKind] \
-            objectCount [dict get $sourceInfo objectCount] \
-            existingOffpageCount $existingOffpageCount \
-            matchingPageCount [llength $referencePages] \
-            referencePages $referencePages \
-            targetX $targetX \
-            targetY $targetY \
-            hasTargetDoc $hasTargetDoc \
-            targetXDoc $targetXDoc \
-            targetYDoc $targetYDoc \
-            connectorSide $connectorSide \
-            physicalSide $physicalSide \
-            physicalDirection $physicalDirection \
-            rotation $rotation \
-            symbolName $symbolName \
-        ]
+        incr totalCandidates [dict size $sourceMap]
+
+        dict for {netName sourceInfo} $sourceMap {
+            set upperNet [string toupper $netName]
+            if {$requiresReferenceMatch && [dict exists $designGlobalNetMap $upperNet]} {
+                incr skippedCount
+                continue
+            }
+
+            if {[dict exists $pageOffpageMap $upperNet]} {
+                incr skippedCount
+                continue
+            }
+
+            set referencePages {}
+            if {[dict exists $upperNetPages $upperNet]} {
+                set referencePages [::BoomFlowCapture::filterReferencePages [dict get $upperNetPages $upperNet] $pageName]
+            }
+
+            if {$requiresReferenceMatch && [llength $referencePages] == 0} {
+                incr skippedCount
+                continue
+            }
+
+            set sourceObject [dict get $sourceInfo object]
+            set targetPointDoc [::BoomFlowCapture::getObjectPlacementPointDoc $sourceObject $connectorSide $pageObj]
+            if {$targetPointDoc ne ""} {
+                lassign $targetPointDoc targetXDoc targetYDoc
+                set targetX [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $targetXDoc]]
+                set targetY [format "%.4f" [::BoomFlowCapture::docToUser $pageObj $targetYDoc]]
+                set hasTargetDoc 1
+            } else {
+                set placement [::BoomFlowCapture::computeOffpagePlacement $pageObj $sourceObject $connectorSide]
+                lassign $placement targetX targetY
+                set targetXDoc 0.0
+                set targetYDoc 0.0
+                set hasTargetDoc 0
+            }
+            set physicalDirection [::BoomFlowCapture::getSourcePlacementDirectionDoc $pageObj $sourceObject $connectorSide]
+            set physicalSide [::BoomFlowCapture::connectorSideFromDirectionName $physicalDirection $connectorSide]
+            lassign [::BoomFlowCapture::chooseOffpageSymbolWithRotation $physicalSide $physicalDirection $direction] symbolName rotation
+            lappend candidateItems [dict create \
+                pageObj $pageObj \
+                netName $netName \
+                pageName $pageName \
+                schematicName $schName \
+                rawPageName $rawName \
+                sourceObject $sourceObject \
+                sourceKind [dict get $sourceInfo sourceKind] \
+                objectCount [dict get $sourceInfo objectCount] \
+                existingOffpageCount 0 \
+                matchingPageCount [llength $referencePages] \
+                referencePages $referencePages \
+                targetX $targetX \
+                targetY $targetY \
+                hasTargetDoc $hasTargetDoc \
+                targetXDoc $targetXDoc \
+                targetYDoc $targetYDoc \
+                connectorSide $connectorSide \
+                physicalSide $physicalSide \
+                physicalDirection $physicalDirection \
+                rotation $rotation \
+                symbolName $symbolName \
+            ]
+        }
     }
 
     if {$totalCandidates == 0} {
         if {$mode eq "batch"} {
             set message "No supported objects selected. Select named wires or ports first."
+        } elseif {$scope eq "design"} {
+            set message "No named wires or ports were found in the root schematic."
         } elseif {$scope eq "page"} {
             set message "No named wires or ports were found on the active page."
         } else {
             set message "No supported objects selected. Select named wires or ports first."
         }
     } elseif {[llength $candidateItems] > 0} {
-        set message [format "Preview ready: %d off-page connector(s) can be placed on %s." [llength $candidateItems] $activePageName]
+        set message [format "Preview ready: %d off-page connector(s) can be placed." [llength $candidateItems]]
     } else {
         set message "No off-page connectors need to be created for the current scope."
     }
@@ -363,6 +615,7 @@ proc ::BoomFlowCapture::prepareOffpagePreviewData {paramsJson} {
     return [dict create \
         designName $designName \
         activePageName $activePageName \
+        pageInfoMap $pageInfoMap \
         mode $mode \
         scope $scope \
         totalCandidates $totalCandidates \
@@ -415,6 +668,274 @@ proc ::BoomFlowCapture::buildOffpagePreviewJson {previewData} {
     ]]
 }
 
+proc ::BoomFlowCapture::auditOffpageJson {paramsJson} {
+    set scope [string tolower [::BoomFlowCapture::jsonGetString $paramsJson scope "page"]]
+    if {$scope ne "design"} {
+        set scope "page"
+    }
+
+    if {![info exists ::DboSession_s_pDboSession] || [::BoomFlowCapture::isNullLike $::DboSession_s_pDboSession]} {
+        error "DboSession_s_pDboSession is unavailable."
+    }
+    set sessionObj $::DboSession_s_pDboSession
+    if {[llength [info commands DboSession]] > 0} {
+        catch {DboSession -this $sessionObj}
+    }
+    set status [::BoomFlowCapture::newDboState]
+    set designObj [::BoomFlowCapture::getActiveDesignObject $sessionObj $status]
+    if {[::BoomFlowCapture::isNullLike $designObj]} {
+        error "Unable to resolve active design object."
+    }
+    set activePageObj [::BoomFlowCapture::getActivePageObject]
+    if {$scope eq "page" && [::BoomFlowCapture::isNullLike $activePageObj]} {
+        error "Unable to resolve the active schematic page."
+    }
+
+    set designName [::BoomFlowCapture::tryGetObjectName $designObj]
+    if {$designName eq ""} { set designName "Capture" }
+
+    set rootSchematicObj [::BoomFlowCapture::getActiveRootSchematicObject $designObj $status]
+    set rootSchematicName ""
+    if {![::BoomFlowCapture::isNullLike $rootSchematicObj]} {
+        set rootSchematicName [::BoomFlowCapture::tryGetObjectName $rootSchematicObj]
+    }
+
+    set pageInfoMap [::BoomFlowCapture::collectDesignPageInfoMap $designObj $status]
+    if {$rootSchematicName eq "" && [dict size $pageInfoMap] > 0} {
+        dict for {pageKey pageInfo} $pageInfoMap {
+            if {[dict exists $pageInfo schematicName] && [dict get $pageInfo schematicName] ne ""} {
+                set rootSchematicName [dict get $pageInfo schematicName]
+                break
+            }
+        }
+    }
+
+    set activePageName ""
+    if {![::BoomFlowCapture::isNullLike $activePageObj]} {
+        set activePageName [::BoomFlowCapture::getPageNameFromInfoMap $pageInfoMap $activePageObj "Active Page"]
+    }
+
+    set netPageMap [::BoomFlowCapture::buildDesignNetPageMap $pageInfoMap]
+    set designGlobalNetMap [::BoomFlowCapture::collectDesignGlobalNetMap $designObj $pageInfoMap $status]
+
+    # Build case-insensitive lookup over netPageMap (only pages inside the Make Root schematic)
+    set upperNetPages [dict create]
+    dict for {netName pages} $netPageMap {
+        set key [string toupper $netName]
+        if {![dict exists $upperNetPages $key]} {
+            dict set upperNetPages $key {}
+        }
+        set merged [dict get $upperNetPages $key]
+        foreach p $pages {
+            if {[lsearch -exact $merged $p] < 0} {
+                lappend merged $p
+            }
+        }
+        dict set upperNetPages $key $merged
+    }
+
+    # Determine pages to audit
+    set targetPageEntries {}
+    if {$scope eq "design"} {
+        dict for {pageKey pageInfo} $pageInfoMap {
+            lappend targetPageEntries $pageInfo
+        }
+    } else {
+        set activeKey [string trim "$activePageObj"]
+        if {$activeKey ne "" && [dict exists $pageInfoMap $activeKey]} {
+            lappend targetPageEntries [dict get $pageInfoMap $activeKey]
+        } else {
+            lappend targetPageEntries [dict create \
+                object $activePageObj \
+                pageName $activePageName \
+                schematicName $rootSchematicName \
+                rawPageName $activePageName \
+            ]
+        }
+    }
+
+    set totalOffpages 0
+    set connectedNetSet [dict create]
+    set orphanJsonList {}
+    set missingJsonList {}
+
+    foreach targetEntry $targetPageEntries {
+        set pageObj [dict get $targetEntry object]
+        set pageName [dict get $targetEntry pageName]
+        set schName ""
+        if {[dict exists $targetEntry schematicName]} {
+            set schName [dict get $targetEntry schematicName]
+        }
+        set rawName $pageName
+        if {[dict exists $targetEntry rawPageName] && [dict get $targetEntry rawPageName] ne ""} {
+            set rawName [dict get $targetEntry rawPageName]
+        }
+
+        # Collect existing off-pages on this page
+        set offpageByNet [dict create]
+        foreach offObj [::BoomFlowCapture::collectPageOffpages $pageObj] {
+            set netName [::BoomFlowCapture::getObjectNetName $offObj]
+            if {$netName eq ""} {
+                continue
+            }
+            incr totalOffpages
+            set key [string toupper $netName]
+            if {![dict exists $offpageByNet $key]} {
+                dict set offpageByNet $key [dict create \
+                    netName $netName \
+                    direction [::BoomFlowCapture::inferOffpageLogicalDirection $offObj] \
+                    symbolName [::BoomFlowCapture::getOffpageSymbolName $offObj] \
+                    count 1 \
+                ]
+            } else {
+                set cur [dict get $offpageByNet $key]
+                dict set cur count [expr {[dict get $cur count] + 1}]
+                dict set offpageByNet $key $cur
+            }
+        }
+
+        dict for {key info} $offpageByNet {
+            set netName [dict get $info netName]
+            set allPages {}
+            if {[dict exists $upperNetPages $key]} {
+                set allPages [dict get $upperNetPages $key]
+            }
+            set refPages [::BoomFlowCapture::filterReferencePages $allPages $pageName]
+            if {[llength $refPages] > 0} {
+                dict set connectedNetSet $key 1
+            } else {
+                lappend orphanJsonList [::BoomFlowCapture::jsonObject [list \
+                    "netName" [::BoomFlowCapture::jsonString $netName] \
+                    "pageName" [::BoomFlowCapture::jsonString $pageName] \
+                    "schematicName" [::BoomFlowCapture::jsonString $schName] \
+                    "rawPageName" [::BoomFlowCapture::jsonString $rawName] \
+                    "direction" [::BoomFlowCapture::jsonString [dict get $info direction]] \
+                    "symbolName" [::BoomFlowCapture::jsonString [dict get $info symbolName]] \
+                    "count" [dict get $info count] \
+                ]]
+            }
+        }
+
+        # Find missing off-pages on this page (excluding global Power/Ground symbol nets)
+        set pageSourceMap [::BoomFlowCapture::collectPageNetSources $pageObj]
+        dict for {netName sourceInfo} $pageSourceMap {
+            set key [string toupper $netName]
+            if {[dict exists $offpageByNet $key]} {
+                continue
+            }
+            if {[dict exists $designGlobalNetMap $key]} {
+                continue
+            }
+            set allPages {}
+            if {[dict exists $upperNetPages $key]} {
+                set allPages [dict get $upperNetPages $key]
+            }
+            set refPages [::BoomFlowCapture::filterReferencePages $allPages $pageName]
+            if {[llength $refPages] == 0} {
+                continue
+            }
+            set refPageJson {}
+            foreach rp $refPages {
+                lappend refPageJson [::BoomFlowCapture::jsonString $rp]
+            }
+            lappend missingJsonList [::BoomFlowCapture::jsonObject [list \
+                "netName" [::BoomFlowCapture::jsonString $netName] \
+                "pageName" [::BoomFlowCapture::jsonString $pageName] \
+                "schematicName" [::BoomFlowCapture::jsonString $schName] \
+                "rawPageName" [::BoomFlowCapture::jsonString $rawName] \
+                "sourceKind" [::BoomFlowCapture::jsonString [dict get $sourceInfo sourceKind]] \
+                "matchingPageCount" [llength $refPages] \
+                "referencePages" [::BoomFlowCapture::jsonArray $refPageJson] \
+            ]]
+        }
+    }
+
+    set scannedPageCount [llength $targetPageEntries]
+    set connectedCount [dict size $connectedNetSet]
+    set scopeLabel [expr {$scope eq "design" ? [format "%s (%d pages)" $rootSchematicName $scannedPageCount] : $activePageName}]
+    set message [format "Audit on %s: %d connected, %d missing, %d orphan." \
+        $scopeLabel $connectedCount [llength $missingJsonList] [llength $orphanJsonList]]
+
+    return [::BoomFlowCapture::jsonObject [list \
+        "scope" [::BoomFlowCapture::jsonString $scope] \
+        "designName" [::BoomFlowCapture::jsonString $designName] \
+        "rootSchematicName" [::BoomFlowCapture::jsonString $rootSchematicName] \
+        "activePageName" [::BoomFlowCapture::jsonString $activePageName] \
+        "scannedPageCount" $scannedPageCount \
+        "totalOffpages" $totalOffpages \
+        "connectedCount" $connectedCount \
+        "missingItems" [::BoomFlowCapture::jsonArray $missingJsonList] \
+        "orphanItems" [::BoomFlowCapture::jsonArray $orphanJsonList] \
+        "message" [::BoomFlowCapture::jsonString $message] \
+    ]]
+}
+
+proc ::BoomFlowCapture::selectOffpageByNetJson {paramsJson} {
+    set netName [::BoomFlowCapture::jsonGetString $paramsJson netName ""]
+    set targetPageName [::BoomFlowCapture::jsonGetString $paramsJson pageName ""]
+    set schematicName [::BoomFlowCapture::jsonGetString $paramsJson schematicName ""]
+    set rawPageName [::BoomFlowCapture::jsonGetString $paramsJson rawPageName ""]
+
+    if {$netName eq ""} {
+        return [::BoomFlowCapture::jsonObject [list \
+            "selectedCount" 0 \
+            "netName" "\"\"" \
+            "message" [::BoomFlowCapture::jsonString "No matching off-page connector found."] \
+        ]]
+    }
+
+    # If target page differs from active page (e.g., from whole-design audit), open it via OPage first
+    if {$targetPageName ne "" || ($schematicName ne "" && $rawPageName ne "")} {
+        set needOpen 1
+        set curPage [::BoomFlowCapture::getActivePageObject]
+        if {![::BoomFlowCapture::isNullLike $curPage]} {
+            set curRaw [::BoomFlowCapture::tryGetObjectName $curPage]
+            if {$rawPageName ne "" && [string equal -nocase $curRaw $rawPageName]} {
+                set needOpen 0
+            } elseif {$targetPageName ne "" && [string equal -nocase $curRaw $targetPageName]} {
+                set needOpen 0
+            }
+        }
+        if {$needOpen} {
+            set pageInfoMap [dict create]
+            if {[info exists ::DboSession_s_pDboSession] && ![::BoomFlowCapture::isNullLike $::DboSession_s_pDboSession]} {
+                set status [::BoomFlowCapture::newDboState]
+                set designObj [::BoomFlowCapture::getActiveDesignObject $::DboSession_s_pDboSession $status]
+                if {![::BoomFlowCapture::isNullLike $designObj]} {
+                    set pageInfoMap [::BoomFlowCapture::collectDesignPageInfoMap $designObj $status]
+                }
+            }
+            ::BoomFlowCapture::openSchematicPageSafe $pageInfoMap $targetPageName $schematicName $rawPageName
+        }
+    }
+
+    set activePageObj [::BoomFlowCapture::getActivePageObject]
+    if {[::BoomFlowCapture::isNullLike $activePageObj]} {
+        return [::BoomFlowCapture::jsonObject [list \
+            "selectedCount" 0 \
+            "netName" [::BoomFlowCapture::jsonString $netName] \
+            "message" [::BoomFlowCapture::jsonString "No active page found."] \
+        ]]
+    }
+
+    set matches {}
+    foreach offObj [::BoomFlowCapture::collectPageOffpages $activePageObj] {
+        if {[string equal -nocase [::BoomFlowCapture::getObjectNetName $offObj] $netName]} {
+            lappend matches $offObj
+        }
+    }
+    set selectedCount [::BoomFlowCapture::selectObjectsByIds $matches]
+    if {$selectedCount > 0} {
+        catch {Menu "View::Zoom::Redraw"}
+    }
+    set message [format "Selected %d off-page connector(s) for %s." $selectedCount $netName]
+    return [::BoomFlowCapture::jsonObject [list \
+        "selectedCount" $selectedCount \
+        "netName" [::BoomFlowCapture::jsonString $netName] \
+        "message" [::BoomFlowCapture::jsonString $message] \
+    ]]
+}
+
 proc ::BoomFlowCapture::previewOffpageConnectors {paramsJson} {
     return [::BoomFlowCapture::buildOffpagePreviewJson [::BoomFlowCapture::prepareOffpagePreviewData $paramsJson]]
 }
@@ -463,10 +984,36 @@ proc ::BoomFlowCapture::applyOffpageConnectors {paramsJson} {
         ]]
     }
 
+    set pageInfoMap [dict create]
+    if {[dict exists $previewData pageInfoMap]} {
+        set pageInfoMap [dict get $previewData pageInfoMap]
+    }
+    set lastOpenedPageKey ""
+    set touchedPages {}
+
     foreach itemData $candidateItems {
         set pageObj [dict get $itemData pageObj]
         set netName [dict get $itemData netName]
         set pageName [dict get $itemData pageName]
+        set schName ""
+        if {[dict exists $itemData schematicName]} {
+            set schName [dict get $itemData schematicName]
+        }
+        set rawName ""
+        if {[dict exists $itemData rawPageName]} {
+            set rawName [dict get $itemData rawPageName]
+        }
+
+        # Switch active GUI page when applying items on non-active pages (whole-design audit)
+        set itemPageKey [string trim "$pageObj"]
+        if {$itemPageKey ne $lastOpenedPageKey} {
+            set curActive [::BoomFlowCapture::getActivePageObject]
+            if {[string trim "$curActive"] ne $itemPageKey} {
+                ::BoomFlowCapture::openSchematicPageSafe $pageInfoMap $pageName $schName $rawName
+            }
+            set lastOpenedPageKey $itemPageKey
+        }
+
         set targetX [dict get $itemData targetX]
         set targetY [dict get $itemData targetY]
         set hasTargetDoc [dict get $itemData hasTargetDoc]
@@ -506,6 +1053,7 @@ proc ::BoomFlowCapture::applyOffpageConnectors {paramsJson} {
                 $direction
         } errorMessage] == 0} {
             incr placedCount
+            ::BoomFlowCapture::appendUniqueObject touchedPages $pageObj
         } else {
             incr failedCount
             lappend failureJsonList [::BoomFlowCapture::jsonObject [list \
@@ -517,9 +1065,10 @@ proc ::BoomFlowCapture::applyOffpageConnectors {paramsJson} {
         }
     }
 
-    if {$placedCount > 0 && [llength $candidateItems] > 0} {
-        set activePageObj [dict get [lindex $candidateItems 0] pageObj]
-        catch {DboTclHelper_sEvalPage $activePageObj}
+    if {$placedCount > 0} {
+        foreach pObj $touchedPages {
+            catch {DboTclHelper_sEvalPage $pObj}
+        }
         catch {Menu "View::Zoom::Redraw"}
     }
 
