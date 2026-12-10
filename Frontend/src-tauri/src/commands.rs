@@ -982,6 +982,42 @@ pub async fn delete_capture_part_property(
 }
 
 #[tauri::command]
+pub async fn batch_apply_capture_property_edits(
+    app: AppHandle,
+    payload: Value,
+) -> CommandResult<Value> {
+    run_blocking_command(move || {
+        let edits = payload
+            .get("edits")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if edits.is_empty() {
+            return Err(CommandError::new(
+                "INVALID_PARAM",
+                "At least one property edit is required.",
+                String::new(),
+            ));
+        }
+        let result = bridge::capture_command(
+            &app,
+            "batchApplyPropertyEdits",
+            json!({ "edits": edits }),
+            120_000,
+        )?;
+        Ok(result.result.unwrap_or_else(|| {
+            json!({
+              "appliedCount": 0,
+              "failedCount": 0,
+              "appliedEdits": [],
+              "failures": []
+            })
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn run_install(app: AppHandle) -> CommandResult<InstallResult> {
     run_blocking_command(move || install::run_install(&app)).await
 }
@@ -2504,6 +2540,30 @@ pub async fn write_text_file(path: String, content: String) -> CommandResult<()>
         CommandError::new(
             "WRITE_ERROR",
             "Failed to write file.",
+            error.to_string(),
+        )
+    })?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn write_binary_file(path: String, bytes: Vec<u8>) -> CommandResult<()> {
+    let dir = Path::new(&path)
+        .parent()
+        .ok_or_else(|| CommandError::new("INVALID_PATH", "Invalid file path.", path.clone()))?;
+    if !dir.exists() {
+        fs::create_dir_all(dir).map_err(|error| {
+            CommandError::new(
+                "WRITE_ERROR",
+                "Failed to create output directory.",
+                error.to_string(),
+            )
+        })?;
+    }
+    fs::write(&path, &bytes).map_err(|error| {
+        CommandError::new(
+            "WRITE_ERROR",
+            "Failed to write binary file.",
             error.to_string(),
         )
     })?;

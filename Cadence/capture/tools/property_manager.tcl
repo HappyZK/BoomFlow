@@ -667,70 +667,124 @@ proc ::BoomFlowCapture::locateCapturePartJson {paramsJson} {
         return -code error "Missing objectId or refdes for locateCapturePart."
     }
 
-    set status [::BoomFlowCapture::newDboState]
-    set sessionObj ""
-    catch {set sessionObj $::DboSession_s_pDboSession}
-    set designObj [::BoomFlowCapture::getActiveDesignObject $sessionObj $status]
-    set pageInfoMap [dict create]
-    if {![::BoomFlowCapture::isNullLike $designObj]} {
-        set pageInfoMap [::BoomFlowCapture::collectDesignPageInfoMap $designObj $status]
+    if {($targetSchName eq "" || $targetRawPageName eq "") && $targetPageName ne ""} {
+        set slashIdx [string first "/" $targetPageName]
+        if {$slashIdx > 0} {
+            if {$targetSchName eq ""} { set targetSchName [string range $targetPageName 0 [expr {$slashIdx - 1}]] }
+            if {$targetRawPageName eq ""} { set targetRawPageName [string range $targetPageName [expr {$slashIdx + 1}] end] }
+        }
     }
 
+    set status [::BoomFlowCapture::newDboState]
     set activePageObj [::BoomFlowCapture::getActivePageObject]
-    set currentPageName ""
+    set activeRawName ""
     if {![::BoomFlowCapture::isNullLike $activePageObj]} {
-        set currentPageName [::BoomFlowCapture::getPageNameFromInfoMap $pageInfoMap $activePageObj ""]
+        set activeRawName [::BoomFlowCapture::tryGetObjectName $activePageObj]
     }
 
     set pageSwitched 0
-    # If caller specified a different page (or no schematic page is currently open), switch first
-    if {$targetPageName ne "" || ($targetSchName ne "" && $targetRawPageName ne "")} {
-        set needSwitch 1
-        if {![::BoomFlowCapture::isNullLike $activePageObj] && $currentPageName ne ""} {
-            if {$targetPageName ne "" && [string equal -nocase $currentPageName $targetPageName]} {
-                set needSwitch 0
-            } elseif {$targetRawPageName ne "" && [string equal -nocase [::BoomFlowCapture::tryGetObjectName $activePageObj] $targetRawPageName]} {
-                set needSwitch 0
+    # Fast page switch without scanning the whole design when schematicName + rawPageName are known
+    if {$targetSchName ne "" && $targetRawPageName ne ""} {
+        set onTargetPage 0
+        if {![::BoomFlowCapture::isNullLike $activePageObj] && $activeRawName ne ""} {
+            if {[string equal -nocase $activeRawName $targetRawPageName]} {
+                set onTargetPage 1
+            } elseif {$targetPageName ne "" && [string equal -nocase $activeRawName $targetPageName]} {
+                set onTargetPage 1
             }
         }
-        if {$needSwitch} {
-            if {[::BoomFlowCapture::openSchematicPageSafe $pageInfoMap $targetPageName $targetSchName $targetRawPageName]} {
+        if {!$onTargetPage && [llength [info commands OPage]] > 0} {
+            if {[catch {OPage $targetSchName $targetRawPageName}] == 0} {
                 set pageSwitched 1
                 set activePageObj [::BoomFlowCapture::getActivePageObject]
                 if {![::BoomFlowCapture::isNullLike $activePageObj]} {
-                    set currentPageName [::BoomFlowCapture::getPageNameFromInfoMap $pageInfoMap $activePageObj $targetPageName]
+                    set activeRawName [::BoomFlowCapture::tryGetObjectName $activePageObj]
                 }
             }
         }
     }
 
-    set matchedPart ""
-    set resolvedPageName $currentPageName
+    set resolvedPageName [expr {$targetPageName ne "" ? $targetPageName : [::BoomFlowCapture::composeSchematicPageName $targetSchName $activeRawName]}]
     set resolvedSchName $targetSchName
-    set resolvedRawPageName $targetRawPageName
+    set resolvedRawPageName [expr {$targetRawPageName ne "" ? $targetRawPageName : $activeRawName}]
 
+    # O(1) Fast Path: select directly by objectId on the open page without scanning any pages or parts
+    if {$targetObjectId ne "" && ![::BoomFlowCapture::isNullLike $activePageObj] && [llength [info commands SelectObjectById]] > 0} {
+        catch {UnSelectAll}
+        if {[catch {SelectObjectById $targetObjectId}] == 0} {
+            set verifiedFast 0
+            foreach selObj [::BoomFlowCapture::getSelectedObjectsList] {
+                set selId [::BoomFlowCapture::getPartObjectIdSafe $selObj]
+                if {$selId eq $targetObjectId} {
+                    set verifiedFast 1
+                    break
+                }
+            }
+            if {$verifiedFast} {
+                set zoomed 0
+                if {$shouldZoom} {
+                    set zoomed [::BoomFlowCapture::zoomToSelectedPartSafe $zoomOutSteps]
+                }
+                return [::BoomFlowCapture::jsonObject [list \
+                    "located" "true" \
+                    "objectId" [::BoomFlowCapture::jsonString $targetObjectId] \
+                    "refdes" [::BoomFlowCapture::jsonString $targetRefdes] \
+                    "pageName" [::BoomFlowCapture::jsonString $resolvedPageName] \
+                    "schematicName" [::BoomFlowCapture::jsonString $resolvedSchName] \
+                    "rawPageName" [::BoomFlowCapture::jsonString $resolvedRawPageName] \
+                    "pageSwitched" [expr {$pageSwitched ? "true" : "false"}] \
+                    "zoomed" [expr {$zoomed ? "true" : "false"}] \
+                    "selectedCount" 1 \
+                    "message" [::BoomFlowCapture::jsonString ""] \
+                ]]
+            }
+        }
+    }
+
+    # Secondary Path: scan only the active page (still avoids whole-design ReadAllPages)
+    set matchedPart ""
     if {![::BoomFlowCapture::isNullLike $activePageObj]} {
         set matchedPart [::BoomFlowCapture::findPartOnPageByIdOrRefdes $activePageObj $targetObjectId $targetRefdes $status]
     }
 
-    # If not found on active page, scan all pages in the active Make Root schematic and open the page
-    if {[::BoomFlowCapture::isNullLike $matchedPart] && [dict size $pageInfoMap] > 0} {
-        dict for {pageKey pageInfo} $pageInfoMap {
-            set pObj [dict get $pageInfo object]
-            set candidate [::BoomFlowCapture::findPartOnPageByIdOrRefdes $pObj $targetObjectId $targetRefdes $status]
-            if {![::BoomFlowCapture::isNullLike $candidate]} {
-                set pName [dict get $pageInfo pageName]
-                set sName [dict get $pageInfo schematicName]
-                set rName [dict get $pageInfo rawPageName]
-                if {[::BoomFlowCapture::openSchematicPageSafe $pageInfoMap $pName $sName $rName]} {
-                    set pageSwitched 1
-                    set activePageObj [::BoomFlowCapture::getActivePageObject]
+    # Slow Fallback: only scan Make Root design pages if part was not found on active page
+    if {[::BoomFlowCapture::isNullLike $matchedPart]} {
+        set sessionObj ""
+        catch {set sessionObj $::DboSession_s_pDboSession}
+        set designObj [::BoomFlowCapture::getActiveDesignObject $sessionObj $status]
+        set pageInfoMap [dict create]
+        if {![::BoomFlowCapture::isNullLike $designObj]} {
+            set pageInfoMap [::BoomFlowCapture::collectDesignPageInfoMap $designObj $status]
+        }
+
+        if {$targetPageName ne "" && [dict size $pageInfoMap] > 0} {
+            if {[::BoomFlowCapture::openSchematicPageSafe $pageInfoMap $targetPageName $targetSchName $targetRawPageName]} {
+                set pageSwitched 1
+                set activePageObj [::BoomFlowCapture::getActivePageObject]
+                if {![::BoomFlowCapture::isNullLike $activePageObj]} {
+                    set matchedPart [::BoomFlowCapture::findPartOnPageByIdOrRefdes $activePageObj $targetObjectId $targetRefdes $status]
                 }
-                set matchedPart $candidate
-                set resolvedPageName $pName
-                set resolvedSchName $sName
-                set resolvedRawPageName $rName
-                break
+            }
+        }
+
+        if {[::BoomFlowCapture::isNullLike $matchedPart] && [dict size $pageInfoMap] > 0} {
+            dict for {pageKey pageInfo} $pageInfoMap {
+                set pObj [dict get $pageInfo object]
+                set candidate [::BoomFlowCapture::findPartOnPageByIdOrRefdes $pObj $targetObjectId $targetRefdes $status]
+                if {![::BoomFlowCapture::isNullLike $candidate]} {
+                    set pName [dict get $pageInfo pageName]
+                    set sName [dict get $pageInfo schematicName]
+                    set rName [dict get $pageInfo rawPageName]
+                    if {[::BoomFlowCapture::openSchematicPageSafe $pageInfoMap $pName $sName $rName]} {
+                        set pageSwitched 1
+                        set activePageObj [::BoomFlowCapture::getActivePageObject]
+                    }
+                    set matchedPart $candidate
+                    set resolvedPageName $pName
+                    set resolvedSchName $sName
+                    set resolvedRawPageName $rName
+                    break
+                }
             }
         }
     }
@@ -1073,6 +1127,223 @@ proc ::BoomFlowCapture::deletePartPropertyJson {paramsJson} {
         "deletedCount" $deletedCount \
         "failedCount" $failedCount \
         "deletedIds" [::BoomFlowCapture::jsonArray $deletedIds] \
+        "failures" [::BoomFlowCapture::jsonArray $failures] \
+    ]]
+}
+
+proc ::BoomFlowCapture::parsePropertyEditsJson {paramsJson} {
+    set edits {}
+    set keyPos [string first "\"edits\"" $paramsJson]
+    if {$keyPos < 0} {
+        return $edits
+    }
+    set bracketPos [string first "\[" $paramsJson $keyPos]
+    if {$bracketPos < 0} {
+        return $edits
+    }
+
+    set len [string length $paramsJson]
+    set inString 0
+    set escaped 0
+    set arrDepth 0
+    set objDepth 0
+    set objStart -1
+
+    for {set i $bracketPos} {$i < $len} {incr i} {
+        set ch [string index $paramsJson $i]
+        if {$escaped} {
+            set escaped 0
+            continue
+        }
+        if {$ch eq "\\"} {
+            set escaped 1
+            continue
+        }
+        if {$ch eq "\""} {
+            set inString [expr {!$inString}]
+            continue
+        }
+        if {$inString} {
+            continue
+        }
+        scan $ch %c code
+        if {$code == 91} {
+            incr arrDepth
+        } elseif {$code == 93} {
+            incr arrDepth -1
+            if {$arrDepth == 0} {
+                break
+            }
+        } elseif {$code == 123} {
+            if {$objDepth == 0} {
+                set objStart $i
+            }
+            incr objDepth
+        } elseif {$code == 125} {
+            incr objDepth -1
+            if {$objDepth == 0 && $objStart >= 0} {
+                set objJson [string range $paramsJson $objStart $i]
+                set objId [::BoomFlowCapture::jsonGetString $objJson "objectId" ""]
+                set refdes [::BoomFlowCapture::jsonGetString $objJson "refdes" ""]
+                set pageName [::BoomFlowCapture::jsonGetString $objJson "pageName" ""]
+                set propName [::BoomFlowCapture::jsonGetString $objJson "propName" ""]
+                set propValue [::BoomFlowCapture::jsonGetRawString $objJson "propValue" ""]
+                if {$propName ne "" && ($objId ne "" || $refdes ne "")} {
+                    lappend edits [dict create \
+                        objectId $objId \
+                        refdes $refdes \
+                        pageName $pageName \
+                        propName $propName \
+                        propValue $propValue \
+                    ]
+                }
+                set objStart -1
+            }
+        }
+    }
+    return $edits
+}
+
+proc ::BoomFlowCapture::batchApplyPropertyEditsJson {paramsJson} {
+    set edits [::BoomFlowCapture::parsePropertyEditsJson $paramsJson]
+    if {[llength $edits] == 0} {
+        return -code error "No property edits specified."
+    }
+
+    set status [::BoomFlowCapture::newDboState]
+    set sessionObj ""
+    catch {set sessionObj $::DboSession_s_pDboSession}
+    set designObj [::BoomFlowCapture::getActiveDesignObject $sessionObj $status]
+    set activePageObj [::BoomFlowCapture::getActivePageObject]
+
+    set pageInfoMap [dict create]
+    if {![::BoomFlowCapture::isNullLike $designObj]} {
+        set pageInfoMap [::BoomFlowCapture::collectDesignPageInfoMap $designObj $status]
+    }
+    if {[dict size $pageInfoMap] == 0 && ![::BoomFlowCapture::isNullLike $activePageObj]} {
+        set pName [::BoomFlowCapture::tryGetObjectName $activePageObj]
+        ::BoomFlowCapture::registerPageInfo pageInfoMap $activePageObj $pName "" $pName
+    }
+
+    # Build lookup index once across all pages in active Make Root schematic
+    set byId [dict create]
+    set byPageRef [dict create]
+    set byRef [dict create]
+    dict for {pageKey pageInfo} $pageInfoMap {
+        set pageObj [dict get $pageInfo object]
+        set pName [dict get $pageInfo pageName]
+        foreach partObj [::BoomFlowCapture::getPartObjectsFromPage $pageObj $status "prop-mgr-batch"] {
+            set pid [::BoomFlowCapture::getPartObjectIdSafe $partObj]
+            set pRef [::BoomFlowCapture::resolvePartRefdes $partObj]
+            set entry [dict create partObj $partObj pageObj $pageObj pageName $pName objectId $pid refdes $pRef]
+            if {$pid ne ""} {
+                dict set byId $pid $entry
+            }
+            if {$pRef ne ""} {
+                set refKey [string toupper $pRef]
+                set pageRefKey "[string toupper $pName]::${refKey}"
+                if {![dict exists $byPageRef $pageRefKey]} {
+                    dict set byPageRef $pageRefKey $entry
+                }
+                if {![dict exists $byRef $refKey]} {
+                    dict set byRef $refKey $entry
+                }
+            }
+        }
+    }
+
+    set appliedCount 0
+    set failedCount 0
+    set appliedJsonItems {}
+    set failures {}
+    set touchedPages [dict create]
+
+    foreach edit $edits {
+        set tid [dict get $edit objectId]
+        set tref [dict get $edit refdes]
+        set tpage [dict get $edit pageName]
+        set propName [dict get $edit propName]
+        set propValue [dict get $edit propValue]
+
+        if {[::BoomFlowCapture::isKnownReadOnlyPropertyName $propName]} {
+            incr failedCount
+            lappend failures [::BoomFlowCapture::jsonObject [list \
+                "objectId" [::BoomFlowCapture::jsonString $tid] \
+                "refdes" [::BoomFlowCapture::jsonString $tref] \
+                "propName" [::BoomFlowCapture::jsonString $propName] \
+                "message" [::BoomFlowCapture::jsonString "Property '$propName' is read-only."] \
+            ]]
+            continue
+        }
+
+        set match ""
+        if {$tid ne "" && [dict exists $byId $tid]} {
+            set match [dict get $byId $tid]
+        } elseif {$tref ne "" && $tpage ne ""} {
+            set prk "[string toupper $tpage]::[string toupper $tref]"
+            if {[dict exists $byPageRef $prk]} {
+                set match [dict get $byPageRef $prk]
+            }
+        }
+        if {$match eq "" && $tref ne ""} {
+            set rk [string toupper $tref]
+            if {[dict exists $byRef $rk]} {
+                set match [dict get $byRef $rk]
+            }
+        }
+
+        if {$match eq ""} {
+            incr failedCount
+            lappend failures [::BoomFlowCapture::jsonObject [list \
+                "objectId" [::BoomFlowCapture::jsonString $tid] \
+                "refdes" [::BoomFlowCapture::jsonString $tref] \
+                "propName" [::BoomFlowCapture::jsonString $propName] \
+                "message" [::BoomFlowCapture::jsonString "Part not found in active root schematic."] \
+            ]]
+            continue
+        }
+
+        set partObj [dict get $match partObj]
+        set pageObj [dict get $match pageObj]
+        set matchedId [dict get $match objectId]
+        set matchedRef [dict get $match refdes]
+
+        if {[::BoomFlowCapture::trySetPropertyValue $partObj $propName $propValue]} {
+            incr appliedCount
+            lappend appliedJsonItems [::BoomFlowCapture::jsonObject [list \
+                "objectId" [::BoomFlowCapture::jsonString [expr {$tid ne "" ? $tid : $matchedId}]] \
+                "refdes" [::BoomFlowCapture::jsonString [expr {$tref ne "" ? $tref : $matchedRef}]] \
+                "propName" [::BoomFlowCapture::jsonString $propName] \
+            ]]
+            if {![::BoomFlowCapture::isNullLike $pageObj]} {
+                dict set touchedPages [string trim "$pageObj"] $pageObj
+            }
+        } else {
+            incr failedCount
+            lappend failures [::BoomFlowCapture::jsonObject [list \
+                "objectId" [::BoomFlowCapture::jsonString $matchedId] \
+                "refdes" [::BoomFlowCapture::jsonString $matchedRef] \
+                "propName" [::BoomFlowCapture::jsonString $propName] \
+                "message" [::BoomFlowCapture::jsonString "Failed to write property '$propName'."] \
+            ]]
+        }
+    }
+
+    dict for {_ pObj} $touchedPages {
+        catch {DboTclHelper_sEvalPage $pObj}
+    }
+    if {$appliedCount > 0} {
+        if {[llength [info commands ZoomRedraw]] > 0} {
+            catch {ZoomRedraw}
+        } elseif {[llength [info commands Menu]] > 0} {
+            catch {Menu "View::Zoom::Redraw"}
+        }
+    }
+
+    return [::BoomFlowCapture::jsonObject [list \
+        "appliedCount" $appliedCount \
+        "failedCount" $failedCount \
+        "appliedEdits" [::BoomFlowCapture::jsonArray $appliedJsonItems] \
         "failures" [::BoomFlowCapture::jsonArray $failures] \
     ]]
 }

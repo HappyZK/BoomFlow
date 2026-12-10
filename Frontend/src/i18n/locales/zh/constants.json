@@ -75,11 +75,6 @@
       "keyword": ".il 界面托管",
       "description": "上传个人 .il 文件，在 BoomFlow 内接管 UI 渲染并联动 Allegro 执行。"
     },
-    "captureBom": {
-      "title": "BOM工具",
-      "keyword": "汇总 · 表格导出",
-      "description": "从 OrCAD Capture 桥接读取并导出 BOM。"
-    },
     "captureReannotate": {
       "title": "位号重新标注",
       "keyword": "按页重排位号",
@@ -97,8 +92,8 @@
     },
     "capturePropertyManager": {
       "title": "属性管理",
-      "keyword": "表格 · 点击定位 · 编辑",
-      "description": "读取与编辑 Capture 器件属性，点击即自动跳转并定位原理图器件。"
+      "keyword": "编辑 · 定位 · BOM",
+      "description": "类 Excel 批量编辑 Capture 器件属性、点击定位原理图，并支持同类合并导出 BOM。"
     }
   },
   "filters": {

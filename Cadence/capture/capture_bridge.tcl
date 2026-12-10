@@ -407,6 +407,7 @@ namespace eval ::BoomFlowCapture {
         locateCapturePart       {property_manager}
         updatePartProperties    {property_manager}
         deletePartProperty      {property_manager}
+        batchApplyPropertyEdits {property_manager}
     }
 }
 
@@ -982,6 +983,12 @@ proc ::BoomFlowCapture::dispatchCommand {id command paramsJson} {
         "deletePartProperty" {
             if {[catch {set resultJson [::BoomFlowCapture::deletePartPropertyJson $paramsJson]} err]} {
                 return [::BoomFlowCapture::buildErrorResponse $id "DELETE_PART_PROPERTY_ERROR" $err]
+            }
+            return [::BoomFlowCapture::buildOkResponse $id $resultJson]
+        }
+        "batchApplyPropertyEdits" {
+            if {[catch {set resultJson [::BoomFlowCapture::batchApplyPropertyEditsJson $paramsJson]} err]} {
+                return [::BoomFlowCapture::buildErrorResponse $id "BATCH_APPLY_PROPERTY_EDITS_ERROR" $err]
             }
             return [::BoomFlowCapture::buildOkResponse $id $resultJson]
         }

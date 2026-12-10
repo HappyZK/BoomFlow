@@ -250,18 +250,6 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     icon: { lucide: "Terminal", hugeicons: "ComputerTerminal01Icon", remixicon: "RiTerminalBoxLine" }
   },
   {
-    id: "capture-bom",
-    title: "BOM Tool",
-    titleKey: "constants:tools.captureBom.title",
-    keyword: "Inspect & Export",
-    keywordKey: "constants:tools.captureBom.keyword",
-    description: "Read and export BOM from OrCAD Capture bridge.",
-    descriptionKey: "constants:tools.captureBom.description",
-    tags: ["schematic", "management"],
-    category: "capture",
-    icon: { lucide: "ReceiptText", hugeicons: "Invoice01Icon", remixicon: "RiReceiptLine" }
-  },
-  {
     id: "capture-reannotate",
     title: "RefDes Reannotate",
     titleKey: "constants:tools.captureReannotate.title",
@@ -301,11 +289,11 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     id: "capture-property-manager",
     title: "Property Manager",
     titleKey: "constants:tools.capturePropertyManager.title",
-    keyword: "Table · Locate · Edit",
+    keyword: "Edit · Locate · BOM",
     keywordKey: "constants:tools.capturePropertyManager.keyword",
-    description: "Inspect and edit Capture part properties with instant click-to-locate on schematics.",
+    description: "Batch edit Capture part properties in an Excel-like table, click to locate, and export grouped BOM.",
     descriptionKey: "constants:tools.capturePropertyManager.description",
-    tags: ["schematic", "management"],
+    tags: ["schematic", "management", "export"],
     category: "capture",
     icon: { lucide: "TableProperties", hugeicons: "Table01Icon", remixicon: "RiTableView" }
   }

@@ -75,11 +75,6 @@
       "keyword": ".il UI Host",
       "description": "Upload personal .il scripts to render axlForm UI in BoomFlow and execute live in Allegro."
     },
-    "captureBom": {
-      "title": "BOM Tool",
-      "keyword": "Inspect & Export",
-      "description": "Read and export BOM from OrCAD Capture bridge."
-    },
     "captureReannotate": {
       "title": "RefDes Reannotate",
       "keyword": "By Schematic Page",
@@ -97,8 +92,8 @@
     },
     "capturePropertyManager": {
       "title": "Property Manager",
-      "keyword": "Table · Locate · Edit",
-      "description": "Inspect and edit Capture part properties with instant click-to-locate on schematics."
+      "keyword": "Edit · Locate · BOM",
+      "description": "Batch edit Capture part properties in an Excel-like table, click to locate, and export grouped BOM."
     }
   },
   "filters": {

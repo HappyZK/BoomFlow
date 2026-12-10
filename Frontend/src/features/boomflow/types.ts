@@ -772,6 +772,25 @@ export interface CaptureDeletePartPropertyResult {
   failures: Array<{ objectId: string; refdes: string; message: string }>;
 }
 
+export interface CapturePropertyCellEdit {
+  objectId: string;
+  refdes: string;
+  pageName: string;
+  propName: string;
+  propValue: string;
+}
+
+export interface CaptureBatchApplyPropertyEditsPayload {
+  edits: CapturePropertyCellEdit[];
+}
+
+export interface CaptureBatchApplyPropertyEditsResult {
+  appliedCount: number;
+  failedCount: number;
+  appliedEdits: Array<{ objectId: string; refdes: string; propName: string }>;
+  failures: Array<{ objectId: string; refdes: string; propName: string; message: string }>;
+}
+
 export interface SetWindowSizePayload {
   width: number;
   height?: number;

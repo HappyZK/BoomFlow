@@ -20,7 +20,6 @@ import { QuickGridsView } from "@/features/boomflow/views/quick-grids-view";
 import { QuickExportView } from "@/features/boomflow/views/quick-export-view";
 import { AddDynShapeView } from "@/features/boomflow/views/add-dyn-shape-view";
 import { CreatePadView } from "@/features/boomflow/views/create-pad-view";
-import { CaptureBomView } from "@/features/boomflow/views/capture-bom-view";
 import { CaptureOffpageView } from "@/features/boomflow/views/capture-offpage-view";
 import { CapturePartAnnotationView } from "@/features/boomflow/views/capture-part-annotation-view";
 import { CapturePropertyManagerView } from "@/features/boomflow/views/capture-property-manager-view";
@@ -32,7 +31,6 @@ const FLEX_FILL_TOOL_IDS = new Set([
   "lib-path",
   "env-shortcut",
   "export-symbol",
-  "capture-bom",
   "capture-property-manager"
 ]);
 
@@ -49,6 +47,7 @@ export function AppContent({
 
   const shouldRenderHome = currentView === "home";
   const isFlexFill = currentView === "tool" && FLEX_FILL_TOOL_IDS.has(selectedToolId);
+  const isFullWidth = currentView === "tool" && selectedToolId === "capture-property-manager";
   const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
 
   const renderToolBody = () => {
@@ -110,10 +109,6 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "custom-skill") {
       return <CustomSkillView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "capture-bom") {
-      return <CaptureBomView />;
     }
 
     if (currentView === "tool" && selectedToolId === "capture-part-annotation") {
@@ -179,7 +174,8 @@ export function AppContent({
             >
               <div
                 className={cn(
-                  "mx-auto w-full max-w-5xl p-4",
+                  "mx-auto w-full p-4",
+                  isFullWidth ? "max-w-none" : "max-w-5xl",
                   isFlexFill ? "flex min-h-0 flex-1 flex-col gap-4" : "space-y-4"
                 )}
               >

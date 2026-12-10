@@ -57,6 +57,8 @@ import type {
   CaptureUpdatePartPropertiesResult,
   CaptureDeletePartPropertyPayload,
   CaptureDeletePartPropertyResult,
+  CaptureBatchApplyPropertyEditsPayload,
+  CaptureBatchApplyPropertyEditsResult,
   SetWindowSizePayload,
   CreatePadPayload,
   CreatePadResult,
@@ -177,6 +179,7 @@ export interface BoomFlowApi {
   locateCapturePart: (value: CaptureLocatePartPayload) => Promise<CaptureLocatePartResult>;
   updateCapturePartProperties: (value: CaptureUpdatePartPropertiesPayload) => Promise<CaptureUpdatePartPropertiesResult>;
   deleteCapturePartProperty: (value: CaptureDeletePartPropertyPayload) => Promise<CaptureDeletePartPropertyResult>;
+  batchApplyCapturePropertyEdits: (value: CaptureBatchApplyPropertyEditsPayload) => Promise<CaptureBatchApplyPropertyEditsResult>;
   silkGetFonts: () => Promise<SilkFontDto[]>;
   silkGetLogos: () => Promise<SilkLogoDto[]>;
   silkBuildText: (value: SilkTextRequest) => Promise<ArrayBuffer>;
@@ -298,6 +301,7 @@ const TAURI_COMMANDS: Record<string, string> = {
   locateCapturePart: "locate_capture_part",
   updateCapturePartProperties: "update_capture_part_properties",
   deleteCapturePartProperty: "delete_capture_part_property",
+  batchApplyCapturePropertyEdits: "batch_apply_capture_property_edits",
   silkGetFonts: "silk_get_fonts",
   silkGetLogos: "silk_get_logos",
   silkBuildText: "silk_build_text",
@@ -393,6 +397,7 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   locateCapturePart: "payload",
   updateCapturePartProperties: "payload",
   deleteCapturePartProperty: "payload",
+  batchApplyCapturePropertyEdits: "payload",
   silkBuildText: "payload",
   silkLoadImageFile: "payload",
   silkLoadImageBytes: "payload",
@@ -914,6 +919,7 @@ export const boomflowApi: BoomFlowApi = {
   locateCapturePart: bindApiMethod<[CaptureLocatePartPayload], CaptureLocatePartResult>("locateCapturePart"),
   updateCapturePartProperties: bindApiMethod<[CaptureUpdatePartPropertiesPayload], CaptureUpdatePartPropertiesResult>("updateCapturePartProperties"),
   deleteCapturePartProperty: bindApiMethod<[CaptureDeletePartPropertyPayload], CaptureDeletePartPropertyResult>("deleteCapturePartProperty"),
+  batchApplyCapturePropertyEdits: bindApiMethod<[CaptureBatchApplyPropertyEditsPayload], CaptureBatchApplyPropertyEditsResult>("batchApplyCapturePropertyEdits"),
   silkGetFonts: bindApiMethod<[], SilkFontDto[]>("silkGetFonts", {
     useFallback: true,
     fallbackValue: []
