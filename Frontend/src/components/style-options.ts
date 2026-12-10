@@ -8,19 +8,19 @@ export const FONT_OPTIONS = [
     value: "inter",
     label: "Inter",
     family:
-      '"Inter", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif',
+      '"Inter", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", sans-serif',
   },
   {
     value: "figtree",
     label: "Figtree",
     family:
-      '"Figtree", "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif',
+      '"Figtree", "Segoe UI", "DengXian", "Noto Sans SC", "Microsoft YaHei UI", sans-serif',
   },
   {
     value: "jetbrains-mono",
     label: "JetBrains Mono",
     family:
-      '"JetBrains Mono", "Consolas", "SFMono-Regular", "Microsoft YaHei Mono", monospace',
+      '"JetBrains Mono", "Consolas", "Microsoft YaHei UI", "Noto Sans SC", monospace',
   },
 ] as const
 

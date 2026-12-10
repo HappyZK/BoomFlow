@@ -13,7 +13,7 @@
   "noSelection": "No parts selected — select components in Capture",
   "moreParts": "+{{count}}",
   "running": "Running...",
-  "markAction": "Mark",
+  "markAction": "Mark NC",
   "clearAction": "Clear",
   "toggleAction": "Toggle",
   "lastResult": "Result",

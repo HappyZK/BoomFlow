@@ -1,5 +1,5 @@
 {
-  "title": "属性管理",
+  "title": "属性管理&BOM",
   "description": "类 Excel 表格批量编辑 OrCAD Capture 器件属性，点击行自动定位原理图。",
   "scopeDesign": "整工程",
   "scopePage": "当前页",

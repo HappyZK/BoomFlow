@@ -287,7 +287,7 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
   },
   {
     id: "capture-property-manager",
-    title: "Property Manager",
+    title: "Property Manager & BOM",
     titleKey: "constants:tools.capturePropertyManager.title",
     keyword: "Edit · Locate · BOM",
     keywordKey: "constants:tools.capturePropertyManager.keyword",

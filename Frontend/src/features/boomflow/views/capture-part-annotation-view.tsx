@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Input } from "@/components/ui/input";
@@ -59,20 +58,23 @@ function stripPrefixCaseInsensitive(value: string, prefix: string): string {
   return current;
 }
 
-const ACTIONS: Array<{
+interface ActionItem {
   action: CapturePartAnnotationAction;
   labelKey: string;
   lucide: string;
   hugeicons: string;
   remixicon: string;
-}> = [
-  {
-    action: "mark",
-    labelKey: "markAction",
-    lucide: "Ban",
-    hugeicons: "UnavailableIcon",
-    remixicon: "RiProhibitedLine"
-  },
+}
+
+const PRIMARY_ACTION: ActionItem = {
+  action: "mark",
+  labelKey: "markAction",
+  lucide: "Ban",
+  hugeicons: "UnavailableIcon",
+  remixicon: "RiProhibitedLine"
+};
+
+const SECONDARY_ACTIONS: ActionItem[] = [
   {
     action: "clear",
     labelKey: "clearAction",
@@ -298,27 +300,48 @@ export function CapturePartAnnotationView() {
             ) : null}
           </div>
 
-          {/* Step 2: Primary Action Buttons (Full Width with Icons) */}
-          <ButtonGroup className="w-full">
-            {ACTIONS.map((item) => (
-              <Button
-                key={item.action}
-                type="button"
-                variant={item.action === "mark" ? "default" : "outline"}
-                className="flex h-auto flex-1 flex-col items-center gap-1.5 px-3 py-3.5 text-sm font-medium"
-                disabled={disabled}
-                onClick={() => void runAnnotation(item.action)}
-              >
-                <IconPlaceholder
-                  lucide={item.lucide}
-                  hugeicons={item.hugeicons}
-                  remixicon={item.remixicon}
-                  className="size-4.5"
-                />
-                <span>{runningAction === item.action ? t("running") : t(item.labelKey)}</span>
-              </Button>
-            ))}
-          </ButtonGroup>
+          {/* Step 2: Primary & Secondary Actions */}
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="default"
+              className="w-full"
+              disabled={disabled}
+              onClick={() => void runAnnotation(PRIMARY_ACTION.action)}
+            >
+              <IconPlaceholder
+                lucide={PRIMARY_ACTION.lucide}
+                hugeicons={PRIMARY_ACTION.hugeicons}
+                remixicon={PRIMARY_ACTION.remixicon}
+                className="size-4"
+              />
+              <span>
+                {runningAction === PRIMARY_ACTION.action ? t("running") : t(PRIMARY_ACTION.labelKey)}
+              </span>
+            </Button>
+
+            <div className="grid grid-cols-2 gap-2">
+              {SECONDARY_ACTIONS.map((item) => (
+                <Button
+                  key={item.action}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full gap-1.5"
+                  disabled={disabled}
+                  onClick={() => void runAnnotation(item.action)}
+                >
+                  <IconPlaceholder
+                    lucide={item.lucide}
+                    hugeicons={item.hugeicons}
+                    remixicon={item.remixicon}
+                    className="size-3.5"
+                  />
+                  <span>{runningAction === item.action ? t("running") : t(item.labelKey)}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
 
           {/* Step 3: Compact Settings */}
           <div className={cn("divide-y border", SHADCN_ITEM_RADIUS)}>

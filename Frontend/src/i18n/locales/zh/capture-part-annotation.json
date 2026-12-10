@@ -13,7 +13,7 @@
   "noSelection": "未选中器件，请在 Capture 原理图中框选",
   "moreParts": "+{{count}}",
   "running": "执行中...",
-  "markAction": "标记",
+  "markAction": "标记 NC",
   "clearAction": "清除",
   "toggleAction": "切换",
   "lastResult": "执行结果",

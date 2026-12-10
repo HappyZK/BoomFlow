@@ -91,7 +91,7 @@
       "description": "Batch mark or clear NC/*** Value prefixes on selected parts."
     },
     "capturePropertyManager": {
-      "title": "Property Manager",
+      "title": "Property Manager & BOM",
       "keyword": "Edit · Locate · BOM",
       "description": "Batch edit Capture part properties in an Excel-like table, click to locate, and export grouped BOM."
     }

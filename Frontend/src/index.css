@@ -80,7 +80,8 @@
 }
 
 :root {
-    --font-sans: "Inter", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    --font-sans: "Inter", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "JetBrains Mono", "Consolas", "Microsoft YaHei UI", "Noto Sans SC", monospace;
     --radius: 0.625rem;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);

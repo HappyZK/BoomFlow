@@ -91,7 +91,7 @@
       "description": "为选中元器件批量标记或清除 NC/*** 前缀。"
     },
     "capturePropertyManager": {
-      "title": "属性管理",
+      "title": "属性管理&BOM",
       "keyword": "编辑 · 定位 · BOM",
       "description": "类 Excel 批量编辑 Capture 器件属性、点击定位原理图，并支持同类合并导出 BOM。"
     }
