@@ -28,7 +28,11 @@ createRoot(rootElement).render(
         <HashRouter>
           <App />
         </HashRouter>
-        <Toaster position="top-center" />
+        <Toaster
+          position="top-center"
+          offset={{ top: 68 }}
+          mobileOffset={{ top: 68, left: 16, right: 16 }}
+        />
       </StyleProvider>
     </ThemeProvider>
   </React.StrictMode>
