@@ -125,6 +125,7 @@ jobs:
           fail_on_unmatched_files: false
 
       - name: Sync Windows OTA release to primary server
+        timeout-minutes: 40
         working-directory: Frontend
         shell: pwsh
         env:
@@ -151,7 +152,8 @@ jobs:
             "--platform", "windows",
             "--arch", "x86_64",
             "--version", "${{ steps.meta.outputs.version }}",
-            "--chunkSize", "524288"
+            "--chunkSize", "262144",
+            "--timeoutMs", "90000"
           )
           if ($notes -ne "") {
             $cliArgs += @("--notes", $notes)
