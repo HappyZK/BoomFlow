@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -1771,7 +1772,7 @@ export function CapturePropertyManagerView() {
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-60 p-1">
-                <div className="max-h-64 overflow-y-auto">
+                <ScrollArea viewportClassName="max-h-64 [&>div]:!block">
                   <button
                     type="button"
                     onClick={() => {
@@ -1816,7 +1817,7 @@ export function CapturePropertyManagerView() {
                       </button>
                     );
                   })}
-                </div>
+                </ScrollArea>
               </PopoverContent>
             </Popover>
           ) : null}
@@ -1848,7 +1849,8 @@ export function CapturePropertyManagerView() {
                     {t("resetColumns")}
                   </Button>
                 </div>
-                <div className="max-h-56 space-y-0.5 overflow-y-auto overscroll-contain pr-1">
+                <ScrollArea viewportClassName="max-h-56 overscroll-contain [&>div]:!block">
+                  <div className="space-y-0.5 pr-2">
                   {effectivePropColumns.map((col, idx) => (
                     <div
                       key={col}
@@ -1913,7 +1915,8 @@ export function CapturePropertyManagerView() {
                         ) : null}
                       </label>
                     ))}
-                </div>
+                  </div>
+                </ScrollArea>
               </PopoverContent>
             </Popover>
 
@@ -2240,10 +2243,11 @@ export function CapturePropertyManagerView() {
                   SHADCN_PANEL_RADIUS
                 )}
               >
-                <div
-                  ref={tableScrollRef}
-                  onScroll={(e) => setTableScrollTop(e.currentTarget.scrollTop)}
-                  className="min-h-0 flex-1 overflow-auto"
+                <ScrollArea
+                  orientation="both"
+                  viewportRef={tableScrollRef}
+                  onViewportScroll={(e) => setTableScrollTop(e.currentTarget.scrollTop)}
+                  className="min-h-0 flex-1"
                 >
                   {filteredItems.length === 0 ? (
                     <div className="flex h-full items-center justify-center p-4 text-xs text-muted-foreground">
@@ -2676,7 +2680,7 @@ export function CapturePropertyManagerView() {
                       </tbody>
                     </table>
                   )}
-                </div>
+                </ScrollArea>
 
                 {/* Fixed-height Excel-style bottom status bar: hints + selection badge + part count */}
                 <div
@@ -2862,7 +2866,11 @@ export function CapturePropertyManagerView() {
                         ) : null}
                       </div>
 
-                      <div className="min-h-0 flex-1 divide-y overflow-y-auto">
+                      <ScrollArea
+                        className="min-h-0 flex-1"
+                        viewportClassName="[&>div]:!block"
+                      >
+                        <div className="divide-y">
                         {activeInspectorProps.map((prop) => {
                           const isEditing = inspectorEditingProp === prop.name;
                           return (
@@ -3043,7 +3051,8 @@ export function CapturePropertyManagerView() {
                             </div>
                           );
                         })}
-                      </div>
+                        </div>
+                      </ScrollArea>
                     </>
                   )}
                 </div>

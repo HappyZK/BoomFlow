@@ -14,6 +14,7 @@ import {
   DialogTitle
 } from "@/components/ui/dialog";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -808,11 +809,12 @@ export function CaptureBomExportDialog({
                   </Button>
                 </div>
               </div>
-              <div
-                ref={scrollablePopoverListRef}
-                style={{ maxHeight: 280 }}
-                className="space-y-0.5 overflow-y-auto overscroll-contain pr-1"
+              <ScrollArea
+                viewportRef={scrollablePopoverListRef}
+                viewportStyle={{ maxHeight: 280 }}
+                viewportClassName="overscroll-contain [&>div]:!block"
               >
+                <div className="space-y-0.5 pr-2">
                 {[
                   {
                     key: BOM_FIXED_COL_INDEX,
@@ -1001,7 +1003,8 @@ export function CaptureBomExportDialog({
                       <span className="min-w-0 flex-1 truncate">{getHeaderLabel(col)}</span>
                     </label>
                   ))}
-              </div>
+                </div>
+              </ScrollArea>
             </PopoverContent>
           </Popover>
 
@@ -1118,7 +1121,7 @@ export function CaptureBomExportDialog({
             SHADCN_PANEL_RADIUS
           )}
         >
-          <div className="min-h-0 flex-1 overflow-auto">
+          <ScrollArea orientation="both" className="min-h-0 flex-1">
             {displayRows.length === 0 ? (
               <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
                 {t("bomEmptyPreview")}
@@ -1333,7 +1336,7 @@ export function CaptureBomExportDialog({
                 </tbody>
               </table>
             )}
-          </div>
+          </ScrollArea>
           <div
             style={{ height: 28 }}
             className="flex shrink-0 items-center justify-between gap-2 border-t bg-muted/40 px-2.5 text-[11px] text-muted-foreground"

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -410,7 +411,10 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                 <p className="mb-2 text-sm font-medium">
                   {t("pinDefinitions", { count: editablePins.length })}
                 </p>
-                <div className="max-h-64 overflow-auto">
+                <ScrollArea
+                  orientation="both"
+                  viewportClassName="max-h-64"
+                >
                   <div className="grid grid-cols-[60px_1fr_1fr_1fr] gap-1 text-xs">
                     {/* Header */}
                     <Label className="px-1 py-1 font-semibold">{t("pinHash")}</Label>
@@ -427,7 +431,7 @@ export function AiRecognizeFlow({ onBack }: AiRecognizeFlowProps) {
                       />
                     ))}
                   </div>
-                </div>
+                </ScrollArea>
               </CardContent>
             </Card>
           )}

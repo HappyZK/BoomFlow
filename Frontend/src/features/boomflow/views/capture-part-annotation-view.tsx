@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { SHADCN_ITEM_RADIUS } from "@/features/boomflow/constants";
@@ -411,7 +412,11 @@ export function CapturePartAnnotationView() {
             </div>
 
             {lastResult.items && lastResult.items.length > 0 ? (
-              <div className={cn("max-h-48 divide-y overflow-y-auto border", SHADCN_ITEM_RADIUS)}>
+              <ScrollArea
+                className={cn("overflow-hidden border", SHADCN_ITEM_RADIUS)}
+                viewportClassName="max-h-48 [&>div]:!block"
+              >
+                <div className="divide-y">
                 {lastResult.items.map((item, idx) => {
                   const valueChanged = item.oldValue !== item.newValue;
                   const badgeText = !item.ok
@@ -450,7 +455,8 @@ export function CapturePartAnnotationView() {
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              </ScrollArea>
             ) : lastResult.failures && lastResult.failures.length > 0 ? (
               <div className={cn("divide-y border border-destructive/40", SHADCN_ITEM_RADIUS)}>
                 {lastResult.failures.map((failure, idx) => (

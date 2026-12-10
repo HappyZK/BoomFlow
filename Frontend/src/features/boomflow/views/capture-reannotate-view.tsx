@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -983,7 +984,7 @@ export function CaptureReannotateView() {
                               {prefs.onlyChanged ? t("noChangesInGroup") : t("noAnnotatableComponents")}
                             </p>
                           ) : (
-                            <div className="max-h-72 overflow-y-auto">
+                            <ScrollArea viewportClassName="max-h-72 [&>div]:!block">
                               <Table>
                                 <TableHeader>
                                   <TableRow>
@@ -1023,7 +1024,7 @@ export function CaptureReannotateView() {
                                   ))}
                                 </TableBody>
                               </Table>
-                            </div>
+                            </ScrollArea>
                           )}
                         </AccordionContent>
                       </AccordionItem>
@@ -1060,7 +1061,7 @@ export function CaptureReannotateView() {
                         </div>
                       </AccordionTrigger>
                       <AccordionContent>
-                        <div className="max-h-72 overflow-y-auto">
+                        <ScrollArea viewportClassName="max-h-72 [&>div]:!block">
                           <Table>
                             <TableHeader>
                               <TableRow>
@@ -1098,7 +1099,7 @@ export function CaptureReannotateView() {
                               ))}
                             </TableBody>
                           </Table>
-                        </div>
+                        </ScrollArea>
                       </AccordionContent>
                     </AccordionItem>
                   ))}

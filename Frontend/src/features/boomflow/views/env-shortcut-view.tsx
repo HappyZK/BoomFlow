@@ -1742,8 +1742,8 @@ export function EnvShortcutView() {
               </div>
             </div>
 
-            <ScrollArea className="max-h-[52vh] pr-2 [&_[data-slot=scroll-area-viewport]>div]:!block">
-              <div className="space-y-2.5">
+            <ScrollArea viewportClassName="max-h-[52vh] [&>div]:!block">
+              <div className="space-y-2.5 pr-2">
                 {ALLEGRO_SHORTCUT_TEMPLATES.map((pack) => (
                   <div
                     key={pack.id}

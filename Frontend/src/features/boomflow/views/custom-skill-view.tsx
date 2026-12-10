@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
   Select,
@@ -668,7 +669,11 @@ export function CustomSkillView() {
                       {t("clearLogs")}
                     </Button>
                   </div>
-                  <div className={cn("max-h-32 space-y-1 overflow-y-auto border bg-muted/20 p-2 font-mono text-[11px]", SHADCN_CONTROL_RADIUS)}>
+                  <ScrollArea
+                    className={cn("overflow-hidden border bg-muted/20", SHADCN_CONTROL_RADIUS)}
+                    viewportClassName="max-h-32 [&>div]:!block"
+                  >
+                    <div className="space-y-1 p-2 font-mono text-[11px]">
                     {sessionLogs.map((log) => (
                       <div
                         key={log.id}
@@ -683,7 +688,8 @@ export function CustomSkillView() {
                         <span className="break-all">{log.message}</span>
                       </div>
                     ))}
-                  </div>
+                    </div>
+                  </ScrollArea>
                 </div>
               ) : null}
             </CardContent>
@@ -855,14 +861,26 @@ export function CustomSkillView() {
                   </TabsTrigger>
                 </TabsList>
                 <TabsContent value="rewritten" className="mt-2">
-                  <pre className={cn("max-h-[clamp(320px,58vh,800px)] overflow-auto border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed", SHADCN_PANEL_RADIUS)}>
-                    {sourceView.rewrittenSource}
-                  </pre>
+                  <ScrollArea
+                    orientation="both"
+                    className={cn("overflow-hidden border bg-muted/30", SHADCN_PANEL_RADIUS)}
+                    viewportClassName="max-h-[clamp(320px,58vh,800px)]"
+                  >
+                    <pre className="p-3 font-mono text-[11px] leading-relaxed">
+                      {sourceView.rewrittenSource}
+                    </pre>
+                  </ScrollArea>
                 </TabsContent>
                 <TabsContent value="original" className="mt-2">
-                  <pre className={cn("max-h-[clamp(320px,58vh,800px)] overflow-auto border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed", SHADCN_PANEL_RADIUS)}>
-                    {sourceView.originalSource}
-                  </pre>
+                  <ScrollArea
+                    orientation="both"
+                    className={cn("overflow-hidden border bg-muted/30", SHADCN_PANEL_RADIUS)}
+                    viewportClassName="max-h-[clamp(320px,58vh,800px)]"
+                  >
+                    <pre className="p-3 font-mono text-[11px] leading-relaxed">
+                      {sourceView.originalSource}
+                    </pre>
+                  </ScrollArea>
                 </TabsContent>
               </Tabs>
             ) : null}
@@ -1080,14 +1098,26 @@ export function CustomSkillView() {
                 </TabsTrigger>
               </TabsList>
               <TabsContent value="rewritten" className="mt-2">
-                <pre className={cn("max-h-[clamp(320px,58vh,800px)] overflow-auto border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed", SHADCN_PANEL_RADIUS)}>
-                  {sourceView.rewrittenSource}
-                </pre>
+                <ScrollArea
+                  orientation="both"
+                  className={cn("overflow-hidden border bg-muted/30", SHADCN_PANEL_RADIUS)}
+                  viewportClassName="max-h-[clamp(320px,58vh,800px)]"
+                >
+                  <pre className="p-3 font-mono text-[11px] leading-relaxed">
+                    {sourceView.rewrittenSource}
+                  </pre>
+                </ScrollArea>
               </TabsContent>
               <TabsContent value="original" className="mt-2">
-                <pre className={cn("max-h-[clamp(320px,58vh,800px)] overflow-auto border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed", SHADCN_PANEL_RADIUS)}>
-                  {sourceView.originalSource}
-                </pre>
+                <ScrollArea
+                  orientation="both"
+                  className={cn("overflow-hidden border bg-muted/30", SHADCN_PANEL_RADIUS)}
+                  viewportClassName="max-h-[clamp(320px,58vh,800px)]"
+                >
+                  <pre className="p-3 font-mono text-[11px] leading-relaxed">
+                    {sourceView.originalSource}
+                  </pre>
+                </ScrollArea>
               </TabsContent>
             </Tabs>
           ) : null}

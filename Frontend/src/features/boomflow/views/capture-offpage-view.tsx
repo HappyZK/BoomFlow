@@ -9,6 +9,7 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -678,7 +679,11 @@ export function CaptureOffpageView() {
                         />
                         <span>{t("auditOrphanTitle")}</span>
                       </div>
-                      <div className={cn("max-h-52 divide-y overflow-y-auto border", SHADCN_ITEM_RADIUS)}>
+                      <ScrollArea
+                        className={cn("overflow-hidden border", SHADCN_ITEM_RADIUS)}
+                        viewportClassName="max-h-52 [&>div]:!block"
+                      >
+                        <div className="divide-y">
                         {auditResult.orphanItems.map((item, idx) => {
                           const pageLabel = getShortPageLabel(item.pageName, item.rawPageName);
                           return (
@@ -720,7 +725,8 @@ export function CaptureOffpageView() {
                             </div>
                           );
                         })}
-                      </div>
+                        </div>
+                      </ScrollArea>
                     </div>
                   ) : null}
 
@@ -778,7 +784,11 @@ export function CaptureOffpageView() {
                         </Button>
                       </div>
 
-                      <div className={cn("max-h-52 divide-y overflow-y-auto border", SHADCN_ITEM_RADIUS)}>
+                      <ScrollArea
+                        className={cn("overflow-hidden border", SHADCN_ITEM_RADIUS)}
+                        viewportClassName="max-h-52 [&>div]:!block"
+                      >
+                        <div className="divide-y">
                         {auditResult.missingItems.map((item, idx) => {
                           const pageLabel = getShortPageLabel(item.pageName, item.rawPageName);
                           const shortRefs = item.referencePages
@@ -816,7 +826,8 @@ export function CaptureOffpageView() {
                             </div>
                           );
                         })}
-                      </div>
+                        </div>
+                      </ScrollArea>
                     </div>
                   ) : null}
                 </div>
@@ -852,7 +863,11 @@ export function CaptureOffpageView() {
             </div>
 
             {lastResult.items && lastResult.items.length > 0 ? (
-              <div className={cn("max-h-44 divide-y overflow-y-auto border", SHADCN_ITEM_RADIUS)}>
+              <ScrollArea
+                className={cn("overflow-hidden border", SHADCN_ITEM_RADIUS)}
+                viewportClassName="max-h-44 [&>div]:!block"
+              >
+                <div className="divide-y">
                 {lastResult.items.map((item, idx) => {
                   const badgeText =
                     item.action === "failed"
@@ -888,7 +903,8 @@ export function CaptureOffpageView() {
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              </ScrollArea>
             ) : null}
           </CardContent>
         </Card>

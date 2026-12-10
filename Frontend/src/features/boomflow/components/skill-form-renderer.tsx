@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -553,7 +554,11 @@ export function SkillFormRenderer({
                 {field.multiselect ? ` · ${t("multiSelect")}` : ""}
               </span>
             </div>
-            <div className="flex-1 overflow-y-auto p-1">
+            <ScrollArea
+              className="min-h-0 flex-1"
+              viewportClassName="[&>div]:!block"
+            >
+              <div className="p-1">
               {items.length === 0 ? (
                 <div className="flex h-full items-center justify-center px-2 py-4 text-xs text-muted-foreground">
                   {isPreview ? t("previewListPlaceholder") : t("emptyList")}
@@ -584,7 +589,8 @@ export function SkillFormRenderer({
                   })}
                 </div>
               )}
-            </div>
+              </div>
+            </ScrollArea>
           </div>
         );
       }
@@ -678,7 +684,7 @@ export function SkillFormRenderer({
     const canvasHeight = Math.max(180, maxH * CELL_H);
 
     return (
-      <div className="w-full max-w-full overflow-x-auto pb-1">
+      <ScrollArea orientation="horizontal" className="w-full max-w-full pb-1">
         <div
           className={cn("relative border bg-card/50", SHADCN_PANEL_RADIUS)}
           style={{ width: `${canvasWidth}px`, height: `${canvasHeight}px` }}
@@ -769,7 +775,7 @@ export function SkillFormRenderer({
             );
           })}
         </div>
-      </div>
+      </ScrollArea>
     );
   };
 
