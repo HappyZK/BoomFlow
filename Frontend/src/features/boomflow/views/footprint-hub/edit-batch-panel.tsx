@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -8,33 +8,85 @@ import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { SearchCombobox, type SearchComboboxOption } from "@/components/ui/search-combobox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SHADCN_ITEM_RADIUS } from "@/features/boomflow/constants";
+import { SHADCN_CONTROL_RADIUS, SHADCN_ITEM_RADIUS } from "@/features/boomflow/constants";
 import type {
   BatchFileReceipt,
   FootprintCatalogItem,
   NormalizeOps,
   PinEditOp,
+  PlaceBoundEditOp,
   TextEditOp
 } from "@/features/boomflow/types";
 import { cn } from "@/lib/utils";
 
-import { fmtDim, type CompiledFootprint, type CompiledPin, type CompiledText } from "./geometry";
+import type { LiveTextDraft } from "./footprint-canvas";
+import { fmtDim, fmtHeightDim, parseHeightToMm, type CompiledFootprint, type CompiledPin } from "./geometry";
+import type { PadCreatePreset } from "./pad-editor-dialog";
+
+const COMMON_TEXT_LAYERS: { value: string; meta: string }[] = [
+  { value: "REF DES/SILKSCREEN_TOP", meta: "顶丝印位号" },
+  { value: "REF DES/ASSEMBLY_TOP", meta: "顶装配位号" },
+  { value: "COMPONENT VALUE/SILKSCREEN_TOP", meta: "顶丝印器件值" },
+  { value: "COMPONENT VALUE/ASSEMBLY_TOP", meta: "顶装配器件值" },
+  { value: "PACKAGE GEOMETRY/SILKSCREEN_TOP", meta: "顶封装丝印" },
+  { value: "PACKAGE GEOMETRY/ASSEMBLY_TOP", meta: "顶封装装配" },
+  { value: "DEVICE TYPE/ASSEMBLY_TOP", meta: "顶器件类型" },
+  { value: "USER PART NUMBER/ASSEMBLY_TOP", meta: "顶料号字符" },
+  { value: "REF DES/SILKSCREEN_BOTTOM", meta: "底丝印位号" },
+  { value: "REF DES/ASSEMBLY_BOTTOM", meta: "底装配位号" }
+];
+
+const HEIGHT_PRESETS_MM = ["0.8", "1.2", "1.6", "2.0", "3.0", "5.0"];
+const HEIGHT_PRESETS_MIL = ["30", "50", "65", "80", "120", "200"];
+
+function formatHeightForAllegro(raw: string, unit: "mm" | "mil"): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const m = trimmed.match(/^([+-]?\d+(?:\.\d+)?)\s*(mm|millimeters?|mil|mils|in|inch|inches|cm|um)?$/i);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num) || num < 0) return null;
+  const uRaw = (m[2] || "").toLowerCase();
+  let uNorm = unit === "mil" ? "MIL" : "MM";
+  if (uRaw === "mm" || uRaw.startsWith("millimeter")) uNorm = "MM";
+  else if (uRaw === "mil" || uRaw === "mils") uNorm = "MIL";
+  else if (uRaw === "in" || uRaw.startsWith("inch")) uNorm = "IN";
+  else if (uRaw === "cm") uNorm = "CM";
+  else if (uRaw === "um") uNorm = "UM";
+  const numStr = String(Math.round(num * 1000) / 1000);
+  return `${numStr} ${uNorm}`;
+}
 
 interface EditBatchPanelProps {
   activeItem: FootprintCatalogItem | null;
   footprint: CompiledFootprint | null;
   selectedPin: CompiledPin | null;
+  selectedTextIdx: number | null;
+  onSelectText: (idx: number | null) => void;
+  liveTextDraft: LiveTextDraft | null;
+  setLiveTextDraft: Dispatch<SetStateAction<LiveTextDraft | null>>;
+  onUpsertPendingText: (op: TextEditOp) => void;
   checkedDraItems: FootprintCatalogItem[];
   padNames: string[];
   unit: "mm" | "mil";
   busy: boolean;
+  pendingPins: PinEditOp[];
+  setPendingPins: Dispatch<SetStateAction<PinEditOp[]>>;
+  pendingTexts: TextEditOp[];
+  setPendingTexts: Dispatch<SetStateAction<TextEditOp[]>>;
+  pendingPlaceBound: PlaceBoundEditOp | null;
+  setPendingPlaceBound: Dispatch<SetStateAction<PlaceBoundEditOp | null>>;
+  onEditPadstack: (padName: string) => void;
+  onCreatePadstack: (preset?: PadCreatePreset) => void;
   onApplyDraEdits: (payload: {
     pinEdits: PinEditOp[];
     textEdits: TextEditOp[];
+    placeBoundEdit?: PlaceBoundEditOp | null;
     createBackup: boolean;
     compilePsm: boolean;
   }) => Promise<boolean>;
@@ -59,10 +111,23 @@ export const EditBatchPanel = memo(function EditBatchPanel({
   activeItem,
   footprint,
   selectedPin,
+  selectedTextIdx,
+  onSelectText,
+  liveTextDraft,
+  setLiveTextDraft,
+  onUpsertPendingText,
   checkedDraItems,
   padNames,
   unit,
   busy,
+  pendingPins,
+  setPendingPins,
+  pendingTexts,
+  setPendingTexts,
+  pendingPlaceBound,
+  setPendingPlaceBound,
+  onEditPadstack,
+  onCreatePadstack,
   onApplyDraEdits,
   onBatchNormalize,
   onBatchCompile,
@@ -80,16 +145,15 @@ export const EditBatchPanel = memo(function EditBatchPanel({
   const [pinRot, setPinRot] = useState("0");
   const [pinPs, setPinPs] = useState("");
 
-  // Single-text draft
-  const [selTextIdx, setSelTextIdx] = useState<string>("");
-  const [txtVal, setTxtVal] = useState("");
+  // Controlled string mirrors for text numeric inputs (allow smooth typing while syncing canvas drags)
   const [txtX, setTxtX] = useState("0");
   const [txtY, setTxtY] = useState("0");
   const [txtRot, setTxtRot] = useState("0");
-  const [txtTb, setTxtTb] = useState("1");
 
-  const [pendingPins, setPendingPins] = useState<PinEditOp[]>([]);
-  const [pendingTexts, setPendingTexts] = useState<TextEditOp[]>([]);
+  // Single PLACE_BOUND_TOP height draft
+  const [pbMaxStr, setPbMaxStr] = useState("");
+  const [pbMinStr, setPbMinStr] = useState("");
+  const [pbCreateIfMissing, setPbCreateIfMissing] = useState(true);
 
   // Batch normalize controls
   const [enSilkW, setEnSilkW] = useState(false);
@@ -108,13 +172,59 @@ export const EditBatchPanel = memo(function EditBatchPanel({
   const [receipts, setReceipts] = useState<BatchFileReceipt[]>([]);
 
   useEffect(() => {
-    setPendingPins([]);
-    setPendingTexts([]);
-    setSelTextIdx("");
+    setPinNum("");
+    setPinX("0");
+    setPinY("0");
+    setPinRot("0");
+    setPinPs("");
   }, [activeItem?.id]);
 
+  // Prefill PLACE_BOUND_TOP max/min height from current footprint item (converted to current display unit)
   useEffect(() => {
-    if (!selectedPin) return;
+    if (!activeItem) {
+      setPbMaxStr("");
+      setPbMinStr("");
+      setPbCreateIfMissing(true);
+      return;
+    }
+    const maxMm = parseHeightToMm(activeItem.placeBoundHeightMax, activeItem.units, unit);
+    const minMm = parseHeightToMm(activeItem.placeBoundHeightMin, activeItem.units, unit);
+    setPbMaxStr(
+      maxMm !== null
+        ? fmtDim(maxMm, unit, unit === "mil" ? 1 : 2).replace(/\.?0+$/, "")
+        : (activeItem.placeBoundHeightMax || "")
+    );
+    setPbMinStr(
+      minMm !== null
+        ? fmtDim(minMm, unit, unit === "mil" ? 1 : 2).replace(/\.?0+$/, "")
+        : (activeItem.placeBoundHeightMin || "")
+    );
+    setPbCreateIfMissing(!activeItem.hasPlaceBound);
+  }, [
+    activeItem?.id,
+    activeItem?.hasPlaceBound,
+    activeItem?.placeBoundHeightMax,
+    activeItem?.placeBoundHeightMin,
+    activeItem?.units,
+    unit
+  ]);
+
+  // Switch back to single-edit sub-tab when user selects a text directly on the canvas
+  useEffect(() => {
+    if (selectedTextIdx !== null) {
+      setSubTab("single");
+    }
+  }, [selectedTextIdx]);
+
+  useEffect(() => {
+    if (!selectedPin) {
+      setPinNum("");
+      setPinX("0");
+      setPinY("0");
+      setPinRot("0");
+      setPinPs("");
+      return;
+    }
     setPinNum(selectedPin.num);
     setPinX(fmtDim(selectedPin.x, unit, 3));
     setPinY(fmtDim(selectedPin.y, unit, 3));
@@ -122,17 +232,41 @@ export const EditBatchPanel = memo(function EditBatchPanel({
     setPinPs(selectedPin.ps);
   }, [selectedPin, unit]);
 
-  const activeText: CompiledText | null =
-    footprint && selTextIdx !== "" ? footprint.texts[Number(selTextIdx)] || null : null;
+  // Keep numeric text inputs synced with external draft changes (selection, canvas drag, unit switch, quick buttons)
+  const draftIdentity = liveTextDraft
+    ? `${liveTextDraft.sourceIdx ?? "new"}:${liveTextDraft.origLayer}:${liveTextDraft.origText}`
+    : "";
+  useEffect(() => {
+    if (!liveTextDraft) {
+      setTxtX("0");
+      setTxtY("0");
+      setTxtRot("0");
+      return;
+    }
+    setTxtX(fmtDim(liveTextDraft.xMm, unit, 3));
+    setTxtY(fmtDim(liveTextDraft.yMm, unit, 3));
+    setTxtRot(String(Math.round(liveTextDraft.rotation * 100) / 100));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftIdentity, unit]);
 
   useEffect(() => {
-    if (!activeText) return;
-    setTxtVal(activeText.text);
-    setTxtX(fmtDim(activeText.x, unit, 3));
-    setTxtY(fmtDim(activeText.y, unit, 3));
-    setTxtRot(String(activeText.r));
-    setTxtTb(activeText.tb || "1");
-  }, [activeText, unit]);
+    if (!liveTextDraft) return;
+    setTxtX((prev) => {
+      const parsed = toMm(prev, unit);
+      if (parsed !== null && Math.abs(parsed - liveTextDraft.xMm) < 5e-4) return prev;
+      return fmtDim(liveTextDraft.xMm, unit, 3);
+    });
+    setTxtY((prev) => {
+      const parsed = toMm(prev, unit);
+      if (parsed !== null && Math.abs(parsed - liveTextDraft.yMm) < 5e-4) return prev;
+      return fmtDim(liveTextDraft.yMm, unit, 3);
+    });
+    setTxtRot((prev) => {
+      const parsed = Number(prev);
+      if (Number.isFinite(parsed) && Math.abs(parsed - liveTextDraft.rotation) < 1e-3) return prev;
+      return String(Math.round(liveTextDraft.rotation * 100) / 100);
+    });
+  }, [liveTextDraft?.xMm, liveTextDraft?.yMm, liveTextDraft?.rotation, unit]);
 
   const stagePinUpdate = () => {
     if (!selectedPin) return;
@@ -158,36 +292,11 @@ export const EditBatchPanel = memo(function EditBatchPanel({
       ...prev.filter(
         (p) =>
           !(
-            p.op !== "add" &&
             p.origNumber === selectedPin.num &&
             Math.hypot(p.origXMm - selectedPin.x, p.origYMm - selectedPin.y) < 0.01
           )
       ),
       op
-    ]);
-  };
-
-  const stagePinAdd = () => {
-    const xMm = toMm(pinX, unit);
-    const yMm = toMm(pinY, unit);
-    const rot = Number(pinRot);
-    if (xMm === null || yMm === null || !Number.isFinite(rot) || !pinPs.trim()) {
-      toast.error("新增引脚需填写有效坐标、角度与焊盘名");
-      return;
-    }
-    setPendingPins((prev) => [
-      ...prev,
-      {
-        op: "add",
-        origNumber: "",
-        origXMm: 0,
-        origYMm: 0,
-        number: pinNum.trim() || String((footprint?.pins.length || 0) + prev.length + 1),
-        xMm,
-        yMm,
-        rotation: rot,
-        padstack: pinPs.trim()
-      }
     ]);
   };
 
@@ -216,45 +325,197 @@ export const EditBatchPanel = memo(function EditBatchPanel({
     ]);
   };
 
-  const stageTextUpdate = () => {
-    if (!activeText) return;
+  const handleStartAddText = () => {
+    onSelectText(null);
+    const defaultTb = footprint?.textBlocks[0]?.id || "1";
+    const defaultY = footprint ? Math.round((footprint.bb[3] + 0.4) * 100) / 100 : 0;
+    const defaultX = footprint ? Math.round(((footprint.bb[0] + footprint.bb[2]) / 2) * 100) / 100 : 0;
+    setLiveTextDraft({
+      sourceIdx: null,
+      origLayer: "REF DES/SILKSCREEN_TOP",
+      origText: "",
+      origXMm: defaultX,
+      origYMm: defaultY,
+      layer: "REF DES/SILKSCREEN_TOP",
+      text: "#REF",
+      xMm: defaultX,
+      yMm: defaultY,
+      rotation: 0,
+      justify: "CENTER",
+      mirrored: false,
+      textBlock: defaultTb
+    });
+  };
+
+  const patchLiveText = (patch: Partial<LiveTextDraft>) => {
+    if (!liveTextDraft) return;
+    const next: LiveTextDraft = { ...liveTextDraft, ...patch };
+    setLiveTextDraft(next);
+    if (next.sourceIdx !== null) {
+      const matchLayer = next.origLayer.toUpperCase();
+      setPendingTexts((list) => {
+        const idx = list.findIndex(
+          (t) =>
+            t.op === "update" &&
+            (t.origLayer || t.layer).toUpperCase() === matchLayer &&
+            t.origText === next.origText &&
+            Math.hypot(t.origXMm - next.origXMm, t.origYMm - next.origYMm) < 0.08
+        );
+        if (idx === -1) return list;
+        const layer = next.layer.trim();
+        if (!layer || !layer.includes("/") || !next.text.trim()) return list;
+        const updated: TextEditOp = {
+          op: "update",
+          origLayer: next.origLayer,
+          layer,
+          origText: next.origText,
+          origXMm: next.origXMm,
+          origYMm: next.origYMm,
+          text: next.text,
+          xMm: next.xMm,
+          yMm: next.yMm,
+          rotation: next.rotation,
+          justify: (next.justify || "LEFT").toLowerCase(),
+          mirrored: next.mirrored,
+          textBlock: next.textBlock.trim() || "1"
+        };
+        const copy = list.slice();
+        copy[idx] = updated;
+        return copy;
+      });
+    }
+  };
+
+  const applyQuickTextPos = (mode: "origin" | "top" | "bottom") => {
+    if (!liveTextDraft) return;
+    if (mode === "origin") {
+      patchLiveText({ xMm: 0, yMm: 0 });
+      return;
+    }
+    const bb = footprint?.bb;
+    if (!bb) {
+      patchLiveText({ xMm: 0, yMm: 0 });
+      return;
+    }
+    const tb = footprint?.textBlocks.find((b) => b.id === liveTextDraft.textBlock);
+    const hMm = tb && tb.h > 0.05 ? tb.h : 1.0;
+    const cx = Math.round(((bb[0] + bb[2]) / 2) * 100) / 100;
+    const y =
+      mode === "top"
+        ? Math.round((bb[3] + 0.35) * 100) / 100
+        : Math.round((bb[1] - hMm - 0.35) * 100) / 100;
+    patchLiveText({ xMm: cx, yMm: y, justify: "CENTER" });
+  };
+
+  const stageTextSave = () => {
+    if (!liveTextDraft) return;
     const xMm = toMm(txtX, unit);
     const yMm = toMm(txtY, unit);
     const rot = Number(txtRot);
+    const layer = liveTextDraft.layer.trim();
+    if (!layer || !layer.includes("/")) {
+      toast.error("所在层需使用 Allegro 的 CLASS/SUBCLASS 格式，例如 REF DES/SILKSCREEN_TOP");
+      return;
+    }
+    if (!liveTextDraft.text.trim()) {
+      toast.error("字符内容不能为空");
+      return;
+    }
     if (xMm === null || yMm === null || !Number.isFinite(rot)) {
       toast.error("请输入有效的字符坐标与角度");
       return;
     }
-    setPendingTexts((prev) => [
-      ...prev.filter((t) => !(t.layer === activeText.lyName && t.origText === activeText.text)),
-      {
-        op: "update",
-        layer: activeText.lyName,
-        origText: activeText.text,
-        origXMm: activeText.x,
-        origYMm: activeText.y,
-        text: txtVal,
-        xMm,
-        yMm,
-        rotation: rot,
-        justify: activeText.j.toLowerCase(),
-        mirrored: activeText.m,
-        textBlock: txtTb.trim() || "1"
-      }
-    ]);
+    const isAdd = liveTextDraft.sourceIdx === null;
+    onUpsertPendingText({
+      op: isAdd ? "add" : "update",
+      origLayer: isAdd ? layer : liveTextDraft.origLayer,
+      layer,
+      origText: isAdd ? liveTextDraft.text : liveTextDraft.origText,
+      origXMm: isAdd ? xMm : liveTextDraft.origXMm,
+      origYMm: isAdd ? yMm : liveTextDraft.origYMm,
+      text: liveTextDraft.text,
+      xMm,
+      yMm,
+      rotation: rot,
+      justify: (liveTextDraft.justify || "LEFT").toLowerCase(),
+      mirrored: liveTextDraft.mirrored,
+      textBlock: liveTextDraft.textBlock.trim() || "1"
+    });
+    if (isAdd) {
+      setLiveTextDraft(null);
+    }
+  };
+
+  const stageTextDelete = () => {
+    if (!liveTextDraft || liveTextDraft.sourceIdx === null) return;
+    onUpsertPendingText({
+      op: "delete",
+      origLayer: liveTextDraft.origLayer,
+      layer: liveTextDraft.origLayer,
+      origText: liveTextDraft.origText,
+      origXMm: liveTextDraft.origXMm,
+      origYMm: liveTextDraft.origYMm,
+      text: liveTextDraft.origText,
+      xMm: liveTextDraft.origXMm,
+      yMm: liveTextDraft.origYMm,
+      rotation: liveTextDraft.rotation,
+      justify: (liveTextDraft.justify || "LEFT").toLowerCase(),
+      mirrored: liveTextDraft.mirrored,
+      textBlock: liveTextDraft.textBlock.trim() || "1"
+    });
+    onSelectText(null);
+  };
+
+  const stagePlaceBoundUpdate = () => {
+    if (!activeItem) return;
+    const formattedMax = formatHeightForAllegro(pbMaxStr, unit);
+    if (formattedMax === null) {
+      toast.error("最大高度格式无效，请输入非负数值（如 1.20 或 1.20 mm）");
+      return;
+    }
+    const formattedMin = formatHeightForAllegro(pbMinStr, unit);
+    if (formattedMin === null) {
+      toast.error("最小高度格式无效，请输入非负数值（如 0.10 或留空）");
+      return;
+    }
+    if (!formattedMax && !formattedMin && activeItem.hasPlaceBound && !activeItem.placeBoundHeightMax && !activeItem.placeBoundHeightMin) {
+      toast.error("请输入器件最大高度 MAX");
+      return;
+    }
+    const heightMax: string | null = formattedMax
+      ? formattedMax
+      : activeItem.placeBoundHeightMax
+        ? ""
+        : null;
+    const heightMin: string | null = formattedMin
+      ? formattedMin
+      : activeItem.placeBoundHeightMin
+        ? ""
+        : null;
+    if (heightMax === null && heightMin === null && !(pbCreateIfMissing && !activeItem.hasPlaceBound)) {
+      toast.error("请输入器件最大高度 MAX");
+      return;
+    }
+    setPendingPlaceBound({
+      heightMax,
+      heightMin,
+      createIfMissing: !activeItem.hasPlaceBound && pbCreateIfMissing
+    });
   };
 
   const handleSaveSingle = async () => {
-    if (pendingPins.length === 0 && pendingTexts.length === 0) return;
+    if (pendingPins.length === 0 && pendingTexts.length === 0 && !pendingPlaceBound) return;
     const ok = await onApplyDraEdits({
       pinEdits: pendingPins,
       textEdits: pendingTexts,
+      placeBoundEdit: pendingPlaceBound,
       createBackup,
       compilePsm
     });
     if (ok) {
       setPendingPins([]);
       setPendingTexts([]);
+      setPendingPlaceBound(null);
     }
   };
 
@@ -285,7 +546,14 @@ export const EditBatchPanel = memo(function EditBatchPanel({
       ops.replacePadFrom = repFrom.trim();
       ops.replacePadTo = repTo.trim();
     }
-    if (enHeight && heightMax.trim()) ops.placeBoundHeightMax = heightMax.trim();
+    if (enHeight && heightMax.trim()) {
+      const normH = formatHeightForAllegro(heightMax, unit);
+      if (!normH) {
+        toast.error("PLACE_BOUND 最大高度格式无效，请输入正数（如 1.20 或 1.20 mm）");
+        return;
+      }
+      ops.placeBoundHeightMax = normH;
+    }
     if (
       !ops.silkWidthMm &&
       !ops.refDesTextBlock &&
@@ -307,29 +575,53 @@ export const EditBatchPanel = memo(function EditBatchPanel({
     setReceipts(res);
   };
 
-  const pendingCount = pendingPins.length + pendingTexts.length;
-  const datalistId = "bfh-pad-names-list";
-  const visiblePadSuggestions = useMemo(() => {
-    const q = (subTab === "single" ? pinPs : repTo || repFrom).trim().toLowerCase();
-    if (!q) return padNames.slice(0, 80);
-    const matches: string[] = [];
-    for (const name of padNames) {
-      if (name.toLowerCase().includes(q)) {
-        matches.push(name);
-        if (matches.length >= 80) break;
-      }
+  const pendingCount = pendingPins.length + pendingTexts.length + (pendingPlaceBound ? 1 : 0);
+  const heightPresets = unit === "mil" ? HEIGHT_PRESETS_MIL : HEIGHT_PRESETS_MM;
+  const padOptions = useMemo<SearchComboboxOption[]>(
+    () => padNames.map((name) => ({ value: name, label: name, searchKey: name.toLowerCase() })),
+    [padNames]
+  );
+  const padChevronTitle = padNames.length > 0 ? `选择本地 .pad (${padNames.length})` : "未扫描到本地 .pad";
+
+  const textLayerOptions = useMemo<SearchComboboxOption[]>(() => {
+    const seen = new Set<string>();
+    const out: SearchComboboxOption[] = [];
+    for (const item of COMMON_TEXT_LAYERS) {
+      seen.add(item.value.toUpperCase());
+      out.push({
+        value: item.value,
+        label: item.value,
+        meta: item.meta,
+        searchKey: `${item.value.toLowerCase()} ${item.meta}`
+      });
     }
-    return matches;
-  }, [padNames, subTab, pinPs, repFrom, repTo]);
+    for (const t of footprint?.texts || []) {
+      const key = t.lyName.toUpperCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        value: t.lyName,
+        label: t.lyName,
+        meta: "当前封装",
+        searchKey: `${key.toLowerCase()} 当前封装`
+      });
+    }
+    return out;
+  }, [footprint?.texts]);
+
+  const textBlockOptions = useMemo<SearchComboboxOption[]>(
+    () =>
+      (footprint?.textBlocks || []).map((tb) => ({
+        value: tb.id,
+        label: tb.id,
+        meta: tb.h > 0 ? `${fmtDim(tb.h, unit, 2)}${unit}` : undefined,
+        searchKey: `${tb.id} tb${tb.id} ${tb.h}`
+      })),
+    [footprint?.textBlocks, unit]
+  );
 
   return (
     <div className="space-y-3 text-xs">
-      <datalist id={datalistId}>
-        {visiblePadSuggestions.map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-
       <Tabs value={subTab} onValueChange={(v) => setSubTab(v as "single" | "batch")}>
         <TabsList className="grid h-7 w-full grid-cols-2">
           <TabsTrigger value="single" className="text-xs">
@@ -363,41 +655,110 @@ export const EditBatchPanel = memo(function EditBatchPanel({
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
-                  <div>
+                  <div className="min-w-0 space-y-1">
                     <Label className="text-[11px] text-muted-foreground">引脚号</Label>
-                    <Input value={pinNum} onChange={(e) => setPinNum(e.target.value)} className="h-7 font-mono text-xs" />
+                    <Input
+                      disabled={!selectedPin}
+                      value={pinNum}
+                      onChange={(e) => setPinNum(e.target.value)}
+                      placeholder="先点选焊盘"
+                      className="h-7 font-mono text-xs"
+                    />
                   </div>
-                  <div>
+                  <div className="min-w-0 space-y-1">
                     <Label className="text-[11px] text-muted-foreground">旋转 (°)</Label>
-                    <Input value={pinRot} onChange={(e) => setPinRot(e.target.value)} className="h-7 font-mono text-xs" />
+                    <Input
+                      disabled={!selectedPin}
+                      value={pinRot}
+                      onChange={(e) => setPinRot(e.target.value)}
+                      className="h-7 font-mono text-xs"
+                    />
                   </div>
-                  <div>
+                  <div className="min-w-0 space-y-1">
                     <Label className="text-[11px] text-muted-foreground">X ({unit})</Label>
-                    <Input value={pinX} onChange={(e) => setPinX(e.target.value)} className="h-7 font-mono text-xs" />
+                    <Input
+                      disabled={!selectedPin}
+                      value={pinX}
+                      onChange={(e) => setPinX(e.target.value)}
+                      className="h-7 font-mono text-xs"
+                    />
                   </div>
-                  <div>
+                  <div className="min-w-0 space-y-1">
                     <Label className="text-[11px] text-muted-foreground">Y ({unit})</Label>
-                    <Input value={pinY} onChange={(e) => setPinY(e.target.value)} className="h-7 font-mono text-xs" />
+                    <Input
+                      disabled={!selectedPin}
+                      value={pinY}
+                      onChange={(e) => setPinY(e.target.value)}
+                      className="h-7 font-mono text-xs"
+                    />
                   </div>
                 </div>
-                <div>
+                <div className="space-y-1.5">
                   <Label className="text-[11px] text-muted-foreground">Padstack 焊盘名</Label>
-                  <Input
-                    list={datalistId}
+                  <SearchCombobox
+                    mode="free"
                     value={pinPs}
-                    onChange={(e) => setPinPs(e.target.value)}
+                    onChange={setPinPs}
+                    options={padOptions}
                     placeholder="输入或选择本地 .pad"
-                    className="h-7 font-mono text-xs"
+                    emptyText="无匹配的本地 .pad，可直接输入自定义名称"
+                    chevronTitle={padChevronTitle}
+                    maxVisible={80}
+                    inputClassName="font-mono"
                   />
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!pinPs.trim()}
+                      onClick={() => onEditPadstack(pinPs.trim())}
+                      title="打开 .pad 焊盘编辑器（修改铜皮尺寸、阻焊开窗、钢网、异形 .ssm 与钻孔）"
+                      className="h-7 min-w-0 flex-1 justify-center gap-1.5 border-primary/40 bg-primary/8 text-[11px] font-medium text-primary hover:bg-primary/15 hover:text-primary"
+                    >
+                      <IconPlaceholder
+                        lucide="SlidersHorizontal"
+                        hugeicons="FilterHorizontalIcon"
+                        remixicon="RiEqualizerLine"
+                        className="size-3.5 shrink-0"
+                      />
+                      <span className="truncate">
+                        {pinPs.trim() ? `编辑 .pad (${pinPs.trim()})` : "编辑 .pad"}
+                      </span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onCreatePadstack(selectedPin?.th ? "pth" : "smd")}
+                      title="直接新建一个全新的 .pad 焊盘（SMD / PTH / Via）"
+                      className="h-7 shrink-0 px-2 text-[11px]"
+                    >
+                      + 新建
+                    </Button>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  <Button type="button" size="sm" variant="secondary" className="h-7 flex-1 text-[11px]" disabled={!selectedPin} onClick={stagePinUpdate}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 flex-1 text-[11px]"
+                    disabled={!selectedPin}
+                    onClick={stagePinUpdate}
+                    title="暂存修改并在画布上实时预览新位置/角度"
+                  >
                     暂存修改
                   </Button>
-                  <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={stagePinAdd}>
-                    + 新增
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[11px] text-destructive" disabled={!selectedPin} onClick={stagePinDelete}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2.5 text-[11px] text-destructive"
+                    disabled={!selectedPin}
+                    onClick={stagePinDelete}
+                    title="标记删除该焊盘（画布上实时标红叉）"
+                  >
                     删除
                   </Button>
                 </div>
@@ -407,45 +768,372 @@ export const EditBatchPanel = memo(function EditBatchPanel({
 
               {/* Text editor */}
               <div className="space-y-2">
-                <span className="font-medium">位号 / 字符编辑</span>
-                <Select value={selTextIdx} onValueChange={setSelTextIdx}>
-                  <SelectTrigger className="h-7 text-xs">
-                    <SelectValue placeholder="选择要修改的字符..." />
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-medium">位号 / 字符编辑</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={liveTextDraft?.sourceIdx === null ? "default" : "outline"}
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => {
+                      if (liveTextDraft?.sourceIdx === null) {
+                        setLiveTextDraft(null);
+                      } else {
+                        handleStartAddText();
+                      }
+                    }}
+                    title="新增一条位号、器件值或丝印/装配字符，可在画布上直接拖拽定位"
+                  >
+                    {liveTextDraft?.sourceIdx === null ? "取消新增" : "+ 新增"}
+                  </Button>
+                </div>
+
+                <Select
+                  value={selectedTextIdx !== null ? String(selectedTextIdx) : ""}
+                  onValueChange={(val) => onSelectText(val === "" ? null : Number(val))}
+                >
+                  <SelectTrigger className="h-7 w-full min-w-0 text-xs">
+                    <SelectValue placeholder="选择字符，或在画布直接点选..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {(footprint?.texts || []).map((t) => (
-                      <SelectItem key={t.idx} value={String(t.idx)} className="font-mono text-xs">
-                        {t.text} ({t.lyName.split("/").pop()})
-                      </SelectItem>
-                    ))}
+                    {(footprint?.texts || []).map((t) => {
+                      const staged = pendingTexts.find(
+                        (pt) =>
+                          pt.op !== "add" &&
+                          (pt.origLayer || pt.layer).toUpperCase() === t.lyName.toUpperCase() &&
+                          pt.origText === t.text &&
+                          Math.hypot(pt.origXMm - t.x, pt.origYMm - t.y) < 0.08
+                      );
+                      const sub = t.lyName.split("/").pop() || t.lyName;
+                      return (
+                        <SelectItem key={t.idx} value={String(t.idx)} className="font-mono text-xs">
+                          {t.text} ({sub})
+                          {staged ? (staged.op === "delete" ? " · 待删" : " · 已改") : ""}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
-                {activeText && (
-                  <>
-                    <Input value={txtVal} onChange={(e) => setTxtVal(e.target.value)} className="h-7 font-mono text-xs" />
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <div>
-                        <Label className="text-[11px] text-muted-foreground">X ({unit})</Label>
-                        <Input value={txtX} onChange={(e) => setTxtX(e.target.value)} className="h-7 font-mono text-xs" />
+
+                {liveTextDraft && (
+                  <div className="space-y-2">
+                    {liveTextDraft.sourceIdx === null && (
+                      <div className={cn("flex items-center justify-between border border-sky-500/35 bg-sky-500/8 px-2 py-1 text-[11px] text-sky-700 dark:text-sky-300", SHADCN_CONTROL_RADIUS)}>
+                        <span>新建字符 · 可在画布直接拖拽定位</span>
                       </div>
-                      <div>
-                        <Label className="text-[11px] text-muted-foreground">Y ({unit})</Label>
-                        <Input value={txtY} onChange={(e) => setTxtY(e.target.value)} className="h-7 font-mono text-xs" />
+                    )}
+
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">字符内容</Label>
+                      <Input
+                        value={liveTextDraft.text}
+                        onChange={(e) => patchLiveText({ text: e.target.value })}
+                        placeholder="如 #REF / #VAL / U*"
+                        className="h-7 font-mono text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-[11px] text-muted-foreground">所在层 (CLASS/SUBCLASS)</Label>
+                        {liveTextDraft.sourceIdx !== null &&
+                          liveTextDraft.layer.trim().toUpperCase() !== liveTextDraft.origLayer.toUpperCase() && (
+                            <span className="font-mono text-[10px] text-sky-600 dark:text-sky-400">已切换层</span>
+                          )}
                       </div>
-                      <div>
-                        <Label className="text-[11px] text-muted-foreground">旋转 (°)</Label>
-                        <Input value={txtRot} onChange={(e) => setTxtRot(e.target.value)} className="h-7 font-mono text-xs" />
+                      <SearchCombobox
+                        mode="free"
+                        value={liveTextDraft.layer}
+                        onChange={(val) => patchLiveText({ layer: val })}
+                        options={textLayerOptions}
+                        placeholder="选择或输入 Allegro 图层..."
+                        emptyText="可直接输入自定义 CLASS/SUBCLASS"
+                        chevronTitle="选择常用丝印 / 装配 / 位号图层"
+                        maxVisible={30}
+                        inputClassName="h-7 font-mono text-[11px]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="min-w-0 space-y-1">
+                          <Label className="text-[11px] text-muted-foreground">X ({unit})</Label>
+                          <Input
+                            value={txtX}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setTxtX(raw);
+                              const mm = toMm(raw, unit);
+                              if (mm !== null) patchLiveText({ xMm: mm });
+                            }}
+                            className="h-7 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <Label className="text-[11px] text-muted-foreground">Y ({unit})</Label>
+                          <Input
+                            value={txtY}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setTxtY(raw);
+                              const mm = toMm(raw, unit);
+                              if (mm !== null) patchLiveText({ yMm: mm });
+                            }}
+                            className="h-7 font-mono text-xs"
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <Label className="text-[11px] text-muted-foreground">TextBlock</Label>
-                        <Input value={txtTb} onChange={(e) => setTxtTb(e.target.value)} className="h-7 font-mono text-xs" />
+                      <div className="flex items-center justify-between gap-1 pt-0.5">
+                        <span className="truncate text-[10px] text-muted-foreground" title="选中后可在中间画布直接拖动虚线框；按住 Shift 锁定水平/垂直移动">
+                          画布可拖（Shift 正交）
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => applyQuickTextPos("origin")}
+                            title="移动到封装原点 (0, 0)"
+                            className={cn(
+                              "cursor-pointer border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                              SHADCN_CONTROL_RADIUS
+                            )}
+                          >
+                            原点
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applyQuickTextPos("top")}
+                            title="居中放置到封装外框顶部上方"
+                            className={cn(
+                              "cursor-pointer border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                              SHADCN_CONTROL_RADIUS
+                            )}
+                          >
+                            顶中
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applyQuickTextPos("bottom")}
+                            title="居中放置到封装外框底部下方"
+                            className={cn(
+                              "cursor-pointer border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                              SHADCN_CONTROL_RADIUS
+                            )}
+                          >
+                            底中
+                          </button>
+                        </div>
                       </div>
                     </div>
-                    <Button type="button" size="sm" variant="secondary" className="h-7 w-full text-[11px]" onClick={stageTextUpdate}>
-                      暂存字符修改
-                    </Button>
-                  </>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div className="min-w-0 space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">旋转 (°)</Label>
+                        <div className="flex items-center gap-1">
+                          <Input
+                            value={txtRot}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setTxtRot(raw);
+                              const n = Number(raw);
+                              if (Number.isFinite(n)) patchLiveText({ rotation: n });
+                            }}
+                            className="h-7 min-w-0 flex-1 font-mono text-xs"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 px-1.5 font-mono text-[10px]"
+                            title="逆时针旋转 90°"
+                            onClick={() => {
+                              const next = (((liveTextDraft.rotation || 0) + 90) % 360 + 360) % 360;
+                              patchLiveText({ rotation: next });
+                            }}
+                          >
+                            +90°
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">TextBlock</Label>
+                        <SearchCombobox
+                          mode="free"
+                          value={liveTextDraft.textBlock}
+                          onChange={(val) => patchLiveText({ textBlock: val })}
+                          options={textBlockOptions}
+                          placeholder="如 1 / 17"
+                          emptyText="可直接输入编号"
+                          chevronTitle={
+                            textBlockOptions.length > 0
+                              ? `选择当前封装已定义的 TextBlock (${textBlockOptions.length})`
+                              : "当前封装无 TextBlock 列表，可直接输入编号"
+                          }
+                          maxVisible={40}
+                          inputClassName="h-7 font-mono text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div
+                        className={cn(
+                          "inline-flex flex-1 items-center gap-0.5 border border-border/80 bg-muted/40 p-0.5",
+                          SHADCN_CONTROL_RADIUS
+                        )}
+                      >
+                        {(
+                          [
+                            ["LEFT", "左对齐"],
+                            ["CENTER", "居中"],
+                            ["RIGHT", "右对齐"]
+                          ] as const
+                        ).map(([val, label]) => {
+                          const active = (liveTextDraft.justify || "LEFT").toUpperCase() === val;
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => patchLiveText({ justify: val })}
+                              className={cn(
+                                "h-5.5 flex-1 cursor-pointer text-[10px] font-medium transition-colors",
+                                SHADCN_CONTROL_RADIUS,
+                                active
+                                  ? "bg-primary text-primary-foreground shadow-2xs"
+                                  : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
+                              )}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={liveTextDraft.mirrored ? "default" : "outline"}
+                        className="h-6.5 shrink-0 px-2 text-[10px]"
+                        onClick={() => patchLiveText({ mirrored: !liveTextDraft.mirrored })}
+                        title="切换字符水平镜像（通常用于底层丝印/装配文字）"
+                      >
+                        镜像
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-7 flex-1 text-[11px]"
+                        onClick={stageTextSave}
+                      >
+                        {liveTextDraft.sourceIdx === null ? "暂存新增字符" : "暂存字符修改"}
+                      </Button>
+                      {liveTextDraft.sourceIdx !== null ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2.5 text-[11px] text-destructive"
+                          onClick={stageTextDelete}
+                          title="标记删除该字符（画布上实时标红叉）"
+                        >
+                          删除
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2.5 text-[11px]"
+                          onClick={() => setLiveTextDraft(null)}
+                        >
+                          取消
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 )}
+              </div>
+
+              <Separator />
+
+              {/* PLACE_BOUND_TOP height editor */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-medium">器件高度 (PLACE_BOUND_TOP)</span>
+                  <span
+                    className={cn(
+                      "shrink-0 font-mono text-[10px]",
+                      activeItem.placeBoundHeightMax
+                        ? "text-muted-foreground"
+                        : "font-sans text-amber-600 dark:text-amber-400"
+                    )}
+                    title={activeItem.placeBoundHeightMax ? `原生属性：${activeItem.placeBoundHeightMax}` : undefined}
+                  >
+                    {activeItem.placeBoundHeightMax
+                      ? `当前 ${fmtHeightDim(activeItem.placeBoundHeightMax, activeItem.units, unit, 2)}`
+                      : activeItem.hasPlaceBound
+                        ? "未填写高度"
+                        : "缺少占位框"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="min-w-0 space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">最大高度 MAX ({unit})</Label>
+                    <Input
+                      value={pbMaxStr}
+                      onChange={(e) => setPbMaxStr(e.target.value)}
+                      placeholder={unit === "mil" ? "如 50" : "如 1.20"}
+                      className="h-7 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">最小高度 MIN ({unit})</Label>
+                    <Input
+                      value={pbMinStr}
+                      onChange={(e) => setPbMinStr(e.target.value)}
+                      placeholder="可选"
+                      className="h-7 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[10px] text-muted-foreground">常用 MAX:</span>
+                  {heightPresets.map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setPbMaxStr(val)}
+                      className={cn(
+                        "cursor-pointer border border-border/80 bg-muted/35 px-1.5 py-0.5 font-mono text-[10px] text-foreground transition-colors hover:border-primary/50 hover:bg-primary/10",
+                        SHADCN_CONTROL_RADIUS
+                      )}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                  <span className="font-mono text-[10px] text-muted-foreground">{unit}</span>
+                </div>
+                {!activeItem.hasPlaceBound && (
+                  <label className="flex cursor-pointer items-center gap-2 text-[11px] text-muted-foreground">
+                    <Checkbox
+                      checked={pbCreateIfMissing}
+                      onCheckedChange={(v) => setPbCreateIfMissing(v === true)}
+                    />
+                    <span>按封装外框自动补建 PLACE_BOUND_TOP 轮廓</span>
+                  </label>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 w-full text-[11px]"
+                  onClick={stagePlaceBoundUpdate}
+                  title="暂存 PACKAGE_HEIGHT_MAX / MIN 修改，写入 .dra 后立即消除缺高度告警"
+                >
+                  暂存高度修改
+                </Button>
               </div>
 
               {/* Pending edits queue */}
@@ -459,6 +1147,7 @@ export const EditBatchPanel = memo(function EditBatchPanel({
                       onClick={() => {
                         setPendingPins([]);
                         setPendingTexts([]);
+                        setPendingPlaceBound(null);
                       }}
                     >
                       清空
@@ -466,12 +1155,17 @@ export const EditBatchPanel = memo(function EditBatchPanel({
                   </div>
                   {pendingPins.map((p, idx) => (
                     <div key={`pp-${idx}`} className="flex items-center justify-between gap-1 font-mono text-[11px]">
-                      <span className="truncate">
+                      <span
+                        className={cn("truncate", p.op === "delete" && "text-destructive")}
+                        title={
+                          p.op === "delete"
+                            ? `删除 Pin ${p.origNumber} (${fmtDim(p.origXMm, unit, 2)}, ${fmtDim(p.origYMm, unit, 2)})`
+                            : `Pin ${p.origNumber}→${p.number} (${fmtDim(p.xMm, unit, 2)}, ${fmtDim(p.yMm, unit, 2)}) ${p.rotation}° ${p.padstack}`
+                        }
+                      >
                         {p.op === "delete"
-                          ? `− 删 Pin ${p.origNumber}`
-                          : p.op === "add"
-                            ? `+ 增 Pin ${p.number} (${p.padstack})`
-                            : `~ Pin ${p.origNumber}${p.number !== p.origNumber ? `→${p.number}` : ""} (${fmtDim(p.xMm, unit, 2)},${fmtDim(p.yMm, unit, 2)})`}
+                          ? `− 删 Pin ${p.origNumber || "MECH"}`
+                          : `~ Pin ${p.origNumber || "MECH"}${p.number !== p.origNumber ? `→${p.number}` : ""} (${fmtDim(p.xMm, unit, 2)},${fmtDim(p.yMm, unit, 2)})`}
                       </span>
                       <button
                         type="button"
@@ -482,18 +1176,88 @@ export const EditBatchPanel = memo(function EditBatchPanel({
                       </button>
                     </div>
                   ))}
-                  {pendingTexts.map((t, idx) => (
-                    <div key={`pt-${idx}`} className="flex items-center justify-between gap-1 font-mono text-[11px]">
-                      <span className="truncate">~ 字 "{t.text}" TB{t.textBlock}</span>
+                  {pendingTexts.map((t, idx) => {
+                    const sub = t.layer.split("/").pop() || t.layer;
+                    const origSub = (t.origLayer || t.layer).split("/").pop() || t.layer;
+                    const layerChanged =
+                      t.op === "update" &&
+                      Boolean(t.origLayer) &&
+                      t.origLayer!.toUpperCase() !== t.layer.toUpperCase();
+                    const tip =
+                      t.op === "delete"
+                        ? `删除字符 "${t.origText}" (${t.origLayer || t.layer}) @ (${fmtDim(t.origXMm, unit, 2)}, ${fmtDim(t.origYMm, unit, 2)} ${unit})`
+                        : t.op === "add"
+                          ? `新增字符 "${t.text}" → ${t.layer} @ (${fmtDim(t.xMm, unit, 2)}, ${fmtDim(t.yMm, unit, 2)} ${unit}) ${t.rotation}° TB${t.textBlock}`
+                          : `修改字符 "${t.origText}"→"${t.text}" ${layerChanged ? `${t.origLayer}→${t.layer}` : t.layer} @ (${fmtDim(t.xMm, unit, 2)}, ${fmtDim(t.yMm, unit, 2)} ${unit}) ${t.rotation}° TB${t.textBlock}`;
+                    return (
+                      <div key={`pt-${idx}`} className="flex items-center justify-between gap-1 font-mono text-[11px]">
+                        <span
+                          className={cn(
+                            "truncate",
+                            t.op === "delete" && "text-destructive",
+                            t.op === "add" && "text-sky-600 dark:text-sky-400"
+                          )}
+                          title={tip}
+                        >
+                          {t.op === "delete"
+                            ? `− 删字 "${t.origText}" (${origSub})`
+                            : t.op === "add"
+                              ? `+ 增字 "${t.text}" (${sub})`
+                              : `~ 字 "${t.text}"${layerChanged ? ` →${sub}` : ""} (${fmtDim(t.xMm, unit, 2)},${fmtDim(t.yMm, unit, 2)})`}
+                        </span>
+                        <button
+                          type="button"
+                          className="text-muted-foreground hover:text-destructive"
+                          onClick={() => setPendingTexts((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {pendingPlaceBound && (
+                    <div className="flex items-center justify-between gap-1 font-mono text-[11px]">
+                      <span
+                        className="truncate text-emerald-600 dark:text-emerald-400"
+                        title={`PLACE_BOUND_TOP${pendingPlaceBound.createIfMissing ? "（缺少时自动补建占位框）" : ""} · ${
+                          pendingPlaceBound.heightMax
+                            ? `MAX=${pendingPlaceBound.heightMax}`
+                            : pendingPlaceBound.heightMax === ""
+                              ? "清除MAX"
+                              : ""
+                        }${
+                          pendingPlaceBound.heightMin
+                            ? ` MIN=${pendingPlaceBound.heightMin}`
+                            : pendingPlaceBound.heightMin === ""
+                              ? " 清除MIN"
+                              : ""
+                        }`}
+                      >
+                        {pendingPlaceBound.createIfMissing ? "+ 补建占位框 · " : "~ 高度 "}
+                        {[
+                          pendingPlaceBound.heightMax
+                            ? `MAX ${fmtHeightDim(pendingPlaceBound.heightMax, activeItem.units, unit, 2)}`
+                            : pendingPlaceBound.heightMax === ""
+                              ? "清MAX"
+                              : "",
+                          pendingPlaceBound.heightMin
+                            ? `MIN ${fmtHeightDim(pendingPlaceBound.heightMin, activeItem.units, unit, 2)}`
+                            : pendingPlaceBound.heightMin === ""
+                              ? "清MIN"
+                              : ""
+                        ]
+                          .filter(Boolean)
+                          .join(" / ")}
+                      </span>
                       <button
                         type="button"
                         className="text-muted-foreground hover:text-destructive"
-                        onClick={() => setPendingTexts((prev) => prev.filter((_, i) => i !== idx))}
+                        onClick={() => setPendingPlaceBound(null)}
                       >
                         ×
                       </button>
                     </div>
-                  ))}
+                  )}
                 </div>
               )}
 
@@ -527,7 +1291,7 @@ export const EditBatchPanel = memo(function EditBatchPanel({
 
         <TabsContent value="batch" className="mt-3 space-y-2.5">
           <div className="text-[11px] text-muted-foreground">
-            对左侧已勾选的 <span className="font-mono font-medium text-foreground">{checkedDraItems.length}</span> 个 `.dra` 批量执行规范化（自动跳过实心极性圆点以免改坏一脚标）。
+            对左侧已勾选的 <span className="font-mono font-medium text-foreground">{checkedDraItems.length}</span> 个 .dra 批量执行规范化（自动跳过实心极性圆点以免改坏一脚标）。
           </div>
 
           <div className="space-y-2">
@@ -568,7 +1332,7 @@ export const EditBatchPanel = memo(function EditBatchPanel({
               </label>
               {enOrigin && (
                 <Select value={originMode} onValueChange={(v) => setOriginMode(v as typeof originMode)}>
-                  <SelectTrigger className="h-7 text-xs">
+                  <SelectTrigger className="h-7 w-full text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -587,8 +1351,28 @@ export const EditBatchPanel = memo(function EditBatchPanel({
               </label>
               {enRepPad && (
                 <div className="grid grid-cols-1 gap-1">
-                  <Input list={datalistId} value={repFrom} onChange={(e) => setRepFrom(e.target.value)} placeholder="原焊盘名（忽略大小写）" className="h-7 font-mono text-xs" />
-                  <Input list={datalistId} value={repTo} onChange={(e) => setRepTo(e.target.value)} placeholder="替换为新焊盘名" className="h-7 font-mono text-xs" />
+                  <SearchCombobox
+                    mode="free"
+                    value={repFrom}
+                    onChange={setRepFrom}
+                    options={padOptions}
+                    placeholder="原焊盘名（忽略大小写）"
+                    emptyText="无匹配的本地 .pad，可直接输入自定义名称"
+                    chevronTitle={padChevronTitle}
+                    maxVisible={80}
+                    inputClassName="font-mono"
+                  />
+                  <SearchCombobox
+                    mode="free"
+                    value={repTo}
+                    onChange={setRepTo}
+                    options={padOptions}
+                    placeholder="替换为新焊盘名"
+                    emptyText="无匹配的本地 .pad，可直接输入自定义名称"
+                    chevronTitle={padChevronTitle}
+                    maxVisible={80}
+                    inputClassName="font-mono"
+                  />
                 </div>
               )}
             </div>

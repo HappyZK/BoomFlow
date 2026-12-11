@@ -4,12 +4,17 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState
 } from "react";
 
 import { Button } from "@/components/ui/button";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
+import { Progress } from "@/components/ui/progress";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { SHADCN_CONTROL_RADIUS, SHADCN_ITEM_RADIUS, SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
+import type { FootprintEngineStatus, PinEditOp, TextEditOp } from "@/features/boomflow/types";
 import { cn } from "@/lib/utils";
 
 import {
@@ -27,6 +32,16 @@ import {
   type LayerVisibility,
   type Point2
 } from "./geometry";
+import {
+  buildSnapIndex,
+  DEFAULT_SNAP_FILTER,
+  drawSnapMarker,
+  findMeasureSnap,
+  getMeasureColor,
+  type MeasurementRecord,
+  type SnapFilter,
+  type SnapResult
+} from "./measure-snap";
 
 export type WorkbenchCanvasMode = "inspect" | "overlay" | "diff";
 
@@ -62,6 +77,24 @@ export interface FootprintCanvasHandle {
   fitView: () => void;
   zoomBy: (factor: number) => void;
   focusPoint: (xMm: number, yMm: number, targetSpanMm?: number) => void;
+  cancelActiveMeasure: () => boolean;
+}
+
+export interface LiveTextDraft {
+  /** Existing footprint.texts index when editing an existing text; null when adding a new text */
+  sourceIdx: number | null;
+  origLayer: string;
+  origText: string;
+  origXMm: number;
+  origYMm: number;
+  layer: string;
+  text: string;
+  xMm: number;
+  yMm: number;
+  rotation: number;
+  justify: string;
+  mirrored: boolean;
+  textBlock: string;
 }
 
 interface FootprintCanvasProps {
@@ -72,6 +105,8 @@ interface FootprintCanvasProps {
   diffOptions: DiffDisplayOptions;
   loading: boolean;
   loadingLabel?: string;
+  loadingTargetName?: string;
+  loadingEngineMode?: FootprintEngineStatus["mode"];
   errorText: string | null;
   unit: "mm" | "mil";
   isDark: boolean;
@@ -92,6 +127,13 @@ interface FootprintCanvasProps {
   calibration: CalibrationState;
   onCalibrationChange: (next: CalibrationState) => void;
   onCompletePinCalibration: (imgPts: [Point2, Point2], fpPts: [Point2, Point2]) => void;
+  pendingPins?: PinEditOp[];
+  pendingTexts?: TextEditOp[];
+  selectedTextIdx?: number | null;
+  liveTextDraft?: LiveTextDraft | null;
+  textDragEnabled?: boolean;
+  onSelectText?: (idx: number | null) => void;
+  onMoveTextDraft?: (xMm: number, yMm: number, commit: boolean) => void;
 }
 
 function imageLocalToWorld(ov: OverlayState, local: Point2): Point2 {
@@ -127,6 +169,8 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       diffOptions,
       loading,
       loadingLabel,
+      loadingTargetName,
+      loadingEngineMode,
       errorText,
       unit,
       isDark,
@@ -146,7 +190,14 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       onDropOverlayFile,
       calibration,
       onCalibrationChange,
-      onCompletePinCalibration
+      onCompletePinCalibration,
+      pendingPins,
+      pendingTexts,
+      selectedTextIdx,
+      liveTextDraft,
+      textDragEnabled,
+      onSelectText,
+      onMoveTextDraft
     } = props;
 
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -157,24 +208,71 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
     const hoverWorldRef = useRef<{ x: number; y: number; inside: boolean }>({ x: 0, y: 0, inside: false });
     const hoverPinRef = useRef<CompiledPin | null>(null);
     const snapPinRef = useRef<CompiledPin | null>(null);
-    const measurePtsRef = useRef<Point2[]>([]);
+    const activeStartRef = useRef<{ pt: Point2; label: string } | null>(null);
+    const measureSnapRef = useRef<SnapResult | null>(null);
+    const shiftHeldRef = useRef(false);
+    const lastCursorScreenRef = useRef<{ sx: number; sy: number; inside: boolean }>({ sx: 0, sy: 0, inside: false });
+    const nextMeasureIdRef = useRef(1);
+    const prevMeasureCountRef = useRef(0);
+    const recordsScrollEndRef = useRef<HTMLDivElement | null>(null);
+    const copyTimerRef = useRef<number | null>(null);
     const dragRef = useRef<{
       active: boolean;
       moved: boolean;
-      kind: "pan" | "overlay";
+      kind: "pan" | "overlay" | "text";
       startX: number;
       startY: number;
       origCx: number;
       origCy: number;
-    }>({ active: false, moved: false, kind: "pan", startX: 0, startY: 0, origCx: 0, origCy: 0 });
+      curX: number;
+      curY: number;
+    }>({ active: false, moved: false, kind: "pan", startX: 0, startY: 0, origCx: 0, origCy: 0, curX: 0, curY: 0 });
+    const [hoveringDraggableText, setHoveringDraggableText] = useState(false);
     const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
     const pinchRef = useRef({ dist0: 0, scale0: 1 });
 
     const [coordText, setCoordText] = useState("X: 0.000  Y: 0.000 mm");
     const [scaleInfo, setScaleInfo] = useState({ px: 64, label: "1 mm", zoomPct: 100 });
-    const [measureLabel, setMeasureLabel] = useState("");
+    const [measurements, setMeasurements] = useState<MeasurementRecord[]>([]);
+    const [showMeasures, setShowMeasures] = useState(true);
+    const [hoveredMeasureId, setHoveredMeasureId] = useState<number | null>(null);
+    const [recordsCollapsed, setRecordsCollapsed] = useState(false);
+    const [copiedMeasureId, setCopiedMeasureId] = useState<number | null>(null);
+    const [snapFilter, setSnapFilter] = useState<SnapFilter>(DEFAULT_SNAP_FILTER);
+    const [activeStartLabel, setActiveStartLabel] = useState<string | null>(null);
+    const [liveMeasureEnd, setLiveMeasureEnd] = useState<{ p1: Point2; p2: Point2 } | null>(null);
     const [hoverBadge, setHoverBadge] = useState<CompiledPin | null>(null);
     const [isDragOver, setIsDragOver] = useState(false);
+    const [loadingProgress, setLoadingProgress] = useState(0);
+    const [loadingElapsedMs, setLoadingElapsedMs] = useState(0);
+    const loadingEngineModeRef = useRef(loadingEngineMode);
+    loadingEngineModeRef.current = loadingEngineMode;
+
+    const snapIndex = useMemo(() => buildSnapIndex(footprint, layerVis, flipX), [footprint, layerVis, flipX]);
+    const snapIndexRef = useRef(snapIndex);
+    snapIndexRef.current = snapIndex;
+    const snapFilterRef = useRef(snapFilter);
+    snapFilterRef.current = snapFilter;
+
+    useEffect(() => {
+      if (!loading) {
+        setLoadingProgress(0);
+        setLoadingElapsedMs(0);
+        return;
+      }
+      const started = performance.now();
+      setLoadingProgress(8);
+      setLoadingElapsedMs(0);
+      const timer = window.setInterval(() => {
+        const elapsed = performance.now() - started;
+        setLoadingElapsedMs(elapsed);
+        const modeNow = loadingEngineModeRef.current;
+        const tau = modeNow === "gui_bridge" || modeNow === "warm_worker" ? 420 : 1500;
+        const pct = Math.min(92, Math.round(8 + 84 * (1 - Math.exp(-elapsed / tau))));
+        setLoadingProgress(pct);
+      }, 60);
+      return () => window.clearInterval(timer);
+    }, [loading, loadingTargetName]);
 
     const drawRef = useRef<() => void>(() => {});
     const fitViewRef = useRef<() => void>(() => {});
@@ -264,7 +362,21 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       [flipX]
     );
 
-    useImperativeHandle(ref, () => ({ fitView, zoomBy, focusPoint }), [fitView, zoomBy, focusPoint]);
+    const cancelActiveMeasure = useCallback((): boolean => {
+      if (!activeStartRef.current) return false;
+      activeStartRef.current = null;
+      setActiveStartLabel(null);
+      setLiveMeasureEnd(null);
+      drawRef.current();
+      return true;
+    }, []);
+
+    useImperativeHandle(ref, () => ({ fitView, zoomBy, focusPoint, cancelActiveMeasure }), [
+      fitView,
+      zoomBy,
+      focusPoint,
+      cancelActiveMeasure
+    ]);
 
     const draw = useCallback(() => {
       const canvas = canvasRef.current;
@@ -628,7 +740,10 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
             ctx.stroke();
             const dPx = Math.min(pin.hole.w, pin.hole.h) * v.scale;
             if (dPx >= 18) {
-              const [sx, sy] = toScreen(pin.x, pin.y);
+              const rad = ((pin.r || 0) * Math.PI) / 180;
+              const hcx = pin.x + (pin.hole.ox || 0) * Math.cos(rad) - (pin.hole.oy || 0) * Math.sin(rad);
+              const hcy = pin.y + (pin.hole.ox || 0) * Math.sin(rad) + (pin.hole.oy || 0) * Math.cos(rad);
+              const [sx, sy] = toScreen(hcx, hcy);
               const arm = Math.min(6, dPx * 0.22);
               ctx.lineWidth = 1;
               ctx.beginPath();
@@ -642,9 +757,83 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         }
 
         // Authentic Allegro vector strokes via axlText2Lines when present, else monospace fallback
+        const resolveTextHeightMm = (tbId: string, fallbackH = 1.0): number => {
+          const found = footprint.textBlocks.find((b) => b.id === tbId);
+          return found && found.h > 0.05 ? found.h : fallbackH;
+        };
+
+        const computeTextScreenRect = (
+          xMm: number,
+          yMm: number,
+          text: string,
+          hMm: number,
+          rotDeg: number,
+          justify: string,
+          mirrored: boolean,
+          strokes?: Point2[][]
+        ): { x0: number; y0: number; x1: number; y1: number } => {
+          let sx0 = Infinity;
+          let sy0 = Infinity;
+          let sx1 = -Infinity;
+          let sy1 = -Infinity;
+          const addPt = (wx: number, wy: number) => {
+            const [px, py] = toScreen(wx, wy);
+            if (px < sx0) sx0 = px;
+            if (py < sy0) sy0 = py;
+            if (px > sx1) sx1 = px;
+            if (py > sy1) sy1 = py;
+          };
+          if (strokes && strokes.length > 0) {
+            for (const line of strokes) {
+              for (const pt of line) addPt(pt[0], pt[1]);
+            }
+          } else {
+            const safeH = Math.max(0.25, hMm || 1.0);
+            const wMm = Math.max(safeH * 0.9, (text.length || 1) * safeH * 0.68);
+            const ju = (justify || "LEFT").toUpperCase();
+            const lx0 = ju.startsWith("C") ? -wMm / 2 : ju.startsWith("R") ? -wMm : 0;
+            const lx1 = lx0 + wMm;
+            const rad = ((rotDeg || 0) * Math.PI) / 180;
+            const cr = Math.cos(rad);
+            const sr = Math.sin(rad);
+            const corners: Point2[] = [
+              [lx0, 0],
+              [lx1, 0],
+              [lx1, safeH],
+              [lx0, safeH]
+            ];
+            for (const [cx0, cy0] of corners) {
+              const mx = mirrored ? -cx0 : cx0;
+              addPt(xMm + mx * cr - cy0 * sr, yMm + mx * sr + cy0 * cr);
+            }
+          }
+          if (!Number.isFinite(sx0)) {
+            const [px, py] = toScreen(xMm, yMm);
+            return { x0: px - 14, y0: py - 10, x1: px + 14, y1: py + 10 };
+          }
+          return { x0: sx0, y0: sy0, x1: sx1, y1: sy1 };
+        };
+
         if (layerVis.text) {
+          const dimmedTextIdxSet = new Set<number>();
+          if (liveTextDraft && liveTextDraft.sourceIdx !== null) {
+            dimmedTextIdxSet.add(liveTextDraft.sourceIdx);
+          }
+          for (const te of pendingTexts || []) {
+            if (te.op === "add") continue;
+            const match = footprint.texts.find(
+              (t) =>
+                t.text === te.origText &&
+                t.lyName.toUpperCase() === (te.origLayer || te.layer).toUpperCase() &&
+                Math.hypot(t.x - te.origXMm, t.y - te.origYMm) < 0.08
+            );
+            if (match) dimmedTextIdxSet.add(match.idx);
+          }
           const drawText = (tx: CompiledText) => {
             const color = tx.isSilk ? pal.textSilk : pal.textAssy;
+            const dimmed = dimmedTextIdxSet.has(tx.idx);
+            ctx.save();
+            if (dimmed) ctx.globalAlpha = 0.28;
             if (tx.strokes.length > 0) {
               ctx.strokeStyle = color;
               ctx.lineWidth = Math.max(0.9, tx.pw * v.scale);
@@ -661,12 +850,15 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
                 }
               }
               ctx.stroke();
+              ctx.restore();
               return;
             }
             const pxH = tx.h * v.scale;
-            if (pxH < 7) return;
+            if (pxH < 7) {
+              ctx.restore();
+              return;
+            }
             const [sx, sy] = toScreen(tx.x, tx.y);
-            ctx.save();
             ctx.translate(sx, sy);
             if (flipX) ctx.scale(-1, 1);
             ctx.rotate((-tx.r * Math.PI) / 180);
@@ -723,6 +915,337 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         highlightPin(lockedPin, false);
         if (hoverPinRef.current && hoverPinRef.current !== lockedPin) {
           highlightPin(hoverPinRef.current, true);
+        }
+
+        // Live ghost preview for staged single-item edits (modify / delete pins & texts) + active text draft
+        if ((pendingPins && pendingPins.length > 0) || (pendingTexts && pendingTexts.length > 0) || liveTextDraft) {
+          const drawArrow = (from: Point2, to: Point2, color: string) => {
+            const [x1, y1] = toScreen(from[0], from[1]);
+            const [x2, y2] = toScreen(to[0], to[1]);
+            const len = Math.hypot(x2 - x1, y2 - y1);
+            if (len < 3) return;
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+            ctx.lineWidth = 1.6;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            const ang = Math.atan2(y2 - y1, x2 - x1);
+            const ah = 7;
+            ctx.beginPath();
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - ah * Math.cos(ang - 0.42), y2 - ah * Math.sin(ang - 0.42));
+            ctx.lineTo(x2 - ah * Math.cos(ang + 0.42), y2 - ah * Math.sin(ang + 0.42));
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          };
+
+          const drawGhostPill = (wx: number, wy: number, text: string, color: string) => {
+            const [sx, sy] = toScreen(wx, wy);
+            ctx.save();
+            ctx.font = "600 10px ui-monospace, SFMono-Regular, Consolas, monospace";
+            const tw = ctx.measureText(text).width;
+            const bw = tw + 10;
+            const bh = 16;
+            const bx = Math.max(6, Math.min(w - bw - 6, sx - bw / 2));
+            const by = Math.max(6, Math.min(h - bh - 6, sy - bh - 10));
+            ctx.fillStyle = pal.measureBg;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(bx, by, bw, bh, 3);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = color;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(text, bx + bw / 2, by + bh / 2);
+            ctx.restore();
+          };
+
+          const delColor = isDark ? "#f87171" : "#dc2626";
+          const updColor = isDark ? "#34d399" : "#059669";
+          const txtColor = isDark ? "#38bdf8" : "#0284c7";
+
+          for (const op of pendingPins || []) {
+            const origPin = footprint.pins.find(
+              (p) =>
+                p.num === op.origNumber &&
+                Math.hypot(p.x - op.origXMm, p.y - op.origYMm) < 0.05
+            );
+            const gid = origPin ? origPin.et || origPin.eb || origPin.smt || origPin.smb : undefined;
+            const geom = gid ? footprint.geoms[gid] : undefined;
+
+            if (op.op === "delete") {
+              ctx.save();
+              if (origPin && geom) {
+                ctx.beginPath();
+                for (const poly of geom.polys) tracePoly(poly, origPin.x, origPin.y);
+                ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
+                ctx.fill("evenodd");
+                ctx.strokeStyle = delColor;
+                ctx.lineWidth = 1.8;
+                ctx.setLineDash([4, 3]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+              }
+              const [sx, sy] = toScreen(op.origXMm, op.origYMm);
+              const arm = origPin
+                ? Math.max(6, Math.min(18, Math.min(origPin.bb[2] - origPin.bb[0], origPin.bb[3] - origPin.bb[1]) * v.scale * 0.4))
+                : 8;
+              ctx.strokeStyle = delColor;
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.moveTo(sx - arm, sy - arm);
+              ctx.lineTo(sx + arm, sy + arm);
+              ctx.moveTo(sx + arm, sy - arm);
+              ctx.lineTo(sx - arm, sy + arm);
+              ctx.stroke();
+              ctx.restore();
+            } else if (op.op === "update") {
+              const moved = Math.hypot(op.xMm - op.origXMm, op.yMm - op.origYMm) > 0.005;
+              if (moved) {
+                drawArrow([op.origXMm, op.origYMm], [op.xMm, op.yMm], updColor);
+              }
+              ctx.save();
+              if (origPin && geom) {
+                const dRotRad = ((op.rotation - origPin.r) * Math.PI) / 180;
+                const cr = Math.cos(dRotRad);
+                const sr = Math.sin(dRotRad);
+                ctx.beginPath();
+                for (const poly of geom.polys) {
+                  if (poly.length < 3) continue;
+                  const rotPoly: Point2[] =
+                    Math.abs(dRotRad) > 1e-4
+                      ? poly.map(([lx, ly]) => [lx * cr - ly * sr, lx * sr + ly * cr])
+                      : poly;
+                  tracePoly(rotPoly, op.xMm, op.yMm);
+                }
+                ctx.fillStyle = "rgba(16, 185, 129, 0.22)";
+                ctx.fill("evenodd");
+                ctx.strokeStyle = updColor;
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 3]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+              } else {
+                const [sx, sy] = toScreen(op.xMm, op.yMm);
+                ctx.strokeStyle = updColor;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+              ctx.restore();
+              const psChanged = origPin && op.padstack && op.padstack.toLowerCase() !== origPin.ps.toLowerCase();
+              const tag = psChanged
+                ? `Pin ${op.number || "MECH"} → ${op.padstack}`
+                : op.number !== op.origNumber
+                  ? `Pin ${op.origNumber}→${op.number}`
+                  : `Pin ${op.number || "MECH"}`;
+              drawGhostPill(op.xMm, op.yMm, tag, updColor);
+            }
+          }
+
+          const drawGhostTextVisual = (
+            spec: {
+              op: "update" | "add" | "delete";
+              origLayer?: string;
+              layer: string;
+              origText: string;
+              origXMm: number;
+              origYMm: number;
+              text: string;
+              xMm: number;
+              yMm: number;
+              rotation: number;
+              justify: string;
+              mirrored: boolean;
+              textBlock: string;
+            },
+            isActiveDraft: boolean
+          ) => {
+            const origTx =
+              spec.op !== "add"
+                ? footprint.texts.find(
+                    (t) =>
+                      t.text === spec.origText &&
+                      t.lyName.toUpperCase() === (spec.origLayer || spec.layer).toUpperCase() &&
+                      Math.hypot(t.x - spec.origXMm, t.y - spec.origYMm) < 0.08
+                  )
+                : undefined;
+            const hMm = resolveTextHeightMm(spec.textBlock, origTx?.h || 1.0);
+
+            if (spec.op === "delete") {
+              const box = computeTextScreenRect(
+                spec.origXMm,
+                spec.origYMm,
+                spec.origText,
+                origTx?.h || hMm,
+                origTx?.r || 0,
+                origTx?.j || "LEFT",
+                origTx?.m || false,
+                origTx?.strokes
+              );
+              const padPx = 4;
+              ctx.save();
+              ctx.fillStyle = "rgba(239, 68, 68, 0.18)";
+              ctx.strokeStyle = delColor;
+              ctx.lineWidth = 1.6;
+              ctx.setLineDash([4, 3]);
+              ctx.fillRect(box.x0 - padPx, box.y0 - padPx, box.x1 - box.x0 + padPx * 2, box.y1 - box.y0 + padPx * 2);
+              ctx.strokeRect(box.x0 - padPx, box.y0 - padPx, box.x1 - box.x0 + padPx * 2, box.y1 - box.y0 + padPx * 2);
+              ctx.setLineDash([]);
+              ctx.beginPath();
+              ctx.moveTo(box.x0 - padPx, box.y0 - padPx);
+              ctx.lineTo(box.x1 + padPx, box.y1 + padPx);
+              ctx.moveTo(box.x1 + padPx, box.y0 - padPx);
+              ctx.lineTo(box.x0 - padPx, box.y1 + padPx);
+              ctx.stroke();
+              ctx.restore();
+              return;
+            }
+
+            const moved = spec.op === "update" && Math.hypot(spec.xMm - spec.origXMm, spec.yMm - spec.origYMm) > 0.005;
+            if (moved) {
+              drawArrow([spec.origXMm, spec.origYMm], [spec.xMm, spec.origYMm + (spec.yMm - spec.origYMm)], txtColor);
+            }
+
+            const targetIsSilk = (spec.layer || "").toUpperCase().includes("SILKSCREEN");
+            const accent = isActiveDraft ? txtColor : targetIsSilk ? txtColor : isDark ? "#2dd4bf" : "#0d9488";
+            const [sx, sy] = toScreen(spec.xMm, spec.yMm);
+
+            // Render live text preview with target rotation, justify, mirror & TextBlock height
+            const pxH = Math.max(8, Math.min(72, hMm * v.scale));
+            ctx.save();
+            ctx.translate(sx, sy);
+            if (flipX) ctx.scale(-1, 1);
+            ctx.rotate((-(spec.rotation || 0) * Math.PI) / 180);
+            if (spec.mirrored) ctx.scale(-1, 1);
+            ctx.font = `700 ${pxH.toFixed(1)}px ui-monospace, SFMono-Regular, Consolas, monospace`;
+            const ju = (spec.justify || "LEFT").toUpperCase();
+            ctx.textAlign = ju.startsWith("C") ? "center" : ju.startsWith("R") ? "right" : "left";
+            ctx.textBaseline = "bottom";
+            ctx.fillStyle = accent;
+            ctx.globalAlpha = isActiveDraft ? 0.94 : 0.78;
+            ctx.fillText(spec.text || "(空)", 0, 0);
+            ctx.restore();
+
+            // Draw dashed selection / drag box around preview text
+            const canReuseStrokes =
+              origTx &&
+              origTx.strokes.length > 0 &&
+              spec.text === origTx.text &&
+              spec.textBlock === origTx.tb &&
+              Math.abs(spec.rotation - origTx.r) < 0.1 &&
+              spec.mirrored === origTx.m &&
+              (spec.justify || "LEFT").toUpperCase() === (origTx.j || "LEFT").toUpperCase();
+            const shiftedStrokes = canReuseStrokes
+              ? origTx.strokes.map((ln) =>
+                  ln.map(([px, py]): Point2 => [px + (spec.xMm - origTx.x), py + (spec.yMm - origTx.y)])
+                )
+              : undefined;
+            const box = computeTextScreenRect(
+              spec.xMm,
+              spec.yMm,
+              spec.text || "T",
+              hMm,
+              spec.rotation,
+              spec.justify,
+              spec.mirrored,
+              shiftedStrokes
+            );
+            const padPx = isActiveDraft ? 6 : 4;
+            const bx = box.x0 - padPx;
+            const by = box.y0 - padPx;
+            const bw = Math.max(18, box.x1 - box.x0 + padPx * 2);
+            const bh = Math.max(14, box.y1 - box.y0 + padPx * 2);
+
+            ctx.save();
+            ctx.fillStyle = isActiveDraft ? "rgba(56, 189, 248, 0.11)" : "rgba(56, 189, 248, 0.06)";
+            ctx.strokeStyle = accent;
+            ctx.lineWidth = isActiveDraft ? 1.75 : 1.25;
+            ctx.setLineDash([4, 3]);
+            ctx.fillRect(bx, by, bw, bh);
+            ctx.strokeRect(bx, by, bw, bh);
+            ctx.setLineDash([]);
+
+            // Text origin anchor crosshair (+)
+            ctx.strokeStyle = accent;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(sx - 5, sy);
+            ctx.lineTo(sx + 5, sy);
+            ctx.moveTo(sx, sy - 5);
+            ctx.lineTo(sx, sy + 5);
+            ctx.stroke();
+
+            if (isActiveDraft && textDragEnabled) {
+              // Subtle corner handles signaling draggable box
+              const hs = 4;
+              ctx.fillStyle = accent;
+              ctx.fillRect(bx - hs / 2, by - hs / 2, hs, hs);
+              ctx.fillRect(bx + bw - hs / 2, by - hs / 2, hs, hs);
+              ctx.fillRect(bx - hs / 2, by + bh - hs / 2, hs, hs);
+              ctx.fillRect(bx + bw - hs / 2, by + bh - hs / 2, hs, hs);
+            }
+            ctx.restore();
+
+            const subLayer = (spec.layer || "").split("/").pop() || "";
+            const layerChanged =
+              spec.op === "update" &&
+              Boolean(spec.origLayer) &&
+              spec.origLayer!.toUpperCase() !== spec.layer.toUpperCase();
+            const pillLabel = isActiveDraft
+              ? dragRef.current.active && dragRef.current.kind === "text"
+                ? `${spec.text || "文字"} (${fmtDim(spec.xMm, unit, 2)}, ${fmtDim(spec.yMm, unit, 2)} ${unit})`
+                : textDragEnabled
+                  ? `${spec.op === "add" ? "+ " : ""}${spec.text || "文字"} · 拖拽移动${layerChanged ? ` → ${subLayer}` : ""}`
+                  : `${spec.text || "文字"} (${subLayer})`
+              : `${spec.op === "add" ? "+ 字: " : "字: "}${spec.text}${layerChanged ? ` → ${subLayer}` : ""}`;
+            const [pillWx, pillWy] = toWorld(bx + bw / 2, by + 2);
+            drawGhostPill(pillWx, pillWy, pillLabel, accent);
+          };
+
+          for (const te of pendingTexts || []) {
+            if (
+              liveTextDraft &&
+              liveTextDraft.sourceIdx !== null &&
+              te.op !== "add" &&
+              te.origText === liveTextDraft.origText &&
+              (te.origLayer || te.layer).toUpperCase() === liveTextDraft.origLayer.toUpperCase() &&
+              Math.hypot(te.origXMm - liveTextDraft.origXMm, te.origYMm - liveTextDraft.origYMm) < 0.08
+            ) {
+              continue;
+            }
+            drawGhostTextVisual(te, false);
+          }
+
+          if (liveTextDraft) {
+            drawGhostTextVisual(
+              {
+                op: liveTextDraft.sourceIdx === null ? "add" : "update",
+                origLayer: liveTextDraft.origLayer,
+                layer: liveTextDraft.layer,
+                origText: liveTextDraft.origText,
+                origXMm: liveTextDraft.origXMm,
+                origYMm: liveTextDraft.origYMm,
+                text: liveTextDraft.text,
+                xMm: liveTextDraft.xMm,
+                yMm: liveTextDraft.yMm,
+                rotation: liveTextDraft.rotation,
+                justify: liveTextDraft.justify,
+                mirrored: liveTextDraft.mirrored,
+                textBlock: liveTextDraft.textBlock
+              },
+              true
+            );
+          }
         }
       }
 
@@ -787,39 +1310,25 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         }
       }
 
-      // Snap-to-pin measure ruler
-      if (measureMode) {
-        if (snapPinRef.current) {
-          const [sx, sy] = toScreen(snapPinRef.current.x, snapPinRef.current.y);
-          ctx.save();
-          ctx.strokeStyle = pal.measure;
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.moveTo(sx, sy - 7);
-          ctx.lineTo(sx + 7, sy);
-          ctx.lineTo(sx, sy + 7);
-          ctx.lineTo(sx - 7, sy);
-          ctx.closePath();
-          ctx.stroke();
-          ctx.restore();
-        }
-        const p1 = measurePtsRef.current[0];
-        const p2: Point2 | null =
-          measurePtsRef.current[1] ||
-          (p1 && hoverWorldRef.current.inside
-            ? snapPinRef.current
-              ? [snapPinRef.current.x, snapPinRef.current.y]
-              : [hoverWorldRef.current.x, hoverWorldRef.current.y]
-            : null);
-        if (p1 && p2) {
-          const [x1, y1] = toScreen(p1[0], p1[1]);
-          const [x2, y2] = toScreen(p2[0], p2[1]);
-          const dx = Math.abs(p2[0] - p1[0]);
-          const dy = Math.abs(p2[1] - p1[1]);
-          const dist = Math.hypot(dx, dy);
-          ctx.save();
-          ctx.strokeStyle = pal.measure;
-          ctx.lineWidth = 1.2;
+      // Multi-record persistent measurements + live CAD multi-target snap ruler
+      const drawDimension = (
+        p1: Point2,
+        p2: Point2,
+        color: string,
+        opts: { index?: number; highlighted?: boolean; isLive?: boolean }
+      ) => {
+        const [x1, y1] = toScreen(p1[0], p1[1]);
+        const [x2, y2] = toScreen(p2[0], p2[1]);
+        const dx = Math.abs(p2[0] - p1[0]);
+        const dy = Math.abs(p2[1] - p1[1]);
+        const dist = Math.hypot(dx, dy);
+
+        ctx.save();
+        // Dashed right-triangle ΔX / ΔY guides
+        if (dx > 1e-4 && dy > 1e-4) {
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = opts.highlighted || opts.isLive ? 0.8 : 0.42;
+          ctx.lineWidth = opts.highlighted ? 1.4 : 1.05;
           ctx.setLineDash([4, 4]);
           ctx.beginPath();
           ctx.moveTo(x1, y1);
@@ -827,33 +1336,126 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
           ctx.lineTo(x2, y2);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.lineWidth = 2;
+          ctx.globalAlpha = 1;
+        }
+
+        // Highlight soft halo
+        if (opts.highlighted) {
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.25;
+          ctx.lineWidth = 6;
           ctx.beginPath();
           ctx.moveTo(x1, y1);
           ctx.lineTo(x2, y2);
           ctx.stroke();
-          for (const [px, py] of [[x1, y1], [x2, y2]]) {
-            ctx.fillStyle = pal.measure;
-            ctx.beginPath();
-            ctx.arc(px, py, 3.5, 0, Math.PI * 2);
-            ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+
+        // Main dimension line
+        ctx.strokeStyle = color;
+        ctx.lineWidth = opts.highlighted ? 2.4 : opts.isLive ? 2 : 1.75;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        // Crisp endpoint markers
+        const rDot = opts.highlighted ? 4.2 : 3.3;
+        for (const [px, py] of [
+          [x1, y1],
+          [x2, y2]
+        ]) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(px, py, rDot, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = pal.bg;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+
+        // Pill label
+        const prefix = opts.index !== undefined ? `#${opts.index} ` : "";
+        const lbl =
+          opts.isLive || opts.highlighted
+            ? `${prefix}${fmtDim(dist, unit)} ${unit} (ΔX ${fmtDim(dx, unit)}, ΔY ${fmtDim(dy, unit)})`
+            : `${prefix}${fmtDim(dist, unit)} ${unit}`;
+        ctx.font = "600 11px ui-monospace, SFMono-Regular, Consolas, monospace";
+        const tw = ctx.measureText(lbl).width;
+        const bw = tw + 12;
+        const bh = 18;
+        const segDx = x2 - x1;
+        const segDy = y2 - y1;
+        const segLen = Math.hypot(segDx, segDy);
+        let mx = (x1 + x2) / 2;
+        let my = (y1 + y2) / 2 - 15;
+        if (segLen > 1 && Math.abs(segDy) > Math.abs(segDx) * 1.4) {
+          // Nearly vertical line: offset label to the right so it doesn't obscure the line
+          mx = (x1 + x2) / 2 + bw / 2 + 10;
+          my = (y1 + y2) / 2;
+        }
+        const bx = Math.max(6, Math.min(w - bw - 6, mx - bw / 2));
+        const by = Math.max(6, Math.min(h - bh - 6, my - bh / 2));
+
+        ctx.fillStyle = pal.measureBg;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = opts.highlighted ? 1.6 : 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lbl, bx + bw / 2, by + bh / 2);
+        ctx.restore();
+      };
+
+      if (showMeasures && measurements.length > 0) {
+        for (const m of measurements) {
+          if (m.id === hoveredMeasureId) continue;
+          drawDimension(m.p1, m.p2, getMeasureColor(m.colorIdx, isDark), { index: m.id });
+        }
+        if (hoveredMeasureId !== null) {
+          const hm = measurements.find((m) => m.id === hoveredMeasureId);
+          if (hm) {
+            drawDimension(hm.p1, hm.p2, getMeasureColor(hm.colorIdx, isDark), {
+              index: hm.id,
+              highlighted: true
+            });
           }
-          const lbl = `D=${fmtDim(dist, unit)} ${unit} (ΔX ${fmtDim(dx, unit)}, ΔY ${fmtDim(dy, unit)})`;
-          setMeasureLabel(lbl);
-          ctx.font = "600 11px ui-monospace, SFMono-Regular, Consolas, monospace";
-          const tw = ctx.measureText(lbl).width;
-          const mx = (x1 + x2) / 2;
-          const my = (y1 + y2) / 2 - 14;
-          ctx.fillStyle = pal.measureBg;
-          ctx.strokeStyle = pal.measure;
-          ctx.lineWidth = 1;
-          ctx.fillRect(mx - tw / 2 - 6, my - 9, tw + 12, 18);
-          ctx.strokeRect(mx - tw / 2 - 6, my - 9, tw + 12, 18);
-          ctx.fillStyle = pal.measure;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(lbl, mx, my);
+        }
+      }
+
+      if (measureMode) {
+        const activeColor = getMeasureColor(nextMeasureIdRef.current - 1, isDark);
+        const start = activeStartRef.current;
+        const snap = measureSnapRef.current;
+        if (start) {
+          const [sx1, sy1] = toScreen(start.pt[0], start.pt[1]);
+          ctx.save();
+          ctx.strokeStyle = activeColor;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(sx1, sy1, 5.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = activeColor;
+          ctx.beginPath();
+          ctx.arc(sx1, sy1, 2.4, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
+
+          const p2: Point2 | null = snap
+            ? [snap.x, snap.y]
+            : hoverWorldRef.current.inside
+              ? [hoverWorldRef.current.x, hoverWorldRef.current.y]
+              : null;
+          if (p2 && Math.hypot(p2[0] - start.pt[0], p2[1] - start.pt[1]) > 1e-4) {
+            drawDimension(start.pt, p2, activeColor, { index: nextMeasureIdRef.current, isLive: true });
+          }
+        }
+        if (snap) {
+          drawSnapMarker(ctx, snap, toScreen, activeColor, pal.measureBg, w, h);
         }
       }
 
@@ -887,7 +1489,14 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       showPinNum,
       selectedPinIdx,
       calibration,
-      measureMode
+      measureMode,
+      measurements,
+      showMeasures,
+      hoveredMeasureId,
+      pendingPins,
+      pendingTexts,
+      liveTextDraft,
+      textDragEnabled
     ]);
 
     drawRef.current = draw;
@@ -911,15 +1520,20 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
     useEffect(() => {
       const wrap = wrapRef.current;
       if (!wrap) return;
-      const obs = new ResizeObserver(() => {
+      let pendingW = 0;
+      let pendingH = 0;
+      const obs = new ResizeObserver((entries) => {
+        const cr = entries[0]?.contentRect;
+        pendingW = cr ? cr.width : wrap.clientWidth;
+        pendingH = cr ? cr.height : wrap.clientHeight;
+        if (pendingW < 20 || pendingH < 20) return;
         if (resizeRafRef.current !== null) {
           window.cancelAnimationFrame(resizeRafRef.current);
         }
         resizeRafRef.current = window.requestAnimationFrame(() => {
           resizeRafRef.current = null;
-          const rect = wrap.getBoundingClientRect();
-          const w = rect.width;
-          const h = rect.height;
+          const w = pendingW;
+          const h = pendingH;
           if (w < 20 || h < 20) return;
           const prev = lastSizeRef.current;
           if (prev.w > 0 && prev.h > 0) {
@@ -951,14 +1565,83 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       };
     }, []);
 
+    // Clear persistent measurements only when switching to a different footprint
+    const fpIdentity = footprint ? `${footprint.name}\0${footprint.sourceKind}` : "";
+    useEffect(() => {
+      activeStartRef.current = null;
+      measureSnapRef.current = null;
+      nextMeasureIdRef.current = 1;
+      prevMeasureCountRef.current = 0;
+      setMeasurements([]);
+      setShowMeasures(true);
+      setHoveredMeasureId(null);
+      setActiveStartLabel(null);
+      setLiveMeasureEnd(null);
+    }, [fpIdentity]);
+
+    // Exiting measureMode only drops in-progress start/cursor snap, preserving recorded measurements
     useEffect(() => {
       if (!measureMode) {
-        measurePtsRef.current = [];
-        snapPinRef.current = null;
-        setMeasureLabel("");
-        draw();
+        activeStartRef.current = null;
+        measureSnapRef.current = null;
+        shiftHeldRef.current = false;
+        setActiveStartLabel(null);
+        setLiveMeasureEnd(null);
+        if (calibration.stage !== "fp1" && calibration.stage !== "fp2") {
+          snapPinRef.current = null;
+        }
+        drawRef.current();
       }
-    }, [measureMode, draw]);
+    }, [measureMode, calibration.stage]);
+
+    // Recompute snap live when Shift is pressed/released during measureMode
+    useEffect(() => {
+      if (!measureMode) return;
+      const syncShift = (e: KeyboardEvent) => {
+        if (e.shiftKey === shiftHeldRef.current) return;
+        shiftHeldRef.current = e.shiftKey;
+        const cur = lastCursorScreenRef.current;
+        if (!cur.inside) return;
+        const [wx, wy] = toWorld(cur.sx, cur.sy);
+        const snap = findMeasureSnap(
+          snapIndexRef.current,
+          snapFilterRef.current,
+          cur.sx,
+          cur.sy,
+          wx,
+          wy,
+          viewRef.current.scale,
+          toScreen,
+          activeStartRef.current?.pt ?? null,
+          shiftHeldRef.current
+        );
+        measureSnapRef.current = snap;
+        if (activeStartRef.current) {
+          setLiveMeasureEnd({ p1: activeStartRef.current.pt, p2: snap ? [snap.x, snap.y] : [wx, wy] });
+        }
+        drawRef.current();
+      };
+      window.addEventListener("keydown", syncShift);
+      window.addEventListener("keyup", syncShift);
+      return () => {
+        window.removeEventListener("keydown", syncShift);
+        window.removeEventListener("keyup", syncShift);
+      };
+    }, [measureMode, toScreen, toWorld]);
+
+    // Auto-scroll records list to newest entry when a measurement is added
+    useEffect(() => {
+      if (measurements.length > prevMeasureCountRef.current && !recordsCollapsed) {
+        recordsScrollEndRef.current?.scrollIntoView({ block: "nearest" });
+      }
+      prevMeasureCountRef.current = measurements.length;
+    }, [measurements.length, recordsCollapsed]);
+
+    useEffect(() => {
+      return () => {
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      };
+    }, []);
 
     const findPinAt = (wx: number, wy: number): CompiledPin | null => {
       if (!footprint) return null;
@@ -993,6 +1676,129 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       return best;
     };
 
+    const getTextScreenRect = (
+      xMm: number,
+      yMm: number,
+      text: string,
+      hMm: number,
+      rotDeg: number,
+      justify: string,
+      mirrored: boolean,
+      strokes?: Point2[][]
+    ): { x0: number; y0: number; x1: number; y1: number } => {
+      let sx0 = Infinity;
+      let sy0 = Infinity;
+      let sx1 = -Infinity;
+      let sy1 = -Infinity;
+      const addPt = (wx: number, wy: number) => {
+        const [px, py] = toScreen(wx, wy);
+        if (px < sx0) sx0 = px;
+        if (py < sy0) sy0 = py;
+        if (px > sx1) sx1 = px;
+        if (py > sy1) sy1 = py;
+      };
+      if (strokes && strokes.length > 0) {
+        for (const line of strokes) {
+          for (const pt of line) addPt(pt[0], pt[1]);
+        }
+      } else {
+        const safeH = Math.max(0.25, hMm || 1.0);
+        const wMm = Math.max(safeH * 0.9, (text.length || 1) * safeH * 0.68);
+        const ju = (justify || "LEFT").toUpperCase();
+        const lx0 = ju.startsWith("C") ? -wMm / 2 : ju.startsWith("R") ? -wMm : 0;
+        const lx1 = lx0 + wMm;
+        const rad = ((rotDeg || 0) * Math.PI) / 180;
+        const cr = Math.cos(rad);
+        const sr = Math.sin(rad);
+        for (const [cx0, cy0] of [
+          [lx0, 0],
+          [lx1, 0],
+          [lx1, safeH],
+          [lx0, safeH]
+        ] as Point2[]) {
+          const mx = mirrored ? -cx0 : cx0;
+          addPt(xMm + mx * cr - cy0 * sr, yMm + mx * sr + cy0 * cr);
+        }
+      }
+      if (!Number.isFinite(sx0)) {
+        const [px, py] = toScreen(xMm, yMm);
+        return { x0: px - 14, y0: py - 10, x1: px + 14, y1: py + 10 };
+      }
+      return { x0: sx0, y0: sy0, x1: sx1, y1: sy1 };
+    };
+
+    const isPointInDraftTextBox = (sx: number, sy: number): boolean => {
+      if (!liveTextDraft || !footprint) return false;
+      const tb = footprint.textBlocks.find((b) => b.id === liveTextDraft.textBlock);
+      const origTx =
+        liveTextDraft.sourceIdx !== null ? footprint.texts[liveTextDraft.sourceIdx] : undefined;
+      const hMm = tb && tb.h > 0.05 ? tb.h : origTx?.h || 1.0;
+      const canReuse =
+        origTx &&
+        origTx.strokes.length > 0 &&
+        liveTextDraft.text === origTx.text &&
+        liveTextDraft.textBlock === origTx.tb &&
+        Math.abs(liveTextDraft.rotation - origTx.r) < 0.1 &&
+        liveTextDraft.mirrored === origTx.m &&
+        (liveTextDraft.justify || "LEFT").toUpperCase() === (origTx.j || "LEFT").toUpperCase();
+      const strokes = canReuse
+        ? origTx.strokes.map((ln) =>
+            ln.map(([px, py]): Point2 => [px + (liveTextDraft.xMm - origTx.x), py + (liveTextDraft.yMm - origTx.y)])
+          )
+        : undefined;
+      const box = getTextScreenRect(
+        liveTextDraft.xMm,
+        liveTextDraft.yMm,
+        liveTextDraft.text || "T",
+        hMm,
+        liveTextDraft.rotation,
+        liveTextDraft.justify,
+        liveTextDraft.mirrored,
+        strokes
+      );
+      const pad = 10;
+      return sx >= box.x0 - pad && sx <= box.x1 + pad && sy >= box.y0 - pad && sy <= box.y1 + pad;
+    };
+
+    const findTextAt = (sx: number, sy: number): CompiledText | null => {
+      if (!footprint || !layerVis.text) return null;
+      let best: CompiledText | null = null;
+      let bestArea = Infinity;
+      const pad = 7;
+      for (const tx of footprint.texts) {
+        const pending = (pendingTexts || []).find(
+          (te) =>
+            te.op === "update" &&
+            te.origText === tx.text &&
+            (te.origLayer || te.layer).toUpperCase() === tx.lyName.toUpperCase() &&
+            Math.hypot(te.origXMm - tx.x, te.origYMm - tx.y) < 0.08
+        );
+        const box = pending
+          ? (() => {
+              const tb = footprint.textBlocks.find((b) => b.id === pending.textBlock);
+              const hMm = tb && tb.h > 0.05 ? tb.h : tx.h || 1.0;
+              return getTextScreenRect(
+                pending.xMm,
+                pending.yMm,
+                pending.text || "T",
+                hMm,
+                pending.rotation,
+                pending.justify,
+                pending.mirrored
+              );
+            })()
+          : getTextScreenRect(tx.x, tx.y, tx.text, tx.h, tx.r, tx.j, tx.m, tx.strokes);
+        if (sx >= box.x0 - pad && sx <= box.x1 + pad && sy >= box.y0 - pad && sy <= box.y1 + pad) {
+          const area = Math.max(1, (box.x1 - box.x0) * (box.y1 - box.y0));
+          if (area < bestArea) {
+            bestArea = area;
+            best = tx;
+          }
+        }
+      }
+      return best;
+    };
+
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
@@ -1005,16 +1811,54 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         return;
       }
       if (e.button === 2 && measureMode) {
-        measurePtsRef.current = [];
-        setMeasureLabel("");
-        draw();
+        if (activeStartRef.current) {
+          activeStartRef.current = null;
+          setActiveStartLabel(null);
+          setLiveMeasureEnd(null);
+          draw();
+        } else {
+          setMeasurements((prev) => {
+            if (prev.length === 0) return prev;
+            const next = prev.slice(0, -1);
+            if (next.length === 0) nextMeasureIdRef.current = 1;
+            return next;
+          });
+        }
         return;
       }
       if (e.button === 0 || e.button === 1) {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const canDragText =
+          e.button === 0 &&
+          mode !== "diff" &&
+          !measureMode &&
+          calibration.stage === "idle" &&
+          Boolean(textDragEnabled) &&
+          Boolean(liveTextDraft) &&
+          isPointInDraftTextBox(sx, sy);
+
+        if (canDragText && liveTextDraft) {
+          dragRef.current = {
+            active: true,
+            moved: false,
+            kind: "text",
+            startX: e.clientX,
+            startY: e.clientY,
+            origCx: liveTextDraft.xMm,
+            origCy: liveTextDraft.yMm,
+            curX: liveTextDraft.xMm,
+            curY: liveTextDraft.yMm
+          };
+          return;
+        }
+
         const moveOv =
           mode === "overlay" &&
           overlay &&
           calibration.stage === "idle" &&
+          !measureMode &&
           e.button === 0 &&
           (moveOverlayActive || e.shiftKey);
         dragRef.current = {
@@ -1024,7 +1868,9 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
           startX: e.clientX,
           startY: e.clientY,
           origCx: moveOv && overlay ? overlay.centerX : viewRef.current.cx,
-          origCy: moveOv && overlay ? overlay.centerY : viewRef.current.cy
+          origCy: moveOv && overlay ? overlay.centerY : viewRef.current.cy,
+          curX: 0,
+          curY: 0
         };
       }
     };
@@ -1052,6 +1898,8 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
 
       const [wx, wy] = toWorld(sx, sy);
       hoverWorldRef.current = { x: wx, y: wy, inside: true };
+      lastCursorScreenRef.current = { sx, sy, inside: true };
+      shiftHeldRef.current = e.shiftKey;
       setCoordText(`X: ${fmtDim(wx, unit)}  Y: ${fmtDim(wy, unit)} ${unit}`);
 
       if (dragRef.current.active) {
@@ -1059,7 +1907,21 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         const dy = e.clientY - dragRef.current.startY;
         if (Math.hypot(dx, dy) > 3) dragRef.current.moved = true;
         if (dragRef.current.moved) {
-          if (dragRef.current.kind === "overlay") {
+          if (dragRef.current.kind === "text") {
+            const sc = viewRef.current.scale;
+            let dWx = ((flipX ? -1 : 1) * dx) / sc;
+            let dWy = -dy / sc;
+            if (e.shiftKey) {
+              if (Math.abs(dWx) >= Math.abs(dWy)) dWy = 0;
+              else dWx = 0;
+            }
+            const stepMm = unit === "mil" ? 0.5 * 0.0254 : 0.01;
+            const nx = Math.round((dragRef.current.origCx + dWx) / stepMm) * stepMm;
+            const ny = Math.round((dragRef.current.origCy + dWy) / stepMm) * stepMm;
+            dragRef.current.curX = nx;
+            dragRef.current.curY = ny;
+            onMoveTextDraft?.(nx, ny, false);
+          } else if (dragRef.current.kind === "overlay") {
             const sc = viewRef.current.scale;
             const dWx = ((flipX ? -1 : 1) * dx) / sc;
             const dWy = -dy / sc;
@@ -1076,12 +1938,34 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         }
       }
 
-      const wantsSnap = measureMode || (mode === "overlay" && (calibration.stage === "fp1" || calibration.stage === "fp2"));
-      if (wantsSnap) {
+      if (measureMode) {
+        const snap = findMeasureSnap(
+          snapIndex,
+          snapFilter,
+          sx,
+          sy,
+          wx,
+          wy,
+          viewRef.current.scale,
+          toScreen,
+          activeStartRef.current?.pt ?? null,
+          e.shiftKey
+        );
+        measureSnapRef.current = snap;
+        if (activeStartRef.current) {
+          const p2: Point2 = snap ? [snap.x, snap.y] : [wx, wy];
+          setLiveMeasureEnd({ p1: activeStartRef.current.pt, p2 });
+        }
+        draw();
+      } else if (mode === "overlay" && (calibration.stage === "fp1" || calibration.stage === "fp2")) {
         snapPinRef.current = findSnapPin(sx, sy);
         draw();
       } else if (mode !== "diff") {
-        const hit = findPinAt(wx, wy);
+        const overDraft = Boolean(textDragEnabled && liveTextDraft && isPointInDraftTextBox(sx, sy));
+        if (overDraft !== hoveringDraggableText) {
+          setHoveringDraggableText(overDraft);
+        }
+        const hit = overDraft ? null : findPinAt(wx, wy);
         if (hit !== hoverPinRef.current) {
           hoverPinRef.current = hit;
           setHoverBadge(hit);
@@ -1093,8 +1977,15 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
 
     const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
       pointersRef.current.delete(e.pointerId);
+      const wasTextDrag = dragRef.current.active && dragRef.current.moved && dragRef.current.kind === "text";
+      const textFinalX = dragRef.current.curX;
+      const textFinalY = dragRef.current.curY;
       const wasClick = dragRef.current.active && !dragRef.current.moved && e.button === 0;
       dragRef.current.active = false;
+      if (wasTextDrag) {
+        onMoveTextDraft?.(textFinalX, textFinalY, true);
+        return;
+      }
       if (!wasClick) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const sx = e.clientX - rect.left;
@@ -1130,21 +2021,89 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       }
 
       if (measureMode) {
-        const sp = findSnapPin(sx, sy);
-        const pt: Point2 = sp ? [sp.x, sp.y] : [wx, wy];
-        if (measurePtsRef.current.length >= 2) {
-          measurePtsRef.current = [pt];
-          setMeasureLabel("");
+        const snap = findMeasureSnap(
+          snapIndex,
+          snapFilter,
+          sx,
+          sy,
+          wx,
+          wy,
+          viewRef.current.scale,
+          toScreen,
+          activeStartRef.current?.pt ?? null,
+          e.shiftKey
+        );
+        const pt: Point2 = snap ? [snap.x, snap.y] : [wx, wy];
+        const snapLabel = snap ? snap.label : "自由点";
+        if (!activeStartRef.current) {
+          activeStartRef.current = { pt, label: snapLabel };
+          setActiveStartLabel(snapLabel);
+          setLiveMeasureEnd(null);
+          measureSnapRef.current = snap;
+          draw();
         } else {
-          measurePtsRef.current = [...measurePtsRef.current, pt];
+          const start = activeStartRef.current;
+          const dx = Math.abs(pt[0] - start.pt[0]);
+          const dy = Math.abs(pt[1] - start.pt[1]);
+          const dist = Math.hypot(dx, dy);
+          if (dist >= 1e-4) {
+            const id = nextMeasureIdRef.current++;
+            const rec: MeasurementRecord = {
+              id,
+              p1: start.pt,
+              p2: pt,
+              snap1Label: start.label,
+              snap2Label: snapLabel,
+              dx,
+              dy,
+              dist,
+              colorIdx: id - 1
+            };
+            setMeasurements((prev) => [...prev, rec]);
+            setShowMeasures(true);
+          }
+          activeStartRef.current = null;
+          setActiveStartLabel(null);
+          setLiveMeasureEnd(null);
+          measureSnapRef.current = findMeasureSnap(
+            snapIndex,
+            snapFilter,
+            sx,
+            sy,
+            wx,
+            wy,
+            viewRef.current.scale,
+            toScreen,
+            null,
+            e.shiftKey
+          );
+          draw();
         }
-        draw();
         return;
       }
 
       if (mode !== "diff") {
-        const hit = findPinAt(wx, wy);
-        onSelectPin(hit);
+        if (liveTextDraft && isPointInDraftTextBox(sx, sy)) {
+          return;
+        }
+        const hitPin = findPinAt(wx, wy);
+        const hitText = findTextAt(sx, sy);
+        if (hitText && (!hitPin || selectedTextIdx !== null)) {
+          onSelectText?.(hitText.idx);
+          onSelectPin(null);
+          return;
+        }
+        if (hitPin) {
+          onSelectPin(hitPin);
+          if (liveTextDraft?.sourceIdx !== null) {
+            onSelectText?.(null);
+          }
+          return;
+        }
+        onSelectPin(null);
+        if (liveTextDraft?.sourceIdx !== null) {
+          onSelectText?.(null);
+        }
       }
     };
 
@@ -1175,7 +2134,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
     const cursorClass =
       calibration.stage !== "idle" || measureMode
         ? "cursor-crosshair"
-        : mode === "overlay" && overlay && moveOverlayActive
+        : hoveringDraggableText || (mode === "overlay" && overlay && moveOverlayActive)
           ? "cursor-move"
           : "cursor-grab active:cursor-grabbing";
 
@@ -1208,12 +2167,23 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
           onPointerUp={handlePointerUp}
           onPointerLeave={() => {
             hoverWorldRef.current.inside = false;
+            lastCursorScreenRef.current.inside = false;
+            let dirty = false;
             if (hoverPinRef.current) {
               hoverPinRef.current = null;
               setHoverBadge(null);
               onHoverPin(null);
-              draw();
+              dirty = true;
             }
+            if (measureSnapRef.current) {
+              measureSnapRef.current = null;
+              dirty = true;
+            }
+            if (activeStartRef.current) {
+              setLiveMeasureEnd(null);
+              dirty = true;
+            }
+            if (dirty) draw();
           }}
           onWheel={handleWheel}
           onContextMenu={(e) => {
@@ -1223,10 +2193,42 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
 
         {/* Loading overlay */}
         {loading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/75">
-            <div className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs shadow-sm">
-              <IconPlaceholder lucide="Loader2" hugeicons="Loading03Icon" remixicon="RiLoader4Line" className="size-4 animate-spin text-primary" />
-              <span>{loadingLabel || "正在通过 Allegro 无头引擎读取几何..."}</span>
+          <div className="absolute inset-0 flex items-center justify-center bg-background/80 p-4">
+            <div
+              className={cn(
+                "w-[min(276px,100%)] space-y-2 border border-border bg-card px-3.5 py-3 text-xs shadow-sm",
+                SHADCN_PANEL_RADIUS
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <IconPlaceholder
+                    lucide="Loader2"
+                    hugeicons="Loading03Icon"
+                    remixicon="RiLoader4Line"
+                    className="size-3.5 shrink-0 animate-spin text-primary"
+                  />
+                  <span className="truncate font-mono font-medium text-foreground">
+                    {loadingTargetName || "正在解析封装"}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {(loadingElapsedMs / 1000).toFixed(1)}s
+                </span>
+              </div>
+              <Progress value={loadingProgress} className="h-1.5 w-full" />
+              <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span className="truncate">
+                  {loadingEngineMode === "warming"
+                    ? "正在等待后台无头引擎启动..."
+                    : loadingElapsedMs < 450
+                      ? loadingLabel || "正在通过 Allegro 解析封装..."
+                      : loadingElapsedMs < 1500
+                        ? "正在提取焊盘、丝印与图形几何..."
+                        : "正在生成 2D 几何并写入本地缓存..."}
+                </span>
+                <span className="shrink-0 font-mono tabular-nums">{loadingProgress}%</span>
+              </div>
             </div>
           </div>
         )}
@@ -1241,14 +2243,19 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
               className={cn("size-8", errorText ? "text-destructive" : "opacity-40")}
             />
             <div className="max-w-sm break-words">
-              {errorText || "从左侧选择任意封装查看 2D 几何（支持滚轮缩放、拖拽平移、测距、Datasheet 叠图与 Visual Diff）"}
+              {errorText || "从封装库选择任意封装查看 2D 几何（支持滚轮缩放、拖拽平移、测距、Datasheet 叠图与 Visual Diff）"}
             </div>
           </div>
         )}
 
         {/* Calibration HUD */}
         {calibPrompt && (
-          <div className="absolute top-2.5 left-1/2 flex max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-md border border-primary/50 bg-card/95 px-3 py-1.5 text-xs shadow-sm">
+          <div
+            className={cn(
+              "absolute top-2.5 left-1/2 z-10 flex max-w-[92%] -translate-x-1/2 items-center gap-2 border border-primary/50 bg-card/95 px-3 py-1.5 text-xs shadow-sm",
+              SHADCN_PANEL_RADIUS
+            )}
+          >
             <span className="truncate font-medium text-foreground">{calibPrompt}</span>
             <Button
               type="button"
@@ -1264,36 +2271,319 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
 
         {/* Measure HUD */}
         {!calibPrompt && measureMode && (
-          <div className="absolute top-2.5 left-1/2 flex max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-md border border-border bg-card/95 px-3 py-1 font-mono text-xs tabular-nums shadow-sm">
-            <span className="truncate">{measureLabel || "点击起点（自动吸附焊盘中心，右键清除）"}</span>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-5 px-1.5 font-sans text-[11px]"
-              onClick={() => {
-                measurePtsRef.current = [];
-                setMeasureLabel("");
-                draw();
-              }}
+          <div
+            className={cn(
+              "absolute top-2.5 left-1/2 z-10 flex max-w-[calc(100%-20px)] -translate-x-1/2 flex-col gap-1 border border-border bg-card/95 px-2.5 py-1.5 text-xs shadow-sm",
+              SHADCN_PANEL_RADIUS
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate font-mono text-[11px] tabular-nums text-foreground">
+                {liveMeasureEnd
+                  ? (() => {
+                      const dx = Math.abs(liveMeasureEnd.p2[0] - liveMeasureEnd.p1[0]);
+                      const dy = Math.abs(liveMeasureEnd.p2[1] - liveMeasureEnd.p1[1]);
+                      const d = Math.hypot(dx, dy);
+                      return `D=${fmtDim(d, unit)} ${unit} (ΔX ${fmtDim(dx, unit)}, ΔY ${fmtDim(dy, unit)})`;
+                    })()
+                  : activeStartLabel
+                    ? `起点: ${activeStartLabel} · 点击终点 (Shift 正交)`
+                    : "点击起点测距 · 支持多点吸附 · 右键撤销"}
+              </span>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {activeStartLabel ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-5 px-1.5 font-sans text-[11px]"
+                    title="取消当前起点 (右键 / Esc)"
+                    onClick={() => {
+                      activeStartRef.current = null;
+                      setActiveStartLabel(null);
+                      setLiveMeasureEnd(null);
+                      draw();
+                    }}
+                  >
+                    取消起点
+                  </Button>
+                ) : (
+                  measurements.length > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-5 gap-1 px-1.5 font-sans text-[11px]"
+                      title="撤销上一条测量记录 (右键)"
+                      onClick={() => {
+                        setMeasurements((prev) => {
+                          if (prev.length === 0) return prev;
+                          const next = prev.slice(0, -1);
+                          if (next.length === 0) nextMeasureIdRef.current = 1;
+                          return next;
+                        });
+                      }}
+                    >
+                      <IconPlaceholder
+                        lucide="Undo2"
+                        hugeicons="Undo02Icon"
+                        remixicon="RiArrowGoBackLine"
+                        className="size-3"
+                      />
+                      撤销
+                    </Button>
+                  )
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-5 px-1.5 font-sans text-[11px]"
+                  title="退出测距模式，保留画布上的测量记录 (Esc)"
+                  onClick={() => onMeasureModeChange(false)}
+                >
+                  退出
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1 border-t border-border/60 pt-1">
+              <span className="text-[10px] text-muted-foreground">吸附</span>
+              {(
+                [
+                  ["center", "中心", "吸附焊盘中心、偏移孔心与原点 (0,0)"],
+                  ["padEdge", "边角", "吸附焊盘角点、边中点、焊盘边缘垂足与钻孔/槽孔边缘"],
+                  ["geom", "图形", "吸附可见层丝印/装配/占位等端点、中点、圆心与边缘"]
+                ] as const
+              ).map(([key, label, tip]) => {
+                const on = snapFilter[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    title={tip}
+                    onClick={() => setSnapFilter((prev) => ({ ...prev, [key]: !prev[key] }))}
+                    className={cn(
+                      "inline-flex h-4.5 cursor-pointer items-center border px-1.5 text-[10px] font-medium transition-colors",
+                      SHADCN_CONTROL_RADIUS,
+                      on
+                        ? "border-primary/40 bg-primary/12 text-primary"
+                        : "border-border/70 bg-transparent text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+              <span className="ml-auto hidden pl-1 text-[10px] text-muted-foreground sm:inline">
+                Shift 正交
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Persistent Measurement Records Floating Card (above bottom-left scale bar) */}
+        {measurements.length > 0 && (
+          <div
+            className={cn(
+              "absolute bottom-10 left-2.5 z-10 overflow-hidden border border-border bg-card/95 shadow-sm",
+              recordsCollapsed ? "w-auto" : "w-[min(288px,calc(100%-20px))]",
+              SHADCN_PANEL_RADIUS
+            )}
+          >
+            <div
+              className={cn(
+                "flex items-center justify-between gap-1.5 px-2 py-1",
+                !recordsCollapsed && "border-b border-border/70"
+              )}
             >
-              清除
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-5 px-1.5 font-sans text-[11px]"
-              onClick={() => onMeasureModeChange(false)}
-            >
-              退出
-            </Button>
+              <button
+                type="button"
+                className="flex min-w-0 cursor-pointer items-center gap-1.5 text-[11px] font-medium text-foreground"
+                title={recordsCollapsed ? "展开测量记录" : "收起测量记录"}
+                onClick={() => setRecordsCollapsed((v) => !v)}
+              >
+                <IconPlaceholder
+                  lucide="Ruler"
+                  hugeicons="RulerIcon"
+                  remixicon="RiRulerLine"
+                  className="size-3 shrink-0 text-primary"
+                />
+                <span className="truncate">测量记录</span>
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground tabular-nums">
+                  ({measurements.length})
+                </span>
+              </button>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  title={showMeasures ? "隐藏画布测量标注" : "显示画布测量标注"}
+                  onClick={() => setShowMeasures((v) => !v)}
+                  className={cn(
+                    "inline-flex size-5 cursor-pointer items-center justify-center transition-colors hover:bg-muted",
+                    SHADCN_CONTROL_RADIUS,
+                    showMeasures ? "text-foreground" : "text-muted-foreground"
+                  )}
+                >
+                  <IconPlaceholder
+                    lucide={showMeasures ? "Eye" : "EyeOff"}
+                    hugeicons={showMeasures ? "ViewIcon" : "ViewOffIcon"}
+                    remixicon={showMeasures ? "RiEyeLine" : "RiEyeOffLine"}
+                    className="size-3"
+                  />
+                </button>
+                <button
+                  type="button"
+                  title="清空全部测量记录"
+                  onClick={() => {
+                    setMeasurements([]);
+                    setHoveredMeasureId(null);
+                    nextMeasureIdRef.current = 1;
+                  }}
+                  className={cn(
+                    "inline-flex size-5 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-destructive",
+                    SHADCN_CONTROL_RADIUS
+                  )}
+                >
+                  <IconPlaceholder
+                    lucide="Trash2"
+                    hugeicons="Delete02Icon"
+                    remixicon="RiDeleteBinLine"
+                    className="size-3"
+                  />
+                </button>
+                <button
+                  type="button"
+                  title={recordsCollapsed ? "展开记录列表" : "收起记录列表"}
+                  onClick={() => setRecordsCollapsed((v) => !v)}
+                  className={cn(
+                    "inline-flex size-5 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                    SHADCN_CONTROL_RADIUS
+                  )}
+                >
+                  <IconPlaceholder
+                    lucide={recordsCollapsed ? "ChevronUp" : "ChevronDown"}
+                    hugeicons={recordsCollapsed ? "ArrowUp01Icon" : "ArrowDown01Icon"}
+                    remixicon={recordsCollapsed ? "RiArrowUpSLine" : "RiArrowDownSLine"}
+                    className="size-3"
+                  />
+                </button>
+              </div>
+            </div>
+            {!recordsCollapsed && (
+              <ScrollArea className="max-h-36 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:!w-full [&_[data-slot=scroll-area-viewport]>div]:!min-w-0">
+                <div className="space-y-0.5 p-1">
+                  {measurements.map((m) => {
+                    const color = getMeasureColor(m.colorIdx, isDark);
+                    const isHovered = hoveredMeasureId === m.id;
+                    const isCopied = copiedMeasureId === m.id;
+                    const copyPayload = `#${m.id} D=${fmtDim(m.dist, unit)} ${unit} (ΔX=${fmtDim(m.dx, unit)}, ΔY=${fmtDim(m.dy, unit)}) [${m.snap1Label} → ${m.snap2Label}]`;
+                    return (
+                      <div
+                        key={m.id}
+                        onMouseEnter={() => setHoveredMeasureId(m.id)}
+                        onMouseLeave={() => setHoveredMeasureId((prev) => (prev === m.id ? null : prev))}
+                        onClick={() =>
+                          focusPoint(
+                            (m.p1[0] + m.p2[0]) / 2,
+                            (m.p1[1] + m.p2[1]) / 2,
+                            Math.max(m.dist * 2.4, 1.8)
+                          )
+                        }
+                        title={`点击居中定位 · ${copyPayload}`}
+                        className={cn(
+                          "group flex cursor-pointer items-center gap-1.5 px-1.5 py-1 transition-colors",
+                          SHADCN_ITEM_RADIUS,
+                          isHovered ? "bg-muted/90" : "hover:bg-muted/60"
+                        )}
+                      >
+                        <span
+                          className="size-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: color }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline gap-1.5 font-mono text-[11px] tabular-nums">
+                            <span className="shrink-0 text-[10px] text-muted-foreground">#{m.id}</span>
+                            <span className="font-semibold text-foreground">
+                              {fmtDim(m.dist, unit)} {unit}
+                            </span>
+                            <span className="truncate text-[10px] text-muted-foreground">
+                              ΔX {fmtDim(m.dx, unit)} · ΔY {fmtDim(m.dy, unit)}
+                            </span>
+                          </div>
+                          <div className="truncate text-[10px] text-muted-foreground">
+                            {m.snap1Label} → {m.snap2Label}
+                          </div>
+                        </div>
+                        <div
+                          className="flex shrink-0 items-center gap-0.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            title="复制此条测量结果"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(copyPayload);
+                              setCopiedMeasureId(m.id);
+                              if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+                              copyTimerRef.current = window.setTimeout(() => {
+                                setCopiedMeasureId((cur) => (cur === m.id ? null : cur));
+                              }, 1200);
+                            }}
+                            className={cn(
+                              "inline-flex size-5 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-background hover:text-foreground",
+                              SHADCN_CONTROL_RADIUS,
+                              isCopied && "text-emerald-600 dark:text-emerald-400"
+                            )}
+                          >
+                            <IconPlaceholder
+                              lucide={isCopied ? "Check" : "Copy"}
+                              hugeicons={isCopied ? "Tick02Icon" : "Copy01Icon"}
+                              remixicon={isCopied ? "RiCheckLine" : "RiFileCopyLine"}
+                              className="size-3"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            title="删除此条记录"
+                            onClick={() => {
+                              setHoveredMeasureId((prev) => (prev === m.id ? null : prev));
+                              setMeasurements((prev) => {
+                                const next = prev.filter((item) => item.id !== m.id);
+                                if (next.length === 0) nextMeasureIdRef.current = 1;
+                                return next;
+                              });
+                            }}
+                            className={cn(
+                              "inline-flex size-5 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-background hover:text-destructive",
+                              SHADCN_CONTROL_RADIUS
+                            )}
+                          >
+                            <IconPlaceholder
+                              lucide="X"
+                              hugeicons="Cancel01Icon"
+                              remixicon="RiCloseLine"
+                              className="size-3"
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={recordsScrollEndRef} />
+                </div>
+              </ScrollArea>
+            )}
           </div>
         )}
 
         {/* Hover Pin Tooltip */}
         {hoverBadge && !measureMode && calibration.stage === "idle" && mode !== "diff" && (
-          <div className="pointer-events-none absolute top-2.5 left-2.5 rounded-md border border-border bg-card/92 px-2.5 py-1.5 font-mono text-[11px] tabular-nums shadow-sm">
+          <div
+            className={cn(
+              "pointer-events-none absolute top-2.5 left-2.5 border border-border bg-card/92 px-2.5 py-1.5 font-mono text-[11px] tabular-nums shadow-sm",
+              SHADCN_PANEL_RADIUS
+            )}
+          >
             <div className="font-semibold text-foreground">
               Pin {hoverBadge.num || "MECH"}{" "}
               <span className="font-normal text-muted-foreground">
@@ -1309,7 +2599,12 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
 
         {/* Diff legend */}
         {mode === "diff" && footprint && compareFootprint && (
-          <div className="pointer-events-none absolute top-2.5 left-2.5 flex flex-wrap items-center gap-2.5 rounded-md border border-border bg-card/92 px-2.5 py-1 text-[11px] shadow-sm">
+          <div
+            className={cn(
+              "pointer-events-none absolute top-2.5 left-2.5 flex flex-wrap items-center gap-2.5 border border-border bg-card/92 px-2.5 py-1 text-[11px] shadow-sm",
+              SHADCN_PANEL_RADIUS
+            )}
+          >
             <span className="flex items-center gap-1 font-mono">
               <span className="size-2.5 rounded-xs bg-red-400" />A: {footprint.name}
             </span>
@@ -1323,7 +2618,12 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         )}
 
         {/* Bottom-left Scale Bar */}
-        <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-2 rounded border border-border/80 bg-card/90 px-2 py-0.5 font-mono text-[11px] tabular-nums">
+        <div
+          className={cn(
+            "pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-2 border border-border/80 bg-card/90 px-2 py-0.5 font-mono text-[11px] tabular-nums",
+            SHADCN_CONTROL_RADIUS
+          )}
+        >
           <span
             className="inline-block h-1.5 border-x-2 border-b-2 border-foreground"
             style={{ width: `${scaleInfo.px}px` }}
@@ -1332,7 +2632,12 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         </div>
 
         {/* Bottom-right Coordinate Readout */}
-        <div className="pointer-events-none absolute right-2.5 bottom-2.5 flex items-center gap-2.5 rounded border border-border/80 bg-card/90 px-2 py-0.5 font-mono text-[11px] tabular-nums">
+        <div
+          className={cn(
+            "pointer-events-none absolute right-2.5 bottom-2.5 flex items-center gap-2.5 border border-border/80 bg-card/90 px-2 py-0.5 font-mono text-[11px] tabular-nums",
+            SHADCN_CONTROL_RADIUS
+          )}
+        >
           <span>{coordText}</span>
           <span className="hidden sm:inline text-muted-foreground">{scaleInfo.zoomPct}%</span>
         </div>

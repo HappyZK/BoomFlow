@@ -11,7 +11,6 @@ mod footprint_hub;
 mod install;
 mod lcsc;
 mod models;
-mod pad;
 mod resource_update;
 mod settings;
 mod silk;
@@ -143,7 +142,6 @@ pub fn run() {
             commands::quick_grids,
             commands::quick_export,
             commands::add_dyn_shape,
-            commands::create_pad,
             commands::get_symbol_list,
             commands::export_symbols,
             commands::get_installed_packages,
@@ -185,6 +183,8 @@ pub fn run() {
             footprint_hub::footprint_hub_compile_psm,
             footprint_hub::footprint_hub_batch_normalize,
             footprint_hub::footprint_hub_edit_dra,
+            footprint_hub::footprint_hub_read_pad,
+            footprint_hub::footprint_hub_save_pad,
             footprint_hub::footprint_hub_open_in_allegro,
             footprint_hub::footprint_hub_reveal_in_explorer,
             footprint_hub::footprint_hub_refresh_in_board

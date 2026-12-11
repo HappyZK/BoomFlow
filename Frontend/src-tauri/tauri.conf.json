@@ -14,9 +14,9 @@
       {
         "title": "BoomFlow",
         "label": "main",
-        "width": 380,
+        "width": 400,
         "height": 1000,
-        "minWidth": 380,
+        "minWidth": 400,
         "minHeight": 640,
         "resizable": true,
         "fullscreen": false,

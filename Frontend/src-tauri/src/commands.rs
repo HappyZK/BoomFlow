@@ -15,7 +15,7 @@ use tauri::{window::Color, AppHandle, WebviewWindow, Window};
 use crate::{
     ai_recognizer, bridge, edif,
     error::{CommandError, CommandResult},
-    external_search, footprint, install, lcsc, pad,
+    external_search, footprint, install, lcsc,
     models::{
         AutoDetectPayload, CadenceEnvStatus, CaptureBridgeStatus, DiagnoseCheck, DiagnoseResult,
         InstallResult, SaveTempSilkBmpResult, SelectAllegroBridgePortPayload,
@@ -299,6 +299,24 @@ fn apply_window_bounds_atomic(window: &WebviewWindow, x: i32, y: i32, w: i32, h:
     )));
 }
 
+#[cfg(windows)]
+fn wait_next_vsync() {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmFlush() -> i32;
+    }
+    let before = Instant::now();
+    let hr = unsafe { DwmFlush() };
+    if hr != 0 || before.elapsed() < Duration::from_millis(2) {
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
+#[cfg(not(windows))]
+fn wait_next_vsync() {
+    std::thread::sleep(Duration::from_millis(12));
+}
+
 fn apply_window_bounds_on_main_sync(window: &WebviewWindow, x: i32, y: i32, w: i32, h: i32) {
     let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
     let win = window.clone();
@@ -313,9 +331,12 @@ fn apply_window_bounds_on_main_sync(window: &WebviewWindow, x: i32, y: i32, w: i
     }
 }
 
+const COMPACT_WINDOW_WIDTH: f64 = 400.0;
+
 #[tauri::command]
 pub async fn set_window_size(window: WebviewWindow, payload: Value) -> CommandResult<()> {
-    let width_logical = number_field(&payload, "width", 380.0).clamp(380.0, 1600.0);
+    let width_logical = number_field(&payload, "width", COMPACT_WINDOW_WIDTH)
+        .clamp(COMPACT_WINDOW_WIDTH, 1600.0);
     let animate = bool_field(&payload, "animate", true);
     let duration_ms = (number_field(&payload, "durationMs", 180.0).clamp(0.0, 450.0)) as u64;
     let bg_color = payload
@@ -335,9 +356,12 @@ pub async fn set_window_size(window: WebviewWindow, payload: Value) -> CommandRe
         }
 
         let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
-        let inner = window
-            .inner_size()
-            .unwrap_or_else(|_| tauri::PhysicalSize::new((380.0 * scale).round() as u32, (1000.0 * scale).round() as u32));
+        let inner = window.inner_size().unwrap_or_else(|_| {
+            tauri::PhysicalSize::new(
+                (COMPACT_WINDOW_WIDTH * scale).round() as u32,
+                (1000.0 * scale).round() as u32,
+            )
+        });
         let outer = window.outer_size().unwrap_or(inner);
         let pos = window
             .outer_position()
@@ -431,16 +455,14 @@ pub async fn set_window_size(window: WebviewWindow, payload: Value) -> CommandRe
 
         let total = Duration::from_millis(duration_ms);
         let started = Instant::now();
-        let frame_budget = Duration::from_millis(12);
         let mut last_applied = (start_x, start_w, start_h);
 
         loop {
             if WINDOW_RESIZE_SEQ.load(Ordering::SeqCst) != my_seq {
                 return Ok(());
             }
-            let frame_start = Instant::now();
             let t = (started.elapsed().as_secs_f64() / total.as_secs_f64()).min(1.0);
-            // Smooth cubic ease-out: immediate motion on frame 0, gentle landing at target width.
+            // Smooth cubic ease-out: immediate motion on first VBlank, gentle landing at target width.
             let eased = 1.0 - (1.0 - t).powi(3);
             let cur_x = if t >= 1.0 {
                 target_x
@@ -465,10 +487,7 @@ pub async fn set_window_size(window: WebviewWindow, payload: Value) -> CommandRe
             if t >= 1.0 {
                 break;
             }
-            let wait = frame_budget.saturating_sub(frame_start.elapsed());
-            if !wait.is_zero() {
-                std::thread::sleep(wait);
-            }
+            wait_next_vsync();
         }
         Ok(())
     })
@@ -2441,11 +2460,6 @@ pub async fn add_dyn_shape(
         Ok(result)
     })
     .await
-}
-
-#[tauri::command]
-pub async fn create_pad(app: AppHandle, payload: Value) -> CommandResult<Value> {
-    run_blocking_command(move || pad::create_pad(&app, &payload)).await
 }
 
 #[tauri::command]

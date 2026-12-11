@@ -39,6 +39,34 @@ static ALLEGRO_PROCESS_CACHE: LazyLock<Mutex<ProcessCache>> =
     LazyLock::new(|| Mutex::new(ProcessCache::default()));
 static CAPTURE_PROCESS_CACHE: LazyLock<Mutex<ProcessCache>> =
     LazyLock::new(|| Mutex::new(ProcessCache::default()));
+static INTERNAL_ALLEGRO_PIDS: LazyLock<Mutex<BTreeSet<u32>>> =
+    LazyLock::new(|| Mutex::new(BTreeSet::new()));
+
+/// RAII guard that hides BoomFlow's own background headless `allegro.exe` child PIDs
+/// from `is_allegro_process_running`, so interactive GUI/bridge status never misreports
+/// a headless worker as an offline user Allegro session.
+pub struct InternalAllegroPidGuard(u32);
+
+impl Drop for InternalAllegroPidGuard {
+    fn drop(&mut self) {
+        if let Ok(mut set) = INTERNAL_ALLEGRO_PIDS.lock() {
+            set.remove(&self.0);
+        }
+        if let Ok(mut cache) = ALLEGRO_PROCESS_CACHE.lock() {
+            cache.expires_at = None;
+        }
+    }
+}
+
+pub fn track_internal_allegro_pid(pid: u32) -> InternalAllegroPidGuard {
+    if let Ok(mut set) = INTERNAL_ALLEGRO_PIDS.lock() {
+        set.insert(pid);
+    }
+    if let Ok(mut cache) = ALLEGRO_PROCESS_CACHE.lock() {
+        cache.expires_at = None;
+    }
+    InternalAllegroPidGuard(pid)
+}
 
 pub fn normalize_windows_path(input: impl AsRef<str>) -> String {
     let raw = input.as_ref().trim().trim_matches('"').trim();
@@ -951,7 +979,40 @@ fn store_process_cache(exe_path_or_default: &str, value: bool, cache: &Mutex<Pro
     }
 }
 
-fn query_process_running(exe_path_or_default: &str) -> bool {
+fn parse_tasklist_csv_has_external_process(
+    csv_output: &str,
+    image_name_lower: &str,
+    excluded_pids: Option<&BTreeSet<u32>>,
+) -> bool {
+    let prefix = format!("\"{}\",", image_name_lower);
+    for raw_line in csv_output.lines() {
+        let line = raw_line.trim();
+        let lower = line.to_ascii_lowercase();
+        if !lower.starts_with(&prefix) {
+            continue;
+        }
+        if let Some(excluded) = excluded_pids {
+            if !excluded.is_empty() {
+                let rest = &line[prefix.len()..];
+                let pid_str = rest
+                    .split(',')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .trim_matches('"');
+                if let Ok(pid) = pid_str.parse::<u32>() {
+                    if excluded.contains(&pid) {
+                        continue;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    false
+}
+
+fn query_process_running(exe_path_or_default: &str, exclude_internal_allegro: bool) -> bool {
     let image_name = normalized_image_name(exe_path_or_default);
     if image_name.is_empty() {
         return false;
@@ -980,17 +1041,24 @@ fn query_process_running(exe_path_or_default: &str) -> bool {
         return false;
     }
 
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(|line| line.trim().to_lowercase())
-        .any(|line| line.starts_with(&format!("\"{}\"", image_name)))
+    let excluded_snapshot = if exclude_internal_allegro {
+        INTERNAL_ALLEGRO_PIDS.lock().ok().map(|s| s.clone())
+    } else {
+        None
+    };
+
+    parse_tasklist_csv_has_external_process(
+        &String::from_utf8_lossy(&output.stdout),
+        &image_name,
+        excluded_snapshot.as_ref(),
+    )
 }
 
 pub fn is_allegro_process_running(exe_path_or_default: &str) -> bool {
     if let Some(value) = is_cached_process_running(exe_path_or_default, &ALLEGRO_PROCESS_CACHE) {
         return value;
     }
-    let value = query_process_running(exe_path_or_default);
+    let value = query_process_running(exe_path_or_default, true);
     store_process_cache(exe_path_or_default, value, &ALLEGRO_PROCESS_CACHE);
     value
 }
@@ -999,7 +1067,7 @@ pub fn is_capture_process_running(exe_path_or_default: &str) -> bool {
     if let Some(value) = is_cached_process_running(exe_path_or_default, &CAPTURE_PROCESS_CACHE) {
         return value;
     }
-    let value = query_process_running(exe_path_or_default);
+    let value = query_process_running(exe_path_or_default, false);
     store_process_cache(exe_path_or_default, value, &CAPTURE_PROCESS_CACHE);
     value
 }
@@ -1378,6 +1446,33 @@ mod tests {
         let entries: Vec<&str> = isolated.split(';').collect();
         assert!(entries.contains(&r"C:\Cadence\SPB_16.6\tools\tcltk\8.4\bin"));
         assert!(!entries.iter().any(|e| e.contains("SPB_17.2")));
+    }
+
+    #[test]
+    fn excludes_internal_headless_allegro_pids_from_tasklist_csv() {
+        let mut excluded = BTreeSet::new();
+        excluded.insert(14820);
+        let only_internal = "\"allegro.exe\",\"14820\",\"Console\",\"1\",\"198,312 K\"\r\n";
+        assert!(!parse_tasklist_csv_has_external_process(
+            only_internal,
+            "allegro.exe",
+            Some(&excluded),
+        ));
+
+        let internal_and_gui = concat!(
+            "\"allegro.exe\",\"14820\",\"Console\",\"1\",\"198,312 K\"\r\n",
+            "\"allegro.exe\",\"20496\",\"Console\",\"1\",\"412,100 K\"\r\n",
+        );
+        assert!(parse_tasklist_csv_has_external_process(
+            internal_and_gui,
+            "allegro.exe",
+            Some(&excluded),
+        ));
+        assert!(parse_tasklist_csv_has_external_process(
+            only_internal,
+            "allegro.exe",
+            None,
+        ));
     }
 }
 

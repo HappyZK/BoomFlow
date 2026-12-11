@@ -1118,14 +1118,6 @@ fn to_skill_value_literal(value: &Value) -> String {
     }
 }
 
-pub fn normalize_keyword(value: &str) -> String {
-    value
-        .trim()
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-')
-        .collect()
-}
-
 fn build_skill_call_expression(func_name: &str, params: &[Value]) -> Option<String> {
     let normalized = func_name.trim();
     let valid_name = Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("valid regex");

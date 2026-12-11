@@ -46,6 +46,8 @@ export const LAYER_SUBCLASS_OPTIONS: string[] = [
   "SILKSCREEN_BOTTOM"
 ];
 
+export const COMPACT_WINDOW_WIDTH = 400;
+
 export const BRIDGE_STATUS_REFRESH_MS = 30_000;
 export const BRIDGE_STATUS_REFRESH_FAST_MS = 3_000;
 export const BRIDGE_STATUS_REFRESH_IDLE_MS = 15_000;
@@ -212,18 +214,6 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     tags: ["automation"],
     category: "allegro",
     icon: { lucide: "Route", hugeicons: "Route02Icon", remixicon: "RiRouteLine" }
-  },
-  {
-    id: "create-pad",
-    title: "Create Pad",
-    titleKey: "constants:tools.createPad.title",
-    keyword: "Custom Padstack",
-    keywordKey: "constants:tools.createPad.keyword",
-    description: "Create custom pad definitions.",
-    descriptionKey: "constants:tools.createPad.description",
-    tags: ["management"],
-    category: "allegro",
-    icon: { lucide: "Package", hugeicons: "PackageIcon", remixicon: "RiInboxArchiveLine" }
   },
   {
     id: "export-symbol",

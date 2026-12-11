@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IconPlaceholder } from "@/components/ui/icons/icon-placeholder";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { SHADCN_ITEM_RADIUS, SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
+import { SHADCN_CONTROL_RADIUS, SHADCN_ITEM_RADIUS, SHADCN_PANEL_RADIUS } from "@/features/boomflow/constants";
 import type { FootprintAuditSummary, FootprintCatalogItem } from "@/features/boomflow/types";
 import { cn } from "@/lib/utils";
 
@@ -85,9 +85,9 @@ export const AuditPanel = memo(function AuditPanel({
   }, [items, rule]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 p-2.5 sm:gap-3 sm:p-3">
       {/* Top action bar */}
-      <div className={cn("flex flex-wrap items-center justify-between gap-2 border border-border bg-card px-3 py-2", SHADCN_PANEL_RADIUS)}>
+      <div className={cn("flex flex-wrap items-center justify-between gap-2 border border-border bg-card px-2.5 py-2 sm:px-3", SHADCN_PANEL_RADIUS)}>
         <div className="space-y-0.5 text-xs">
           <div className="font-medium">
             全库健康体检 · 已深度索引{" "}
@@ -120,7 +120,7 @@ export const AuditPanel = memo(function AuditPanel({
       </div>
 
       {/* KPI Rule Filter Grid */}
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 sm:gap-1.5 lg:grid-cols-4 xl:grid-cols-6">
         {cards.map((c) => {
           const active = rule === c.id;
           const numCls =
@@ -137,13 +137,13 @@ export const AuditPanel = memo(function AuditPanel({
               type="button"
               onClick={() => setRule(c.id)}
               className={cn(
-                "flex flex-col items-start border px-2.5 py-2 text-left transition-colors",
+                "flex cursor-pointer flex-row items-center justify-between gap-1.5 border px-2 py-1.5 text-left transition-colors sm:flex-col sm:items-start sm:gap-0 sm:px-2.5 sm:py-2",
                 SHADCN_ITEM_RADIUS,
                 active ? "border-primary bg-primary/10" : "border-border/80 bg-card hover:bg-muted/40"
               )}
             >
-              <span className="truncate text-[11px] text-muted-foreground">{c.label}</span>
-              <span className={cn("mt-0.5 font-mono text-base font-semibold tabular-nums", numCls)}>
+              <span className="min-w-0 truncate text-[11px] text-muted-foreground sm:w-full">{c.label}</span>
+              <span className={cn("shrink-0 font-mono text-xs font-semibold tabular-nums sm:mt-0.5 sm:text-base", numCls)}>
                 {c.count}
               </span>
             </button>
@@ -195,7 +195,7 @@ export const AuditPanel = memo(function AuditPanel({
           <span>匹配封装：{filtered.length}</span>
           <span>点击“预览”立即跳转画布检查</span>
         </div>
-        <ScrollArea className="min-h-0 flex-1">
+        <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:!w-full [&_[data-slot=scroll-area-viewport]>div]:!min-w-0">
           {filtered.length === 0 ? (
             <div className="flex h-36 items-center justify-center text-xs text-muted-foreground">
               当前规则下无告警封装
@@ -219,22 +219,22 @@ export const AuditPanel = memo(function AuditPanel({
                           </span>
                         )}
                       </div>
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex min-w-0 flex-wrap gap-1">
                         {item.issues.map((iss, idx) => (
-                          <Badge
+                          <span
                             key={`${item.id}-${iss.code}-${idx}`}
-                            variant="outline"
                             className={cn(
-                              "h-auto py-0.5 text-[10px] font-normal",
+                              "inline-block max-w-full border px-2 py-0.5 text-left text-[10px] leading-snug font-normal whitespace-normal break-words",
+                              SHADCN_CONTROL_RADIUS,
                               iss.severity === "error"
-                                ? "border-destructive/50 text-destructive"
+                                ? "border-destructive/50 bg-destructive/5 text-destructive"
                                 : iss.severity === "warn"
-                                  ? "border-amber-500/45 text-amber-600 dark:text-amber-400"
+                                  ? "border-amber-500/45 bg-amber-500/5 text-amber-600 dark:text-amber-400"
                                   : "border-border text-muted-foreground"
                             )}
                           >
                             {iss.message}
-                          </Badge>
+                          </span>
                         ))}
                       </div>
                     </div>

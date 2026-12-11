@@ -311,7 +311,7 @@ export function sampleArc(
   return pts;
 }
 
-function contourToPts(contour: unknown[]): Point2[] {
+export function contourToPts(contour: unknown[]): Point2[] {
   if (!contour || contour.length === 0) return [];
   const first = contour[0] as [number, number];
   let px = Number(first[0]) || 0;
@@ -621,18 +621,23 @@ export function compileFootprintDetail(raw: FootprintDetailData): CompiledFootpr
 export function drawMiniThumbnail(
   canvas: HTMLCanvasElement,
   preview: FootprintPreview,
-  isDark: boolean
+  isDark: boolean,
+  cssW?: number,
+  cssH?: number
 ): void {
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) return;
-  const w = Math.max(60, Math.round(canvas.clientWidth || 120));
-  const h = Math.max(48, Math.round(canvas.clientHeight || 96));
+  const w = Math.round(cssW ?? canvas.clientWidth);
+  const h = Math.round(cssH ?? canvas.clientHeight);
+  if (w < 10 || h < 10) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
+  const pw = Math.round(w * dpr);
+  const ph = Math.round(h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
   }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(pw / w, 0, 0, ph / h, 0, 0);
   const pal = isDark ? DARK_PALETTE : LIGHT_PALETTE;
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, w, h);
@@ -647,31 +652,112 @@ export function drawMiniThumbnail(
   const sx = (x: number) => w / 2 + (x - mcx) * sc;
   const sy = (y: number) => h / 2 - (y - mcy) * sc;
 
-  ctx.lineWidth = 1;
-  for (const [lx1, ly1, lx2, ly2, kind] of preview.lines) {
-    if (kind === 3) ctx.strokeStyle = pal.placeBoundStroke;
-    else if (kind === 1) ctx.strokeStyle = pal.assemblyStroke;
-    else if (kind === 2) ctx.strokeStyle = pal.etchTop;
-    else ctx.strokeStyle = pal.silk;
+  const drawLinesOfKind = (targetKind: number, color: string) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = targetKind === 3 ? 0.9 : 1.05;
     ctx.beginPath();
-    ctx.moveTo(sx(lx1), sy(ly1));
-    ctx.lineTo(sx(lx2), sy(ly2));
-    ctx.stroke();
+    let any = false;
+    for (const [lx1, ly1, lx2, ly2, kind] of preview.lines) {
+      if (kind !== targetKind) continue;
+      ctx.moveTo(sx(lx1), sy(ly1));
+      ctx.lineTo(sx(lx2), sy(ly2));
+      any = true;
+    }
+    if (any) ctx.stroke();
+  };
+
+  // 1. Place-bound outline under pads (matches main canvas draw order)
+  drawLinesOfKind(3, pal.placeBoundStroke);
+
+  // 2. Non-pin filled ETCH/TOP copper shapes (antennas, pours)
+  if (preview.filledEtch && preview.filledEtch.length > 0) {
+    ctx.fillStyle = pal.etchTop;
+    for (const ring of preview.filledEtch) {
+      if (ring.length < 3) continue;
+      ctx.beginPath();
+      ctx.moveTo(sx(ring[0][0]), sy(ring[0][1]));
+      for (let i = 1; i < ring.length; i++) {
+        ctx.lineTo(sx(ring[i][0]), sy(ring[i][1]));
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
-  for (const [px0, py0, px1, py1, th] of preview.pads) {
-    const rx = sx(px0);
-    const ry = sy(py1);
-    const rw = Math.max(1.5, (px1 - px0) * sc);
-    const rh = Math.max(1.5, (py1 - py0) * sc);
-    ctx.fillStyle = th >= 0.5 ? pal.etchTopTh : pal.etchTop;
-    ctx.fillRect(rx, ry, rw, rh);
-    if (th >= 0.5 && rw > 4 && rh > 4) {
-      ctx.fillStyle = pal.drillFill;
-      const dr = Math.min(rw, rh) * 0.28;
+  // 3. Pads: exact deduplicated polygons when available, else legacy bbox fallback
+  const hasPolyPads =
+    Array.isArray(preview.padGeoms) &&
+    preview.padGeoms.length > 0 &&
+    Array.isArray(preview.padInsts) &&
+    preview.padInsts.length > 0;
+  const hasRealHoles = Array.isArray(preview.holes) && preview.holes.length > 0;
+
+  if (hasPolyPads) {
+    const geoms = preview.padGeoms!;
+    for (const [px, py, geomIdx, th] of preview.padInsts!) {
+      const rings = geoms[Math.round(geomIdx)];
+      if (!rings || rings.length === 0) continue;
+      ctx.fillStyle = th >= 0.5 ? pal.etchTopTh : pal.etchTop;
       ctx.beginPath();
-      ctx.arc(rx + rw / 2, ry + rh / 2, dr, 0, Math.PI * 2);
+      for (const ring of rings) {
+        if (ring.length < 3) continue;
+        ctx.moveTo(sx(px + ring[0][0]), sy(py + ring[0][1]));
+        for (let i = 1; i < ring.length; i++) {
+          ctx.lineTo(sx(px + ring[i][0]), sy(py + ring[i][1]));
+        }
+        ctx.closePath();
+      }
+      ctx.fill("evenodd");
+    }
+  } else {
+    for (const [px0, py0, px1, py1, th] of preview.pads) {
+      const rx = sx(px0);
+      const ry = sy(py1);
+      const rw = Math.max(1.5, (px1 - px0) * sc);
+      const rh = Math.max(1.5, (py1 - py0) * sc);
+      ctx.fillStyle = th >= 0.5 ? pal.etchTopTh : pal.etchTop;
+      ctx.fillRect(rx, ry, rw, rh);
+      if (!hasRealHoles && th >= 0.5 && rw > 4 && rh > 4) {
+        ctx.fillStyle = pal.drillFill;
+        const dr = Math.min(rw, rh) * 0.28;
+        ctx.beginPath();
+        ctx.arc(rx + rw / 2, ry + rh / 2, dr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // 4. Etch traces, assembly & silkscreen outlines on top of copper
+  drawLinesOfKind(2, pal.etchTop);
+  drawLinesOfKind(1, pal.assemblyStroke);
+  drawLinesOfKind(0, pal.silk);
+
+  // 5. Real drill / slot / mounting holes at exact world size & orientation
+  if (hasRealHoles) {
+    for (const [cx, cy, hw, hh, rotDeg, hkind] of preview.holes!) {
+      const hx = sx(cx);
+      const hy = sy(cy);
+      const wPx = Math.max(1.6, hw * sc);
+      const hPx = Math.max(1.6, hh * sc);
+      ctx.save();
+      ctx.translate(hx, hy);
+      if (rotDeg) ctx.rotate((-rotDeg * Math.PI) / 180);
+      ctx.beginPath();
+      if (hkind >= 1.5) {
+        ctx.rect(-wPx / 2, -hPx / 2, wPx, hPx);
+      } else if (hkind <= 0.5 || Math.abs(wPx - hPx) < 0.5) {
+        ctx.arc(0, 0, Math.max(0.9, Math.min(wPx, hPx) / 2), 0, Math.PI * 2);
+      } else {
+        ctx.roundRect(-wPx / 2, -hPx / 2, wPx, hPx, Math.min(wPx, hPx) / 2);
+      }
+      ctx.fillStyle = pal.drillFill;
       ctx.fill();
+      if (Math.max(wPx, hPx) >= 3) {
+        ctx.strokeStyle = pal.drillStroke;
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
   }
 }
@@ -846,6 +932,40 @@ export function fmtDim(mm: number, unit: "mm" | "mil", decimalsMm = 3): string {
     return (mm / 0.0254).toFixed(decimalsMm <= 2 ? 1 : 2);
   }
   return mm.toFixed(decimalsMm);
+}
+
+export function parseHeightToMm(
+  raw: string | null | undefined,
+  designUnitsHint: string | undefined,
+  fallbackUnit: "mm" | "mil"
+): number | null {
+  if (!raw) return null;
+  const m = raw.trim().match(/^([+-]?\d+(?:\.\d+)?)\s*(mm|millimeters?|mil|mils|in|inch|inches|cm|um)?$/i);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num) || num < 0) return null;
+  const u = (m[2] || "").toLowerCase();
+  if (u === "mm" || u.startsWith("millimeter")) return num;
+  if (u === "mil" || u === "mils") return num * 0.0254;
+  if (u === "in" || u.startsWith("inch")) return num * 25.4;
+  if (u === "cm") return num * 10;
+  if (u === "um") return num * 0.001;
+  const hint = (designUnitsHint || "").toLowerCase();
+  if (hint.includes("mil")) return num * 0.0254;
+  if (hint.includes("millimeter") || hint.includes("mm")) return num;
+  return fallbackUnit === "mil" ? num * 0.0254 : num;
+}
+
+export function fmtHeightDim(
+  raw: string | null | undefined,
+  designUnitsHint: string | undefined,
+  unit: "mm" | "mil",
+  decimalsMm = 2
+): string {
+  if (!raw) return "";
+  const mm = parseHeightToMm(raw, designUnitsHint, unit);
+  if (mm === null) return raw;
+  return `${fmtDim(mm, unit, decimalsMm)} ${unit}`;
 }
 
 export function buildPastePattern(

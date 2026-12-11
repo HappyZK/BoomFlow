@@ -60,8 +60,6 @@ import type {
   CaptureBatchApplyPropertyEditsPayload,
   CaptureBatchApplyPropertyEditsResult,
   SetWindowSizePayload,
-  CreatePadPayload,
-  CreatePadResult,
   ApiError,
   ApiMeta,
   AutoDetectAllegroOptions,
@@ -96,6 +94,10 @@ import type {
   CompilePsmPayload,
   EditDraPayload,
   EditDraResult,
+  PadstackSpec,
+  ReadPadPayload,
+  SavePadPayload,
+  SavePadResult,
   FootprintDetailResult,
   FootprintEngineStatus,
   FootprintHubConfig,
@@ -233,7 +235,6 @@ export interface BoomFlowApi {
   quickGrids: (value: QuickGridsPayload) => Promise<BridgeCommandResult>;
   quickExport: (value: QuickExportPayload) => Promise<BridgeCommandResult>;
   addDynShape: (value: AddDynShapePayload) => Promise<BridgeCommandResult>;
-  createPad: (value: CreatePadPayload) => Promise<CreatePadResult>;
   getSymbolList: () => Promise<string[]>;
   exportSymbols: (value: { symbols: string[]; outputDir: string }) => Promise<void>;
   getInstalledPackages: () => Promise<PackageInfo[]>;
@@ -279,6 +280,8 @@ export interface BoomFlowApi {
   footprintHubCompilePsm: (value: CompilePsmPayload) => Promise<BatchActionResult>;
   footprintHubBatchNormalize: (value: BatchNormalizePayload) => Promise<BatchActionResult>;
   footprintHubEditDra: (value: EditDraPayload) => Promise<EditDraResult>;
+  footprintHubReadPad: (value: ReadPadPayload) => Promise<PadstackSpec>;
+  footprintHubSavePad: (value: SavePadPayload) => Promise<SavePadResult>;
   footprintHubOpenInAllegro: (value: { path: string }) => Promise<void>;
   footprintHubRevealInExplorer: (value: { path: string }) => Promise<void>;
   footprintHubRefreshInBoard: (value: { symbolName: string }) => Promise<BridgeCommandResult>;
@@ -371,7 +374,6 @@ const TAURI_COMMANDS: Record<string, string> = {
   quickGrids: "quick_grids",
   quickExport: "quick_export",
   addDynShape: "add_dyn_shape",
-  createPad: "create_pad",
   getSymbolList: "get_symbol_list",
   exportSymbols: "export_symbols",
   getInstalledPackages: "get_installed_packages",
@@ -411,6 +413,8 @@ const TAURI_COMMANDS: Record<string, string> = {
   footprintHubCompilePsm: "footprint_hub_compile_psm",
   footprintHubBatchNormalize: "footprint_hub_batch_normalize",
   footprintHubEditDra: "footprint_hub_edit_dra",
+  footprintHubReadPad: "footprint_hub_read_pad",
+  footprintHubSavePad: "footprint_hub_save_pad",
   footprintHubOpenInAllegro: "footprint_hub_open_in_allegro",
   footprintHubRevealInExplorer: "footprint_hub_reveal_in_explorer",
   footprintHubRefreshInBoard: "footprint_hub_refresh_in_board"
@@ -471,7 +475,6 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   quickGrids: "payload",
   quickExport: "payload",
   addDynShape: "payload",
-  createPad: "payload",
   exportSymbols: "payload",
   installPackage: "payload",
   uninstallPackage: "payload",
@@ -502,6 +505,8 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   footprintHubCompilePsm: "payload",
   footprintHubBatchNormalize: "payload",
   footprintHubEditDra: "payload",
+  footprintHubReadPad: "payload",
+  footprintHubSavePad: "payload",
   footprintHubOpenInAllegro: "payload",
   footprintHubRevealInExplorer: "payload",
   footprintHubRefreshInBoard: "payload"
@@ -1051,7 +1056,6 @@ export const boomflowApi: BoomFlowApi = {
   quickGrids: bindApiMethod<[QuickGridsPayload], BridgeCommandResult>("quickGrids"),
   quickExport: bindApiMethod<[QuickExportPayload], BridgeCommandResult>("quickExport"),
   addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape"),
-  createPad: bindApiMethod<[CreatePadPayload], CreatePadResult>("createPad"),
   getSymbolList: bindApiMethod<[], string[]>("getSymbolList", {
     useFallback: true,
     fallbackValue: []
@@ -1170,6 +1174,8 @@ export const boomflowApi: BoomFlowApi = {
     "footprintHubBatchNormalize"
   ),
   footprintHubEditDra: bindApiMethod<[EditDraPayload], EditDraResult>("footprintHubEditDra"),
+  footprintHubReadPad: bindApiMethod<[ReadPadPayload], PadstackSpec>("footprintHubReadPad"),
+  footprintHubSavePad: bindApiMethod<[SavePadPayload], SavePadResult>("footprintHubSavePad"),
   footprintHubOpenInAllegro: bindApiMethod<[{ path: string }], void>("footprintHubOpenInAllegro"),
   footprintHubRevealInExplorer: bindApiMethod<[{ path: string }], void>("footprintHubRevealInExplorer"),
   footprintHubRefreshInBoard: bindApiMethod<[{ symbolName: string }], BridgeCommandResult>(

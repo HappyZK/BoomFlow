@@ -28,6 +28,7 @@ import type {
   LibPathSnapshot,
   LibPathVarName
 } from "@/features/boomflow/types";
+import { formatMiddleEllipsisPath } from "@/features/boomflow/utils";
 import { cn } from "@/lib/utils";
 
 const LIB_VARS: { id: LibPathVarName; short: string }[] = [
@@ -291,7 +292,7 @@ export function LibPathView() {
               title={snapshot?.envFile || undefined}
             >
               {snapshot?.envFile
-                ? snapshot.envFile
+                ? formatMiddleEllipsisPath(snapshot.envFile, 30)
                 : bridgeAvailable
                   ? t("envNotLoaded")
                   : t("bridgeNotAvailable")}

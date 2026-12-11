@@ -23,7 +23,7 @@ use crate::{
     settings, system,
 };
 
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 const PROGRESS_EVENT: &str = "footprint-hub:progress";
 const ENGINE_EVENT: &str = "footprint-hub:engine";
 const SKIP_DIR_NAMES: &[&str] = &[
@@ -34,8 +34,8 @@ const SKIP_DIR_NAMES: &[&str] = &[
     ".git",
     "node_modules",
 ];
-const MAX_PREVIEW_PADS: usize = 240;
-const MAX_PREVIEW_LINES: usize = 160;
+const MAX_PREVIEW_PADS: usize = 400;
+const MAX_PREVIEW_LINES: usize = 420;
 
 // =============================================================================
 // Shared State
@@ -137,10 +137,22 @@ pub struct FootprintAuditIssue {
 #[serde(rename_all = "camelCase")]
 pub struct FootprintPreview {
     pub bb: [f64; 4],
-    /// Simplified pad boxes: [minX, minY, maxX, maxY, isThrough(0|1)]
+    /// Legacy simplified pad boxes: [minX, minY, maxX, maxY, isThrough(0|1)]
     pub pads: Vec<[f64; 5]>,
     /// Simplified outline segments: [x1, y1, x2, y2, kind(0=silk,1=assy,2=etch,3=bound)]
     pub lines: Vec<[f64; 5]>,
+    /// Deduplicated local pad contour polygons: padGeoms[geomIdx] -> list of closed rings (evenodd)
+    #[serde(default)]
+    pub pad_geoms: Vec<Vec<Vec<[f64; 2]>>>,
+    /// Pad instances referencing pad_geoms: [x, y, geomIdx, isThrough(0|1)]
+    #[serde(default)]
+    pub pad_insts: Vec<[f64; 4]>,
+    /// Real drill/slot holes: [cx, cy, w, h, rotDeg, kind(0=circle,1=oval_slot,2=rect_slot)]
+    #[serde(default)]
+    pub holes: Vec<[f64; 6]>,
+    /// Filled ETCH/TOP non-pin copper shapes (antennas, pours)
+    #[serde(default)]
+    pub filled_etch: Vec<Vec<[f64; 2]>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -176,6 +188,8 @@ pub struct FootprintCatalogItem {
     pub missing_padstacks: Vec<String>,
     pub has_place_bound: bool,
     pub place_bound_height_max: Option<String>,
+    #[serde(default)]
+    pub place_bound_height_min: Option<String>,
     pub has_silk: bool,
     pub has_assembly: bool,
     pub has_ref_des_silk: bool,
@@ -368,6 +382,8 @@ pub struct PinEditOp {
 pub struct TextEditOp {
     pub op: String, // "update" | "add" | "delete"
     #[serde(default)]
+    pub orig_layer: String,
+    #[serde(default)]
     pub layer: String,
     #[serde(default)]
     pub orig_text: String,
@@ -393,6 +409,17 @@ pub struct TextEditOp {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PlaceBoundEditOp {
+    #[serde(default)]
+    pub height_max: Option<String>,
+    #[serde(default)]
+    pub height_min: Option<String>,
+    #[serde(default)]
+    pub create_if_missing: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EditDraPayload {
     pub config: FootprintHubConfig,
     pub id: String,
@@ -407,6 +434,8 @@ pub struct EditDraPayload {
     pub pin_edits: Vec<PinEditOp>,
     #[serde(default)]
     pub text_edits: Vec<TextEditOp>,
+    #[serde(default)]
+    pub place_bound_edit: Option<PlaceBoundEditOp>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -420,6 +449,8 @@ pub struct EditDraResult {
     pub elapsed_ms: u64,
     pub item: FootprintCatalogItem,
     pub detail: Option<Value>,
+    #[serde(default)]
+    pub summary: Option<FootprintAuditSummary>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -432,6 +463,140 @@ pub struct PathPayload {
 #[serde(rename_all = "camelCase")]
 pub struct RefreshSymbolPayload {
     pub symbol_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PadLayerDim {
+    pub enabled: bool,
+    pub figure: String,
+    #[serde(default)]
+    pub raw_figure: String,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    #[serde(default)]
+    pub offset_x_mm: f64,
+    #[serde(default)]
+    pub offset_y_mm: f64,
+    #[serde(default)]
+    pub shape_name: Option<String>,
+    #[serde(default)]
+    pub flash_name: Option<String>,
+    #[serde(default)]
+    pub contours: Option<Vec<Value>>,
+    #[serde(default)]
+    pub shape_expand_mm: f64,
+    #[serde(default)]
+    pub shape_source_layer: Option<String>,
+}
+
+impl PadLayerDim {
+    fn disabled(figure: &str) -> Self {
+        Self {
+            enabled: false,
+            figure: figure.to_string(),
+            raw_figure: figure.to_string(),
+            width_mm: 0.0,
+            height_mm: 0.0,
+            offset_x_mm: 0.0,
+            offset_y_mm: 0.0,
+            shape_name: None,
+            flash_name: None,
+            contours: None,
+            shape_expand_mm: 0.0,
+            shape_source_layer: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PadDrillSpec {
+    pub hole_type: String,
+    pub plating: String,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    #[serde(default)]
+    pub offset_x_mm: f64,
+    #[serde(default)]
+    pub offset_y_mm: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PadstackSpec {
+    pub name: String,
+    pub file_path: String,
+    pub is_standard_lib: bool,
+    pub default_save_dir: String,
+    pub is_through: bool,
+    pub primary_etch_layer: String,
+    pub drill: PadDrillSpec,
+    pub copper: PadLayerDim,
+    pub internal_copper: PadLayerDim,
+    pub bottom_copper: PadLayerDim,
+    pub anti_pad: PadLayerDim,
+    pub thermal_pad: PadLayerDim,
+    pub solder_mask_top: PadLayerDim,
+    pub solder_mask_bot: PadLayerDim,
+    pub paste_mask_top: PadLayerDim,
+    pub paste_mask_bot: PadLayerDim,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub available_shapes: Vec<String>,
+    #[serde(default)]
+    pub default_ssm_dir: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadPadPayload {
+    pub config: FootprintHubConfig,
+    pub pad_name: String,
+    #[serde(default)]
+    pub dra_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePadPayload {
+    pub config: FootprintHubConfig,
+    pub orig_name: String,
+    #[serde(default)]
+    pub orig_file_path: String,
+    pub save_mode: String,
+    pub new_name: String,
+    pub target_dir: String,
+    #[serde(default = "default_true")]
+    pub create_backup: bool,
+    #[serde(default)]
+    pub fail_if_exists: bool,
+    pub spec: PadstackSpec,
+    #[serde(default)]
+    pub refresh_dra_path: Option<String>,
+    #[serde(default)]
+    pub refresh_dra_id: Option<String>,
+    #[serde(default)]
+    pub replace_pins_in_dra: bool,
+    #[serde(default = "default_true")]
+    pub compile_psm: bool,
+    #[serde(default)]
+    pub psm_output_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePadResult {
+    pub ok: bool,
+    pub pad_name: String,
+    pub file_path: String,
+    pub backup_path: Option<String>,
+    pub elapsed_ms: u64,
+    pub notes: Vec<String>,
+    pub updated_item: Option<FootprintCatalogItem>,
+    pub updated_detail: Option<Value>,
+    pub scan: Option<FootprintScanResult>,
 }
 
 fn default_true() -> bool {
@@ -480,6 +645,8 @@ struct CachedFootprintMeta {
     padstacks: Vec<String>,
     has_place_bound: bool,
     place_bound_height_max: Option<String>,
+    #[serde(default)]
+    place_bound_height_min: Option<String>,
     has_silk: bool,
     has_assembly: bool,
     has_ref_des_silk: bool,
@@ -520,6 +687,53 @@ static MEM_INDEX_CACHE: std::sync::LazyLock<Mutex<Option<(String, u64, CachedInd
 static STD_PAD_CACHE: std::sync::LazyLock<Mutex<HashMap<String, Vec<(String, String)>>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
+fn detail_has_missing_pth_hole(detail: &Value) -> bool {
+    detail
+        .get("pins")
+        .and_then(Value::as_array)
+        .map(|pins| {
+            pins.iter().any(|p| {
+                p.get("th").and_then(Value::as_bool).unwrap_or(false)
+                    && p.get("h").map(Value::is_null).unwrap_or(true)
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn migrate_v1_cache_index(cache_dir: &Path, old: CachedIndexFile) -> CachedIndexFile {
+    let mut next = CachedIndexFile {
+        version: CACHE_VERSION,
+        entries: HashMap::new(),
+    };
+    let details_dir = cache_dir.join("details");
+    for (ckey, meta) in old.entries {
+        if meta.load_error.is_some() {
+            continue;
+        }
+        let detail_file = details_dir.join(format!("{}.json", meta.detail_key));
+        let Ok(raw) = fs::read_to_string(&detail_file) else {
+            continue;
+        };
+        let Ok(detail) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        // Drop legacy PTH entries whose circular drill was skipped (h: null) so they re-export cleanly.
+        if detail_has_missing_pth_hole(&detail) {
+            continue;
+        }
+        let upgraded = summarize_detail_json(
+            &meta.source_path,
+            &meta.source_kind,
+            meta.size,
+            meta.mtime_ms,
+            &meta.detail_key,
+            &detail,
+        );
+        next.entries.insert(ckey, upgraded);
+    }
+    next
+}
+
 fn read_cache_index(cache_dir: &Path) -> CachedIndexFile {
     let path = cache_dir.join("index_v1.json");
     let key = path.to_string_lossy().to_ascii_lowercase();
@@ -531,13 +745,18 @@ fn read_cache_index(cache_dir: &Path) -> CachedIndexFile {
             }
         }
     }
-    let parsed = match fs::read_to_string(&path)
+    let (parsed, did_migrate) = match fs::read_to_string(&path)
         .ok()
         .and_then(|raw| serde_json::from_str::<CachedIndexFile>(&raw).ok())
     {
-        Some(p) if p.version == CACHE_VERSION => p,
-        _ => CachedIndexFile::default(),
+        Some(p) if p.version == CACHE_VERSION => (p, false),
+        Some(p) if p.version == 1 => (migrate_v1_cache_index(cache_dir, p), true),
+        _ => (CachedIndexFile::default(), false),
     };
+    if did_migrate {
+        write_cache_index(cache_dir, &parsed);
+        return parsed;
+    }
     if let Ok(mut guard) = MEM_INDEX_CACHE.lock() {
         *guard = Some((key, disk_mtime, parsed.clone()));
     }
@@ -1138,6 +1357,7 @@ fn build_scan_result(
             missing_padstacks: Vec::new(),
             has_place_bound: false,
             place_bound_height_max: None,
+            place_bound_height_min: None,
             has_silk: false,
             has_assembly: false,
             has_ref_des_silk: false,
@@ -1178,6 +1398,7 @@ fn build_scan_result(
             }
             item.has_place_bound = meta.has_place_bound;
             item.place_bound_height_max = meta.place_bound_height_max.clone();
+            item.place_bound_height_min = meta.place_bound_height_min.clone();
             item.has_silk = meta.has_silk;
             item.has_assembly = meta.has_assembly;
             item.has_ref_des_silk = meta.has_ref_des_silk;
@@ -1381,25 +1602,13 @@ fn sample_arc_points(
         .collect()
 }
 
-fn pad_geom_local_bbox(contours_val: &Value) -> [f64; 4] {
+fn sample_pad_geom_polys(contours_val: &Value) -> (Vec<Vec<[f64; 2]>>, [f64; 4]) {
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
     let mut max_y = f64::NEG_INFINITY;
-    let mut push_pt = |x: f64, y: f64| {
-        if x < min_x {
-            min_x = x;
-        }
-        if y < min_y {
-            min_y = y;
-        }
-        if x > max_x {
-            max_x = x;
-        }
-        if y > max_y {
-            max_y = y;
-        }
-    };
+    let mut polys: Vec<Vec<[f64; 2]>> = Vec::new();
+
     if let Some(contours) = contours_val.as_array() {
         for contour in contours {
             let Some(items) = contour.as_array() else {
@@ -1410,6 +1619,29 @@ fn pad_geom_local_bbox(contours_val: &Value) -> [f64; 4] {
             };
             let mut px = first.first().and_then(Value::as_f64).unwrap_or(0.0);
             let mut py = first.get(1).and_then(Value::as_f64).unwrap_or(0.0);
+            let mut ring: Vec<[f64; 2]> = Vec::new();
+            let mut push_pt = |x: f64, y: f64| {
+                if x < min_x {
+                    min_x = x;
+                }
+                if y < min_y {
+                    min_y = y;
+                }
+                if x > max_x {
+                    max_x = x;
+                }
+                if y > max_y {
+                    max_y = y;
+                }
+                let pt = [round3(x), round3(y)];
+                if ring
+                    .last()
+                    .map(|p| (p[0] - pt[0]).abs() > 1e-4 || (p[1] - pt[1]).abs() > 1e-4)
+                    .unwrap_or(true)
+                {
+                    ring.push(pt);
+                }
+            };
             push_pt(px, py);
             for seg in items.iter().skip(1) {
                 let Some(arr) = seg.as_array() else { continue };
@@ -1425,7 +1657,7 @@ fn pad_geom_local_bbox(contours_val: &Value) -> [f64; 4] {
                         let cx = arr.get(3).and_then(Value::as_f64).unwrap_or(px);
                         let cy = arr.get(4).and_then(Value::as_f64).unwrap_or(py);
                         let cw = arr.get(5).and_then(Value::as_i64).unwrap_or(0) != 0;
-                        for pt in sample_arc_points(px, py, ex, ey, cx, cy, cw, 16) {
+                        for pt in sample_arc_points(px, py, ex, ey, cx, cy, cw, 20) {
                             push_pt(pt[0], pt[1]);
                         }
                         px = ex;
@@ -1434,13 +1666,60 @@ fn pad_geom_local_bbox(contours_val: &Value) -> [f64; 4] {
                     _ => {}
                 }
             }
+            if ring.len() >= 3 {
+                if let (Some(f), Some(l)) = (ring.first(), ring.last()) {
+                    if (f[0] - l[0]).abs() < 1e-4 && (f[1] - l[1]).abs() < 1e-4 {
+                        ring.pop();
+                    }
+                }
+                if ring.len() >= 3 {
+                    polys.push(ring);
+                }
+            }
         }
     }
-    if !min_x.is_finite() {
+    let bb = if !min_x.is_finite() {
         [0.0, 0.0, 0.0, 0.0]
     } else {
         [min_x, min_y, max_x, max_y]
+    };
+    (polys, bb)
+}
+
+fn push_circle_preview_lines(lines: &mut Vec<[f64; 5]>, cx: f64, cy: f64, r: f64, kind: f64) {
+    if !r.is_finite() || r <= 1e-4 {
+        return;
     }
+    const STEPS: usize = 24;
+    let mut prev = [cx + r, cy];
+    for i in 1..=STEPS {
+        let a = std::f64::consts::TAU * (i as f64) / (STEPS as f64);
+        let cur = [cx + r * a.cos(), cy + r * a.sin()];
+        lines.push([round3(prev[0]), round3(prev[1]), round3(cur[0]), round3(cur[1]), kind]);
+        prev = cur;
+    }
+}
+
+fn prioritize_preview_lines(lines: Vec<[f64; 5]>, cap: usize) -> Vec<[f64; 5]> {
+    if lines.len() <= cap {
+        return lines;
+    }
+    let mut primary = Vec::new();
+    let mut bounds = Vec::new();
+    for seg in lines {
+        if seg[4] >= 2.5 {
+            bounds.push(seg);
+        } else {
+            primary.push(seg);
+        }
+    }
+    if primary.len() >= cap {
+        return downsample_vec(primary, cap);
+    }
+    let rem = cap - primary.len();
+    let mut out = primary;
+    out.extend(downsample_vec(bounds, rem));
+    out
 }
 
 /// Liang-Barsky segment vs axis-aligned box intersection test.
@@ -1551,11 +1830,21 @@ fn summarize_detail_json(
 ) -> CachedFootprintMeta {
     let pad_geoms_obj = detail.get("padGeoms").and_then(Value::as_object);
     let mut geom_bboxes: HashMap<&str, [f64; 4]> = HashMap::new();
+    let mut geom_polys_map: HashMap<&str, Vec<Vec<[f64; 2]>>> = HashMap::new();
     if let Some(map) = pad_geoms_obj {
         for (k, v) in map {
-            geom_bboxes.insert(k.as_str(), pad_geom_local_bbox(v));
+            let (polys, bb) = sample_pad_geom_polys(v);
+            geom_bboxes.insert(k.as_str(), bb);
+            if !polys.is_empty() {
+                geom_polys_map.insert(k.as_str(), polys);
+            }
         }
     }
+    let mut preview_pad_geoms: Vec<Vec<Vec<[f64; 2]>>> = Vec::new();
+    let mut preview_geom_idx: HashMap<&str, usize> = HashMap::new();
+    let mut preview_pad_insts_all: Vec<[f64; 4]> = Vec::new();
+    let mut preview_holes_all: Vec<[f64; 6]> = Vec::new();
+    let mut preview_filled_etch: Vec<Vec<[f64; 2]>> = Vec::new();
 
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
@@ -1645,12 +1934,8 @@ fn summarize_detail_json(
                 }
             }
 
-            let ref_bb = et_id
-                .or(eb_id)
-                .or(smt_id)
-                .or(smb_id)
-                .and_then(|id| geom_bboxes.get(id))
-                .copied();
+            let ref_id = et_id.or(eb_id).or(smt_id).or(smb_id);
+            let ref_bb = ref_id.and_then(|id| geom_bboxes.get(id)).copied();
             if let Some(bb) = ref_bb {
                 let wx0 = x + bb[0];
                 let wy0 = y + bb[1];
@@ -1666,11 +1951,58 @@ fn summarize_detail_json(
                     round3(wy1),
                     if th { 1.0 } else { 0.0 },
                 ]);
-            } else if let Some(h) = pin.get("h").and_then(Value::as_object) {
-                let hw = h.get("w").and_then(Value::as_f64).unwrap_or(0.0) / 2.0;
-                let hh = h.get("h").and_then(Value::as_f64).unwrap_or(0.0) / 2.0;
-                if hw > 0.0 || hh > 0.0 {
-                    expand(x - hw, y - hh, x + hw, y + hh);
+                if let Some(gid) = ref_id {
+                    if let Some(polys) = geom_polys_map.get(gid) {
+                        let gidx = if let Some(&existing) = preview_geom_idx.get(gid) {
+                            existing
+                        } else {
+                            let idx = preview_pad_geoms.len();
+                            preview_pad_geoms.push(polys.clone());
+                            preview_geom_idx.insert(gid, idx);
+                            idx
+                        };
+                        preview_pad_insts_all.push([
+                            round3(x),
+                            round3(y),
+                            gidx as f64,
+                            if th { 1.0 } else { 0.0 },
+                        ]);
+                    }
+                }
+            }
+            if let Some(h) = pin.get("h").and_then(Value::as_object) {
+                let hw_full = h.get("w").and_then(Value::as_f64).unwrap_or(0.0);
+                let hh_full = h.get("h").and_then(Value::as_f64).unwrap_or(hw_full);
+                if hw_full > 1e-4 || hh_full > 1e-4 {
+                    let ox = h.get("ox").and_then(Value::as_f64).unwrap_or(0.0);
+                    let oy = h.get("oy").and_then(Value::as_f64).unwrap_or(0.0);
+                    let rot = pin.get("r").and_then(Value::as_f64).unwrap_or(0.0);
+                    let rad = rot.to_radians();
+                    let (sr, cr) = rad.sin_cos();
+                    let cx = x + ox * cr - oy * sr;
+                    let cy = y + ox * sr + oy * cr;
+                    let half_r = hw_full.max(hh_full) * 0.5;
+                    expand(cx - half_r, cy - half_r, cx + half_r, cy + half_r);
+                    let ht = h
+                        .get("t")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    let hkind = if ht.contains("rect") || ht.contains("square") {
+                        2.0
+                    } else if (hw_full - hh_full).abs() < 1e-3 || ht.contains("circle") {
+                        0.0
+                    } else {
+                        1.0
+                    };
+                    preview_holes_all.push([
+                        round3(cx),
+                        round3(cy),
+                        round3(hw_full),
+                        round3(hh_full),
+                        round3(rot),
+                        hkind,
+                    ]);
                 }
             }
         }
@@ -1703,6 +2035,8 @@ fn summarize_detail_json(
                 None
             };
             if let Some(segs) = sh.get("o").and_then(Value::as_array) {
+                let collect_etch = lu == "ETCH/TOP" && preview_filled_etch.len() < 32;
+                let mut etch_ring: Vec<[f64; 2]> = Vec::new();
                 for seg in segs {
                     let Some(arr) = seg.as_array() else { continue };
                     match arr.first().and_then(Value::as_str) {
@@ -1715,6 +2049,12 @@ fn summarize_detail_json(
                             if let Some(k) = kind {
                                 preview_lines_all.push([round3(x1), round3(y1), round3(x2), round3(y2), k]);
                             }
+                            if collect_etch {
+                                if etch_ring.is_empty() {
+                                    etch_ring.push([round3(x1), round3(y1)]);
+                                }
+                                etch_ring.push([round3(x2), round3(y2)]);
+                            }
                         }
                         Some("A") => {
                             let x1 = arr.get(1).and_then(Value::as_f64).unwrap_or(0.0);
@@ -1725,10 +2065,16 @@ fn summarize_detail_json(
                             let cy = arr.get(6).and_then(Value::as_f64).unwrap_or(0.0);
                             let cw = arr.get(7).and_then(Value::as_i64).unwrap_or(0) != 0;
                             let mut prev = [x1, y1];
-                            for pt in sample_arc_points(x1, y1, x2, y2, cx, cy, cw, 12) {
+                            if collect_etch && etch_ring.is_empty() {
+                                etch_ring.push([round3(x1), round3(y1)]);
+                            }
+                            for pt in sample_arc_points(x1, y1, x2, y2, cx, cy, cw, 16) {
                                 expand(prev[0].min(pt[0]), prev[1].min(pt[1]), prev[0].max(pt[0]), prev[1].max(pt[1]));
                                 if let Some(k) = kind {
                                     preview_lines_all.push([round3(prev[0]), round3(prev[1]), round3(pt[0]), round3(pt[1]), k]);
+                                }
+                                if collect_etch {
+                                    etch_ring.push([round3(pt[0]), round3(pt[1])]);
                                 }
                                 prev = pt;
                             }
@@ -1738,9 +2084,21 @@ fn summarize_detail_json(
                             let cy = arr.get(2).and_then(Value::as_f64).unwrap_or(0.0);
                             let r = arr.get(3).and_then(Value::as_f64).unwrap_or(0.0);
                             expand(cx - r, cy - r, cx + r, cy + r);
+                            if let Some(k) = kind {
+                                push_circle_preview_lines(&mut preview_lines_all, cx, cy, r, k);
+                            }
+                            if collect_etch && r > 1e-4 {
+                                for i in 0..24 {
+                                    let a = std::f64::consts::TAU * (i as f64) / 24.0;
+                                    etch_ring.push([round3(cx + r * a.cos()), round3(cy + r * a.sin())]);
+                                }
+                            }
                         }
                         _ => {}
                     }
+                }
+                if collect_etch && etch_ring.len() >= 3 {
+                    preview_filled_etch.push(etch_ring);
                 }
             }
         }
@@ -1842,6 +2200,9 @@ fn summarize_detail_json(
                             let w = arr.get(4).and_then(Value::as_f64).unwrap_or(0.0);
                             let rr = if w >= r * 1.9 { r + w * 0.5 } else { r };
                             expand(cx - rr, cy - rr, cx + rr, cy + rr);
+                            if let Some(k) = kind {
+                                push_circle_preview_lines(&mut preview_lines_all, cx, cy, rr, k);
+                            }
                         }
                         _ => {}
                     }
@@ -1880,7 +2241,9 @@ fn summarize_detail_json(
     };
 
     let preview_pads = downsample_vec(preview_pads_all, MAX_PREVIEW_PADS);
-    let preview_lines = downsample_vec(preview_lines_all, MAX_PREVIEW_LINES);
+    let preview_pad_insts = downsample_vec(preview_pad_insts_all, MAX_PREVIEW_PADS);
+    let preview_holes = downsample_vec(preview_holes_all, MAX_PREVIEW_PADS);
+    let preview_lines = prioritize_preview_lines(preview_lines_all, MAX_PREVIEW_LINES);
 
     let mount_type = match (smd_count > 0, th_count > 0) {
         (true, true) => "MIX",
@@ -1892,6 +2255,12 @@ fn summarize_detail_json(
 
     let height_max = detail
         .get("heightMax")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    let height_min = detail
+        .get("heightMin")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -1925,6 +2294,7 @@ fn summarize_detail_json(
         padstacks: padstack_set.into_iter().collect(),
         has_place_bound,
         place_bound_height_max: height_max,
+        place_bound_height_min: height_min,
         has_silk,
         has_assembly,
         has_ref_des_silk,
@@ -1941,6 +2311,10 @@ fn summarize_detail_json(
             bb: b_box_mm,
             pads: preview_pads,
             lines: preview_lines,
+            pad_geoms: preview_pad_geoms,
+            pad_insts: preview_pad_insts,
+            holes: preview_holes,
+            filled_etch: preview_filled_etch,
         }),
     }
 }
@@ -2022,6 +2396,7 @@ fn record_load_error(
             padstacks: Vec::new(),
             has_place_bound: false,
             place_bound_height_max: None,
+            place_bound_height_min: None,
             has_silk: false,
             has_assembly: false,
             has_ref_des_silk: false,
@@ -2324,7 +2699,7 @@ procedure(bfh_writeTextBlocks(port scale)
 )
 
 procedure(bfh_streamExport(outPath symName symType pins graphics subtractPinXy includeTextBlocks @optional (includeStrokes t))
-    let((port scale uInfo padMap padOrder padIdx layerPairs layerSet pinRefs heightMax first pfirst)
+    let((port scale uInfo padMap padOrder padIdx layerPairs layerSet pinRefs heightMax heightMin first pfirst)
         scale = bfh_toMm()
         uInfo = axlDBGetDesignUnits()
         padMap = makeTable("bfhPadMap" nil)
@@ -2332,6 +2707,7 @@ procedure(bfh_streamExport(outPath symName symType pins graphics subtractPinXy i
         padIdx = 0
         layerSet = makeTable("bfhLayers" t)
         heightMax = nil
+        heightMin = nil
         layerPairs = '(
             ("ET" "ETCH/TOP")
             ("EB" "ETCH/BOTTOM")
@@ -2364,14 +2740,23 @@ procedure(bfh_streamExport(outPath symName symType pins graphics subtractPinXy i
         )
 
         foreach(ch graphics
-            let((ly hProp)
+            let((ly hProp hMinProp)
                 ly = or(ch->layer "")
                 when(ly != "" layerSet[ly] = t)
-                when(!heightMax && member(ch->objType '("shape" "polygon" "rectangle")) && upperCase(ly) == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
-                    hProp = errset(ch->prop->PACKAGE_HEIGHT_MAX nil)
-                    hProp = when(listp(hProp) car(hProp))
-                    when(hProp
-                        heightMax = if(stringp(hProp) hProp sprintf(nil "%L" hProp))
+                when(member(ch->objType '("shape" "polygon" "rectangle")) && upperCase(ly) == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+                    when(!heightMax
+                        hProp = errset(ch->prop->PACKAGE_HEIGHT_MAX nil)
+                        hProp = when(listp(hProp) car(hProp))
+                        when(hProp
+                            heightMax = if(stringp(hProp) hProp sprintf(nil "%L" hProp))
+                        )
+                    )
+                    when(!heightMin
+                        hMinProp = errset(ch->prop->PACKAGE_HEIGHT_MIN nil)
+                        hMinProp = when(listp(hMinProp) car(hMinProp))
+                        when(hMinProp
+                            heightMin = if(stringp(hMinProp) hMinProp sprintf(nil "%L" hMinProp))
+                        )
                     )
                 )
             )
@@ -2389,6 +2774,8 @@ procedure(bfh_streamExport(outPath symName symType pins graphics subtractPinXy i
             bfh_wStr(port sprintf(nil "%s (%L)" or(car(uInfo) "mils") cadr(uInfo)))
             fprintf(port ",\"heightMax\":")
             if(heightMax then bfh_wStr(port heightMax) else fprintf(port "null"))
+            fprintf(port ",\"heightMin\":")
+            if(heightMin then bfh_wStr(port heightMin) else fprintf(port "null"))
 
             fprintf(port ",\"layers\":[")
             let((lKeys)
@@ -2441,12 +2828,13 @@ procedure(bfh_streamExport(outPath symName symType pins graphics subtractPinXy i
                     )
                     fprintf(port "},\"h\":")
                     if(ps then
-                        ht = lowerCase(or(ps->holeType ""))
-                        dw = or(ps->drillSizeWidth ps->drillDiameter 0.0)
-                        dh = or(ps->drillSizeHeight ps->drillDiameter 0.0)
-                        if(ht != "" && ht != "none" && (dw > 0.0 || dh > 0.0) then
-                            dox = if(ps->drillOffset car(ps->drillOffset) 0.0)
-                            doy = if(ps->drillOffset cadr(ps->drillOffset) 0.0)
+                        ht = lowerCase(sprintf(nil "%s" or(ps->holeType "")))
+                        dw = float(if(numberp(ps->drillSizeWidth) && ps->drillSizeWidth > 0.0 then ps->drillSizeWidth else or(ps->drillDiameter 0.0)))
+                        dh = float(if(numberp(ps->drillSizeHeight) && ps->drillSizeHeight > 0.0 then ps->drillSizeHeight else or(ps->drillDiameter 0.0)))
+                        if((dw > 0.0 || dh > 0.0) && ht != "none" then
+                            when(ht == "" ht = "circle_drill")
+                            dox = if(listp(ps->drillOffset) && numberp(car(ps->drillOffset)) then float(car(ps->drillOffset)) else 0.0)
+                            doy = if(listp(ps->drillOffset) && numberp(cadr(ps->drillOffset)) then float(cadr(ps->drillOffset)) else 0.0)
                             fprintf(port "{\"t\":")
                             bfh_wStr(port ht)
                             fprintf(port ",\"w\":%s,\"h\":%s,\"ox\":%s,\"oy\":%s}"
@@ -2573,9 +2961,12 @@ procedure(bfh_exportCurrentDra(outPath @optional (includeRich t))
     )
 )
 
-procedure(bfh_replaceTextObj(txtObj newText newXy newRot newJust newMir newTb)
+procedure(bfh_replaceTextObj(txtObj newText newXy newRot newJust newMir newTb @optional newLayer)
     let((layer orient res)
-        layer = txtObj->layer
+        layer = if(stringp(newLayer) && newLayer != "" then newLayer else txtObj->layer)
+        when(stringp(layer) && layer != ""
+            errset(axlLayerCreateNonConductor(layer) nil)
+        )
         orient = make_axlTextOrientation(
             ?textBlock or(newTb "1")
             ?rotation float(or(newRot 0.0))
@@ -3802,11 +4193,13 @@ pub async fn footprint_hub_get_detail(
                         if detail_file.is_file() {
                             if let Ok(raw) = fs::read_to_string(&detail_file) {
                                 if let Ok(detail) = serde_json::from_str::<Value>(&raw) {
-                                    return Ok(FootprintDetailResult {
-                                        item: None,
-                                        detail,
-                                        from_cache: true,
-                                    });
+                                    if !detail_has_missing_pth_hole(&detail) {
+                                        return Ok(FootprintDetailResult {
+                                            item: None,
+                                            detail,
+                                            from_cache: true,
+                                        });
+                                    }
                                 }
                             }
                         }
@@ -3857,11 +4250,13 @@ pub async fn footprint_hub_get_detail(
             if detail_file.is_file() {
                 if let Ok(raw) = fs::read_to_string(&detail_file) {
                     if let Ok(detail) = serde_json::from_str::<Value>(&raw) {
-                        return Ok(FootprintDetailResult {
-                            item: Some(item),
-                            detail,
-                            from_cache: true,
-                        });
+                        if !detail_has_missing_pth_hole(&detail) {
+                            return Ok(FootprintDetailResult {
+                                item: Some(item),
+                                detail,
+                                from_cache: true,
+                            });
+                        }
                     }
                 }
             }
@@ -4513,6 +4908,194 @@ pub async fn footprint_hub_batch_normalize(
     .map_err(|e| CommandError::new("TASK_JOIN_ERROR", "后台任务中断。", e.to_string()))?
 }
 
+fn render_text_edit_skill_snippet(te: &TextEditOp) -> String {
+    let orig_layer_str = if te.orig_layer.trim().is_empty() {
+        te.layer.trim()
+    } else {
+        te.orig_layer.trim()
+    };
+    let target_layer_str = if te.layer.trim().is_empty() {
+        orig_layer_str
+    } else {
+        te.layer.trim()
+    };
+    let orig_layer_lit = bridge::to_skill_literal(orig_layer_str);
+    let layer_lit = bridge::to_skill_literal(target_layer_str);
+    let orig_lit = bridge::to_skill_literal(&te.orig_text);
+    let new_lit = bridge::to_skill_literal(&te.text);
+    let just_lit = bridge::to_skill_literal(if te.justify.is_empty() { "left" } else { &te.justify });
+    let tb_lit = bridge::to_skill_literal(if te.text_block.is_empty() { "1" } else { &te.text_block });
+    let mir = if te.mirrored { "t" } else { "nil" };
+    let layer_changed = !orig_layer_str.eq_ignore_ascii_case(target_layer_str);
+
+    match te.op.as_str() {
+        "delete" => format!(
+            r#"        let((tObj)
+            tObj = bfh_matchText({orig_layer_lit} {orig_lit} {:.4} {:.4} scale)
+            if(tObj then
+                axlDeleteObject(tObj)
+                notes = cons(sprintf(nil "删除文字 %s" {orig_lit}) notes)
+            else
+                notes = cons(sprintf(nil "未找到待删除文字 %s" {orig_lit}) notes)
+            )
+        )
+"#,
+            te.orig_x_mm, te.orig_y_mm
+        ),
+        "add" => format!(
+            r#"        let((orient res)
+            errset(axlLayerCreateNonConductor({layer_lit}) nil)
+            orient = make_axlTextOrientation(?textBlock {tb_lit} ?rotation {:.4} ?mirrored {mir} ?justify lowerCase({just_lit}))
+            res = errset(axlDBCreateText({new_lit} list({:.4} * inv {:.4} * inv) orient {layer_lit} nil) nil)
+            if(listp(res) && caar(res) then
+                notes = cons(sprintf(nil "新增文字 %s (%s)" {new_lit} {layer_lit}) notes)
+            else
+                notes = cons(sprintf(nil "新增文字 %s 失败（请检查图层 %s）" {new_lit} {layer_lit}) notes)
+            )
+        )
+"#,
+            te.rotation, te.x_mm, te.y_mm
+        ),
+        _ => {
+            let note_expr = if layer_changed {
+                format!(r#"sprintf(nil "更新文字 %s → %s" {new_lit} {layer_lit})"#)
+            } else {
+                format!(r#"sprintf(nil "更新文字 %s" {new_lit})"#)
+            };
+            format!(
+                r#"        let((tObj)
+            tObj = bfh_matchText({orig_layer_lit} {orig_lit} {:.4} {:.4} scale)
+            if(tObj then
+                if(bfh_replaceTextObj(tObj {new_lit} list({:.4} * inv {:.4} * inv) {:.4} {just_lit} {mir} {tb_lit} {layer_lit}) then
+                    notes = cons({note_expr} notes)
+                else
+                    notes = cons(sprintf(nil "更新文字 %s 失败（请检查图层 %s）" {new_lit} {layer_lit}) notes)
+                )
+            else
+                notes = cons(sprintf(nil "未找到文字 %s" {orig_lit}) notes)
+            )
+        )
+"#,
+                te.orig_x_mm, te.orig_y_mm, te.x_mm, te.y_mm, te.rotation
+            )
+        }
+    }
+}
+
+fn render_place_bound_edit_skill_snippet(pb: &PlaceBoundEditOp) -> String {
+    let mut actions = String::new();
+    let mut labels: Vec<String> = Vec::new();
+
+    if let Some(raw_max) = pb.height_max.as_deref() {
+        let trimmed = raw_max.trim();
+        if trimmed.is_empty() {
+            actions.push_str(
+                "                    errset(axlDBDeleteProp(o list(\"PACKAGE_HEIGHT_MAX\")) nil)\n",
+            );
+            labels.push("清除MAX".to_string());
+        } else {
+            let lit = bridge::to_skill_literal(trimmed);
+            let _ = writeln!(
+                actions,
+                "                    errset(axlDBAddProp(o list(\"PACKAGE_HEIGHT_MAX\" {lit})) nil)"
+            );
+            labels.push(format!("MAX={trimmed}"));
+        }
+    }
+
+    if let Some(raw_min) = pb.height_min.as_deref() {
+        let trimmed = raw_min.trim();
+        if trimmed.is_empty() {
+            actions.push_str(
+                "                    errset(axlDBDeleteProp(o list(\"PACKAGE_HEIGHT_MIN\")) nil)\n",
+            );
+            labels.push("清除MIN".to_string());
+        } else {
+            let lit = bridge::to_skill_literal(trimmed);
+            let _ = writeln!(
+                actions,
+                "                    errset(axlDBAddProp(o list(\"PACKAGE_HEIGHT_MIN\" {lit})) nil)"
+            );
+            labels.push(format!("MIN={trimmed}"));
+        }
+    }
+
+    if actions.is_empty() && !pb.create_if_missing {
+        return String::new();
+    }
+
+    let create_block = if pb.create_if_missing {
+        r#"            when(!pbObjs
+                let((minX minY maxX maxY hasBb padMm path shp)
+                    minX = 1e9  minY = 1e9  maxX = -1e9  maxY = -1e9  hasBb = nil
+                    foreach(o allObjs
+                        when(o->bBox
+                            when(caar(o->bBox) < minX minX = caar(o->bBox))
+                            when(cadar(o->bBox) < minY minY = cadar(o->bBox))
+                            when(caadr(o->bBox) > maxX maxX = caadr(o->bBox))
+                            when(cadadr(o->bBox) > maxY maxY = cadadr(o->bBox))
+                            hasBb = t
+                        )
+                    )
+                    if(hasBb then
+                        padMm = 0.1 * inv
+                        minX = minX - padMm
+                        minY = minY - padMm
+                        maxX = maxX + padMm
+                        maxY = maxY + padMm
+                    else
+                        minX = -0.5 * inv
+                        minY = -0.5 * inv
+                        maxX = 0.5 * inv
+                        maxY = 0.5 * inv
+                    )
+                    errset(axlLayerCreateNonConductor("PACKAGE GEOMETRY/PLACE_BOUND_TOP") nil)
+                    path = axlPathStart(list(list(minX minY)))
+                    axlPathLine(path 0.0 list(maxX minY))
+                    axlPathLine(path 0.0 list(maxX maxY))
+                    axlPathLine(path 0.0 list(minX maxY))
+                    axlPathLine(path 0.0 list(minX minY))
+                    shp = car(errset(axlDBCreateShape(path t "PACKAGE GEOMETRY/PLACE_BOUND_TOP") nil))
+                    when(listp(shp) && car(shp)
+                        pbObjs = list(car(shp))
+                        notes = cons("补建 PLACE_BOUND_TOP" notes)
+                    )
+                )
+            )
+"#
+    } else {
+        ""
+    };
+
+    let summary_lit = bridge::to_skill_literal(&if labels.is_empty() {
+        "高度".to_string()
+    } else {
+        labels.join(" ")
+    });
+
+    format!(
+        r#"        let((allObjs pbObjs cnt)
+            allObjs = bfh_collectOpenDraObjects()
+            pbObjs = nil
+            foreach(o allObjs
+                when(member(o->objType '("shape" "polygon" "rectangle")) && upperCase(or(o->layer "")) == "PACKAGE GEOMETRY/PLACE_BOUND_TOP"
+                    pbObjs = cons(o pbObjs)
+                )
+            )
+{create_block}            if(pbObjs then
+                cnt = 0
+                foreach(o pbObjs
+{actions}                    cnt = cnt + 1
+                )
+                notes = cons(sprintf(nil "器件高度 %s (%d框)" {summary_lit} cnt) notes)
+            else
+                notes = cons("未找到 PLACE_BOUND_TOP 占位框，未写入高度" notes)
+            )
+        )
+"#
+    )
+}
+
 #[tauri::command]
 pub async fn footprint_hub_edit_dra(
     app: AppHandle,
@@ -4686,49 +5269,11 @@ let((rpt opened scale inv notes saveRes compRes psmOut)
         }
 
         for te in &payload.text_edits {
-            let layer_lit = bridge::to_skill_literal(&te.layer);
-            let orig_lit = bridge::to_skill_literal(&te.orig_text);
-            let new_lit = bridge::to_skill_literal(&te.text);
-            let just_lit = bridge::to_skill_literal(if te.justify.is_empty() { "left" } else { &te.justify });
-            let tb_lit = bridge::to_skill_literal(if te.text_block.is_empty() { "1" } else { &te.text_block });
-            let mir = if te.mirrored { "t" } else { "nil" };
-            match te.op.as_str() {
-                "delete" => {
-                    let _ = writeln!(
-                        skill,
-                        r#"        let((tObj)
-            tObj = bfh_matchText({layer_lit} {orig_lit} {:.4} {:.4} scale)
-            when(tObj axlDeleteObject(tObj) notes = cons(sprintf(nil "删除文字 %s" {orig_lit}) notes))
-        )"#,
-                        te.orig_x_mm, te.orig_y_mm
-                    );
-                }
-                "add" => {
-                    let _ = writeln!(
-                        skill,
-                        r#"        let((orient)
-            orient = make_axlTextOrientation(?textBlock {tb_lit} ?rotation {:.4} ?mirrored {mir} ?justify lowerCase({just_lit}))
-            when(caar(errset(axlDBCreateText({new_lit} list({:.4} * inv {:.4} * inv) orient {layer_lit} nil) nil))
-                notes = cons(sprintf(nil "新增文字 %s" {new_lit}) notes)
-            )
-        )"#,
-                        te.rotation, te.x_mm, te.y_mm
-                    );
-                }
-                _ => {
-                    let _ = writeln!(
-                        skill,
-                        r#"        let((tObj)
-            tObj = bfh_matchText({layer_lit} {orig_lit} {:.4} {:.4} scale)
-            when(tObj
-                bfh_replaceTextObj(tObj {new_lit} list({:.4} * inv {:.4} * inv) {:.4} {just_lit} {mir} {tb_lit})
-                notes = cons(sprintf(nil "更新文字 %s" {new_lit}) notes)
-            )
-        )"#,
-                        te.orig_x_mm, te.orig_y_mm, te.x_mm, te.y_mm, te.rotation
-                    );
-                }
-            }
+            skill.push_str(&render_text_edit_skill_snippet(te));
+        }
+
+        if let Some(pb) = &payload.place_bound_edit {
+            skill.push_str(&render_place_bound_edit_skill_snippet(pb));
         }
 
         let compile_block = if payload.compile_psm {
@@ -4816,6 +5361,7 @@ let((rpt opened scale inv notes saveRes compRes psmOut)
 
         let scan = build_scan_result(&cache_dir, &payload.config, cadence_root.as_deref(), std::time::Instant::now());
         let key = payload.id.to_ascii_lowercase();
+        let summary = scan.summary;
         let item = scan
             .items
             .into_iter()
@@ -4835,6 +5381,7 @@ let((rpt opened scale inv notes saveRes compRes psmOut)
             elapsed_ms: started.elapsed().as_millis() as u64,
             item,
             detail,
+            summary: Some(summary),
         })
     })
     .await
@@ -4925,6 +5472,2018 @@ pub async fn footprint_hub_refresh_in_board(
             "let((r) r = errset(axlRefreshSymbol(\"PACKAGE\" {lit}) t) if(listp(r) && car(r) then sprintf(nil \"OK:%s\" {lit}) else sprintf(nil \"NONE:%s\" {lit})))"
         );
         bridge::execute_allegro_expression(&app, &expr, None, None, false, 20_000)
+    })
+    .await
+    .map_err(|e| CommandError::new("TASK_JOIN_ERROR", "后台任务中断。", e.to_string()))?
+}
+
+fn resolve_pad_file_path(
+    pad_name: &str,
+    config: &FootprintHubConfig,
+    cadence_root: Option<&Path>,
+    dra_path: Option<&str>,
+) -> Option<(PathBuf, bool)> {
+    let target_stem = pad_name.trim();
+    if target_stem.is_empty() {
+        return None;
+    }
+    let target_lower = target_stem.to_ascii_lowercase();
+    let mut search_dirs: Vec<PathBuf> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    let mut push_dir = |p: PathBuf| {
+        if !p.is_dir() {
+            return;
+        }
+        let key = system::normalize_windows_path(p.to_string_lossy()).to_ascii_lowercase();
+        if seen.insert(key) {
+            search_dirs.push(p);
+        }
+    };
+
+    if let Some(dp) = dra_path {
+        let p = PathBuf::from(system::normalize_windows_path(dp));
+        if let Some(parent) = p.parent() {
+            push_dir(parent.to_path_buf());
+        }
+    }
+    for d in &config.pad_dirs {
+        push_dir(PathBuf::from(system::normalize_windows_path(d)));
+    }
+    if let Some(root) = cadence_root {
+        for rel in ["share\\local\\pcb\\padstacks", "share\\pcb\\pcb_lib\\symbols"] {
+            push_dir(root.join(rel));
+        }
+    }
+
+    for dir in search_dirs {
+        let direct = dir.join(format!("{target_stem}.pad"));
+        if direct.is_file() {
+            let is_std = is_standard_cadence_share_dir(&dir.to_string_lossy(), cadence_root);
+            return Some((direct, is_std));
+        }
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let ext_ok = p
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.eq_ignore_ascii_case("pad"))
+                    .unwrap_or(false);
+                if !ext_ok {
+                    continue;
+                }
+                let stem_ok = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_ascii_lowercase() == target_lower)
+                    .unwrap_or(false);
+                if stem_ok {
+                    let is_std = is_standard_cadence_share_dir(&dir.to_string_lossy(), cadence_root);
+                    return Some((p, is_std));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn pick_default_pad_save_dir(
+    orig_file: &Path,
+    is_standard_lib: bool,
+    config: &FootprintHubConfig,
+    cadence_root: Option<&Path>,
+    dra_path: Option<&str>,
+) -> String {
+    if !is_standard_lib {
+        if let Some(parent) = orig_file.parent() {
+            if parent.is_dir() {
+                return system::normalize_windows_path(parent.to_string_lossy());
+            }
+        }
+    }
+    for d in &config.pad_dirs {
+        let norm = system::normalize_windows_path(d);
+        if Path::new(&norm).is_dir() && !is_standard_cadence_share_dir(&norm, cadence_root) {
+            return norm;
+        }
+    }
+    if let Some(dp) = dra_path {
+        let p = PathBuf::from(system::normalize_windows_path(dp));
+        if let Some(parent) = p.parent() {
+            if parent.is_dir() {
+                return system::normalize_windows_path(parent.to_string_lossy());
+            }
+        }
+    }
+    for d in &config.dra_dirs {
+        let norm = system::normalize_windows_path(d);
+        if Path::new(&norm).is_dir() {
+            return norm;
+        }
+    }
+    orig_file
+        .parent()
+        .map(|p| system::normalize_windows_path(p.to_string_lossy()))
+        .unwrap_or_default()
+}
+
+fn normalize_pad_figure(raw: &str) -> String {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "CIRCLE" | "CIRCULAR" => "CIRCLE".to_string(),
+        "SQUARE" => "SQUARE".to_string(),
+        "RECTANGLE" | "RECT" | "ROUNDED_RECTANGLE" | "CHAMFERED_RECTANGLE" => "RECTANGLE".to_string(),
+        "OBLONG_X" | "OBLONG" => "OBLONG_X".to_string(),
+        "OBLONG_Y" => "OBLONG_Y".to_string(),
+        "OCTAGON" | "OCTAGONAL" => "OCTAGON".to_string(),
+        "SHAPE" => "SHAPE".to_string(),
+        _ => "OTHER".to_string(),
+    }
+}
+
+fn skill_figure_symbol(fig: &str, w_mm: f64, h_mm: f64) -> &'static str {
+    match fig.trim().to_ascii_uppercase().as_str() {
+        "CIRCLE" => "'CIRCLE",
+        "SQUARE" => {
+            if (w_mm - h_mm).abs() <= 0.001 {
+                "'SQUARE"
+            } else {
+                "'RECTANGLE"
+            }
+        }
+        "OBLONG_X" | "OBLONG_Y" => {
+            if w_mm >= h_mm {
+                "'OBLONG_X"
+            } else {
+                "'OBLONG_Y"
+            }
+        }
+        "OCTAGON" => "'OCTAGON",
+        _ => "'RECTANGLE",
+    }
+}
+
+fn collect_combined_pad_and_shape_dirs(
+    config: &FootprintHubConfig,
+    extra: &[String],
+) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let mut seen = HashSet::new();
+    for d in extra
+        .iter()
+        .chain(config.pad_dirs.iter())
+        .chain(config.psm_dirs.iter())
+        .chain(config.dra_dirs.iter())
+    {
+        let norm = system::normalize_windows_path(d);
+        if norm.is_empty() {
+            continue;
+        }
+        if seen.insert(norm.to_ascii_lowercase()) {
+            dirs.push(norm);
+        }
+    }
+    dirs
+}
+
+fn discover_available_ssm_shapes(
+    config: &FootprintHubConfig,
+    cadence_root: Option<&Path>,
+    dra_path: Option<&str>,
+) -> (Vec<String>, HashMap<String, PathBuf>) {
+    let mut extra = Vec::new();
+    if let Some(dp) = dra_path {
+        if let Some(p) = Path::new(&system::normalize_windows_path(dp)).parent() {
+            extra.push(p.to_string_lossy().to_string());
+        }
+    }
+    let search_dirs = collect_combined_pad_and_shape_dirs(config, &extra);
+    let mut names = BTreeSet::new();
+    let mut map: HashMap<String, PathBuf> = HashMap::new();
+    for d in search_dirs {
+        if is_standard_cadence_share_dir(&d, cadence_root) {
+            continue;
+        }
+        let dir_path = Path::new(&d);
+        if !dir_path.is_dir() {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(dir_path) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            let is_ssm = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("ssm"))
+                .unwrap_or(false);
+            if !is_ssm {
+                continue;
+            }
+            if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                let trimmed = stem.trim();
+                if !trimmed.is_empty() {
+                    let key = trimmed.to_ascii_lowercase();
+                    map.entry(key).or_insert_with(|| p.clone());
+                    names.insert(trimmed.to_string());
+                }
+            }
+        }
+    }
+    (names.into_iter().collect(), map)
+}
+
+fn pick_default_ssm_dir(
+    spec: &PadstackSpec,
+    ssm_map: &HashMap<String, PathBuf>,
+    config: &FootprintHubConfig,
+    cadence_root: Option<&Path>,
+    fallback_dir: &str,
+) -> String {
+    let candidates = [
+        spec.copper.shape_name.as_deref(),
+        spec.solder_mask_top.shape_name.as_deref(),
+        spec.paste_mask_top.shape_name.as_deref(),
+        spec.solder_mask_bot.shape_name.as_deref(),
+        spec.paste_mask_bot.shape_name.as_deref(),
+    ];
+    for c in candidates.into_iter().flatten() {
+        if let Some(p) = ssm_map.get(&c.trim().to_ascii_lowercase()) {
+            if let Some(parent) = p.parent() {
+                let norm = system::normalize_windows_path(parent.to_string_lossy());
+                if parent.is_dir() && !is_standard_cadence_share_dir(&norm, cadence_root) {
+                    return norm;
+                }
+            }
+        }
+    }
+    for d in config.psm_dirs.iter().chain(config.dra_dirs.iter()) {
+        let norm = system::normalize_windows_path(d);
+        if Path::new(&norm).is_dir() && !is_standard_cadence_share_dir(&norm, cadence_root) {
+            if norm.to_ascii_lowercase().contains("shape") {
+                return norm;
+            }
+        }
+    }
+    for d in config.psm_dirs.iter().chain(config.pad_dirs.iter()) {
+        let norm = system::normalize_windows_path(d);
+        if Path::new(&norm).is_dir() && !is_standard_cadence_share_dir(&norm, cadence_root) {
+            return norm;
+        }
+    }
+    fallback_dir.to_string()
+}
+
+fn find_seed_dra_for_shape_compile(
+    ssm_dir: &Path,
+    active_dra: Option<&str>,
+    config: &FootprintHubConfig,
+    cadence_root: Option<&Path>,
+) -> Option<PathBuf> {
+    if ssm_dir.is_dir() {
+        if let Ok(rd) = fs::read_dir(ssm_dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_file()
+                    && p.extension()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.eq_ignore_ascii_case("dra"))
+                        .unwrap_or(false)
+                {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    if let Some(dp) = active_dra.map(str::trim).filter(|s| !s.is_empty()) {
+        let p = PathBuf::from(system::normalize_windows_path(dp));
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    for d in config.dra_dirs.iter().chain(config.psm_dirs.iter()) {
+        let dir = PathBuf::from(system::normalize_windows_path(d));
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_file()
+                    && p.extension()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.eq_ignore_ascii_case("dra"))
+                        .unwrap_or(false)
+                {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    if let Some(root) = cadence_root {
+        let std_sym = root.join("share\\pcb\\pcb_lib\\symbols");
+        if let Ok(rd) = fs::read_dir(&std_sym) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_file()
+                    && p.extension()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.eq_ignore_ascii_case("dra"))
+                        .unwrap_or(false)
+                {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn sanitize_derived_ssm_name(base: &str, suffix: &str) -> String {
+    let mut clean: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    while clean.contains("__") {
+        clean = clean.replace("__", "_");
+    }
+    clean = clean.trim_matches('_').to_string();
+    if clean.is_empty() {
+        clean = "bfh_shp".to_string();
+    }
+    let max_base = 24usize.saturating_sub(suffix.len()).max(4);
+    if clean.len() > max_base {
+        clean.truncate(max_base);
+        clean = clean.trim_end_matches('_').to_string();
+    }
+    format!("{clean}{suffix}")
+}
+
+#[derive(Debug, Clone)]
+struct DerivedSsmTask {
+    ssm_name: String,
+    staged_stem: PathBuf,
+    contour: Value,
+    expand_mm: f64,
+}
+
+fn render_contour_to_rpath_skill(contour: &Value) -> Option<String> {
+    let items = contour.as_array()?;
+    if items.len() < 2 {
+        return None;
+    }
+    let start = items.first()?.as_array()?;
+    let x0 = start.first()?.as_f64()?;
+    let y0 = start.get(1)?.as_f64()?;
+    let mut last_x = x0;
+    let mut last_y = y0;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "                rp = axlPathStart(list(list({x0:.4} * inv {y0:.4} * inv)) 0.0)"
+    );
+    let mut seg_count = 0usize;
+    for seg in items.iter().skip(1) {
+        let Some(arr) = seg.as_array() else { continue };
+        match arr.first().and_then(Value::as_str) {
+            Some("L") => {
+                if let (Some(x), Some(y)) = (
+                    arr.get(1).and_then(Value::as_f64),
+                    arr.get(2).and_then(Value::as_f64),
+                ) {
+                    let _ = writeln!(
+                        out,
+                        "                rp = axlPathLine(rp 0.0 list({x:.4} * inv {y:.4} * inv))"
+                    );
+                    last_x = x;
+                    last_y = y;
+                    seg_count += 1;
+                }
+            }
+            Some("A") => {
+                if let (Some(x), Some(y), Some(cx), Some(cy)) = (
+                    arr.get(1).and_then(Value::as_f64),
+                    arr.get(2).and_then(Value::as_f64),
+                    arr.get(3).and_then(Value::as_f64),
+                    arr.get(4).and_then(Value::as_f64),
+                ) {
+                    let cw = arr.get(5).and_then(Value::as_i64).unwrap_or(0) != 0;
+                    let cw_sym = if cw { "t" } else { "nil" };
+                    let _ = writeln!(
+                        out,
+                        "                rp = axlPathArcCenter(rp 0.0 list({x:.4} * inv {y:.4} * inv) {cw_sym} list({cx:.4} * inv {cy:.4} * inv))"
+                    );
+                    last_x = x;
+                    last_y = y;
+                    seg_count += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    if seg_count == 0 {
+        return None;
+    }
+    if (last_x - x0).abs() > 0.001 || (last_y - y0).abs() > 0.001 {
+        let _ = writeln!(
+            out,
+            "                rp = axlPathLine(rp 0.0 list({x0:.4} * inv {y0:.4} * inv))"
+        );
+    }
+    Some(out)
+}
+
+fn emit_pad_layer_skill(layer: &str, pad_type: &str, dim: &PadLayerDim) -> Option<String> {
+    if !dim.enabled {
+        return None;
+    }
+    let layer_lit = bridge::to_skill_literal(layer);
+    let w = dim.width_mm.max(0.01);
+    let h = if dim.figure.eq_ignore_ascii_case("CIRCLE") {
+        w
+    } else {
+        dim.height_mm.max(0.01)
+    };
+    if pad_type == "THERMAL" {
+        if let Some(flash) = dim.flash_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let flash_lit = bridge::to_skill_literal(flash);
+            return Some(format!(
+                "            make_axlPadStackPad(?layer {layer_lit} ?type 'THERMAL ?figure 'FLASH ?flash {flash_lit} ?figureSize list({w:.4} * inv {h:.4} * inv))"
+            ));
+        }
+    }
+    if dim.figure.eq_ignore_ascii_case("SHAPE") {
+        if let Some(shape) = dim.shape_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let shape_lit = bridge::to_skill_literal(shape);
+            let w_pad = w + 0.01;
+            let h_pad = h + 0.01;
+            return Some(format!(
+                "            let((sd sbb sw sh) sw = {w_pad:.4} * inv sh = {h_pad:.4} * inv sd = car(errset(axlLoadSymbol(\"shape\" {shape_lit}) nil)) when(sd && sd->bBox sbb = sd->bBox sw = max(sw abs(float(caadr(sbb)) - float(caar(sbb))) + 0.01 * inv) sh = max(sh abs(float(cadadr(sbb)) - float(cadar(sbb))) + 0.01 * inv)) make_axlPadStackPad(?layer {layer_lit} ?type '{pad_type} ?figure {shape_lit} ?figureSize list(sw sh) ?offset list({ox:.4} * inv {oy:.4} * inv)))",
+                ox = dim.offset_x_mm,
+                oy = dim.offset_y_mm
+            ));
+        }
+    }
+    let fig_sym = skill_figure_symbol(&dim.figure, w, h);
+    Some(format!(
+        "            make_axlPadStackPad(?layer {layer_lit} ?type '{pad_type} ?figure {fig_sym} ?figureSize list({w:.4} * inv {h:.4} * inv) ?offset list({ox:.4} * inv {oy:.4} * inv))",
+        ox = dim.offset_x_mm,
+        oy = dim.offset_y_mm
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_read_pad_skill(
+    receipt_path: &Path,
+    out_json: &Path,
+    pad_name: &str,
+    dra_path: Option<&Path>,
+    pad_expr: &str,
+    psm_expr: &str,
+    for_warm_worker: bool,
+) -> String {
+    let mut skill = if for_warm_worker {
+        String::new()
+    } else {
+        String::from(SKILL_COMMON_LIB)
+    };
+    let reset_block = if for_warm_worker {
+        "    when(boundp('bfh_blankBrd) && stringp(bfh_blankBrd) && isFile(bfh_blankBrd)\n        or(car(errset(axlOpenDesignForBatch(bfh_blankBrd \"wfl\") nil)) car(errset(axlOpenDesignForBatch(bfh_blankBrd \"wf\") nil)))\n    )\n"
+    } else {
+        ""
+    };
+    let dra_fallback_block = if let Some(dp) = dra_path {
+        let dra_lit = bridge::to_skill_path_literal(&dp.to_string_lossy());
+        format!(
+            r#"    unless(ps
+        openedDra = or(car(errset(axlOpenDesignForBatch({dra_lit} "wfl") nil)) car(errset(axlOpenDesignForBatch({dra_lit} "wf") nil)))
+        when(openedDra
+            usedDra = t
+            axlSetVariable("padpath" {pad_expr})
+            axlSetVariable("psmpath" {psm_expr})
+            foreach(dps or(axlDBGetDesign()->padstacks nil)
+                when(!ps && dps->name && lowerCase(dps->name) == lowerCase({pad_name_lit})
+                    ps = dps
+                )
+            )
+            unless(ps
+                psRes = errset(axlLoadPadstack({pad_name_lit}) nil)
+                ps = when(listp(psRes) car(psRes))
+            )
+        )
+    )"#,
+            pad_name_lit = bridge::to_skill_literal(pad_name),
+        )
+    } else {
+        String::new()
+    };
+    let reset_after = if for_warm_worker {
+        "    when(usedDra && boundp('bfh_blankBrd) && stringp(bfh_blankBrd) && isFile(bfh_blankBrd)\n        or(car(errset(axlOpenDesignForBatch(bfh_blankBrd \"wfl\") nil)) car(errset(axlOpenDesignForBatch(bfh_blankBrd \"wf\") nil)))\n    )\n"
+    } else {
+        ""
+    };
+    let _ = writeln!(
+        skill,
+        r#"let((rpt psRes ps scale port first p ly tp fig fs bb w h oxRaw oyRaw ox oy nm fl sh ht plat psType dw dh dox doy probes q qRes qp figs rp contours cStr openedDra usedDra)
+{reset_block}    rpt = outfile({receipt_lit} "w")
+    usedDra = nil
+    axlSetVariable("padpath" {pad_expr})
+    axlSetVariable("psmpath" {psm_expr})
+    errset(axlPurgePadstacks('padstacks nil) nil)
+    psRes = errset(axlLoadPadstack({pad_name_lit}) nil)
+    ps = when(listp(psRes) car(psRes))
+{dra_fallback_block}
+    if(ps then
+        scale = bfh_toMm()
+        psType = upperCase(sprintf(nil "%s" or(ps->type "")))
+        ht = upperCase(sprintf(nil "%s" or(ps->holeType "NONE")))
+        plat = upperCase(sprintf(nil "%s" or(ps->plating "PLATED")))
+        dw = float(if(numberp(ps->drillSizeWidth) && ps->drillSizeWidth > 0.0 then ps->drillSizeWidth else or(ps->drillDiameter 0.0))) * scale
+        dh = float(if(numberp(ps->drillSizeHeight) && ps->drillSizeHeight > 0.0 then ps->drillSizeHeight else or(ps->drillDiameter 0.0))) * scale
+        dox = if(listp(ps->drillOffset) && numberp(car(ps->drillOffset)) then float(car(ps->drillOffset)) * scale else 0.0)
+        doy = if(listp(ps->drillOffset) && numberp(cadr(ps->drillOffset)) then float(cadr(ps->drillOffset)) * scale else 0.0)
+        port = outfile({out_json_lit} "w")
+        when(port
+            fprintf(port "{{\"name\":")
+            bfh_wStr(port or(ps->name {pad_name_lit}))
+            fprintf(port ",\"psType\":")
+            bfh_wStr(port psType)
+            fprintf(port ",\"fromDraFallback\":%s" if(usedDra "true" "false"))
+            fprintf(port ",\"isThrough\":%s" if(ps->isThrough "true" "false"))
+            fprintf(port ",\"drill\":{{\"holeType\":")
+            bfh_wStr(port ht)
+            fprintf(port ",\"plating\":")
+            bfh_wStr(port plat)
+            fprintf(port ",\"widthMm\":%s,\"heightMm\":%s,\"offsetXMm\":%s,\"offsetYMm\":%s}}"
+                bfh_fmt(dw) bfh_fmt(dh) bfh_fmt(dox) bfh_fmt(doy))
+            fprintf(port ",\"pads\":[")
+            first = t
+            foreach(p or(ps->pads nil)
+                ly = upperCase(sprintf(nil "%s" or(p->layer "")))
+                tp = upperCase(sprintf(nil "%s" or(p->type "REGULAR")))
+                fig = upperCase(sprintf(nil "%s" or(p->figureName "")))
+                fs = p->figureSize
+                bb = p->bBox
+                cond(
+                    (listp(fs) && numberp(car(fs)) && numberp(cadr(fs))
+                        w = float(car(fs)) * scale
+                        h = float(cadr(fs)) * scale
+                    )
+                    (listp(bb) && listp(car(bb)) && listp(cadr(bb))
+                        w = abs(float(caadr(bb)) - float(caar(bb))) * scale
+                        h = abs(float(cadadr(bb)) - float(cadar(bb))) * scale
+                    )
+                    (t
+                        w = 0.0
+                        h = 0.0
+                    )
+                )
+                oxRaw = if(listp(p->offset) && numberp(car(p->offset)) then float(car(p->offset)) else 0.0)
+                oyRaw = if(listp(p->offset) && numberp(cadr(p->offset)) then float(cadr(p->offset)) else 0.0)
+                ox = oxRaw * scale
+                oy = oyRaw * scale
+                nm = or(p->name "")
+                fl = if(fig == "FLASH" then or(p->name p->flash "") else or(p->flash ""))
+                sh = if(fig == "SHAPE" then nm else "")
+                cStr = "null"
+                when(p->figure && (fig == "SHAPE" || fig == "DONUT" || fig == "ROUNDED_RECTANGLE" || fig == "CHAMFERED_RECTANGLE" || fig == "OTHER")
+                    figs = if(listp(p->figure) p->figure list(p->figure))
+                    contours = nil
+                    foreach(rp figs
+                        when(rp
+                            contours = cons(bfh_serRPath(rp scale -oxRaw -oyRaw) contours)
+                        )
+                    )
+                    when(contours
+                        cStr = sprintf(nil "[%s]" buildString(reverse(contours) ","))
+                    )
+                )
+                unless(first fprintf(port ","))
+                first = nil
+                fprintf(port "{{\"layer\":")
+                bfh_wStr(port ly)
+                fprintf(port ",\"type\":")
+                bfh_wStr(port tp)
+                fprintf(port ",\"figure\":")
+                bfh_wStr(port fig)
+                fprintf(port ",\"widthMm\":%s,\"heightMm\":%s,\"offsetXMm\":%s,\"offsetYMm\":%s,\"flash\":"
+                    bfh_fmt(w) bfh_fmt(h) bfh_fmt(ox) bfh_fmt(oy))
+                bfh_wStr(port fl)
+                fprintf(port ",\"shapeName\":")
+                bfh_wStr(port sh)
+                fprintf(port ",\"contours\":%s}}" cStr)
+            )
+            probes = list(
+                list("ETCH/TOP" "REGULAR" "ETCH/TOP")
+                list("ETCH/BOTTOM" "REGULAR" "ETCH/BOTTOM")
+                list('internal "REGULAR" "DEFAULT INTERNAL")
+                list('internal "ANTI" "DEFAULT INTERNAL")
+                list('internal "THERMAL" "DEFAULT INTERNAL")
+                list("PIN/SOLDERMASK_TOP" "REGULAR" "PIN/SOLDERMASK_TOP")
+                list("PIN/SOLDERMASK_BOTTOM" "REGULAR" "PIN/SOLDERMASK_BOTTOM")
+                list("PIN/PASTEMASK_TOP" "REGULAR" "PIN/PASTEMASK_TOP")
+                list("PIN/PASTEMASK_BOTTOM" "REGULAR" "PIN/PASTEMASK_BOTTOM")
+            )
+            foreach(q probes
+                qRes = errset(axlDBGetPad(ps car(q) cadr(q)) nil)
+                qp = when(listp(qRes) car(qRes))
+                when(qp
+                    fig = upperCase(sprintf(nil "%s" or(qp->figureName "")))
+                    when(fig != "" && fig != "NULL"
+                        ly = caddr(q)
+                        tp = cadr(q)
+                        bb = qp->bBox
+                        cond(
+                            (listp(bb) && listp(car(bb)) && listp(cadr(bb))
+                                w = abs(float(caadr(bb)) - float(caar(bb))) * scale
+                                h = abs(float(cadadr(bb)) - float(cadar(bb))) * scale
+                            )
+                            (t
+                                w = 0.0
+                                h = 0.0
+                            )
+                        )
+                        oxRaw = if(listp(qp->offset) && numberp(car(qp->offset)) then float(car(qp->offset)) else 0.0)
+                        oyRaw = if(listp(qp->offset) && numberp(cadr(qp->offset)) then float(cadr(qp->offset)) else 0.0)
+                        ox = oxRaw * scale
+                        oy = oyRaw * scale
+                        nm = or(qp->name "")
+                        fl = if(fig == "FLASH" then or(qp->name qp->flash "") else or(qp->flash ""))
+                        sh = if(fig == "SHAPE" then nm else "")
+                        cStr = "null"
+                        when(qp->figure && (fig == "SHAPE" || fig == "DONUT" || fig == "ROUNDED_RECTANGLE" || fig == "CHAMFERED_RECTANGLE" || fig == "OTHER")
+                            figs = if(listp(qp->figure) qp->figure list(qp->figure))
+                            contours = nil
+                            foreach(rp figs
+                                when(rp
+                                    contours = cons(bfh_serRPath(rp scale -oxRaw -oyRaw) contours)
+                                )
+                            )
+                            when(contours
+                                cStr = sprintf(nil "[%s]" buildString(reverse(contours) ","))
+                            )
+                        )
+                        unless(first fprintf(port ","))
+                        first = nil
+                        fprintf(port "{{\"layer\":")
+                        bfh_wStr(port ly)
+                        fprintf(port ",\"type\":")
+                        bfh_wStr(port tp)
+                        fprintf(port ",\"figure\":")
+                        bfh_wStr(port fig)
+                        fprintf(port ",\"widthMm\":%s,\"heightMm\":%s,\"offsetXMm\":%s,\"offsetYMm\":%s,\"flash\":"
+                            bfh_fmt(w) bfh_fmt(h) bfh_fmt(ox) bfh_fmt(oy))
+                        bfh_wStr(port fl)
+                        fprintf(port ",\"shapeName\":")
+                        bfh_wStr(port sh)
+                        fprintf(port ",\"contours\":%s}}" cStr)
+                    )
+                )
+            )
+            fprintf(port "]}}\n")
+            close(port)
+        )
+        fprintf(rpt "OK\t0\tREAD\n")
+    else
+        fprintf(rpt "ERR\t0\tAllegro 无法加载焊盘 %s（请确认 .pad 与其引用的 .ssm 符号位于已配置目录中）\n" {pad_name_lit})
+    )
+{reset_after}    when(rpt close(rpt))
+)"#,
+        receipt_lit = bridge::to_skill_path_literal(&receipt_path.to_string_lossy()),
+        out_json_lit = bridge::to_skill_path_literal(&out_json.to_string_lossy()),
+        pad_name_lit = bridge::to_skill_literal(pad_name),
+    );
+    skill
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_save_pad_skill(
+    receipt_path: &Path,
+    staged_pad_path: &Path,
+    target_name: &str,
+    spec: &PadstackSpec,
+    pad_expr: &str,
+    psm_expr: &str,
+    seed_dra: Option<&Path>,
+    derived_ssms: &[DerivedSsmTask],
+    for_warm_worker: bool,
+) -> String {
+    let mut skill = if for_warm_worker {
+        String::new()
+    } else {
+        String::from(SKILL_COMMON_LIB)
+    };
+    let reset_block = if for_warm_worker {
+        "    when(boundp('bfh_blankBrd) && stringp(bfh_blankBrd) && isFile(bfh_blankBrd)\n        or(car(errset(axlOpenDesignForBatch(bfh_blankBrd \"wfl\") nil)) car(errset(axlOpenDesignForBatch(bfh_blankBrd \"wf\") nil)))\n    )\n"
+    } else {
+        ""
+    };
+
+    let mut ssm_compile_block = String::new();
+    if !derived_ssms.is_empty() {
+        if let Some(sd) = seed_dra {
+            let seed_lit = bridge::to_skill_path_literal(&sd.to_string_lossy());
+            let _ = writeln!(
+                ssm_compile_block,
+                r#"    when(!ssmErr
+        seedOpen = errset(axlOpenDesignForBatch({seed_lit} "wf") nil)
+        if(listp(seedOpen) && car(seedOpen) then
+            axlSetVariable("padpath" {pad_expr})
+            axlSetVariable("psmpath" {psm_expr})
+            errset(axlSetSymbolType("shape") nil)
+            unless(car(errset(axlDBChangeDesignUnits("millimeters" 4) nil))
+                unless(car(errset(axlDBChangeDesignUnits("millimeters" 3) nil))
+                    errset(axlDBChangeDesignUnits(list("millimeters" 3)) nil)
+                )
+            )
+            scale = bfh_toMm()
+            inv = 1.0 / scale"#
+            );
+            for task in derived_ssms {
+                if let Some(rp_code) = render_contour_to_rpath_skill(&task.contour) {
+                    let stem_lit = bridge::to_skill_path_literal(&task.staged_stem.to_string_lossy());
+                    let ssm_name_lit = bridge::to_skill_literal(&task.ssm_name);
+                    let delta = task.expand_mm;
+                    let expand_code = if delta.abs() > 0.0005 {
+                        format!(
+                            r#"                expPolys = car(errset(axlPolyExpand(polys {delta:.4} * inv 'ACU_ARC) nil))
+                unless(expPolys && (!listp(expPolys) || car(expPolys))
+                    expPolys = car(errset(axlPolyExpand(polys {delta:.4} * inv 'ALL_ARC) nil))
+                )
+                unless(expPolys && (!listp(expPolys) || car(expPolys))
+                    expPolys = car(errset(axlPolyExpand(polys {delta:.4} * inv 'NONE) nil))
+                )"#
+                        )
+                    } else {
+                        "                expPolys = polys".to_string()
+                    };
+                    let _ = writeln!(
+                        ssm_compile_block,
+                        r#"            when(!ssmErr
+                axlClearSelSet()
+                axlSetFindFilter(?enabled list("noall" "alltypes") ?onButtons list("noall" "alltypes"))
+                axlAddSelectAll()
+                when(axlGetSelSet() errset(axlDeleteObject(axlGetSelSet()) nil))
+                axlClearSelSet()
+{rp_code}                polys = car(errset(axlPolyFromDB(rp) nil))
+                when(polys && !listp(polys) polys = list(polys))
+{expand_code}
+                when(expPolys && !listp(expPolys) expPolys = list(expPolys))
+                targetPoly = when(listp(expPolys) car(expPolys))
+                if(targetPoly then
+                    shRes = errset(axlDBCreateShape(targetPoly t "ETCH/TOP") nil)
+                    if(listp(shRes) && car(shRes) then
+                        compRes = errset(axlCompileSymbol(?symbol {stem_lit} ?type "shape" ?silent t ?silentOnOverwrite t) nil)
+                        unless(listp(compRes) && car(compRes)
+                            ssmErr = sprintf(nil "编译异形符号 %s.ssm 失败" {ssm_name_lit})
+                        )
+                    else
+                        ssmErr = sprintf(nil "创建异形多边形 %s 失败" {ssm_name_lit})
+                    )
+                else
+                    ssmErr = sprintf(nil "异形轮廓 %s 扩缩失败（若内缩量过大可能导致图形消失）" {ssm_name_lit})
+                )
+            )"#
+                    );
+                }
+            }
+            let _ = writeln!(
+                ssm_compile_block,
+                r#"        else
+            ssmErr = "无法打开临时 .dra 模板编译异形 .ssm 符号"
+        )
+    )"#
+            );
+        } else {
+            ssm_compile_block.push_str("    ssmErr = \"未找到可用于编译异形 .ssm 的本地 .dra 模板\"\n");
+        }
+    }
+
+    let drill_expr = if !spec.is_through || spec.drill.hole_type.eq_ignore_ascii_case("NONE") {
+        "nil".to_string()
+    } else {
+        let plating_sym = match spec.drill.plating.trim().to_ascii_uppercase().as_str() {
+            "NON_PLATED" | "NON-PLATED" | "NONPLATED" => "'NON_PLATED",
+            "OPTIONAL" | "PLATING-OPTIONAL" => "nil",
+            _ => "'PLATED",
+        };
+        let dw = spec.drill.width_mm.max(0.05);
+        let dh = spec.drill.height_mm.max(0.05);
+        let dox = spec.drill.offset_x_mm;
+        let doy = spec.drill.offset_y_mm;
+        match spec.drill.hole_type.trim().to_ascii_uppercase().as_str() {
+            "OVAL_SLOT" => {
+                let slot_fig = if dw >= dh { "'OBLONG_X" } else { "'OBLONG_Y" };
+                format!(
+                    "make_axlPadStackDrill(?usage \"Slot\" ?holeType 'OVAL_SLOT ?slotSize list({dw:.4} * inv {dh:.4} * inv) ?figure {slot_fig} ?figureSize list({dw:.4} * inv {dh:.4} * inv) ?plating {plating_sym} ?offset list({dox:.4} * inv {doy:.4} * inv))"
+                )
+            }
+            "RECTANGLE_SLOT" => {
+                format!(
+                    "make_axlPadStackDrill(?usage \"Slot\" ?holeType 'RECTANGLE_SLOT ?slotSize list({dw:.4} * inv {dh:.4} * inv) ?figure 'RECTANGLE ?figureSize list({dw:.4} * inv {dh:.4} * inv) ?plating {plating_sym} ?offset list({dox:.4} * inv {doy:.4} * inv))"
+                )
+            }
+            _ => {
+                format!(
+                    "make_axlPadStackDrill(?usage \"Through\" ?holeType 'CIRCLE_DRILL ?drillDiameter {dw:.4} * inv ?figure 'CIRCLE ?figureSize list({dw:.4} * inv {dw:.4} * inv) ?plating {plating_sym} ?offset list({dox:.4} * inv {doy:.4} * inv))"
+                )
+            }
+        }
+    };
+
+    let mut pad_exprs: Vec<String> = Vec::new();
+    if spec.is_through {
+        if let Some(s) = emit_pad_layer_skill("TOP", "REGULAR", &spec.copper) {
+            pad_exprs.push(s);
+        }
+        if let Some(s) = emit_pad_layer_skill("DEFAULT INTERNAL", "REGULAR", &spec.internal_copper) {
+            pad_exprs.push(s);
+        }
+        if let Some(s) = emit_pad_layer_skill("DEFAULT INTERNAL", "THERMAL", &spec.thermal_pad) {
+            pad_exprs.push(s);
+        }
+        if let Some(s) = emit_pad_layer_skill("DEFAULT INTERNAL", "ANTIPAD", &spec.anti_pad) {
+            pad_exprs.push(s);
+        }
+        if let Some(s) = emit_pad_layer_skill("BOTTOM", "REGULAR", &spec.bottom_copper) {
+            pad_exprs.push(s);
+        }
+    } else {
+        let etch_layer = if spec.primary_etch_layer.eq_ignore_ascii_case("BOTTOM") {
+            "BOTTOM"
+        } else {
+            "TOP"
+        };
+        if let Some(s) = emit_pad_layer_skill(etch_layer, "REGULAR", &spec.copper) {
+            pad_exprs.push(s);
+        }
+    }
+    if let Some(s) = emit_pad_layer_skill("SOLDERMASK_TOP", "REGULAR", &spec.solder_mask_top) {
+        pad_exprs.push(s);
+    }
+    if let Some(s) = emit_pad_layer_skill("SOLDERMASK_BOTTOM", "REGULAR", &spec.solder_mask_bot) {
+        pad_exprs.push(s);
+    }
+    if let Some(s) = emit_pad_layer_skill("PASTEMASK_TOP", "REGULAR", &spec.paste_mask_top) {
+        pad_exprs.push(s);
+    }
+    if let Some(s) = emit_pad_layer_skill("PASTEMASK_BOTTOM", "REGULAR", &spec.paste_mask_bot) {
+        pad_exprs.push(s);
+    }
+
+    let pad_list_block = if pad_exprs.is_empty() {
+        "nil".to_string()
+    } else {
+        format!("list(\n{}\n        )", pad_exprs.join("\n"))
+    };
+
+    let target_name_lit = bridge::to_skill_literal(target_name);
+    let target_lower_lit = bridge::to_skill_literal(&target_name.to_ascii_lowercase());
+
+    let _ = writeln!(
+        skill,
+        r#"let((rpt scale inv drillData padList psRes createdName diskRes wd cand1 cand2 cand3 srcFile mvOk ssmErr seedOpen rp polys expPolys targetPoly shRes compRes)
+    rpt = outfile({receipt_lit} "w")
+    ssmErr = nil
+{ssm_compile_block}{reset_block}    if(ssmErr then
+        fprintf(rpt "ERR\t0\t%s\n" ssmErr)
+    else
+        axlSetVariable("padpath" {pad_expr})
+        axlSetVariable("psmpath" {psm_expr})
+        errset(axlPurgePadstacks('padstacks nil) nil)
+        unless(car(errset(axlDBChangeDesignUnits("millimeters" 4) nil))
+            unless(car(errset(axlDBChangeDesignUnits("millimeters" 3) nil))
+                errset(axlDBChangeDesignUnits(list("millimeters" 3)) nil)
+            )
+        )
+        scale = bfh_toMm()
+        inv = 1.0 / scale
+        drillData = {drill_expr}
+        padList = {pad_list_block}
+        psRes = errset(axlDBCreatePadStack({target_name_lit} drillData padList t) nil)
+        if(listp(psRes) && car(psRes) then
+            createdName = or(car(psRes)->name {target_name_lit})
+            diskRes = errset(axlPadstackToDisk(createdName) nil)
+            wd = getWorkingDir()
+            cand1 = strcat(wd "/" createdName ".pad")
+            cand2 = strcat(wd "/" {target_name_lit} ".pad")
+            cand3 = strcat(wd "/" {target_lower_lit} ".pad")
+            srcFile = cond(
+                (isFile(cand1) cand1)
+                (isFile(cand2) cand2)
+                (isFile(cand3) cand3)
+                (t nil)
+            )
+            if(listp(diskRes) && car(diskRes) && srcFile then
+                when(isFile({staged_pad_lit}) errset(deleteFile({staged_pad_lit}) nil))
+                mvOk = errset(axlOSFileMove(srcFile {staged_pad_lit}) nil)
+                if(listp(mvOk) && car(mvOk) && isFile({staged_pad_lit}) then
+                    fprintf(rpt "OK\t0\tSAVED\n")
+                else
+                    fprintf(rpt "ERR\t0\t无法写出临时 .pad 文件\n")
+                )
+            else
+                fprintf(rpt "ERR\t0\taxlPadstackToDisk 导出 .pad 失败\n")
+            )
+        else
+            fprintf(rpt "ERR\t0\taxlDBCreatePadStack 创建焊盘定义失败，请检查尺寸、异形 .ssm 或钻孔参数\n")
+        )
+    )
+    when(rpt close(rpt))
+)"#,
+        receipt_lit = bridge::to_skill_path_literal(&receipt_path.to_string_lossy()),
+        staged_pad_lit = bridge::to_skill_path_literal(&staged_pad_path.to_string_lossy()),
+    );
+    skill
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_refresh_dra_pad_skill(
+    receipt_path: &Path,
+    dra_path: &Path,
+    out_json: &Path,
+    orig_pad_name: &str,
+    target_pad_name: &str,
+    _final_pad_path: &Path,
+    replace_pins: bool,
+    compile_psm: bool,
+    out_stem: &Path,
+    pad_expr: &str,
+    psm_expr: &str,
+    for_warm_worker: bool,
+) -> String {
+    let mut skill = if for_warm_worker {
+        String::new()
+    } else {
+        String::from(SKILL_COMMON_LIB)
+    };
+    let compile_block = if compile_psm {
+        format!(
+            r#"            compRes = errset(axlCompileSymbol(?symbol {} ?type or(axlDesignType(t) "PACKAGE") ?silent t ?silentOnOverwrite t) nil)
+            if(listp(compRes) && car(compRes) then
+                psmOut = car(compRes)
+                notes = cons("已重编 .psm" notes)
+            else
+                notes = cons(".psm 编译失败" notes)
+            )"#,
+            bridge::to_skill_path_literal(&out_stem.to_string_lossy())
+        )
+    } else {
+        String::new()
+    };
+    let reset_after = if for_warm_worker {
+        "    when(boundp('bfh_blankBrd) && stringp(bfh_blankBrd) && isFile(bfh_blankBrd)\n        or(car(errset(axlOpenDesignForBatch(bfh_blankBrd \"wfl\") nil)) car(errset(axlOpenDesignForBatch(bfh_blankBrd \"wf\") nil)))\n    )\n"
+    } else {
+        ""
+    };
+    let is_same_name = orig_pad_name.eq_ignore_ascii_case(target_pad_name);
+    let same_name_sym = if is_same_name { "t" } else { "nil" };
+    let should_replace = if replace_pins || is_same_name { "t" } else { "nil" };
+    let _ = writeln!(
+        skill,
+        r#"let((rpt opened notes psmOut saveRes compRes repCount curPs matchedPins swapName tmpPad loadedPs repRes okToSave)
+    rpt = outfile({receipt_lit} "w")
+    notes = nil
+    psmOut = ""
+    repCount = 0
+    matchedPins = nil
+    okToSave = t
+    opened = errset(axlOpenDesignForBatch({dra_lit} "wf") nil)
+    if(listp(opened) && car(opened) then
+        axlSetVariable("padpath" {pad_expr})
+        axlSetVariable("psmpath" {psm_expr})
+        foreach(p axlDBGetDesign()->pins
+            curPs = if(p->definition or(p->definition->name "") "")
+            when(lowerCase(curPs) == lowerCase({orig_lit})
+                matchedPins = cons(p matchedPins)
+            )
+        )
+        if({same_name_sym} then
+            if(matchedPins then
+                swapName = "__bfh_tmp_swap"
+                tmpPad = list(make_axlPadStackPad(?layer "TOP" ?type 'REGULAR ?figure 'CIRCLE ?figureSize list(1.0 1.0)))
+                errset(axlDBCreatePadStack(swapName nil tmpPad t) nil)
+                errset(axlReplacePadstack(matchedPins swapName) nil)
+                errset(axlPurgePadstacks('padstacks nil) nil)
+                loadedPs = car(errset(axlLoadPadstack({target_lit}) nil))
+                if(loadedPs then
+                    repRes = car(errset(axlReplacePadstack(matchedPins loadedPs) nil))
+                    repCount = if(listp(repRes) length(repRes) length(matchedPins))
+                    errset(axlPurgePadstacks('padstacks nil) nil)
+                    notes = cons(sprintf(nil "已刷新 %d 个引脚焊盘 %s" repCount {target_lit}) notes)
+                else
+                    okToSave = nil
+                )
+            else
+                errset(axlPurgePadstacks('padstacks nil) nil)
+                errset(axlLoadPadstack({target_lit}) nil)
+            )
+        else
+            errset(axlPurgePadstacks('padstacks nil) nil)
+            loadedPs = car(errset(axlLoadPadstack({target_lit}) nil))
+            when({should_replace} && matchedPins
+                if(loadedPs then
+                    repRes = car(errset(axlReplacePadstack(matchedPins loadedPs) nil))
+                    repCount = if(listp(repRes) length(repRes) length(matchedPins))
+                    errset(axlPurgePadstacks('padstacks nil) nil)
+                    notes = cons(sprintf(nil "已替换 %d 个引脚焊盘为 %s" repCount {target_lit}) notes)
+                else
+                    okToSave = nil
+                )
+            )
+        )
+        if(okToSave then
+            axlDBRefreshId(nil)
+            saveRes = errset(axlSaveDesign(?design t ?noMru t ?noConfirm t) nil)
+            if(listp(saveRes) && car(saveRes) then
+{compile_block}
+                errset(bfh_exportCurrentDra({out_json_lit}) nil)
+                fprintf(rpt "OK\t0\t%s||%s\n" psmOut buildString(reverse(notes) ";;"))
+            else
+                fprintf(rpt "ERR\t0\taxlSaveDesign 保存 .dra 失败（请确认未被 Allegro 锁定）\n")
+            )
+        else
+            fprintf(rpt "ERR\t0\t无法从磁盘重新加载焊盘 %s，已放弃修改 .dra\n" {target_lit})
+        )
+    else
+        fprintf(rpt "ERR\t0\t无法打开目标 .dra 刷新焊盘\n")
+    )
+{reset_after}    when(rpt close(rpt))
+)"#,
+        receipt_lit = bridge::to_skill_path_literal(&receipt_path.to_string_lossy()),
+        dra_lit = bridge::to_skill_path_literal(&dra_path.to_string_lossy()),
+        out_json_lit = bridge::to_skill_path_literal(&out_json.to_string_lossy()),
+        orig_lit = bridge::to_skill_literal(orig_pad_name),
+        target_lit = bridge::to_skill_literal(target_pad_name),
+    );
+    skill
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_single_hub_skill_job(
+    app: &AppHandle,
+    hub_state: &FootprintHubState,
+    allegro_exe: &Path,
+    cadence_root: Option<&Path>,
+    work_dir: &Path,
+    encrypted_env_mode: bool,
+    warm_skill: &str,
+    batch_skill: &str,
+    receipt_path: &Path,
+    timeout_secs: u64,
+) -> CommandResult<(bool, String)> {
+    if !encrypted_env_mode {
+        let worker_il_path = work_dir.join("worker_pad_job.il");
+        if fs::write(&worker_il_path, warm_skill).is_ok() {
+            let mut slot = hub_state.warm_worker.lock().unwrap_or_else(|e| e.into_inner());
+            let need_start = if let Some(w) = slot.as_mut() {
+                if w.is_alive_for(allegro_exe) {
+                    false
+                } else {
+                    if let Some(dead) = slot.take() {
+                        dead.shutdown();
+                    }
+                    true
+                }
+            } else {
+                true
+            };
+            if need_start {
+                emit_engine_status(app, "warming", "正在后台静默启动 Allegro 无头引擎...");
+                let never_cancel = || false;
+                if let Ok(started_worker) = WarmAllegroWorker::start(
+                    allegro_exe,
+                    cadence_root,
+                    SKILL_COMMON_LIB,
+                    &never_cancel,
+                    Duration::from_secs(30),
+                ) {
+                    *slot = Some(started_worker);
+                }
+            }
+            if let Some(worker) = slot.as_mut() {
+                let job_res = worker.run_job_skill(&worker_il_path, Duration::from_secs(timeout_secs));
+                let receipts = parse_receipt_lines(receipt_path);
+                if job_res.is_ok() && !receipts.is_empty() {
+                    emit_engine_status(app, "warm_worker", "后台无头引擎就绪");
+                    let (ok, msg) = receipts
+                        .get(&0)
+                        .map(|(tag, m)| (tag == "OK", m.clone()))
+                        .unwrap_or((false, "未返回执行回执".into()));
+                    return Ok((ok, msg));
+                }
+                if let Some(broken) = slot.take() {
+                    broken.shutdown();
+                }
+                emit_engine_status(app, "on_demand", "已回退按需启动模式");
+            }
+        }
+        let _ = fs::remove_file(receipt_path);
+    }
+
+    let il_path = work_dir.join("pad_job.il");
+    let scr_path = work_dir.join("run.scr");
+    let jrl_path = work_dir.join("run.jrl");
+    fs::write(&il_path, batch_skill).map_err(|e| {
+        CommandError::new("SKILL_WRITE_FAILED", "写入 Allegro 焊盘脚本失败。", e.to_string())
+    })?;
+    write_runner_scr(&scr_path, &il_path)?;
+    let run = run_allegro_script_batch(
+        allegro_exe,
+        cadence_root,
+        work_dir,
+        &scr_path,
+        &jrl_path,
+        work_dir,
+        encrypted_env_mode,
+        Duration::from_secs(timeout_secs),
+    )?;
+    let receipts = parse_receipt_lines(receipt_path);
+    Ok(receipts
+        .get(&0)
+        .map(|(tag, msg)| (tag == "OK", msg.clone()))
+        .unwrap_or_else(|| (false, run.failure_note)))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PadSlotLayer {
+    Top,
+    Bottom,
+    Internal,
+    SolderMaskTop,
+    SolderMaskBottom,
+    PasteMaskTop,
+    PasteMaskBottom,
+}
+
+fn classify_pad_layer(layer: &str) -> Option<(PadSlotLayer, bool)> {
+    let u = layer.trim().to_ascii_uppercase();
+    let (cls, sub) = match u.split_once('/') {
+        Some((c, s)) => (c.trim(), s.trim()),
+        None => ("", u.as_str()),
+    };
+    let is_via_class = cls == "VIA CLASS";
+    let is_etch_or_bare = cls.is_empty() || cls == "ETCH" || cls == "CONDUCTOR" || cls == "PIN";
+    let is_mask_class = cls.is_empty() || cls == "PIN" || cls == "VIA CLASS" || cls == "PACKAGE GEOMETRY";
+
+    match sub {
+        "TOP" | "BEGIN LAYER" if is_etch_or_bare => Some((PadSlotLayer::Top, !is_via_class)),
+        "BOTTOM" | "END LAYER" if is_etch_or_bare => Some((PadSlotLayer::Bottom, !is_via_class)),
+        "INTERNAL" | "DEFAULT INTERNAL" | "DEFAULT_INTERNAL" if is_etch_or_bare => {
+            Some((PadSlotLayer::Internal, !is_via_class))
+        }
+        "SOLDERMASK_TOP" if is_mask_class => Some((PadSlotLayer::SolderMaskTop, !is_via_class)),
+        "SOLDERMASK_BOTTOM" if is_mask_class => Some((PadSlotLayer::SolderMaskBottom, !is_via_class)),
+        "PASTEMASK_TOP" if is_mask_class => Some((PadSlotLayer::PasteMaskTop, !is_via_class)),
+        "PASTEMASK_BOTTOM" if is_mask_class => Some((PadSlotLayer::PasteMaskBottom, !is_via_class)),
+        _ => None,
+    }
+}
+
+fn assign_pad_slot(target: &mut PadLayerDim, target_primary: &mut bool, dim: PadLayerDim, is_primary: bool) {
+    if !target.enabled || (is_primary && !*target_primary) {
+        *target = dim;
+        *target_primary = is_primary;
+    }
+}
+
+fn parse_raw_pad_json_to_spec(
+    raw: &Value,
+    file_path: &Path,
+    is_standard_lib: bool,
+    default_save_dir: String,
+) -> PadstackSpec {
+    let name = raw
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            file_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string()
+        });
+    let is_through = raw.get("isThrough").and_then(Value::as_bool).unwrap_or(false)
+        || raw
+            .get("psType")
+            .and_then(Value::as_str)
+            .map(|s| {
+                let u = s.trim().to_ascii_uppercase();
+                matches!(u.as_str(), "THROUGH" | "BBVIA" | "UVIA")
+            })
+            .unwrap_or(false);
+
+    let drill_v = raw.get("drill").unwrap_or(&Value::Null);
+    let raw_hole_type = drill_v
+        .get("holeType")
+        .and_then(Value::as_str)
+        .unwrap_or("NONE")
+        .to_ascii_uppercase();
+    let hole_type = match raw_hole_type.as_str() {
+        "OVAL_SLOT" => "OVAL_SLOT",
+        "RECTANGLE_SLOT" | "RECT_SLOT" => "RECTANGLE_SLOT",
+        "CIRCLE_DRILL" | "SQUARE_DRILL" => "CIRCLE_DRILL",
+        _ => {
+            if is_through {
+                "CIRCLE_DRILL"
+            } else {
+                "NONE"
+            }
+        }
+    }
+    .to_string();
+    let raw_plating = drill_v
+        .get("plating")
+        .and_then(Value::as_str)
+        .unwrap_or("PLATED")
+        .trim()
+        .to_ascii_uppercase();
+    let plating = match raw_plating.as_str() {
+        "NON_PLATED" | "NON-PLATED" | "NONPLATED" => "NON_PLATED",
+        "OPTIONAL" | "PLATING-OPTIONAL" => "OPTIONAL",
+        _ => "PLATED",
+    }
+    .to_string();
+    let drill = PadDrillSpec {
+        hole_type,
+        plating,
+        width_mm: drill_v.get("widthMm").and_then(Value::as_f64).unwrap_or(0.0).max(0.0),
+        height_mm: drill_v.get("heightMm").and_then(Value::as_f64).unwrap_or(0.0).max(0.0),
+        offset_x_mm: drill_v.get("offsetXMm").and_then(Value::as_f64).unwrap_or(0.0),
+        offset_y_mm: drill_v.get("offsetYMm").and_then(Value::as_f64).unwrap_or(0.0),
+    };
+
+    let mut top_reg = PadLayerDim::disabled("RECTANGLE");
+    let mut top_pri = false;
+    let mut int_reg = PadLayerDim::disabled("CIRCLE");
+    let mut int_pri = false;
+    let mut bot_reg = PadLayerDim::disabled("RECTANGLE");
+    let mut bot_pri = false;
+    let mut anti_pad = PadLayerDim::disabled("CIRCLE");
+    let mut anti_pri = false;
+    let mut thermal_pad = PadLayerDim::disabled("CIRCLE");
+    let mut thermal_pri = false;
+    let mut sm_top = PadLayerDim::disabled("RECTANGLE");
+    let mut sm_top_pri = false;
+    let mut sm_bot = PadLayerDim::disabled("RECTANGLE");
+    let mut sm_bot_pri = false;
+    let mut pm_top = PadLayerDim::disabled("RECTANGLE");
+    let mut pm_top_pri = false;
+    let mut pm_bot = PadLayerDim::disabled("RECTANGLE");
+    let mut pm_bot_pri = false;
+    let mut warnings: Vec<String> = Vec::new();
+
+    if let Some(arr) = raw.get("pads").and_then(Value::as_array) {
+        for p in arr {
+            let layer = p
+                .get("layer")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_ascii_uppercase();
+            let ptype = p
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("REGULAR")
+                .trim()
+                .to_ascii_uppercase();
+            let ptype_norm = match ptype.as_str() {
+                "ANTI" | "ANTIPAD" => "ANTI",
+                "THERMAL" => "THERMAL",
+                "REGULAR" | "" => "REGULAR",
+                other => other,
+            };
+            let raw_fig = p
+                .get("figure")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_ascii_uppercase();
+            let w = p.get("widthMm").and_then(Value::as_f64).unwrap_or(0.0).max(0.0);
+            let h = p.get("heightMm").and_then(Value::as_f64).unwrap_or(0.0).max(0.0);
+            let ox = p.get("offsetXMm").and_then(Value::as_f64).unwrap_or(0.0);
+            let oy = p.get("offsetYMm").and_then(Value::as_f64).unwrap_or(0.0);
+            let flash = p
+                .get("flash")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let shape_name = p
+                .get("shapeName")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let contours = p
+                .get("contours")
+                .and_then(Value::as_array)
+                .filter(|c| !c.is_empty())
+                .cloned();
+
+            if raw_fig.is_empty() || raw_fig == "NULL" || (w <= 0.0001 && h <= 0.0001 && flash.is_none() && shape_name.is_none()) {
+                continue;
+            }
+            let Some((slot, is_primary)) = classify_pad_layer(&layer) else {
+                continue;
+            };
+            let norm_fig = normalize_pad_figure(&raw_fig);
+            if matches!(raw_fig.as_str(), "ROUNDED_RECTANGLE" | "CHAMFERED_RECTANGLE" | "DONUT") {
+                let msg = format!(
+                    "{layer} 原为 {raw_fig} 特殊形状，保存后会转为标准几何形状，建议优先另存为新 .pad。"
+                );
+                if !warnings.contains(&msg) {
+                    warnings.push(msg);
+                }
+            }
+            let dim = PadLayerDim {
+                enabled: true,
+                figure: norm_fig,
+                raw_figure: raw_fig,
+                width_mm: w,
+                height_mm: if h > 0.0001 { h } else { w },
+                offset_x_mm: ox,
+                offset_y_mm: oy,
+                shape_name,
+                flash_name: flash,
+                contours,
+                shape_expand_mm: 0.0,
+                shape_source_layer: Some("SELF".to_string()),
+            };
+
+            match (slot, ptype_norm) {
+                (PadSlotLayer::Top, "REGULAR") => assign_pad_slot(&mut top_reg, &mut top_pri, dim, is_primary),
+                (PadSlotLayer::Internal, "REGULAR") => assign_pad_slot(&mut int_reg, &mut int_pri, dim, is_primary),
+                (PadSlotLayer::Internal, "ANTI") => assign_pad_slot(&mut anti_pad, &mut anti_pri, dim, is_primary),
+                (PadSlotLayer::Internal, "THERMAL") => assign_pad_slot(&mut thermal_pad, &mut thermal_pri, dim, is_primary),
+                (PadSlotLayer::Bottom, "REGULAR") => assign_pad_slot(&mut bot_reg, &mut bot_pri, dim, is_primary),
+                (PadSlotLayer::SolderMaskTop, "REGULAR") => assign_pad_slot(&mut sm_top, &mut sm_top_pri, dim, is_primary),
+                (PadSlotLayer::SolderMaskBottom, "REGULAR") => assign_pad_slot(&mut sm_bot, &mut sm_bot_pri, dim, is_primary),
+                (PadSlotLayer::PasteMaskTop, "REGULAR") => assign_pad_slot(&mut pm_top, &mut pm_top_pri, dim, is_primary),
+                (PadSlotLayer::PasteMaskBottom, "REGULAR") => assign_pad_slot(&mut pm_bot, &mut pm_bot_pri, dim, is_primary),
+                _ => {}
+            }
+        }
+    }
+
+    let (primary_etch_layer, copper) = if !is_through && !top_reg.enabled && bot_reg.enabled {
+        ("BOTTOM".to_string(), bot_reg.clone())
+    } else {
+        ("TOP".to_string(), top_reg)
+    };
+
+    if raw.get("fromDraFallback").and_then(Value::as_bool).unwrap_or(false) {
+        warnings.push("该焊盘定义从当前 .dra 内嵌数据读取（本地 .pad 或关联 .ssm 缺失），保存时将自动生成/补齐文件。".to_string());
+    }
+    if is_standard_lib {
+        warnings.push("该 .pad 位于 Cadence 系统安装目录，建议选择“另存为新 .pad”保存到您的本地焊盘库目录。".to_string());
+    }
+
+    PadstackSpec {
+        name,
+        file_path: if file_path.as_os_str().is_empty() {
+            String::new()
+        } else {
+            system::normalize_windows_path(file_path.to_string_lossy())
+        },
+        is_standard_lib,
+        default_save_dir,
+        is_through,
+        primary_etch_layer,
+        drill,
+        copper,
+        internal_copper: int_reg,
+        bottom_copper: bot_reg,
+        anti_pad,
+        thermal_pad,
+        solder_mask_top: sm_top,
+        solder_mask_bot: sm_bot,
+        paste_mask_top: pm_top,
+        paste_mask_bot: pm_bot,
+        warnings,
+        available_shapes: Vec::new(),
+        default_ssm_dir: String::new(),
+    }
+}
+
+fn prepare_derived_ssm_tasks(
+    target_name: &str,
+    work_dir: &Path,
+    spec: &mut PadstackSpec,
+) -> Result<Vec<DerivedSsmTask>, String> {
+    let mut tasks: Vec<DerivedSsmTask> = Vec::new();
+    let copper_base_contour = spec
+        .copper
+        .contours
+        .as_ref()
+        .and_then(|c| c.first())
+        .cloned();
+    let mut copper_total_expand = 0.0f64;
+
+    if spec.copper.enabled
+        && spec.copper.figure.eq_ignore_ascii_case("SHAPE")
+        && spec.copper.shape_expand_mm.abs() > 0.0005
+    {
+        let Some(contour) = copper_base_contour.clone() else {
+            return Err("当前异形铜皮缺少轮廓数据，无法执行单边扩缩。".to_string());
+        };
+        let ssm_name = sanitize_derived_ssm_name(target_name, "_cu");
+        copper_total_expand = spec.copper.shape_expand_mm;
+        tasks.push(DerivedSsmTask {
+            ssm_name: ssm_name.clone(),
+            staged_stem: work_dir.join(&ssm_name),
+            contour,
+            expand_mm: copper_total_expand,
+        });
+        spec.copper.shape_name = Some(ssm_name.clone());
+        if spec.is_through {
+            if spec.internal_copper.enabled && spec.internal_copper.figure.eq_ignore_ascii_case("SHAPE") {
+                spec.internal_copper.shape_name = Some(ssm_name.clone());
+                spec.internal_copper.shape_expand_mm = 0.0;
+            }
+            if spec.bottom_copper.enabled && spec.bottom_copper.figure.eq_ignore_ascii_case("SHAPE") {
+                spec.bottom_copper.shape_name = Some(ssm_name);
+                spec.bottom_copper.shape_expand_mm = 0.0;
+            }
+        }
+    } else if spec.copper.enabled
+        && spec.copper.figure.eq_ignore_ascii_case("SHAPE")
+        && spec.copper.shape_name.as_deref().map(str::trim).unwrap_or("").is_empty()
+    {
+        if let Some(contour) = copper_base_contour.clone() {
+            let ssm_name = sanitize_derived_ssm_name(target_name, "_cu");
+            tasks.push(DerivedSsmTask {
+                ssm_name: ssm_name.clone(),
+                staged_stem: work_dir.join(&ssm_name),
+                contour,
+                expand_mm: 0.0,
+            });
+            spec.copper.shape_name = Some(ssm_name);
+        }
+    }
+
+    let copper_final_shape_name = spec.copper.shape_name.clone();
+
+    let mut process_layer = |dim: &mut PadLayerDim, suffix: &str, reuse_if_same: Option<(String, String, f64)>| -> Result<Option<(String, String, f64)>, String> {
+        if !dim.enabled || !dim.figure.eq_ignore_ascii_case("SHAPE") {
+            return Ok(None);
+        }
+        let from_copper = dim
+            .shape_source_layer
+            .as_deref()
+            .map(|s| s.eq_ignore_ascii_case("COPPER"))
+            .unwrap_or(false);
+        let cur_name = dim.shape_name.as_deref().map(str::trim).unwrap_or("").to_string();
+
+        if from_copper {
+            let total_exp = copper_total_expand + dim.shape_expand_mm;
+            if total_exp.abs() <= 0.0005 {
+                if let Some(cu_nm) = copper_final_shape_name.as_deref().filter(|s| !s.is_empty()) {
+                    dim.shape_name = Some(cu_nm.to_string());
+                    return Ok(Some((cu_nm.to_string(), "COPPER".to_string(), 0.0)));
+                }
+            }
+            if let Some((reuse_name, reuse_src, reuse_exp)) = reuse_if_same {
+                if reuse_src == "COPPER" && (reuse_exp - total_exp).abs() <= 0.0005 {
+                    dim.shape_name = Some(reuse_name.clone());
+                    return Ok(Some((reuse_name, "COPPER".to_string(), total_exp)));
+                }
+            }
+            let Some(contour) = copper_base_contour.clone() else {
+                return Err(format!("层 {suffix} 缺少铜皮异形轮廓，无法沿铜皮生成开窗 .ssm。"));
+            };
+            let ssm_name = sanitize_derived_ssm_name(target_name, suffix);
+            tasks.push(DerivedSsmTask {
+                ssm_name: ssm_name.clone(),
+                staged_stem: work_dir.join(&ssm_name),
+                contour,
+                expand_mm: total_exp,
+            });
+            dim.shape_name = Some(ssm_name.clone());
+            return Ok(Some((ssm_name, "COPPER".to_string(), total_exp)));
+        }
+
+        if dim.shape_expand_mm.abs() > 0.0005 || cur_name.is_empty() {
+            let contour = dim
+                .contours
+                .as_ref()
+                .and_then(|c| c.first())
+                .cloned()
+                .or_else(|| copper_base_contour.clone());
+            let Some(contour) = contour else {
+                if cur_name.is_empty() {
+                    return Err(format!("层 {suffix} 未指定 .ssm 符号且缺少轮廓数据。"));
+                }
+                return Ok(None);
+            };
+            let ssm_name = sanitize_derived_ssm_name(target_name, suffix);
+            tasks.push(DerivedSsmTask {
+                ssm_name: ssm_name.clone(),
+                staged_stem: work_dir.join(&ssm_name),
+                contour,
+                expand_mm: dim.shape_expand_mm,
+            });
+            dim.shape_name = Some(ssm_name.clone());
+            return Ok(Some((ssm_name, "SELF".to_string(), dim.shape_expand_mm)));
+        }
+        Ok(None)
+    };
+
+    let sm_top_info = process_layer(&mut spec.solder_mask_top, "_sm", None)?;
+    let _ = process_layer(&mut spec.solder_mask_bot, "_smb", sm_top_info)?;
+    let pm_top_info = process_layer(&mut spec.paste_mask_top, "_pm", None)?;
+    let _ = process_layer(&mut spec.paste_mask_bot, "_pmb", pm_top_info)?;
+    let _ = process_layer(&mut spec.anti_pad, "_ap", None)?;
+
+    Ok(tasks)
+}
+
+#[tauri::command]
+pub async fn footprint_hub_read_pad(
+    app: AppHandle,
+    state: State<'_, FootprintHubState>,
+    payload: ReadPadPayload,
+) -> CommandResult<PadstackSpec> {
+    let allegro_lock = state.allegro_lock.clone();
+    let hub_state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = allegro_lock
+            .lock()
+            .map_err(|_| CommandError::new("LOCK_POISONED", "后台调度锁异常。", ""))?;
+        let pad_name = payload.pad_name.trim();
+        if pad_name.is_empty() {
+            return Err(CommandError::new("INVALID_PAD_NAME", "焊盘名不能为空。", ""));
+        }
+        let (allegro_exe, cadence_root, _) = resolve_allegro_binary(&app)?;
+        let dra_path_buf = payload
+            .dra_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| PathBuf::from(system::normalize_windows_path(s)))
+            .filter(|p| p.is_file());
+        let resolved_pad = resolve_pad_file_path(
+            pad_name,
+            &payload.config,
+            cadence_root.as_deref(),
+            payload.dra_path.as_deref(),
+        );
+        if resolved_pad.is_none() && dra_path_buf.is_none() {
+            return Err(CommandError::new(
+                "PAD_NOT_FOUND",
+                format!("在当前 padpath 中未找到 {pad_name}.pad 文件。"),
+                pad_name,
+            ));
+        }
+        let (pad_file, is_standard_lib) = resolved_pad.unwrap_or_else(|| (PathBuf::new(), false));
+
+        let work_dir = new_temp_work_dir("read_pad")?;
+        let receipt_path = work_dir.join("receipt.txt");
+        let out_json = work_dir.join("pad_spec.json");
+        let mut extra_dirs = Vec::new();
+        if let Some(p) = pad_file.parent().filter(|p| !p.as_os_str().is_empty()) {
+            extra_dirs.push(p.to_string_lossy().to_string());
+        }
+        if let Some(p) = dra_path_buf.as_deref().and_then(Path::parent) {
+            extra_dirs.push(p.to_string_lossy().to_string());
+        }
+        let combined_dirs = collect_combined_pad_and_shape_dirs(&payload.config, &extra_dirs);
+        let pad_expr = skill_path_list_expr(&combined_dirs, cadence_root.as_deref(), &[]);
+        let psm_expr = skill_path_list_expr(&combined_dirs, cadence_root.as_deref(), &[]);
+
+        let warm_skill = render_read_pad_skill(
+            &receipt_path,
+            &out_json,
+            pad_name,
+            dra_path_buf.as_deref(),
+            &pad_expr,
+            &psm_expr,
+            true,
+        );
+        let batch_skill = render_read_pad_skill(
+            &receipt_path,
+            &out_json,
+            pad_name,
+            dra_path_buf.as_deref(),
+            &pad_expr,
+            &psm_expr,
+            false,
+        );
+
+        let (ok, msg) = run_single_hub_skill_job(
+            &app,
+            &hub_state,
+            &allegro_exe,
+            cadence_root.as_deref(),
+            &work_dir,
+            payload.config.encrypted_env_mode,
+            &warm_skill,
+            &batch_skill,
+            &receipt_path,
+            45,
+        )?;
+        if !ok || !out_json.is_file() {
+            let _ = fs::remove_dir_all(&work_dir);
+            return Err(CommandError::new(
+                "PAD_READ_FAILED",
+                if msg.trim().is_empty() { "读取 .pad 文件失败。".to_string() } else { msg },
+                pad_file.display().to_string(),
+            ));
+        }
+
+        let raw_text = fs::read_to_string(&out_json).map_err(|e| {
+            CommandError::new("PAD_JSON_READ_FAILED", "读取焊盘解析结果失败。", e.to_string())
+        })?;
+        let _ = fs::remove_dir_all(&work_dir);
+        let raw_val: Value = serde_json::from_str(&raw_text).map_err(|e| {
+            CommandError::new("PAD_JSON_PARSE_FAILED", "解析焊盘参数 JSON 失败。", e.to_string())
+        })?;
+        let default_save_dir = pick_default_pad_save_dir(
+            &pad_file,
+            is_standard_lib,
+            &payload.config,
+            cadence_root.as_deref(),
+            payload.dra_path.as_deref(),
+        );
+        let mut spec = parse_raw_pad_json_to_spec(
+            &raw_val,
+            &pad_file,
+            is_standard_lib,
+            default_save_dir.clone(),
+        );
+        let (avail_shapes, ssm_map) = discover_available_ssm_shapes(
+            &payload.config,
+            cadence_root.as_deref(),
+            payload.dra_path.as_deref(),
+        );
+        spec.default_ssm_dir = pick_default_ssm_dir(
+            &spec,
+            &ssm_map,
+            &payload.config,
+            cadence_root.as_deref(),
+            &default_save_dir,
+        );
+        spec.available_shapes = avail_shapes;
+        Ok(spec)
+    })
+    .await
+    .map_err(|e| CommandError::new("TASK_JOIN_ERROR", "后台任务中断。", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn footprint_hub_save_pad(
+    app: AppHandle,
+    state: State<'_, FootprintHubState>,
+    payload: SavePadPayload,
+) -> CommandResult<SavePadResult> {
+    let allegro_lock = state.allegro_lock.clone();
+    let hub_state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = allegro_lock
+            .lock()
+            .map_err(|_| CommandError::new("LOCK_POISONED", "后台调度锁异常。", ""))?;
+        let started = std::time::Instant::now();
+        let (allegro_exe, cadence_root, _) = resolve_allegro_binary(&app)?;
+
+        let is_create = payload.save_mode.eq_ignore_ascii_case("create");
+        let is_save_as = payload.save_mode.eq_ignore_ascii_case("save_as") || is_create;
+        let raw_target_name = if is_save_as {
+            payload.new_name.trim()
+        } else {
+            payload.orig_name.trim()
+        };
+        let target_name = if raw_target_name.len() > 4
+            && raw_target_name[raw_target_name.len() - 4..].eq_ignore_ascii_case(".pad")
+        {
+            raw_target_name[..raw_target_name.len() - 4].trim().to_string()
+        } else {
+            raw_target_name.to_string()
+        };
+        if target_name.is_empty()
+            || target_name
+                .chars()
+                .any(|c| matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        {
+            return Err(CommandError::new(
+                "INVALID_PAD_NAME",
+                "焊盘名称不能为空或包含非法路径字符。",
+                target_name,
+            ));
+        }
+
+        let target_dir_str = if is_save_as || payload.orig_file_path.trim().is_empty() {
+            system::normalize_windows_path(&payload.target_dir)
+        } else {
+            Path::new(&system::normalize_windows_path(&payload.orig_file_path))
+                .parent()
+                .map(|p| system::normalize_windows_path(p.to_string_lossy()))
+                .unwrap_or_else(|| system::normalize_windows_path(&payload.target_dir))
+        };
+        let target_dir = PathBuf::from(&target_dir_str);
+        if target_dir_str.is_empty() || !target_dir.is_dir() {
+            return Err(CommandError::new(
+                "PAD_TARGET_DIR_INVALID",
+                "保存目录不存在，请选择有效的本地焊盘库目录。",
+                target_dir_str,
+            ));
+        }
+
+        let final_pad_path = target_dir.join(format!("{target_name}.pad"));
+        if is_standard_cadence_share_dir(&target_dir_str, cadence_root.as_deref()) {
+            return Err(CommandError::new(
+                "PAD_STANDARD_LIB_PROTECTED",
+                "禁止直接写入 Cadence 系统安装目录下的标准焊盘目录，请选择本地焊盘库目录。",
+                final_pad_path.display().to_string(),
+            ));
+        }
+        if payload.fail_if_exists && final_pad_path.is_file() {
+            return Err(CommandError::new(
+                "PAD_ALREADY_EXISTS",
+                format!("目标目录已存在同名焊盘 {target_name}.pad，请更换名称或勾选允许覆盖。"),
+                final_pad_path.display().to_string(),
+            ));
+        }
+
+        let work_dir = new_temp_work_dir("save_pad")?;
+        let receipt_path = work_dir.join("receipt.txt");
+        let staged_pad_path = work_dir.join(format!("{target_name}.pad"));
+
+        let mut working_spec = payload.spec.clone();
+        let derived_ssms = prepare_derived_ssm_tasks(&target_name, &work_dir, &mut working_spec).map_err(|msg| {
+            let _ = fs::remove_dir_all(&work_dir);
+            CommandError::new("SSM_PREPARE_FAILED", msg, target_name.clone())
+        })?;
+
+        let ssm_out_dir_str = {
+            let cand = system::normalize_windows_path(&working_spec.default_ssm_dir);
+            if !cand.is_empty()
+                && Path::new(&cand).is_dir()
+                && !is_standard_cadence_share_dir(&cand, cadence_root.as_deref())
+            {
+                cand
+            } else {
+                target_dir_str.clone()
+            }
+        };
+        let ssm_out_dir = PathBuf::from(&ssm_out_dir_str);
+
+        let seed_dra_copy = if !derived_ssms.is_empty() {
+            let Some(seed_src) = find_seed_dra_for_shape_compile(
+                &ssm_out_dir,
+                payload.refresh_dra_path.as_deref(),
+                &payload.config,
+                cadence_root.as_deref(),
+            ) else {
+                let _ = fs::remove_dir_all(&work_dir);
+                return Err(CommandError::new(
+                    "SSM_SEED_DRA_NOT_FOUND",
+                    "未找到可用的 .dra 模板来编译新的异形 .ssm 符号。",
+                    ssm_out_dir_str,
+                ));
+            };
+            let dst = work_dir.join("shape_seed.dra");
+            fs::copy(&seed_src, &dst).map_err(|e| {
+                let _ = fs::remove_dir_all(&work_dir);
+                CommandError::new("SSM_SEED_COPY_FAILED", "复制临时 .dra 模板失败。", e.to_string())
+            })?;
+            Some(dst)
+        } else {
+            None
+        };
+
+        let mut extra_dirs = vec![
+            work_dir.to_string_lossy().to_string(),
+            ssm_out_dir_str.clone(),
+            target_dir_str.clone(),
+        ];
+        if let Some(dp) = payload.refresh_dra_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(p) = Path::new(&system::normalize_windows_path(dp)).parent() {
+                extra_dirs.push(p.to_string_lossy().to_string());
+            }
+        }
+        let combined_dirs = collect_combined_pad_and_shape_dirs(&payload.config, &extra_dirs);
+        let pad_expr = skill_path_list_expr(&combined_dirs, cadence_root.as_deref(), &[]);
+        let psm_expr = skill_path_list_expr(&combined_dirs, cadence_root.as_deref(), &[]);
+
+        let warm_skill = render_save_pad_skill(
+            &receipt_path,
+            &staged_pad_path,
+            &target_name,
+            &working_spec,
+            &pad_expr,
+            &psm_expr,
+            seed_dra_copy.as_deref(),
+            &derived_ssms,
+            true,
+        );
+        let batch_skill = render_save_pad_skill(
+            &receipt_path,
+            &staged_pad_path,
+            &target_name,
+            &working_spec,
+            &pad_expr,
+            &psm_expr,
+            seed_dra_copy.as_deref(),
+            &derived_ssms,
+            false,
+        );
+
+        let (ok, msg) = run_single_hub_skill_job(
+            &app,
+            &hub_state,
+            &allegro_exe,
+            cadence_root.as_deref(),
+            &work_dir,
+            payload.config.encrypted_env_mode,
+            &warm_skill,
+            &batch_skill,
+            &receipt_path,
+            60,
+        )?;
+        if !ok || !staged_pad_path.is_file() {
+            let _ = fs::remove_dir_all(&work_dir);
+            return Err(CommandError::new(
+                "PAD_SAVE_FAILED",
+                if msg.trim().is_empty() { "生成 .pad 文件失败。".to_string() } else { msg },
+                final_pad_path.display().to_string(),
+            ));
+        }
+
+        let mut notes: Vec<String> = Vec::new();
+        for task in &derived_ssms {
+            let staged_ssm = work_dir.join(format!("{}.ssm", task.ssm_name));
+            if !staged_ssm.is_file() {
+                let _ = fs::remove_dir_all(&work_dir);
+                return Err(CommandError::new(
+                    "SSM_OUTPUT_MISSING",
+                    format!("未生成异形符号 {}.ssm。", task.ssm_name),
+                    staged_ssm.display().to_string(),
+                ));
+            }
+            let dst_ssm = ssm_out_dir.join(format!("{}.ssm", task.ssm_name));
+            if payload.create_backup && dst_ssm.is_file() {
+                let _ = make_backup_copy(&dst_ssm);
+            }
+            fs::copy(&staged_ssm, &dst_ssm).map_err(|e| {
+                let _ = fs::remove_dir_all(&work_dir);
+                CommandError::new(
+                    "SSM_WRITE_FAILED",
+                    format!("写入异形符号 {}.ssm 失败。", task.ssm_name),
+                    e.to_string(),
+                )
+            })?;
+            notes.push(format!("已生成异形 {}.ssm", task.ssm_name));
+        }
+
+        let backup_path = if payload.create_backup && final_pad_path.is_file() {
+            Some(make_backup_copy(&final_pad_path)?)
+        } else {
+            None
+        };
+        fs::copy(&staged_pad_path, &final_pad_path).map_err(|e| {
+            let _ = fs::remove_dir_all(&work_dir);
+            CommandError::new(
+                "PAD_WRITE_FAILED",
+                "写入目标 .pad 文件失败（请检查目录写权限或文件是否被占用）。",
+                e.to_string(),
+            )
+        })?;
+
+        notes.insert(
+            0,
+            format!(
+                "已{} {}.pad",
+                if is_create {
+                    "创建"
+                } else if is_save_as {
+                    "另存为"
+                } else {
+                    "更新保存"
+                },
+                target_name
+            ),
+        );
+        let mut updated_item: Option<FootprintCatalogItem> = None;
+        let mut updated_detail: Option<Value> = None;
+
+        if let Some(dra_raw) = payload.refresh_dra_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let dra_path = PathBuf::from(system::normalize_windows_path(dra_raw));
+            if dra_path.is_file() {
+                if payload.create_backup {
+                    let _ = make_backup_copy(&dra_path);
+                }
+                let refresh_receipt = work_dir.join("refresh_receipt.txt");
+                let out_json = work_dir.join("after_dra.json");
+                let out_stem = resolve_psm_out_stem(&dra_path, &payload.psm_output_dir, &payload.config)?;
+                let mut dra_extra = vec![ssm_out_dir_str.clone(), target_dir_str.clone()];
+                if let Some(p) = dra_path.parent() {
+                    dra_extra.push(p.to_string_lossy().to_string());
+                }
+                let dra_combined = collect_combined_pad_and_shape_dirs(&payload.config, &dra_extra);
+                let dra_pad_expr = skill_path_list_expr(&dra_combined, cadence_root.as_deref(), &[]);
+                let dra_psm_expr = skill_path_list_expr(&dra_combined, cadence_root.as_deref(), &[]);
+
+                let r_warm = render_refresh_dra_pad_skill(
+                    &refresh_receipt,
+                    &dra_path,
+                    &out_json,
+                    &payload.orig_name,
+                    &target_name,
+                    &final_pad_path,
+                    payload.replace_pins_in_dra,
+                    payload.compile_psm,
+                    &out_stem,
+                    &dra_pad_expr,
+                    &dra_psm_expr,
+                    true,
+                );
+                let r_batch = render_refresh_dra_pad_skill(
+                    &refresh_receipt,
+                    &dra_path,
+                    &out_json,
+                    &payload.orig_name,
+                    &target_name,
+                    &final_pad_path,
+                    payload.replace_pins_in_dra,
+                    payload.compile_psm,
+                    &out_stem,
+                    &dra_pad_expr,
+                    &dra_psm_expr,
+                    false,
+                );
+                let (rok, rmsg) = run_single_hub_skill_job(
+                    &app,
+                    &hub_state,
+                    &allegro_exe,
+                    cadence_root.as_deref(),
+                    &work_dir,
+                    payload.config.encrypted_env_mode,
+                    &r_warm,
+                    &r_batch,
+                    &refresh_receipt,
+                    60,
+                )?;
+                if rok {
+                    let extra_notes: Vec<String> = rmsg
+                        .splitn(2, "||")
+                        .nth(1)
+                        .unwrap_or("")
+                        .split(";;")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string)
+                        .collect();
+                    notes.extend(extra_notes);
+                    if out_json.is_file() {
+                        let cache_dir = cache_root_dir(&app)?;
+                        let dra_norm = system::normalize_windows_path(dra_path.to_string_lossy());
+                        let mut cache = read_cache_index(&cache_dir);
+                        if let Ok((_, detail)) = ingest_exported_detail(&cache_dir, &mut cache, &dra_norm, "dra", &out_json) {
+                            updated_detail = Some(detail);
+                        }
+                        write_cache_index(&cache_dir, &cache);
+                    }
+                } else {
+                    notes.push(format!("刷新当前 .dra 未完成：{rmsg}"));
+                }
+            }
+        }
+
+        let _ = fs::remove_dir_all(&work_dir);
+        let cache_dir = cache_root_dir(&app)?;
+        let scan = build_scan_result(&cache_dir, &payload.config, cadence_root.as_deref(), std::time::Instant::now());
+        if let Some(id) = payload.refresh_dra_id.as_deref() {
+            let key = id.to_ascii_lowercase();
+            updated_item = scan
+                .items
+                .iter()
+                .find(|i| i.id.to_ascii_lowercase() == key)
+                .cloned();
+        }
+
+        Ok(SavePadResult {
+            ok: true,
+            pad_name: target_name,
+            file_path: system::normalize_windows_path(final_pad_path.to_string_lossy()),
+            backup_path,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            notes,
+            updated_item,
+            updated_detail,
+            scan: Some(scan),
+        })
     })
     .await
     .map_err(|e| CommandError::new("TASK_JOIN_ERROR", "后台任务中断。", e.to_string()))?
@@ -5062,5 +7621,414 @@ mod tests {
         assert!(segment_intersects_aabb(-1.0, 0.0, 1.0, 0.0, -0.2, -0.2, 0.2, 0.2));
         assert!(!segment_intersects_aabb(-1.0, 0.5, 1.0, 0.5, -0.2, -0.2, 0.2, 0.2));
         assert!(segment_intersects_aabb(0.0, 0.0, 0.1, 0.1, -0.2, -0.2, 0.2, 0.2));
+    }
+
+    #[test]
+    fn generated_pad_editor_skill_scripts_have_balanced_parens() {
+        let pad_expr = r#"list("." "E:/Lib/PAD" "E:/Lib/Shape_Symble")"#;
+        let psm_expr = r#"list("." "E:/Lib/PSM" "E:/Lib/Shape_Symble")"#;
+        let read_warm = render_read_pad_skill(
+            Path::new("C:/tmp/rpt.txt"),
+            Path::new("C:/tmp/pad.json"),
+            "smd60_40",
+            Some(Path::new("E:/Lib/ANT.dra")),
+            pad_expr,
+            psm_expr,
+            true,
+        );
+        assert_skill_parens_balanced("read_pad_warm", &read_warm);
+
+        let sample_contour = serde_json::json!([
+            [-0.25, -0.9],
+            ["L", 0.25, -0.9],
+            ["L", 0.25, 0.9],
+            ["L", -0.25, 0.9],
+            ["L", -0.25, -0.9]
+        ]);
+        let mut spec = PadstackSpec {
+            name: "pad100_60".into(),
+            file_path: "E:/Lib/PAD/pad100_60.pad".into(),
+            is_standard_lib: false,
+            default_save_dir: "E:/Lib/PAD".into(),
+            is_through: true,
+            primary_etch_layer: "TOP".into(),
+            drill: PadDrillSpec {
+                hole_type: "CIRCLE_DRILL".into(),
+                plating: "PLATED".into(),
+                width_mm: 0.8,
+                height_mm: 0.8,
+                offset_x_mm: 0.0,
+                offset_y_mm: 0.0,
+            },
+            copper: PadLayerDim {
+                enabled: true,
+                figure: "CIRCLE".into(),
+                raw_figure: "CIRCLE".into(),
+                width_mm: 1.5,
+                height_mm: 1.5,
+                offset_x_mm: 0.0,
+                offset_y_mm: 0.0,
+                shape_name: None,
+                flash_name: None,
+                contours: None,
+                shape_expand_mm: 0.0,
+                shape_source_layer: None,
+            },
+            internal_copper: PadLayerDim {
+                enabled: true,
+                figure: "CIRCLE".into(),
+                raw_figure: "CIRCLE".into(),
+                width_mm: 1.5,
+                height_mm: 1.5,
+                offset_x_mm: 0.0,
+                offset_y_mm: 0.0,
+                shape_name: None,
+                flash_name: None,
+                contours: None,
+                shape_expand_mm: 0.0,
+                shape_source_layer: None,
+            },
+            bottom_copper: PadLayerDim {
+                enabled: true,
+                figure: "CIRCLE".into(),
+                raw_figure: "CIRCLE".into(),
+                width_mm: 1.5,
+                height_mm: 1.5,
+                offset_x_mm: 0.0,
+                offset_y_mm: 0.0,
+                shape_name: None,
+                flash_name: None,
+                contours: None,
+                shape_expand_mm: 0.0,
+                shape_source_layer: None,
+            },
+            anti_pad: PadLayerDim {
+                enabled: true,
+                figure: "CIRCLE".into(),
+                raw_figure: "CIRCLE".into(),
+                width_mm: 1.9,
+                height_mm: 1.9,
+                offset_x_mm: 0.0,
+                offset_y_mm: 0.0,
+                shape_name: None,
+                flash_name: None,
+                contours: None,
+                shape_expand_mm: 0.0,
+                shape_source_layer: None,
+            },
+            thermal_pad: PadLayerDim::disabled("CIRCLE"),
+            solder_mask_top: PadLayerDim {
+                enabled: true,
+                figure: "CIRCLE".into(),
+                raw_figure: "CIRCLE".into(),
+                width_mm: 1.6,
+                height_mm: 1.6,
+                offset_x_mm: 0.0,
+                offset_y_mm: 0.0,
+                shape_name: None,
+                flash_name: None,
+                contours: None,
+                shape_expand_mm: 0.0,
+                shape_source_layer: None,
+            },
+            solder_mask_bot: PadLayerDim {
+                enabled: true,
+                figure: "CIRCLE".into(),
+                raw_figure: "CIRCLE".into(),
+                width_mm: 1.6,
+                height_mm: 1.6,
+                offset_x_mm: 0.0,
+                offset_y_mm: 0.0,
+                shape_name: None,
+                flash_name: None,
+                contours: None,
+                shape_expand_mm: 0.0,
+                shape_source_layer: None,
+            },
+            paste_mask_top: PadLayerDim::disabled("CIRCLE"),
+            paste_mask_bot: PadLayerDim::disabled("CIRCLE"),
+            warnings: vec![],
+            available_shapes: vec![],
+            default_ssm_dir: "E:/Lib/Shape_Symble".into(),
+        };
+        let save_warm = render_save_pad_skill(
+            Path::new("C:/tmp/rpt.txt"),
+            Path::new("C:/tmp/pad100_60.pad"),
+            "pad100_60",
+            &spec,
+            pad_expr,
+            psm_expr,
+            None,
+            &[],
+            true,
+        );
+        assert_skill_parens_balanced("save_pad_warm", &save_warm);
+        assert!(save_warm.contains("?type 'ANTIPAD"));
+
+        // Verify SHAPE/.ssm preservation + derived polygon expand SKILL
+        spec.is_through = false;
+        spec.copper.figure = "SHAPE".into();
+        spec.copper.shape_name = Some("ps_g3_irreg".into());
+        spec.copper.contours = Some(vec![sample_contour.clone()]);
+        spec.solder_mask_top.figure = "SHAPE".into();
+        spec.solder_mask_top.shape_source_layer = Some("COPPER".into());
+        spec.solder_mask_top.shape_expand_mm = 0.075;
+        let tasks = prepare_derived_ssm_tasks("s_g3_t_irreg", Path::new("C:/tmp"), &mut spec)
+            .expect("should prepare derived ssm task");
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].ssm_name, "s_g3_t_irreg_sm");
+        let save_shape = render_save_pad_skill(
+            Path::new("C:/tmp/rpt.txt"),
+            Path::new("C:/tmp/s_g3_t_irreg.pad"),
+            "s_g3_t_irreg",
+            &spec,
+            pad_expr,
+            psm_expr,
+            Some(Path::new("C:/tmp/shape_seed.dra")),
+            &tasks,
+            true,
+        );
+        assert_skill_parens_balanced("save_shape_pad_warm", &save_shape);
+        assert!(save_shape.contains("axlPolyExpand"));
+        assert!(save_shape.contains(r#"?figure "ps_g3_irreg""#));
+        assert!(save_shape.contains(r#"?figure "s_g3_t_irreg_sm""#));
+
+        let refresh_warm = render_refresh_dra_pad_skill(
+            Path::new("C:/tmp/rpt.txt"),
+            Path::new("E:/Lib/CON1.dra"),
+            Path::new("C:/tmp/after.json"),
+            "pad100_60",
+            "pad100_60_sm",
+            Path::new("E:/Lib/PAD/pad100_60_sm.pad"),
+            true,
+            true,
+            Path::new("E:/Lib/PSM/CON1"),
+            pad_expr,
+            psm_expr,
+            true,
+        );
+        assert_skill_parens_balanced("refresh_dra_pad_warm", &refresh_warm);
+
+        let refresh_overwrite = render_refresh_dra_pad_skill(
+            Path::new("C:/tmp/rpt.txt"),
+            Path::new("E:/Lib/CON1.dra"),
+            Path::new("C:/tmp/after.json"),
+            "pad100_60",
+            "pad100_60",
+            Path::new("E:/Lib/PAD/pad100_60.pad"),
+            true,
+            true,
+            Path::new("E:/Lib/PSM/CON1"),
+            pad_expr,
+            psm_expr,
+            true,
+        );
+        assert_skill_parens_balanced("refresh_dra_pad_overwrite", &refresh_overwrite);
+    }
+
+    #[test]
+    fn parses_allegro_class_subclass_pad_layers_into_spec() {
+        let raw_smd = serde_json::json!({
+            "name": "SMD_RECTANGLE_24_51",
+            "psType": "SMD",
+            "isThrough": false,
+            "drill": { "holeType": "NONE", "plating": "PLATED", "widthMm": 0.0, "heightMm": 0.0, "offsetXMm": 0.0, "offsetYMm": 0.0 },
+            "pads": [
+                { "layer": "ETCH/TOP", "type": "REGULAR", "figure": "RECTANGLE", "widthMm": 0.61, "heightMm": 1.295, "offsetXMm": 0.0, "offsetYMm": 0.0, "flash": "", "shapeName": "" },
+                { "layer": "PIN/SOLDERMASK_TOP", "type": "REGULAR", "figure": "RECTANGLE", "widthMm": 0.71, "heightMm": 1.395, "offsetXMm": 0.0, "offsetYMm": 0.0, "flash": "", "shapeName": "" },
+                { "layer": "PIN/PASTEMASK_TOP", "type": "REGULAR", "figure": "RECTANGLE", "widthMm": 0.61, "heightMm": 1.295, "offsetXMm": 0.0, "offsetYMm": 0.0, "flash": "", "shapeName": "" },
+                { "layer": "VIA CLASS/SOLDERMASK_TOP", "type": "REGULAR", "figure": "RECTANGLE", "widthMm": 0.99, "heightMm": 0.99, "offsetXMm": 0.0, "offsetYMm": 0.0, "flash": "", "shapeName": "" }
+            ]
+        });
+        let smd = parse_raw_pad_json_to_spec(
+            &raw_smd,
+            Path::new("E:/PAD/SMD_RECTANGLE_24_51.pad"),
+            false,
+            "E:/PAD".into(),
+        );
+        assert!(!smd.is_through);
+        assert!(smd.copper.enabled);
+        assert!((smd.copper.width_mm - 0.61).abs() < 1e-6);
+        assert!((smd.copper.height_mm - 1.295).abs() < 1e-6);
+        assert!(smd.solder_mask_top.enabled);
+        assert!((smd.solder_mask_top.width_mm - 0.71).abs() < 1e-6);
+        assert!(smd.paste_mask_top.enabled);
+        assert!((smd.paste_mask_top.width_mm - 0.61).abs() < 1e-6);
+
+        let raw_pth = serde_json::json!({
+            "name": "TH_C60D35",
+            "psType": "THROUGH",
+            "isThrough": true,
+            "drill": { "holeType": "CIRCLE_DRILL", "plating": "Non-Plated", "widthMm": 0.889, "heightMm": 0.889, "offsetXMm": 0.0, "offsetYMm": 0.0 },
+            "pads": [
+                { "layer": "ETCH/TOP", "type": "REGULAR", "figure": "CIRCLE", "widthMm": 1.524, "heightMm": 1.524, "offsetXMm": 0.0, "offsetYMm": 0.0, "flash": "", "shapeName": "" },
+                { "layer": "INTERNAL", "type": "REGULAR", "figure": "CIRCLE", "widthMm": 1.524, "heightMm": 1.524, "offsetXMm": 0.0, "offsetYMm": 0.0, "flash": "", "shapeName": "" },
+                { "layer": "INTERNAL", "type": "ANTI", "figure": "CIRCLE", "widthMm": 2.032, "heightMm": 2.032, "offsetXMm": 0.0, "offsetYMm": 0.0, "flash": "", "shapeName": "" },
+                { "layer": "ETCH/BOTTOM", "type": "REGULAR", "figure": "CIRCLE", "widthMm": 1.524, "heightMm": 1.524, "offsetXMm": 0.0, "offsetYMm": 0.0, "flash": "", "shapeName": "" }
+            ]
+        });
+        let pth = parse_raw_pad_json_to_spec(
+            &raw_pth,
+            Path::new("E:/PAD/TH_C60D35.pad"),
+            false,
+            "E:/PAD".into(),
+        );
+        assert!(pth.is_through);
+        assert_eq!(pth.drill.plating, "NON_PLATED");
+        assert!(pth.copper.enabled && pth.internal_copper.enabled && pth.bottom_copper.enabled);
+        assert!(pth.anti_pad.enabled);
+        assert!((pth.anti_pad.width_mm - 2.032).abs() < 1e-6);
+    }
+
+    #[test]
+    fn preview_preserves_exact_pad_polys_circles_and_pth_holes() {
+        let detail = serde_json::json!({
+            "name": "BAT_TEST",
+            "units": "millimeters (3)",
+            "symbolType": "PACKAGE",
+            "padGeoms": {
+                "g0": [[[10.0, 0.0], ["A", 10.0, 0.0, 0.0, 0.0, 0]]]
+            },
+            "pins": [
+                { "n": "1", "x": 0.0, "y": 0.0, "r": 0.0, "ps": "PAD_CIR", "th": true, "p": { "ET": "g0", "SMT": "g0" }, "h": { "t": "circle_drill", "w": 1.2, "h": 1.2, "ox": 0.0, "oy": 0.0 } }
+            ],
+            "paths": [
+                { "l": "PACKAGE GEOMETRY/SILKSCREEN_TOP", "s": [["C", 0.0, 0.0, 12.0, 0.15]] }
+            ],
+            "shapes": [],
+            "texts": []
+        });
+        assert!(!detail_has_missing_pth_hole(&detail));
+        let meta = summarize_detail_json("E:/test.dra", "dra", 100, 1, "k1", &detail);
+        let prev = meta.preview.expect("preview should exist");
+        assert_eq!(prev.pad_geoms.len(), 1);
+        assert!(prev.pad_geoms[0][0].len() >= 16, "circular pad should be sampled into smooth polygon");
+        assert_eq!(prev.pad_insts.len(), 1);
+        assert_eq!(prev.holes.len(), 1);
+        assert!((prev.holes[0][2] - 1.2).abs() < 1e-3);
+        assert!(prev.lines.len() >= 24, "circular silkscreen path should emit preview segments");
+
+        let broken_pth = serde_json::json!({
+            "pins": [{ "n": "1", "x": 0.0, "y": 0.0, "th": true, "p": {}, "h": null }]
+        });
+        assert!(detail_has_missing_pth_hole(&broken_pth));
+    }
+
+    #[test]
+    fn generates_balanced_cross_layer_text_edit_skill() {
+        assert_skill_parens_balanced("SKILL_COMMON_LIB", SKILL_COMMON_LIB);
+        assert!(SKILL_COMMON_LIB.contains("procedure(bfh_replaceTextObj(txtObj newText newXy newRot newJust newMir newTb @optional newLayer)"));
+        assert!(SKILL_COMMON_LIB.contains("axlLayerCreateNonConductor"));
+
+        // Deserializes with explicit origLayer for cross-layer moves
+        let upd: TextEditOp = serde_json::from_value(serde_json::json!({
+            "op": "update",
+            "origLayer": "REF DES/ASSEMBLY_TOP",
+            "layer": "REF DES/SILKSCREEN_TOP",
+            "origText": "#REF",
+            "origXMm": -2.54,
+            "origYMm": 5.08,
+            "text": "#REF",
+            "xMm": 0.0,
+            "yMm": 3.25,
+            "rotation": 90.0,
+            "justify": "center",
+            "mirrored": false,
+            "textBlock": "17"
+        }))
+        .expect("cross-layer TextEditOp should deserialize");
+        let upd_skill = render_text_edit_skill_snippet(&upd);
+        assert_skill_parens_balanced("text_edit_update", &upd_skill);
+        assert!(upd_skill.contains(r#"bfh_matchText("REF DES/ASSEMBLY_TOP" "#));
+        assert!(upd_skill.contains(r#""17" "REF DES/SILKSCREEN_TOP")"#));
+        assert!(upd_skill.contains("→ %s"));
+
+        // Deserializes legacy payloads without origLayer (falls back to layer)
+        let legacy: TextEditOp = serde_json::from_value(serde_json::json!({
+            "op": "delete",
+            "layer": "COMPONENT VALUE/ASSEMBLY_TOP",
+            "origText": "#VAL",
+            "origXMm": 0.0,
+            "origYMm": 0.0,
+            "text": "#VAL",
+            "xMm": 0.0,
+            "yMm": 0.0,
+            "rotation": 0.0,
+            "justify": "left",
+            "mirrored": false,
+            "textBlock": "1"
+        }))
+        .expect("legacy TextEditOp without origLayer should deserialize");
+        assert_eq!(legacy.orig_layer, "");
+        let del_skill = render_text_edit_skill_snippet(&legacy);
+        assert_skill_parens_balanced("text_edit_delete", &del_skill);
+        assert!(del_skill.contains(r#"bfh_matchText("COMPONENT VALUE/ASSEMBLY_TOP""#));
+
+        let add_op = TextEditOp {
+            op: "add".into(),
+            orig_layer: String::new(),
+            layer: "PACKAGE GEOMETRY/SILKSCREEN_TOP".into(),
+            orig_text: String::new(),
+            orig_x_mm: 0.0,
+            orig_y_mm: 0.0,
+            text: "PIN1".into(),
+            x_mm: -1.2,
+            y_mm: 2.4,
+            rotation: 0.0,
+            justify: "center".into(),
+            mirrored: false,
+            text_block: "3".into(),
+        };
+        let add_skill = render_text_edit_skill_snippet(&add_op);
+        assert_skill_parens_balanced("text_edit_add", &add_skill);
+        assert!(add_skill.contains(r#"axlLayerCreateNonConductor("PACKAGE GEOMETRY/SILKSCREEN_TOP")"#));
+        assert!(add_skill.contains("axlDBCreateText"));
+    }
+
+    #[test]
+    fn generates_balanced_place_bound_height_edit_skill() {
+        assert_skill_parens_balanced("SKILL_COMMON_LIB", SKILL_COMMON_LIB);
+        assert!(SKILL_COMMON_LIB.contains("PACKAGE_HEIGHT_MIN"));
+        assert!(SKILL_COMMON_LIB.contains(r#"\"heightMin\":"#));
+
+        let pb: PlaceBoundEditOp = serde_json::from_value(serde_json::json!({
+            "heightMax": "2.4 MM",
+            "heightMin": "",
+            "createIfMissing": true
+        }))
+        .expect("PlaceBoundEditOp should deserialize");
+        let skill = render_place_bound_edit_skill_snippet(&pb);
+        assert_skill_parens_balanced("place_bound_edit_create_and_set", &skill);
+        assert!(skill.contains(r#"axlDBAddProp(o list("PACKAGE_HEIGHT_MAX" "2.4 MM"))"#));
+        assert!(skill.contains(r#"axlDBDeleteProp(o list("PACKAGE_HEIGHT_MIN"))"#));
+        assert!(skill.contains(r#"axlDBCreateShape(path t "PACKAGE GEOMETRY/PLACE_BOUND_TOP")"#));
+
+        let pb_both = PlaceBoundEditOp {
+            height_max: Some("50 MIL".into()),
+            height_min: Some("4 MIL".into()),
+            create_if_missing: false,
+        };
+        let skill_both = render_place_bound_edit_skill_snippet(&pb_both);
+        assert_skill_parens_balanced("place_bound_edit_both", &skill_both);
+        assert!(skill_both.contains(r#"axlDBAddProp(o list("PACKAGE_HEIGHT_MAX" "50 MIL"))"#));
+        assert!(skill_both.contains(r#"axlDBAddProp(o list("PACKAGE_HEIGHT_MIN" "4 MIL"))"#));
+        assert!(!skill_both.contains("axlDBCreateShape"));
+
+        let detail = serde_json::json!({
+            "name": "H_TEST",
+            "units": "millimeters (3)",
+            "symbolType": "PACKAGE",
+            "heightMax": "2.40 MM",
+            "heightMin": "0.10 MM",
+            "padGeoms": {},
+            "pins": [],
+            "paths": [],
+            "shapes": [{ "l": "PACKAGE GEOMETRY/PLACE_BOUND_TOP", "o": [] }],
+            "texts": []
+        });
+        let meta = summarize_detail_json("E:/h_test.dra", "dra", 100, 1, "h1", &detail);
+        assert!(meta.has_place_bound);
+        assert_eq!(meta.place_bound_height_max.as_deref(), Some("2.40 MM"));
+        assert_eq!(meta.place_bound_height_min.as_deref(), Some("0.10 MM"));
     }
 }

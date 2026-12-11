@@ -463,6 +463,7 @@ fn run_command_with_timeout(
     let mut child = cmd.spawn().map_err(|e| {
         CommandError::new(err_code, err_msg, format!("{}: {}", exe_display.display(), e))
     })?;
+    let _internal_pid_guard = crate::system::track_internal_allegro_pid(child.id());
     let mut stdout_pipe = child.stdout.take();
     let mut stderr_pipe = child.stderr.take();
     let t_out = std::thread::spawn(move || {
@@ -2744,6 +2745,7 @@ pub(crate) struct WarmAllegroWorker {
     pcbenv_dirs: Vec<PathBuf>,
     work_dir: PathBuf,
     child: std::process::Child,
+    _pid_guard: crate::system::InternalAllegroPidGuard,
     #[cfg(windows)]
     _job: Option<win_job::KillOnCloseJob>,
     transport: WarmWorkerTransport,
@@ -3113,6 +3115,7 @@ impl WarmAllegroWorker {
                     ));
                 }
             };
+            let pid_guard = crate::system::track_internal_allegro_pid(child.id());
             #[cfg(windows)]
             let job = win_job::KillOnCloseJob::new().inspect(|j| j.assign(&child));
 
@@ -3205,6 +3208,7 @@ impl WarmAllegroWorker {
                     pcbenv_dirs,
                     work_dir,
                     child,
+                    _pid_guard: pid_guard,
                     #[cfg(windows)]
                     _job: job,
                     transport,

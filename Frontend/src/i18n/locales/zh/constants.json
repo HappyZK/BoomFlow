@@ -37,8 +37,8 @@
     },
     "footprintHub": {
       "title": "封装库工作台",
-      "keyword": "预览 · 叠图 · 体检 · 批改",
-      "description": "本地 .dra/.psm 缩略图检索与按尺寸间距反查、Datasheet 截图两点校准叠图核对、封装 Visual Diff、全库体检与一键重编 .psm、批量规范化及轻量单件微调。"
+      "keyword": "预览 · 焊盘 · 叠图 · 体检",
+      "description": "本地 .dra/.psm/.pad 缩略图检索与按尺寸间距反查、新建与编辑 .pad 焊盘、Datasheet 两点校准叠图、Visual Diff、全库体检与批量规范化微调。"
     },
     "libPath": {
       "title": "封装库路径管理",
@@ -64,11 +64,6 @@
       "title": "添加动态铜皮",
       "keyword": "动态铜皮区域",
       "description": "添加动态铜皮区域。"
-    },
-    "createPad": {
-      "title": "创建焊盘",
-      "keyword": "自定义焊盘",
-      "description": "创建自定义焊盘定义。"
     },
     "libraryCreator": {
       "title": "一键建库（立创）",

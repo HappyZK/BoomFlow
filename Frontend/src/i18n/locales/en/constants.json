@@ -37,8 +37,8 @@
     },
     "footprintHub": {
       "title": "Footprint Workbench",
-      "keyword": "Browse · Diff · Audit",
-      "description": "Browse local .dra/.psm libraries by pins & pitch, overlay datasheet images with 2-point calibration, visual diff two footprints, audit & batch recompile .psm, normalize rules, and light-edit .dra files."
+      "keyword": "Browse · Pad · Diff · Audit",
+      "description": "Browse local .dra/.psm/.pad libraries, create & edit .pad padstacks, overlay datasheet images with 2-point calibration, visual diff footprints, audit & batch normalize."
     },
     "libPath": {
       "title": "Library Paths",
@@ -64,11 +64,6 @@
       "title": "Add Dynamic Shape",
       "keyword": "Dynamic Copper",
       "description": "Add dynamic copper shapes."
-    },
-    "createPad": {
-      "title": "Create Pad",
-      "keyword": "Custom Padstack",
-      "description": "Create custom pad definitions."
     },
     "libraryCreator": {
       "title": "1-Click Library (LCSC)",

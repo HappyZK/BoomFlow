@@ -566,7 +566,7 @@ export const HomeView = memo(function HomeView() {
   return (
     <div className="flex h-full w-full min-w-0 flex-col bg-background">
       <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
-        <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
+        <div className="mx-auto w-full max-w-5xl space-y-4 p-3 sm:p-4">
           {/* Search Bar */}
           <InputGroup>
             <InputGroupInput
@@ -973,7 +973,7 @@ export const HomeView = memo(function HomeView() {
       </ScrollArea>
 
       {/* Docked bottom live inspector bar — flush above app footer, fixed height (no layout shift) */}
-      <div className="h-[64px] shrink-0 border-t border-border bg-muted/25 px-4">
+      <div className="h-[64px] shrink-0 border-t border-border bg-muted/25 px-3 sm:px-4">
         <div className="mx-auto flex h-full w-full max-w-5xl items-center">
           {isAnyDragging ? (
             <div className="flex min-w-0 items-center gap-2 text-xs text-primary">

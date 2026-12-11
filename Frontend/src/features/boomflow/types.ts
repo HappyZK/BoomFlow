@@ -420,31 +420,12 @@ export interface AddDynShapePayload {
   createKeepout?: boolean;
 }
 
-export interface CreatePadPayload {
-  padType: "smd" | "hole" | "via";
-  padShape: "rectangle" | "circle" | "oblong";
-  holeShape?: "circle" | "rectangle" | "oval";
-  padName: string;
-  outputDir: string;
-  unit: "mil" | "mm";
-  width: number;
-  height: number;
-  holeDiameter1?: number;
-  holeDiameter2?: number;
-  soldermaskExpansion: number;
-}
-
 export interface BridgeCommandResult {
   ok?: boolean;
   via?: string;
   status?: string;
   result?: string;
   [key: string]: unknown;
-}
-
-export interface CreatePadResult extends BridgeCommandResult {
-  filePath?: string;
-  alreadyExists?: boolean;
 }
 
 export interface BomItem {
@@ -1929,6 +1910,10 @@ export interface FootprintPreview {
   bb: [number, number, number, number];
   pads: [number, number, number, number, number][];
   lines: [number, number, number, number, number][];
+  padGeoms?: [number, number][][][];
+  padInsts?: [number, number, number, number][];
+  holes?: [number, number, number, number, number, number][];
+  filledEtch?: [number, number][][];
 }
 
 export interface FootprintCatalogItem {
@@ -1962,6 +1947,7 @@ export interface FootprintCatalogItem {
   missingPadstacks: string[];
   hasPlaceBound: boolean;
   placeBoundHeightMax?: string | null;
+  placeBoundHeightMin?: string | null;
   hasSilk: boolean;
   hasAssembly: boolean;
   hasRefDesSilk: boolean;
@@ -2035,6 +2021,7 @@ export interface FootprintDetailData {
   sourceKind?: "dra" | "psm";
   units?: string;
   heightMax?: string | null;
+  heightMin?: string | null;
   bBox?: [number, number, number, number];
   layers: string[];
   textBlocks?: { id: string; h: number; w: number; pw: number }[];
@@ -2144,6 +2131,7 @@ export interface PinEditOp {
 
 export interface TextEditOp {
   op: "update" | "add" | "delete";
+  origLayer?: string;
   layer: string;
   origText: string;
   origXMm: number;
@@ -2157,6 +2145,12 @@ export interface TextEditOp {
   textBlock: string;
 }
 
+export interface PlaceBoundEditOp {
+  heightMax?: string | null;
+  heightMin?: string | null;
+  createIfMissing?: boolean;
+}
+
 export interface EditDraPayload {
   config: FootprintHubConfig;
   id: string;
@@ -2166,6 +2160,7 @@ export interface EditDraPayload {
   psmOutputDir?: string;
   pinEdits: PinEditOp[];
   textEdits: TextEditOp[];
+  placeBoundEdit?: PlaceBoundEditOp | null;
 }
 
 export interface EditDraResult {
@@ -2177,6 +2172,98 @@ export interface EditDraResult {
   elapsedMs: number;
   item: FootprintCatalogItem;
   detail?: FootprintDetailData | null;
+  summary?: FootprintAuditSummary | null;
+}
+
+export type PadFigureKind =
+  | "RECTANGLE"
+  | "SQUARE"
+  | "CIRCLE"
+  | "OBLONG_X"
+  | "OBLONG_Y"
+  | "OCTAGON"
+  | "SHAPE"
+  | "OTHER";
+
+export interface PadLayerDim {
+  enabled: boolean;
+  figure: PadFigureKind;
+  rawFigure: string;
+  widthMm: number;
+  heightMm: number;
+  offsetXMm: number;
+  offsetYMm: number;
+  shapeName?: string | null;
+  flashName?: string | null;
+  contours?: unknown[][] | null;
+  shapeExpandMm?: number;
+  shapeSourceLayer?: "SELF" | "COPPER" | null;
+}
+
+export interface PadDrillSpec {
+  holeType: "NONE" | "CIRCLE_DRILL" | "OVAL_SLOT" | "RECTANGLE_SLOT";
+  plating: "PLATED" | "NON_PLATED" | "OPTIONAL";
+  widthMm: number;
+  heightMm: number;
+  offsetXMm: number;
+  offsetYMm: number;
+}
+
+export interface PadstackSpec {
+  name: string;
+  filePath: string;
+  isStandardLib: boolean;
+  defaultSaveDir: string;
+  isThrough: boolean;
+  primaryEtchLayer: "TOP" | "BOTTOM";
+  drill: PadDrillSpec;
+  copper: PadLayerDim;
+  internalCopper: PadLayerDim;
+  bottomCopper: PadLayerDim;
+  antiPad: PadLayerDim;
+  thermalPad: PadLayerDim;
+  solderMaskTop: PadLayerDim;
+  solderMaskBot: PadLayerDim;
+  pasteMaskTop: PadLayerDim;
+  pasteMaskBot: PadLayerDim;
+  warnings: string[];
+  availableShapes?: string[];
+  defaultSsmDir?: string;
+}
+
+export interface ReadPadPayload {
+  config: FootprintHubConfig;
+  padName: string;
+  draPath?: string | null;
+}
+
+export interface SavePadPayload {
+  config: FootprintHubConfig;
+  origName: string;
+  origFilePath?: string;
+  saveMode: "overwrite" | "save_as" | "create";
+  newName: string;
+  targetDir: string;
+  createBackup?: boolean;
+  failIfExists?: boolean;
+  spec: PadstackSpec;
+  refreshDraPath?: string | null;
+  refreshDraId?: string | null;
+  replacePinsInDra?: boolean;
+  compilePsm?: boolean;
+  psmOutputDir?: string;
+}
+
+export interface SavePadResult {
+  ok: boolean;
+  padName: string;
+  filePath: string;
+  backupPath?: string | null;
+  elapsedMs: number;
+  notes: string[];
+  updatedItem?: FootprintCatalogItem | null;
+  updatedDetail?: FootprintDetailData | null;
+  scan?: FootprintScanResult | null;
 }
 
 // ── Utility aliases ──

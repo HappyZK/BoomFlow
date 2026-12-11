@@ -441,3 +441,74 @@ export function buildMonochromeBmpFromText({
 
   return Array.from(bytes);
 }
+
+const WIDE_PREF_STORAGE_PREFIX = "boomflow.wideModePref.v1.";
+let windowExpandedByToolFlag = false;
+
+export function setWindowExpandedByTool(expanded: boolean): void {
+  windowExpandedByToolFlag = expanded;
+}
+
+export function isWindowExpandedByTool(): boolean {
+  return windowExpandedByToolFlag;
+}
+
+export function loadWideModePref(toolId: string): boolean {
+  try {
+    return window.localStorage.getItem(`${WIDE_PREF_STORAGE_PREFIX}${toolId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveWideModePref(toolId: string, wide: boolean): void {
+  try {
+    if (wide) {
+      window.localStorage.setItem(`${WIDE_PREF_STORAGE_PREFIX}${toolId}`, "1");
+    } else {
+      window.localStorage.removeItem(`${WIDE_PREF_STORAGE_PREFIX}${toolId}`);
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+/**
+ * Formats a long local file/folder path using middle ellipsis so the drive/root and
+ * trailing leaf folders remain readable in compact sidebars (e.g. `E:\…\PCB_LIB\Package_Symble`).
+ */
+export function formatMiddleEllipsisPath(rawPath: string, maxChars = 36): string {
+  const value = (rawPath || "").trim();
+  if (!value || value.length <= maxChars) return value;
+
+  const sep = value.includes("\\") ? "\\" : "/";
+  const isUnc = value.startsWith("\\\\");
+  const trimmed = isUnc ? value.slice(2) : value;
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+
+  if (parts.length <= 2) {
+    const keepHead = Math.max(6, Math.floor((maxChars - 1) * 0.45));
+    const keepTail = Math.max(6, maxChars - 1 - keepHead);
+    return `${value.slice(0, keepHead)}…${value.slice(-keepTail)}`;
+  }
+
+  const root = isUnc ? `\\\\${parts[0]}\\${parts[1]}` : parts[0];
+  const restStart = isUnc ? 2 : 1;
+  const tailParts = parts.slice(restStart);
+
+  if (tailParts.length >= 2) {
+    const lastTwo = `${root}${sep}…${sep}${tailParts[tailParts.length - 2]}${sep}${tailParts[tailParts.length - 1]}`;
+    if (lastTwo.length <= maxChars) return lastTwo;
+  }
+
+  const last = tailParts[tailParts.length - 1] || "";
+  const withLast = `${root}${sep}…${sep}${last}`;
+  if (withLast.length <= maxChars) return withLast;
+
+  const prefix = `${root}${sep}…${sep}`;
+  const budget = Math.max(8, maxChars - prefix.length);
+  if (last.length <= budget) return `${prefix}${last}`;
+  const headLen = Math.max(3, Math.floor((budget - 1) * 0.4));
+  const tailLen = Math.max(4, budget - 1 - headLen);
+  return `${prefix}${last.slice(0, headLen)}…${last.slice(-tailLen)}`;
+}

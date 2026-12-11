@@ -5,6 +5,7 @@ import { HashRouter } from "react-router-dom";
 import "@/i18n";
 import { StyleProvider } from "@/components/style-provider";
 import { ThemeProvider } from "@/components/theme-provider";
+import { GlobalTooltipBridge } from "@/components/ui/global-tooltip-bridge";
 import { Toaster } from "@/components/ui/sonner";
 import App from "./App";
 import "./index.css";
@@ -35,6 +36,7 @@ createRoot(rootElement).render(
           offset={{ top: 68 }}
           mobileOffset={{ top: 68, left: 16, right: 16 }}
         />
+        <GlobalTooltipBridge />
       </StyleProvider>
     </ThemeProvider>
   </React.StrictMode>

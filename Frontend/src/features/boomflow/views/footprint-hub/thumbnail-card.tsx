@@ -9,6 +9,36 @@ import { cn } from "@/lib/utils";
 
 import { drawMiniThumbnail, fmtDim } from "./geometry";
 
+// Stagger resize-triggered thumbnail canvas redraws across animation frames (max 4 per frame)
+// so revealing a virtualized grid after wide/narrow switching never stalls the landing frame.
+const THUMB_REDRAW_QUEUE = new Map<HTMLCanvasElement, () => void>();
+let thumbRedrawRaf: number | null = null;
+
+function flushThumbRedrawQueue() {
+  thumbRedrawRaf = null;
+  let budget = 4;
+  for (const [canvas, run] of THUMB_REDRAW_QUEUE) {
+    THUMB_REDRAW_QUEUE.delete(canvas);
+    run();
+    budget -= 1;
+    if (budget <= 0) break;
+  }
+  if (THUMB_REDRAW_QUEUE.size > 0) {
+    thumbRedrawRaf = window.requestAnimationFrame(flushThumbRedrawQueue);
+  }
+}
+
+function scheduleThumbRedraw(canvas: HTMLCanvasElement, run: () => void) {
+  THUMB_REDRAW_QUEUE.set(canvas, run);
+  if (thumbRedrawRaf === null) {
+    thumbRedrawRaf = window.requestAnimationFrame(flushThumbRedrawQueue);
+  }
+}
+
+function cancelThumbRedraw(canvas: HTMLCanvasElement) {
+  THUMB_REDRAW_QUEUE.delete(canvas);
+}
+
 interface ThumbnailCardProps {
   item: FootprintCatalogItem;
   selected: boolean;
@@ -37,7 +67,29 @@ export const ThumbnailCard = memo(function ThumbnailCard({
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (compact || !canvas || !item.preview) return;
-    drawMiniThumbnail(canvas, item.preview, isDark);
+    const preview = item.preview;
+    let lastW = Math.round(canvas.clientWidth);
+    let lastH = Math.round(canvas.clientHeight);
+    if (lastW >= 10 && lastH >= 10) {
+      drawMiniThumbnail(canvas, preview, isDark, lastW, lastH);
+    }
+    if (typeof ResizeObserver === "undefined") return;
+    const obs = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      const w = Math.round(rect ? rect.width : canvas.clientWidth);
+      const h = Math.round(rect ? rect.height : canvas.clientHeight);
+      if (w < 10 || h < 10 || (w === lastW && h === lastH)) return;
+      lastW = w;
+      lastH = h;
+      scheduleThumbRedraw(canvas, () => {
+        drawMiniThumbnail(canvas, preview, isDark, lastW, lastH);
+      });
+    });
+    obs.observe(canvas);
+    return () => {
+      obs.disconnect();
+      cancelThumbRedraw(canvas);
+    };
   }, [compact, item.preview, isDark]);
 
   const sourceBadge =

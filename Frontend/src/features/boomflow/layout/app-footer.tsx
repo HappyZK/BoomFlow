@@ -316,7 +316,7 @@ export function AppFooter() {
   return (
     <footer>
       <Separator />
-      <div className="mx-auto grid max-w-5xl grid-cols-2 gap-2 px-4 py-2 capitalize">
+      <div className="mx-auto grid max-w-5xl grid-cols-2 gap-2 px-3 py-2 capitalize">
         {showCaptureDesignPicker ? (
           <HoverCard openDelay={10} closeDelay={100}>
             <HoverCardTrigger asChild>
