@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { useTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -62,7 +63,9 @@ import { ThumbnailCard } from "./thumbnail-card";
 const STORAGE_KEY_CONFIG = "boomflow.footprintHub.config.v1";
 const WIDE_WINDOW_WIDTH = 1240;
 const WIDE_BREAKPOINT_PX = 860;
-const PAGE_STEP = 120;
+const GRID_ROW_HEIGHT = 158;
+const LIST_ROW_HEIGHT = 48;
+const CATALOG_OVERSCAN_ROWS = 3;
 const MAX_MEM_DETAILS = 80;
 // Module-level LRU cache survives tab switches away from Footprint Workbench (0 ms reopen).
 const MODULE_DETAIL_CACHE = new Map<string, CompiledFootprint>();
@@ -132,19 +135,6 @@ function saveStoredConfig(cfg: FootprintHubConfig): void {
   }
 }
 
-function useIsDarkTheme(): boolean {
-  const [dark, setDark] = useState(() =>
-    typeof document !== "undefined" ? document.documentElement.classList.contains("dark") : true
-  );
-  useEffect(() => {
-    const update = () => setDark(document.documentElement.classList.contains("dark"));
-    const obs = new MutationObserver(update);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    return () => obs.disconnect();
-  }, []);
-  return dark;
-}
-
 function similarityScore(base: FootprintCatalogItem, cand: FootprintCatalogItem): number {
   if (base.id === cand.id) return -1;
   const a = base.nameKey;
@@ -164,11 +154,24 @@ function similarityScore(base: FootprintCatalogItem, cand: FootprintCatalogItem)
 }
 
 export function FootprintHubView() {
-  const isDark = useIsDarkTheme();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme
+    ? resolvedTheme === "dark"
+    : typeof document !== "undefined" && document.documentElement.classList.contains("dark");
   const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
   const canvasRef = useRef<FootprintCanvasHandle | null>(null);
+  const catalogViewportRef = useRef<HTMLDivElement | null>(null);
+  const catalogScrollRafRef = useRef<number | null>(null);
   const overlayFileInputRef = useRef<HTMLInputElement | null>(null);
   const expandedByUserRef = useRef(false);
+  const resizingWindowRef = useRef(false);
+  const windowTransitionSeqRef = useRef(0);
+  const revealTimerRef = useRef<number | null>(null);
+  const isWideRef = useRef(false);
+  const mainTabRef = useRef<MainTab>("inspect");
+  const loadDetailRef = useRef<(id: string, target: "primary" | "compare", force?: boolean) => Promise<void>>(
+    async () => {}
+  );
   const loadSeqRef = useRef(0);
   const configRef = useRef<FootprintHubConfig | null>(null);
   const engineModeRef = useRef<FootprintEngineStatus["mode"] | null>(null);
@@ -177,6 +180,8 @@ export function FootprintHubView() {
   const [isWide, setIsWide] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth >= WIDE_BREAKPOINT_PX : false
   );
+  const [windowTransition, setWindowTransition] = useState<"expanding" | "collapsing" | null>(null);
+  const [justRevealed, setJustRevealed] = useState(false);
   const [narrowPane, setNarrowPane] = useState<NarrowPane>("list");
   const [mainTab, setMainTab] = useState<MainTab>("inspect");
   const [rightTab, setRightTab] = useState<RightTab>("layers");
@@ -215,7 +220,8 @@ export function FootprintHubView() {
   const [targetPitch, setTargetPitch] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
+  const [catalogScrollTop, setCatalogScrollTop] = useState(0);
+  const [catalogViewportHeight, setCatalogViewportHeight] = useState(640);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
 
   // Active & compare footprints
@@ -256,7 +262,18 @@ export function FootprintHubView() {
   const [calibDistInput, setCalibDistInput] = useState("");
 
   useEffect(() => {
-    const onResize = () => setIsWide(window.innerWidth >= WIDE_BREAKPOINT_PX);
+    isWideRef.current = isWide;
+  }, [isWide]);
+
+  useEffect(() => {
+    mainTabRef.current = mainTab;
+  }, [mainTab]);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (resizingWindowRef.current) return;
+      setIsWide(window.innerWidth >= WIDE_BREAKPOINT_PX);
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -265,7 +282,22 @@ export function FootprintHubView() {
     return () => {
       if (expandedByUserRef.current) {
         expandedByUserRef.current = false;
-        void boomflowApi.setWindowSize({ width: 380 }).catch(() => {});
+        void boomflowApi
+          .setWindowSize({
+            width: 380,
+            animate: true,
+            durationMs: 150,
+            backgroundHex: document.documentElement.classList.contains("dark") ? "#0a0a0a" : "#ffffff"
+          })
+          .catch(() => {});
+      }
+      if (revealTimerRef.current !== null) {
+        window.clearTimeout(revealTimerRef.current);
+        revealTimerRef.current = null;
+      }
+      if (catalogScrollRafRef.current !== null) {
+        window.cancelAnimationFrame(catalogScrollRafRef.current);
+        catalogScrollRafRef.current = null;
       }
       if (overlayUrlRef.current) {
         URL.revokeObjectURL(overlayUrlRef.current);
@@ -344,15 +376,54 @@ export function FootprintHubView() {
   }, []);
 
   const handleToggleWide = useCallback(async () => {
-    const nextWide = !isWide;
+    const effectiveWide = windowTransition === "expanding" ? true : windowTransition === "collapsing" ? false : isWide;
+    const nextWide = !effectiveWide;
+    const seq = ++windowTransitionSeqRef.current;
+    const backgroundHex = isDark ? "#0a0a0a" : "#ffffff";
+
+    if (revealTimerRef.current !== null) {
+      window.clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
+    setJustRevealed(false);
+
     expandedByUserRef.current = nextWide;
+    resizingWindowRef.current = true;
+
+    // Step 1: immediately swap visible area to the ultra-lightweight skeleton while suspending
+    // layout/paint on the heavy workbench via content-visibility: hidden (preserving all state).
+    setWindowTransition(nextWide ? "expanding" : "collapsing");
+
+    // Step 2: wait two animation frames so the lightweight skeleton is committed to the compositor
+    // before the native Win32 SetWindowPos glide begins.
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
+    );
+    if (windowTransitionSeqRef.current !== seq) return;
+
+    // Step 3: smoothly glide window bounds while Chromium only paints ~15 flat skeleton divs.
     try {
-      await boomflowApi.setWindowSize({ width: nextWide ? WIDE_WINDOW_WIDTH : 380 });
-      setIsWide(nextWide);
+      await boomflowApi.setWindowSize({
+        width: nextWide ? WIDE_WINDOW_WIDTH : 380,
+        animate: true,
+        durationMs: nextWide ? 185 : 165,
+        backgroundHex
+      });
     } catch {
       // ignore in browser preview
     }
-  }, [isWide]);
+    if (windowTransitionSeqRef.current !== seq) return;
+
+    // Step 4: settle at the exact final width and fade the real workbench back in cleanly.
+    resizingWindowRef.current = false;
+    setIsWide(nextWide ? window.innerWidth >= WIDE_BREAKPOINT_PX : false);
+    setWindowTransition(null);
+    setJustRevealed(true);
+    revealTimerRef.current = window.setTimeout(() => {
+      revealTimerRef.current = null;
+      setJustRevealed(false);
+    }, 180);
+  }, [isWide, isDark, windowTransition]);
 
   const runScan = useCallback(async (cfg: FootprintHubConfig) => {
     setScanning(true);
@@ -501,15 +572,14 @@ export function FootprintHubView() {
     [config, items]
   );
 
-  const handleSelectItem = useCallback(
-    (id: string) => {
-      setActiveId(id);
-      if (mainTab === "audit") setMainTab("inspect");
-      if (!isWide) setNarrowPane("canvas");
-      void loadFootprintDetail(id, "primary", false);
-    },
-    [isWide, mainTab, loadFootprintDetail]
-  );
+  loadDetailRef.current = loadFootprintDetail;
+
+  const handleSelectItem = useCallback((id: string) => {
+    setActiveId(id);
+    if (mainTabRef.current === "audit") setMainTab("inspect");
+    if (!isWideRef.current) setNarrowPane("canvas");
+    void loadDetailRef.current(id, "primary", false);
+  }, []);
 
   const handleToggleCheck = useCallback((id: string, checked: boolean) => {
     setCheckedIds((prev) => {
@@ -811,6 +881,17 @@ export function FootprintHubView() {
       });
   }, []);
 
+  const handleIndexAllUnindexed = useCallback(() => {
+    void handleIndexBatch([], false);
+  }, [handleIndexBatch]);
+
+  const handleCompilePathsCb = useCallback(
+    (paths: string[]) => {
+      void handleCompilePaths(paths);
+    },
+    [handleCompilePaths]
+  );
+
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     const pMin = minPins.trim() !== "" ? Number(minPins) : null;
@@ -897,6 +978,65 @@ export function FootprintHubView() {
   const unindexedCount = Math.max(0, summary.total - summary.indexed);
   const inspectedPin = hoveredPin || selectedPin;
 
+  // Keep virtual catalog viewport height in sync with the scroll container.
+  useEffect(() => {
+    const vp = catalogViewportRef.current;
+    if (!vp || typeof ResizeObserver === "undefined") return;
+    let rafId: number | null = null;
+    const syncHeight = () => {
+      if (resizingWindowRef.current) return;
+      const h = vp.clientHeight;
+      if (h > 40) setCatalogViewportHeight(h);
+    };
+    syncHeight();
+    const obs = new ResizeObserver(() => {
+      if (resizingWindowRef.current) return;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        syncHeight();
+      });
+    });
+    obs.observe(vp);
+    return () => {
+      obs.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [isWide, narrowPane, mainTab, windowTransition]);
+
+  useEffect(() => {
+    const vp = catalogViewportRef.current;
+    if (vp) vp.scrollTop = 0;
+    setCatalogScrollTop(0);
+  }, [viewMode, query, mountFilter, sourceFilter, minPins, maxPins, maxWidth, maxHeight, targetPitch, onlyIssues, sortKey]);
+
+  const handleCatalogScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const top = e.currentTarget.scrollTop;
+    if (catalogScrollRafRef.current !== null) return;
+    catalogScrollRafRef.current = window.requestAnimationFrame(() => {
+      catalogScrollRafRef.current = null;
+      setCatalogScrollTop(catalogViewportRef.current?.scrollTop ?? top);
+    });
+  }, []);
+
+  const catalogCols = viewMode === "grid" ? 2 : 1;
+  const catalogRowStride = viewMode === "grid" ? GRID_ROW_HEIGHT : LIST_ROW_HEIGHT;
+  const catalogTotalRows = Math.ceil(filteredItems.length / catalogCols);
+  const catalogStartRow = Math.max(
+    0,
+    Math.floor(catalogScrollTop / catalogRowStride) - CATALOG_OVERSCAN_ROWS
+  );
+  const catalogEndRow = Math.min(
+    catalogTotalRows,
+    Math.ceil((catalogScrollTop + catalogViewportHeight) / catalogRowStride) + CATALOG_OVERSCAN_ROWS
+  );
+  const virtualCatalogItems = filteredItems.slice(
+    catalogStartRow * catalogCols,
+    catalogEndRow * catalogCols
+  );
+  const catalogPadTop = catalogStartRow * catalogRowStride;
+  const catalogPadBottom = Math.max(0, catalogTotalRows - catalogEndRow) * catalogRowStride;
+
   // Reusable Catalog Sidebar Content
   const catalogSection = (
     <div className="flex min-h-0 flex-1 flex-col bg-card">
@@ -904,10 +1044,7 @@ export function FootprintHubView() {
         <div className="flex items-center gap-1">
           <Input
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setVisibleLimit(PAGE_STEP);
-            }}
+            onChange={(e) => setQuery(e.target.value)}
             placeholder="搜封装名 / 焊盘名..."
             className="h-7 flex-1 text-xs"
           />
@@ -1054,7 +1191,11 @@ export function FootprintHubView() {
         )}
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportRef={catalogViewportRef}
+        onViewportScroll={handleCatalogScroll}
+      >
         {filteredItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-xs text-muted-foreground">
             <span>{scanning ? "正在扫描目录..." : summary.total === 0 ? "尚未扫描到 .dra / .psm" : "无匹配筛选条件的封装"}</span>
@@ -1066,8 +1207,11 @@ export function FootprintHubView() {
           </div>
         ) : (
           <div className="p-2">
-            <div className={cn(viewMode === "grid" ? "grid grid-cols-2 gap-1.5" : "space-y-0.5")}>
-              {filteredItems.slice(0, visibleLimit).map((item) => (
+            <div
+              style={{ paddingTop: catalogPadTop, paddingBottom: catalogPadBottom }}
+              className={cn(viewMode === "grid" ? "grid grid-cols-2 gap-1.5" : "space-y-0.5")}
+            >
+              {virtualCatalogItems.map((item) => (
                 <ThumbnailCard
                   key={item.id}
                   item={item}
@@ -1081,17 +1225,6 @@ export function FootprintHubView() {
                 />
               ))}
             </div>
-            {filteredItems.length > visibleLimit && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-2 h-7 w-full text-xs"
-                onClick={() => setVisibleLimit((n) => n + PAGE_STEP)}
-              >
-                加载更多（剩余 {filteredItems.length - visibleLimit}）
-              </Button>
-            )}
           </div>
         )}
       </ScrollArea>
@@ -1655,7 +1788,7 @@ export function FootprintHubView() {
                 busy={busy}
                 onApplyDraEdits={handleApplyDraEdits}
                 onBatchNormalize={handleBatchNormalize}
-                onBatchCompile={(paths) => void handleCompilePaths(paths)}
+                onBatchCompile={handleCompilePathsCb}
                 onRefreshInBoard={handleRefreshInBoard}
                 onOpenInAllegro={handleOpenInAllegro}
               />
@@ -1666,30 +1799,49 @@ export function FootprintHubView() {
     </ScrollArea>
   );
 
+  const isWindowResizing = windowTransition !== null;
+  const showCollapseLabel =
+    windowTransition === "expanding" || (windowTransition === null && isWide);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {/* Top Workbench Header */}
-      <div className={cn("flex shrink-0 flex-wrap items-center justify-between gap-2 border border-border bg-card px-2.5 py-2", SHADCN_PANEL_RADIUS)}>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Tabs value={mainTab} onValueChange={(v) => setMainTab(v as MainTab)}>
-            <TabsList className="h-7">
-              <TabsTrigger value="inspect" className="px-2.5 text-xs">预览</TabsTrigger>
-              <TabsTrigger value="overlay" className="px-2.5 text-xs">叠图核对</TabsTrigger>
-              <TabsTrigger value="diff" className="px-2.5 text-xs">对比 Diff</TabsTrigger>
-              <TabsTrigger value="audit" className="px-2.5 text-xs">
-                体检
-                {summary.itemsWithErrors + summary.itemsWithWarnings > 0 && (
-                  <Badge variant="secondary" className="ml-1 h-4 px-1 font-mono text-[10px]">
-                    {summary.itemsWithErrors + summary.itemsWithWarnings}
-                  </Badge>
-                )}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-        </div>
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-between gap-2 border border-border bg-card px-2.5 py-2",
+          isWindowResizing ? "h-[46px] flex-nowrap overflow-hidden" : "flex-wrap",
+          SHADCN_PANEL_RADIUS
+        )}
+      >
+        {isWindowResizing ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="h-6 w-20 shrink-0 animate-pulse rounded bg-muted/70" />
+            <span className="truncate text-xs text-muted-foreground">
+              {windowTransition === "expanding" ? "正在展开宽屏工作台..." : "正在收起为侧栏视图..."}
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Tabs value={mainTab} onValueChange={(v) => setMainTab(v as MainTab)}>
+              <TabsList className="h-7">
+                <TabsTrigger value="inspect" className="px-2.5 text-xs">预览</TabsTrigger>
+                <TabsTrigger value="overlay" className="px-2.5 text-xs">叠图核对</TabsTrigger>
+                <TabsTrigger value="diff" className="px-2.5 text-xs">对比 Diff</TabsTrigger>
+                <TabsTrigger value="audit" className="px-2.5 text-xs">
+                  体检
+                  {summary.itemsWithErrors + summary.itemsWithWarnings > 0 && (
+                    <Badge variant="secondary" className="ml-1 h-4 px-1 font-mono text-[10px]">
+                      {summary.itemsWithErrors + summary.itemsWithWarnings}
+                    </Badge>
+                  )}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-1">
-          {unindexedCount > 0 && (
+        <div className={cn("flex shrink-0 items-center gap-1", !isWindowResizing && "flex-wrap")}>
+          {!isWindowResizing && unindexedCount > 0 && (
             <Button
               type="button"
               size="sm"
@@ -1703,49 +1855,53 @@ export function FootprintHubView() {
               索引 ({unindexedCount})
             </Button>
           )}
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="outline"
-            className="h-7 w-7"
-            disabled={scanning || busy}
-            onClick={() => void runScan(config)}
-            title="重新扫描目录"
-          >
-            <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" className={cn("size-3.5", scanning && "animate-spin")} />
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 px-2 text-xs"
-            onClick={() => setDirsOpen(true)}
-            title="配置 DRA / PSM / PAD 目录"
-          >
-            <IconPlaceholder lucide="FolderCog" hugeicons="FolderManagementIcon" remixicon="RiFolderSettingsLine" className="mr-1 size-3.5" />
-            目录
-          </Button>
+          {!isWindowResizing && (
+            <>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="outline"
+                className="h-7 w-7"
+                disabled={scanning || busy}
+                onClick={() => void runScan(config)}
+                title="重新扫描目录"
+              >
+                <IconPlaceholder lucide="RefreshCw" hugeicons="RefreshIcon" remixicon="RiRefreshLine" className={cn("size-3.5", scanning && "animate-spin")} />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2 text-xs"
+                onClick={() => setDirsOpen(true)}
+                title="配置 DRA / PSM / PAD 目录"
+              >
+                <IconPlaceholder lucide="FolderCog" hugeicons="FolderManagementIcon" remixicon="RiFolderSettingsLine" className="mr-1 size-3.5" />
+                目录
+              </Button>
+            </>
+          )}
           <Button
             type="button"
             size="sm"
             variant="outline"
             className="h-7 px-2 text-xs"
             onClick={() => void handleToggleWide()}
-            title={isWide ? "恢复 380px 侧栏宽度" : "展开至 1240px 宽屏工作台"}
+            title={showCollapseLabel ? "恢复 380px 侧栏宽度" : "展开至 1240px 宽屏工作台"}
           >
             <IconPlaceholder
-              lucide={isWide ? "Minimize2" : "Maximize2"}
-              hugeicons={isWide ? "ArrowShrink02Icon" : "ArrowExpand02Icon"}
-              remixicon={isWide ? "RiContractLeftRightLine" : "RiExpandLeftRightLine"}
+              lucide={showCollapseLabel ? "Minimize2" : "Maximize2"}
+              hugeicons={showCollapseLabel ? "ArrowShrink02Icon" : "ArrowExpand02Icon"}
+              remixicon={showCollapseLabel ? "RiContractLeftRightLine" : "RiExpandLeftRightLine"}
               className="mr-1 size-3.5"
             />
-            {isWide ? "收起" : "宽屏"}
+            {showCollapseLabel ? "收起" : "宽屏"}
           </Button>
         </div>
       </div>
 
       {/* Live Batch Progress Strip */}
-      {progress && (
+      {progress && !isWindowResizing && (
         <div className={cn("flex shrink-0 items-center gap-3 border border-primary/40 bg-card px-3 py-1.5 text-xs", SHADCN_ITEM_RADIUS)}>
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
@@ -1772,153 +1928,257 @@ export function FootprintHubView() {
         </div>
       )}
 
-      {/* Main Content Area */}
-      {mainTab === "audit" ? (
-        <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden border border-border bg-background", SHADCN_PANEL_RADIUS)}>
-          <AuditPanel
-            items={items}
-            summary={summary}
-            busy={busy}
-            onIndexAllUnindexed={() => void handleIndexBatch([], false)}
-            onCompilePaths={(paths) => void handleCompilePaths(paths)}
-            onInspectItem={handleSelectItem}
-            onOpenInAllegro={handleOpenInAllegro}
-            onRevealPath={handleRevealPath}
-          />
-        </div>
-      ) : (
-        <>
-          {/* Compact switcher for narrow 380px sidebar */}
-          {!isWide && (
-            <div className="grid shrink-0 grid-cols-3 gap-1">
-              {(
-                [
-                  ["list", `封装库 (${filteredItems.length})`],
-                  ["canvas", activeItem ? activeItem.name : "画布"],
-                  ["inspector", mainTab === "overlay" ? "叠图" : mainTab === "diff" ? "差异" : "属性/编辑"]
-                ] as const
-              ).map(([id, label]) => (
-                <Button
-                  key={id}
-                  type="button"
-                  size="sm"
-                  variant={narrowPane === id ? "default" : "outline"}
-                  className="h-7 truncate px-2 text-xs"
-                  onClick={() => setNarrowPane(id)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-          )}
-
-          <div className={cn("flex min-h-0 flex-1 overflow-hidden border border-border bg-background", SHADCN_PANEL_RADIUS)}>
-            {(isWide || narrowPane === "list") && (
-              <div className={cn("flex min-h-0 flex-col", isWide ? "w-68 shrink-0 border-r border-border" : "w-full")}>
-                {catalogSection}
-              </div>
+      {/* Main Content Area + Ultra-lightweight Transition Skeleton */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {isWindowResizing && (
+          <div
+            aria-hidden="true"
+            style={{ contain: "strict" }}
+            className={cn(
+              "absolute inset-0 z-20 flex overflow-hidden border border-border bg-card",
+              SHADCN_PANEL_RADIUS
             )}
-
-            {(isWide || narrowPane === "canvas") && (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {/* Canvas sub-toolbar */}
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card/80 px-2.5 py-1">
-                  <div className="flex min-w-0 items-center gap-1.5 text-xs">
-                    <span className="truncate font-mono font-medium" title={activeItem?.draPath || activeItem?.psmPath || ""}>
-                      {activeItem?.name || "未选择封装"}
-                    </span>
-                    {activeItem && (
-                      <Badge variant="outline" className="hidden h-4 px-1 font-mono text-[10px] sm:inline-flex">
-                        {activeItem.draPath ? "DRA" : "PSM"}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 font-mono text-[11px]" onClick={() => canvasRef.current?.fitView()} title="自适应 (F)">适配</Button>
-                    <Button type="button" size="sm" variant={flipX ? "default" : "ghost"} className="h-6 px-1.5 font-mono text-[11px]" onClick={() => setFlipX((v) => !v)} title="顶底翻转 (V)">{flipX ? "BOT" : "TOP"}</Button>
-                    <Button type="button" size="sm" variant={measureMode ? "default" : "ghost"} className="h-6 px-1.5 text-[11px]" onClick={() => setMeasureMode((v) => !v)} title="测距，自动吸附焊盘中心 (M)">测距</Button>
-                    <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 font-mono text-[11px]" onClick={() => setUnit((u) => (u === "mm" ? "mil" : "mm"))} title="切换单位 (U)">{unit}</Button>
-                    {activeItem && (
-                      <>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          className="h-6 w-6"
-                          title="强制从 Allegro 重新读取"
-                          disabled={detailLoading}
-                          onClick={() => void loadFootprintDetail(activeItem.id, "primary", true)}
-                        >
-                          <IconPlaceholder lucide="RotateCw" hugeicons="RefreshIcon" remixicon="RiRestartLine" className="size-3" />
-                        </Button>
-                        {activeItem.draPath && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-6 px-1.5 text-[11px]"
-                            onClick={() => handleOpenInAllegro(activeItem.draPath as string)}
-                            title="在 Allegro PCB Editor 中打开该 .dra"
-                          >
-                            Allegro
-                          </Button>
-                        )}
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          className="h-6 w-6"
-                          title="在资源管理器中定位"
-                          onClick={() => handleRevealPath((activeItem.draPath || activeItem.psmPath) as string)}
-                        >
-                          <IconPlaceholder lucide="FolderOpen" hugeicons="Folder02Icon" remixicon="RiFolderOpenLine" className="size-3.5" />
-                        </Button>
-                      </>
-                    )}
+          >
+            {windowTransition === "expanding" ? (
+              <>
+                {/* Left catalog skeleton */}
+                <div className="flex w-[26%] max-w-68 min-w-28 shrink-0 flex-col gap-2 border-r border-border/80 bg-background/60 p-2.5">
+                  <div className="h-7 w-full animate-pulse rounded bg-muted/70" />
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <div className="h-20 animate-pulse rounded bg-muted/55" />
+                    <div className="h-20 animate-pulse rounded bg-muted/45" />
+                    <div className="h-20 animate-pulse rounded bg-muted/45" />
+                    <div className="h-20 animate-pulse rounded bg-muted/35" />
+                    <div className="h-20 animate-pulse rounded bg-muted/35" />
+                    <div className="h-20 animate-pulse rounded bg-muted/25" />
                   </div>
                 </div>
-
-                <FootprintCanvas
-                  ref={canvasRef}
-                  mode={mainTab}
-                  footprint={activeFp}
-                  compareFootprint={compareFp}
-                  diffResult={diffResult}
-                  diffOptions={diffOptions}
-                  loading={detailLoading}
-                  loadingLabel={detailLoadingLabel}
-                  errorText={detailError}
-                  unit={unit}
-                  isDark={isDark}
-                  flipX={flipX}
-                  layerVis={layerVis}
-                  showPinNum={showPinNum}
-                  showGrid={showGrid}
-                  showOrigin={showOrigin}
-                  measureMode={measureMode}
-                  onMeasureModeChange={setMeasureMode}
-                  selectedPinIdx={selectedPin?.idx ?? null}
-                  onSelectPin={setSelectedPin}
-                  onHoverPin={setHoveredPin}
-                  overlay={overlay}
-                  moveOverlayActive={moveOverlayActive}
-                  onOverlayChange={setOverlay}
-                  onDropOverlayFile={handleMountOverlayFile}
-                  calibration={calibration}
-                  onCalibrationChange={setCalibration}
-                  onCompletePinCalibration={handleCompletePinCalibration}
-                />
-              </div>
-            )}
-
-            {(isWide || narrowPane === "inspector") && (
-              <div className={cn("flex min-h-0 flex-col", isWide ? "w-72 shrink-0 border-l border-border" : "w-full")}>
-                {inspectorSection}
+                {/* Center canvas skeleton */}
+                <div className="flex min-w-0 flex-1 flex-col bg-background">
+                  <div className="flex h-8 shrink-0 items-center justify-between border-b border-border/80 bg-card/70 px-3">
+                    <div className="h-3.5 w-28 animate-pulse rounded bg-muted/70" />
+                    <div className="flex gap-1.5">
+                      <div className="h-4 w-9 animate-pulse rounded bg-muted/55" />
+                      <div className="h-4 w-9 animate-pulse rounded bg-muted/55" />
+                      <div className="h-4 w-9 animate-pulse rounded bg-muted/55" />
+                    </div>
+                  </div>
+                  <div className="flex flex-1 items-center justify-center p-6">
+                    <div className="flex flex-col items-center gap-3">
+                      <div className="h-24 w-32 animate-pulse rounded-md border border-dashed border-border bg-muted/30" />
+                      <div className="flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 py-1 text-[11px] text-muted-foreground">
+                        <IconPlaceholder
+                          lucide="Maximize2"
+                          hugeicons="ArrowExpand02Icon"
+                          remixicon="RiExpandLeftRightLine"
+                          className="size-3"
+                        />
+                        <span>宽屏工作台</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                {/* Right inspector skeleton */}
+                <div className="flex w-[26%] max-w-72 min-w-28 shrink-0 flex-col gap-2.5 border-l border-border/80 bg-card p-3">
+                  <div className="h-7 w-full animate-pulse rounded bg-muted/65" />
+                  <div className="space-y-2 pt-1">
+                    <div className="h-3.5 w-3/4 animate-pulse rounded bg-muted/55" />
+                    <div className="h-3.5 w-full animate-pulse rounded bg-muted/45" />
+                    <div className="h-3.5 w-5/6 animate-pulse rounded bg-muted/45" />
+                    <div className="h-20 w-full animate-pulse rounded bg-muted/35" />
+                    <div className="h-24 w-full animate-pulse rounded bg-muted/30" />
+                  </div>
+                </div>
+              </>
+            ) : (
+              /* Collapsing single-column sidebar skeleton */
+              <div className="flex h-full w-full flex-col gap-2.5 bg-background p-3">
+                <div className="grid shrink-0 grid-cols-3 gap-1.5">
+                  <div className="h-7 animate-pulse rounded bg-muted/70" />
+                  <div className="h-7 animate-pulse rounded bg-muted/45" />
+                  <div className="h-7 animate-pulse rounded bg-muted/45" />
+                </div>
+                <div className="flex flex-1 flex-col gap-2 overflow-hidden pt-1">
+                  <div className="h-7 w-full animate-pulse rounded bg-muted/60" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="h-24 animate-pulse rounded bg-muted/50" />
+                    <div className="h-24 animate-pulse rounded bg-muted/40" />
+                    <div className="h-24 animate-pulse rounded bg-muted/40" />
+                    <div className="h-24 animate-pulse rounded bg-muted/30" />
+                  </div>
+                  <div className="mt-auto flex items-center justify-center pb-2">
+                    <div className="flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-3 py-1 text-[11px] text-muted-foreground">
+                      <IconPlaceholder
+                        lucide="Minimize2"
+                        hugeicons="ArrowShrink02Icon"
+                        remixicon="RiContractLeftRightLine"
+                        className="size-3"
+                      />
+                      <span>侧栏视图</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </div>
-        </>
-      )}
+        )}
+
+        <div
+          style={isWindowResizing ? { contentVisibility: "hidden", contain: "strict" } : undefined}
+          className={cn(
+            "flex min-h-0 flex-1 flex-col gap-2",
+            isWindowResizing && "pointer-events-none select-none",
+            justRevealed && "animate-in fade-in duration-150"
+          )}
+        >
+          {mainTab === "audit" ? (
+            <div className={cn("flex min-h-0 flex-1 flex-col overflow-hidden border border-border bg-background", SHADCN_PANEL_RADIUS)}>
+              <AuditPanel
+                items={items}
+                summary={summary}
+                busy={busy}
+                onIndexAllUnindexed={handleIndexAllUnindexed}
+                onCompilePaths={handleCompilePathsCb}
+                onInspectItem={handleSelectItem}
+                onOpenInAllegro={handleOpenInAllegro}
+                onRevealPath={handleRevealPath}
+              />
+            </div>
+          ) : (
+            <>
+              {/* Compact switcher for narrow 380px sidebar */}
+              {!isWide && (
+                <div className="grid shrink-0 grid-cols-3 gap-1">
+                  {(
+                    [
+                      ["list", `封装库 (${filteredItems.length})`],
+                      ["canvas", activeItem ? activeItem.name : "画布"],
+                      ["inspector", mainTab === "overlay" ? "叠图" : mainTab === "diff" ? "差异" : "属性/编辑"]
+                    ] as const
+                  ).map(([id, label]) => (
+                    <Button
+                      key={id}
+                      type="button"
+                      size="sm"
+                      variant={narrowPane === id ? "default" : "outline"}
+                      className="h-7 truncate px-2 text-xs"
+                      onClick={() => setNarrowPane(id)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+
+              <div className={cn("flex min-h-0 flex-1 overflow-hidden border border-border bg-background", SHADCN_PANEL_RADIUS)}>
+                {(isWide || narrowPane === "list") && (
+                  <div className={cn("flex min-h-0 flex-col", isWide ? "w-68 shrink-0 border-r border-border" : "w-full")}>
+                    {catalogSection}
+                  </div>
+                )}
+
+                {(isWide || narrowPane === "canvas") && (
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    {/* Canvas sub-toolbar */}
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card/80 px-2.5 py-1">
+                      <div className="flex min-w-0 items-center gap-1.5 text-xs">
+                        <span className="truncate font-mono font-medium" title={activeItem?.draPath || activeItem?.psmPath || ""}>
+                          {activeItem?.name || "未选择封装"}
+                        </span>
+                        {activeItem && (
+                          <Badge variant="outline" className="hidden h-4 px-1 font-mono text-[10px] sm:inline-flex">
+                            {activeItem.draPath ? "DRA" : "PSM"}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 font-mono text-[11px]" onClick={() => canvasRef.current?.fitView()} title="自适应 (F)">适配</Button>
+                        <Button type="button" size="sm" variant={flipX ? "default" : "ghost"} className="h-6 px-1.5 font-mono text-[11px]" onClick={() => setFlipX((v) => !v)} title="顶底翻转 (V)">{flipX ? "BOT" : "TOP"}</Button>
+                        <Button type="button" size="sm" variant={measureMode ? "default" : "ghost"} className="h-6 px-1.5 text-[11px]" onClick={() => setMeasureMode((v) => !v)} title="测距，自动吸附焊盘中心 (M)">测距</Button>
+                        <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 font-mono text-[11px]" onClick={() => setUnit((u) => (u === "mm" ? "mil" : "mm"))} title="切换单位 (U)">{unit}</Button>
+                        {activeItem && (
+                          <>
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              className="h-6 w-6"
+                              title="强制从 Allegro 重新读取"
+                              disabled={detailLoading}
+                              onClick={() => void loadFootprintDetail(activeItem.id, "primary", true)}
+                            >
+                              <IconPlaceholder lucide="RotateCw" hugeicons="RefreshIcon" remixicon="RiRestartLine" className="size-3" />
+                            </Button>
+                            {activeItem.draPath && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-6 px-1.5 text-[11px]"
+                                onClick={() => handleOpenInAllegro(activeItem.draPath as string)}
+                                title="在 Allegro PCB Editor 中打开该 .dra"
+                              >
+                                Allegro
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              className="h-6 w-6"
+                              title="在资源管理器中定位"
+                              onClick={() => handleRevealPath((activeItem.draPath || activeItem.psmPath) as string)}
+                            >
+                              <IconPlaceholder lucide="FolderOpen" hugeicons="Folder02Icon" remixicon="RiFolderOpenLine" className="size-3.5" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <FootprintCanvas
+                      ref={canvasRef}
+                      mode={mainTab}
+                      footprint={activeFp}
+                      compareFootprint={compareFp}
+                      diffResult={diffResult}
+                      diffOptions={diffOptions}
+                      loading={detailLoading}
+                      loadingLabel={detailLoadingLabel}
+                      errorText={detailError}
+                      unit={unit}
+                      isDark={isDark}
+                      flipX={flipX}
+                      layerVis={layerVis}
+                      showPinNum={showPinNum}
+                      showGrid={showGrid}
+                      showOrigin={showOrigin}
+                      measureMode={measureMode}
+                      onMeasureModeChange={setMeasureMode}
+                      selectedPinIdx={selectedPin?.idx ?? null}
+                      onSelectPin={setSelectedPin}
+                      onHoverPin={setHoveredPin}
+                      overlay={overlay}
+                      moveOverlayActive={moveOverlayActive}
+                      onOverlayChange={setOverlay}
+                      onDropOverlayFile={handleMountOverlayFile}
+                      calibration={calibration}
+                      onCalibrationChange={setCalibration}
+                      onCompletePinCalibration={handleCompletePinCalibration}
+                    />
+                  </div>
+                )}
+
+                {(isWide || narrowPane === "inspector") && (
+                  <div className={cn("flex min-h-0 flex-col", isWide ? "w-72 shrink-0 border-l border-border" : "w-full")}>
+                    {inspectorSection}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
 
       <DirsDialog
         open={dirsOpen}

@@ -794,6 +794,9 @@ export interface CaptureBatchApplyPropertyEditsResult {
 export interface SetWindowSizePayload {
   width: number;
   height?: number;
+  animate?: boolean;
+  durationMs?: number;
+  backgroundHex?: string;
 }
 
 export interface PackageInfo {

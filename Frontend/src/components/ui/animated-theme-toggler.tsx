@@ -19,6 +19,7 @@ export const AnimatedThemeToggler = ({
   const { setTheme } = useTheme()
   const [isDark, setIsDark] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const transitioningRef = useRef(false)
 
   useEffect(() => {
     const updateTheme = () => {
@@ -37,41 +38,58 @@ export const AnimatedThemeToggler = ({
   }, [])
 
   const toggleTheme = useCallback(async () => {
-    if (!buttonRef.current) return
+    if (!buttonRef.current || transitioningRef.current) return
 
     const nextIsDark = !isDark
     const nextTheme = nextIsDark ? "dark" : "light"
-
-    await document.startViewTransition(() => {
+    const apply = () => {
       flushSync(() => {
         setIsDark(nextIsDark)
         document.documentElement.classList.toggle("dark", nextIsDark)
         setTheme(nextTheme)
       })
-    }).ready
+    }
 
-    const { top, left, width, height } =
-      buttonRef.current.getBoundingClientRect()
-    const x = left + width / 2
-    const y = top + height / 2
-    const maxRadius = Math.hypot(
-      Math.max(left, window.innerWidth - left),
-      Math.max(top, window.innerHeight - top)
-    )
+    if (typeof document.startViewTransition !== "function") {
+      apply()
+      return
+    }
 
-    document.documentElement.animate(
-      {
-        clipPath: [
-          `circle(0px at ${x}px ${y}px)`,
-          `circle(${maxRadius}px at ${x}px ${y}px)`,
-        ],
-      },
-      {
-        duration,
-        easing: "ease-in-out",
-        pseudoElement: "::view-transition-new(root)",
+    transitioningRef.current = true
+    try {
+      const transition = document.startViewTransition(apply)
+      await transition.ready
+
+      if (buttonRef.current) {
+        const { top, left, width, height } =
+          buttonRef.current.getBoundingClientRect()
+        const x = left + width / 2
+        const y = top + height / 2
+        const maxRadius = Math.hypot(
+          Math.max(left, window.innerWidth - left),
+          Math.max(top, window.innerHeight - top)
+        )
+
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${maxRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration,
+            easing: "ease-in-out",
+            pseudoElement: "::view-transition-new(root)",
+          }
+        )
       }
-    )
+      await transition.finished.catch(() => {})
+    } catch {
+      apply()
+    } finally {
+      transitioningRef.current = false
+    }
   }, [isDark, duration, setTheme])
 
   return (

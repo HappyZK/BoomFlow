@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,7 @@ type RuleFilter =
   | "DUPLICATE_NAME"
   | "ORPHAN_PSM";
 
-export function AuditPanel({
+export const AuditPanel = memo(function AuditPanel({
   items,
   summary,
   busy,
@@ -205,7 +205,11 @@ export function AuditPanel({
               {filtered.slice(0, 500).map((item) => {
                 const filePath = item.draPath || item.psmPath || "";
                 return (
-                  <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-muted/30">
+                  <div
+                    key={item.id}
+                    style={{ contentVisibility: "auto", containIntrinsicSize: "auto 46px" }}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-muted/30"
+                  >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="truncate font-mono font-medium">{item.name}</span>
@@ -283,4 +287,4 @@ export function AuditPanel({
       </div>
     </div>
   );
-}
+});

@@ -623,11 +623,10 @@ export function drawMiniThumbnail(
   preview: FootprintPreview,
   isDark: boolean
 ): void {
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) return;
-  const rect = canvas.getBoundingClientRect();
-  const w = Math.max(60, Math.round(rect.width));
-  const h = Math.max(48, Math.round(rect.height));
+  const w = Math.max(60, Math.round(canvas.clientWidth || 120));
+  const h = Math.max(48, Math.round(canvas.clientHeight || 96));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
     canvas.width = w * dpr;

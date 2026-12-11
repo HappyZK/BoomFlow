@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -34,9 +34,10 @@ export const ThumbnailCard = memo(function ThumbnailCard({
   const errCount = item.issues.filter((i) => i.severity === "error").length;
   const warnCount = item.issues.filter((i) => i.severity === "warn").length;
 
-  useEffect(() => {
-    if (compact || !canvasRef.current || !item.preview) return;
-    drawMiniThumbnail(canvasRef.current, item.preview, isDark);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (compact || !canvas || !item.preview) return;
+    drawMiniThumbnail(canvas, item.preview, isDark);
   }, [compact, item.preview, isDark]);
 
   const sourceBadge =
@@ -61,7 +62,7 @@ export const ThumbnailCard = memo(function ThumbnailCard({
           }
         }}
         className={cn(
-          "group flex items-center gap-2 border px-2 py-1.5 text-xs transition-colors cursor-pointer",
+          "group flex h-[46px] items-center gap-2 border px-2 py-1.5 text-xs transition-colors cursor-pointer",
           SHADCN_ITEM_RADIUS,
           selected
             ? "border-primary bg-primary/10 text-foreground"
@@ -123,14 +124,14 @@ export const ThumbnailCard = memo(function ThumbnailCard({
         }
       }}
       className={cn(
-        "group relative flex flex-col overflow-hidden border bg-card transition-all cursor-pointer",
+        "group relative flex h-[152px] flex-col overflow-hidden border bg-card transition-colors cursor-pointer",
         SHADCN_ITEM_RADIUS,
         selected
           ? "border-primary ring-1 ring-primary/40"
           : "border-border/80 hover:border-foreground/30"
       )}
     >
-      <div className="relative h-24 w-full overflow-hidden border-b border-border/60 bg-muted/30">
+      <div className="relative h-24 w-full shrink-0 overflow-hidden border-b border-border/60 bg-muted/30">
         {item.preview ? (
           <canvas ref={canvasRef} className="block h-full w-full" />
         ) : (
@@ -148,7 +149,7 @@ export const ThumbnailCard = memo(function ThumbnailCard({
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
           className={cn(
-            "absolute top-1.5 left-1.5 flex items-center justify-center rounded bg-background/85 p-0.5 backdrop-blur-xs transition-opacity",
+            "absolute top-1.5 left-1.5 flex items-center justify-center rounded bg-background/90 p-0.5 transition-opacity",
             checked ? "opacity-100" : "opacity-0 group-hover:opacity-100",
             !item.draPath && "hidden"
           )}

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -53,6 +54,18 @@ export function AppContent({
   const selectedTool = SKILL_TOOL_ITEMS.find((tool) => tool.id === selectedToolId) || null;
 
   const shouldRenderHome = currentView === "home";
+  const [homeDormant, setHomeDormant] = useState(false);
+
+  useEffect(() => {
+    if (shouldRenderHome) {
+      setHomeDormant(false);
+      return;
+    }
+    // Wait for the 250ms tool enter animation to finish before suspending hidden HomeView layout/paint.
+    const timer = window.setTimeout(() => setHomeDormant(true), 280);
+    return () => window.clearTimeout(timer);
+  }, [shouldRenderHome]);
+
   const isFlexFill = currentView === "tool" && FLEX_FILL_TOOL_IDS.has(selectedToolId);
   const isFullWidth = currentView === "tool" && FULL_WIDTH_TOOL_IDS.has(selectedToolId);
   const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
@@ -149,6 +162,7 @@ export function AppContent({
     <div className="relative h-full">
       {/* Keep home mounted in an isolated stacking context so scroll position is preserved and nothing leaks over tool views. */}
       <div
+        style={homeDormant ? { contentVisibility: "hidden", contain: "strict" } : undefined}
         className={cn(
           "absolute inset-0 z-0 isolate",
           !shouldRenderHome && "pointer-events-none"

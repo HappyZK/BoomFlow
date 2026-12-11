@@ -22,6 +22,7 @@ createRoot(rootElement).render(
       attribute="class"
       defaultTheme="light"
       enableSystem
+      disableTransitionOnChange
       storageKey="theme"
     >
       <StyleProvider>

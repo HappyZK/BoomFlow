@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState
 } from "react";
@@ -176,6 +177,10 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
     const [isDragOver, setIsDragOver] = useState(false);
 
     const drawRef = useRef<() => void>(() => {});
+    const fitViewRef = useRef<() => void>(() => {});
+    const lastSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+    const userInteractedRef = useRef(false);
+    const resizeRafRef = useRef<number | null>(null);
 
     const toScreen = useCallback(
       (wx: number, wy: number): Point2 => {
@@ -218,6 +223,8 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         cx: w / 2 - (flipX ? -mcx : mcx) * sc,
         cy: h / 2 + mcy * sc
       };
+      userInteractedRef.current = false;
+      lastSizeRef.current = { w, h };
       drawRef.current();
     }, [footprint, compareFootprint, diffResult, mode, flipX]);
 
@@ -235,6 +242,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         cx: mx - (mx - v.cx) * ratio,
         cy: my - (my - v.cy) * ratio
       };
+      userInteractedRef.current = true;
       drawRef.current();
     }, []);
 
@@ -250,6 +258,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
           cx: rect.width / 2 - (flipX ? -xMm : xMm) * clamped,
           cy: rect.height / 2 + yMm * clamped
         };
+        userInteractedRef.current = true;
         drawRef.current();
       },
       [flipX]
@@ -261,7 +270,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       const canvas = canvasRef.current;
       const wrap = wrapRef.current;
       if (!canvas || !wrap) return;
-      const ctx = canvas.getContext("2d");
+      const ctx = canvas.getContext("2d", { alpha: false });
       if (!ctx) return;
 
       const rect = wrap.getBoundingClientRect();
@@ -882,8 +891,9 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
     ]);
 
     drawRef.current = draw;
+    fitViewRef.current = fitView;
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       pastePatternRef.current = null;
       draw();
     }, [isDark, draw]);
@@ -901,9 +911,44 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
     useEffect(() => {
       const wrap = wrapRef.current;
       if (!wrap) return;
-      const obs = new ResizeObserver(() => drawRef.current());
+      const obs = new ResizeObserver(() => {
+        if (resizeRafRef.current !== null) {
+          window.cancelAnimationFrame(resizeRafRef.current);
+        }
+        resizeRafRef.current = window.requestAnimationFrame(() => {
+          resizeRafRef.current = null;
+          const rect = wrap.getBoundingClientRect();
+          const w = rect.width;
+          const h = rect.height;
+          if (w < 20 || h < 20) return;
+          const prev = lastSizeRef.current;
+          if (prev.w > 0 && prev.h > 0) {
+            const dw = w - prev.w;
+            const dh = h - prev.h;
+            if (!userInteractedRef.current && (Math.abs(dw) > 2 || Math.abs(dh) > 2)) {
+              fitViewRef.current();
+              return;
+            }
+            if (Math.abs(dw) > 0.5 || Math.abs(dh) > 0.5) {
+              viewRef.current = {
+                ...viewRef.current,
+                cx: viewRef.current.cx + dw / 2,
+                cy: viewRef.current.cy + dh / 2
+              };
+            }
+          }
+          lastSizeRef.current = { w, h };
+          drawRef.current();
+        });
+      });
       obs.observe(wrap);
-      return () => obs.disconnect();
+      return () => {
+        obs.disconnect();
+        if (resizeRafRef.current !== null) {
+          window.cancelAnimationFrame(resizeRafRef.current);
+          resizeRafRef.current = null;
+        }
+      };
     }, []);
 
     useEffect(() => {
@@ -1000,6 +1045,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
         const next = Math.max(1.5, Math.min(2400, pinchRef.current.scale0 * (d / pinchRef.current.dist0)));
         const ratio = next / v.scale;
         viewRef.current = { scale: next, cx: mx - (mx - v.cx) * ratio, cy: my - (my - v.cy) * ratio };
+        userInteractedRef.current = true;
         draw();
         return;
       }
@@ -1023,6 +1069,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
           } else {
             viewRef.current.cx = dragRef.current.origCx + dx;
             viewRef.current.cy = dragRef.current.origCy + dy;
+            userInteractedRef.current = true;
             draw();
           }
           return;
@@ -1110,6 +1157,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
       const next = Math.max(1.5, Math.min(2400, v.scale * factor));
       const ratio = next / v.scale;
       viewRef.current = { scale: next, cx: mx - (mx - v.cx) * ratio, cy: my - (my - v.cy) * ratio };
+      userInteractedRef.current = true;
       draw();
     };
 
@@ -1175,7 +1223,7 @@ export const FootprintCanvas = forwardRef<FootprintCanvasHandle, FootprintCanvas
 
         {/* Loading overlay */}
         {loading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/60 backdrop-blur-[1px]">
+          <div className="absolute inset-0 flex items-center justify-center bg-background/75">
             <div className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs shadow-sm">
               <IconPlaceholder lucide="Loader2" hugeicons="Loading03Icon" remixicon="RiLoader4Line" className="size-4 animate-spin text-primary" />
               <span>{loadingLabel || "正在通过 Allegro 无头引擎读取几何..."}</span>

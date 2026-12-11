@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -55,7 +55,7 @@ function toMm(valStr: string, unit: "mm" | "mil"): number | null {
   return unit === "mil" ? n * 0.0254 : n;
 }
 
-export function EditBatchPanel({
+export const EditBatchPanel = memo(function EditBatchPanel({
   activeItem,
   footprint,
   selectedPin,
@@ -309,11 +309,23 @@ export function EditBatchPanel({
 
   const pendingCount = pendingPins.length + pendingTexts.length;
   const datalistId = "bfh-pad-names-list";
+  const visiblePadSuggestions = useMemo(() => {
+    const q = (subTab === "single" ? pinPs : repTo || repFrom).trim().toLowerCase();
+    if (!q) return padNames.slice(0, 80);
+    const matches: string[] = [];
+    for (const name of padNames) {
+      if (name.toLowerCase().includes(q)) {
+        matches.push(name);
+        if (matches.length >= 80) break;
+      }
+    }
+    return matches;
+  }, [padNames, subTab, pinPs, repFrom, repTo]);
 
   return (
     <div className="space-y-3 text-xs">
       <datalist id={datalistId}>
-        {padNames.map((n) => (
+        {visiblePadSuggestions.map((n) => (
           <option key={n} value={n} />
         ))}
       </datalist>
@@ -637,4 +649,4 @@ export function EditBatchPanel({
       </Tabs>
     </div>
   );
-}
+});
