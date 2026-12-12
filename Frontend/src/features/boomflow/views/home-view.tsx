@@ -61,7 +61,6 @@ import { cn } from "@/lib/utils";
 
 const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape"]);
 const BETA_TOOL_IDS = new Set(["custom-skill"]);
-const NEW_TOOL_IDS = new Set(["library-creator", "footprint-hub", "ibom", "pcb-diff", "diff-via-keepout", "pad-corner-void", "color-preset", "lib-path", "env-shortcut"]);
 const HERO_TOOL_ID = "library-creator";
 const HOME_CARD_ORDER_STORAGE_KEY = "boomflow-home-card-order-v1";
 
@@ -551,7 +550,7 @@ export const HomeView = memo(function HomeView() {
       if (BETA_TOOL_IDS.has(toolId)) {
         return { label: "Beta", variant: "outline" };
       }
-      if (NEW_TOOL_IDS.has(toolId) && !usedToolIds.has(toolId)) {
+      if (!usedToolIds.has(toolId)) {
         return { label: "New", variant: "default" };
       }
       return undefined;
