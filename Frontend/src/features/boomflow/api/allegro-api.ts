@@ -1,4 +1,4 @@
-import { bindApiMethod } from "@/features/boomflow/api/transport";
+import { bindApiMethod, bindSubscriptionMethod } from "@/features/boomflow/api/transport";
 import type {
   AddDynShapePayload,
   AutoViaPayload,
@@ -30,7 +30,14 @@ import type {
   PadCornerVoidContext,
   PadCornerVoidPayload,
   PadCornerVoidPickResult,
+  QuickExportContext,
+  QuickExportFileItem,
+  QuickExportLogResult,
   QuickExportPayload,
+  QuickExportProgressEvent,
+  QuickExportRunPayload,
+  QuickExportRunResult,
+  QuickExportSaveIbomPayload,
   QuickGridsPayload
 } from "@/features/boomflow/types";
 
@@ -145,6 +152,32 @@ export const allegroApi = {
     command: "quick_export",
     argKey: "payload"
   }),
+  quickExportGetContext: bindApiMethod<[], QuickExportContext>("quickExportGetContext", {
+    command: "quick_export_get_context"
+  }),
+  quickExportRun: bindApiMethod<[QuickExportRunPayload], QuickExportRunResult>("quickExportRun", {
+    command: "quick_export_run",
+    argKey: "payload"
+  }),
+  quickExportRevealPath: bindApiMethod<[{ path: string }], void>("quickExportRevealPath", {
+    command: "quick_export_reveal_path",
+    argKey: "payload"
+  }),
+  quickExportReadLog: bindApiMethod<[{ path: string }], QuickExportLogResult>("quickExportReadLog", {
+    command: "quick_export_read_log",
+    argKey: "payload"
+  }),
+  quickExportSaveIbom: bindApiMethod<[QuickExportSaveIbomPayload], QuickExportFileItem>(
+    "quickExportSaveIbom",
+    {
+      command: "quick_export_save_ibom",
+      argKey: "payload"
+    }
+  ),
+  onQuickExportProgress: bindSubscriptionMethod<QuickExportProgressEvent>(
+    "onQuickExportProgress",
+    "quick-export-progress"
+  ),
   addDynShape: bindApiMethod<[AddDynShapePayload], BridgeCommandResult>("addDynShape", {
     command: "add_dyn_shape",
     argKey: "payload"

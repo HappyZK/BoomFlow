@@ -11,7 +11,13 @@ use std::{fs, path::Path};
 
 use ts_rs::TS;
 
-use crate::{bridge_events::BridgeEventEnvelope, error::CommandError, lcsc::ir, models};
+use crate::{
+    bridge_events::BridgeEventEnvelope,
+    error::CommandError,
+    lcsc::ir,
+    models,
+    quick_export,
+};
 
 fn export_type<T: TS + 'static>(out_dir: &Path, exported_files: &mut Vec<String>) {
     T::export_all_to(out_dir).unwrap_or_else(|err| {
@@ -62,6 +68,15 @@ fn export_bindings() {
     export_type::<ir::LcscGeneratePayload>(&out_dir, &mut names);
     export_type::<ir::LcscGenerateResult>(&out_dir, &mut names);
     export_type::<ir::LcscProgressEvent>(&out_dir, &mut names);
+
+    // Quick Export V2 Contracts (Tier 1)
+    export_type::<quick_export::QuickExportContext>(&out_dir, &mut names);
+    export_type::<quick_export::QuickExportRunPayload>(&out_dir, &mut names);
+    export_type::<quick_export::QuickExportProgressEvent>(&out_dir, &mut names);
+    export_type::<quick_export::QuickExportRunResult>(&out_dir, &mut names);
+    export_type::<quick_export::QuickExportPathPayload>(&out_dir, &mut names);
+    export_type::<quick_export::QuickExportLogResult>(&out_dir, &mut names);
+    export_type::<quick_export::QuickExportSaveIbomPayload>(&out_dir, &mut names);
 
     // Collect all generated .ts stems deterministically for barrel export
     let mut stems: Vec<String> = fs::read_dir(&out_dir)

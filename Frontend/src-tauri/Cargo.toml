@@ -45,6 +45,7 @@ ts-rs = { version = "10", features = ["serde-json-impl", "no-serde-warnings"], o
 urlencoding = "2.1"
 uuid = { version = "1.23", features = ["v4"] }
 winreg = "0.55"
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.4.3"

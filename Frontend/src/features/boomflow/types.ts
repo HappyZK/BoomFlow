@@ -1,4 +1,26 @@
 import type { Dispatch, SetStateAction } from "react";
+import type {
+  QuickExportContext,
+  QuickExportCopperLayer,
+  QuickExportDiagnostic,
+  QuickExportDrillStats,
+  QuickExportExistingFilm,
+  QuickExportFileItem,
+  QuickExportHoleGroup,
+  QuickExportLogResult,
+  QuickExportOutlineDetection,
+  QuickExportPathPayload,
+  QuickExportPreflight,
+  QuickExportProgressEvent,
+  QuickExportRunPayload,
+  QuickExportRunResult,
+  QuickExportRunStats,
+  QuickExportSaveIbomPayload,
+  QuickExportStackupEntry,
+  QuickExportStepStatus,
+  QuickExportSteps,
+  QuickExportSubclasses
+} from "@/features/boomflow/generated";
 
 export type AppView = "home" | "settings" | "tool";
 export type ThemeMode = "light" | "dark";
@@ -389,18 +411,38 @@ export interface QuickGridsPayload {
   unit: QuickGridsUnit;
 }
 
-export type QuickExportOutlineClass = "OUTLINE" | "DESIGN_OUTLINE";
+export type {
+  QuickExportContext,
+  QuickExportCopperLayer,
+  QuickExportDiagnostic,
+  QuickExportDrillStats,
+  QuickExportExistingFilm,
+  QuickExportFileItem,
+  QuickExportHoleGroup,
+  QuickExportLogResult,
+  QuickExportOutlineDetection,
+  QuickExportPathPayload,
+  QuickExportPreflight,
+  QuickExportProgressEvent,
+  QuickExportRunPayload,
+  QuickExportRunResult,
+  QuickExportRunStats,
+  QuickExportSaveIbomPayload,
+  QuickExportStackupEntry,
+  QuickExportStepStatus,
+  QuickExportSteps,
+  QuickExportSubclasses
+};
 
-export interface QuickExportSteps {
-  drill: boolean;
-  setGerber: boolean;
-  gerber: boolean;
-  asm: boolean;
-  smt: boolean;
-  pdf: boolean;
-  dxf: boolean;
-  ipc: boolean;
-}
+export type QuickExportOutlineClass = QuickExportRunPayload["outlineClass"];
+export type QuickExportFabPreset = QuickExportRunPayload["fabPreset"];
+export type QuickExportGerberFormat = QuickExportRunPayload["gerberFormat"];
+export type QuickExportFilmMode = QuickExportRunPayload["filmMode"];
+export type QuickExportAssemblySource = QuickExportRunPayload["assemblySource"];
+export type QuickExportPdfMode = QuickExportRunPayload["pdfMode"];
+export type QuickExportSmtUnit = QuickExportRunPayload["smtUnit"];
+export type QuickExportStepStateKind = QuickExportStepStatus["status"];
+export type QuickExportFileCategory = QuickExportFileItem["category"];
 
 export interface QuickExportPayload {
   outlineClass: QuickExportOutlineClass;

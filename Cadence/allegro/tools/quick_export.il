@@ -1,78 +1,166 @@
-/* BoomFlow Quick Export tool.
+/* BoomFlow Quick Export tool (V2 Atomic Engine + Legacy Compatibility).
  *
- * Batch manufacturing-output export for Allegro: NC drill legend, Gerber
- * film/aperture setup, Gerber + NC drill + route artwork, assembly drawings,
- * SMT paste + placement + BOM, PDF assembly drawing, DXF and IPC-356 netlist.
- *
- * Adapted from the "QuickToExport" SKILL tool (kaisu / horven open source)
- * for the BoomFlow TCP bridge: instead of popping an Allegro form, the entry
- * procedure boomflow_QuickExport_Run takes the board-outline subclass, the
- * default Gerber line width (mil) and one boolean per export step, runs the
- * enabled steps in order and returns a status string
- * ("QUICK_EXPORT_FAILED:<message>" on error, t on success) so the desktop app
- * can drive the export from its own UI.
- *
- * The two upstream variants only differed in the board-outline subclass
- * ("BOARD GEOMETRY/OUTLINE" vs "BOARD GEOMETRY/DESIGN_OUTLINE"); that subclass
- * is now a parameter so a single tool covers both.
- *
- * Outputs are written under Output/<pcb>_CAM, _ASM, _SMT, _DXF, _PDF.
- * Gerber uses a 5:5 format with negative-film support.
- *
- * Silent-export design (refactor): the manufacturing engines are driven through
- * axlRunBatchDBProgram() instead of replaying an Allegro .scr against the
- * interactive forms. The batch engines run in-session, synchronously and with
- * minimal window churn (a short-lived progress dialog per engine that closes on
- * completion), where the old .scr replay opened the artwork / NC / PDF / DXF
- * forms in turn. See boomflow_QTE_RunBatch below for the wrapper.
+ * Industrial-grade manufacturing-output engine for Cadence Allegro PCB Editor
+ * (SPB 16.6 / 17.2 / 17.4 / 22.1 / 23.1 / 24.1):
+ *   - Non-destructive board & DFM pre-flight inspection (boomflow_QTE_GetContext)
+ *   - Atomic per-step execution orchestrated by BoomFlow Rust backend for live
+ *     step-by-step progress, log parsing, fab renaming, and ZIP packaging:
+ *       * boomflow_QTE_Step_UpdateShapes
+ *       * boomflow_QTE_Step_AddDrill (deterministic sentinel completion)
+ *       * boomflow_QTE_Step_SetGerber (RS-274X art_param + configurable films)
+ *       * boomflow_QTE_Step_SaveDesign
+ *       * boomflow_QTE_Step_ExportGerber (artwork + nctape + ncroute + dbdoctor)
+ *       * boomflow_QTE_Step_ExportAsm (ADT / ADB assembly Gerber)
+ *       * boomflow_QTE_Step_ExportSmt (paste + plctxt + cbm + exact JSON dump)
+ *       * boomflow_QTE_Step_ExportPdf (dual-side Top & Bottom filled-pad PDFs)
+ *       * boomflow_QTE_Step_ExportDxf (tracked hole outlines + fixed oval slots + cutout/place_bound)
+ *       * boomflow_QTE_Step_ExportIpc (IPC-356 bare-board test netlist)
+ *   - Preserves legacy boomflow_QuickExport_Run entry point for backward compat.
  */
 
-/* Helper: full path of the current design file (e.g. "D:/proj/board.brd"),
- * used as the <design> argument for the batch engines. The engines resolve a
- * bare design name relative to the process working directory, so we always pass
- * the absolute path to stay independent of the working directory (we must not
- * changeWorkingDir -- doing so during a synchronous batch can wedge the bridge).
- *
- * axlDBGetDesign()->name returns the design path Allegro opened it from; in most
- * configurations this is already absolute. We normalise the slashes, fall back
- * to axlCurrentDesign(), and finally to <workingDir>/<name>. The result is an
- * OS-style path; a trailing ".brd" is added when the name has no extension. */
-procedure( boomflow_QTE_DesignPath()
-let((raw ret name dir)
-	raw = nil
-	ret = errset(axlDBGetDesign()->name t)
-	when(ret && stringp(car(ret)) && car(ret) != ""
-		raw = car(ret)
-	)
-	unless(raw
-		ret = errset(axlCurrentDesign() t)
-		when(ret && stringp(car(ret)) && car(ret) != ""
-			raw = car(ret)
+; =============================================================================
+; JSON & Type Coercion Helpers
+; =============================================================================
+
+procedure( boomflow_QTE_JsonEscape(str)
+let((s out i len ch)
+	if(!stringp(str) then
+		""
+	else
+		s = str
+		len = strlen(s)
+		out = ""
+		for(i 1 len
+			ch = substring(s i 1)
+			cond(
+				(ch == "\\" out = strcat(out "\\\\"))
+				(ch == "\"" out = strcat(out "\\\""))
+				(ch == "\n" out = strcat(out "\\n"))
+				(ch == "\r" out = strcat(out "\\r"))
+				(ch == "\t" out = strcat(out "\\t"))
+				(t out = strcat(out ch))
+			)
 		)
+		out
 	)
-	unless(raw
-		return(nil)
-	)
-	; collapse any embedded CR/LF and normalise to forward slashes
-	raw = car(parseString(raw "\r\n"))
-	name = axlOSSlash(raw)
-	; if we only got a bare name (no directory separator), anchor it at the cwd
-	unless(rexMatchp("/" name)
-		dir = boomflow_QTE_WorkDir()
-		name = strcat(dir "/" name)
-	)
-	; ensure a board extension so the engines find the file
-	unless(rexMatchp("\\.\\(brd\\|mcm\\|sip\\)$" name)
-		name = strcat(name ".brd")
-	)
-	name
 )
 )
 
-/* Helper: the process working directory. Some Allegro installs write batch
- * artwork to ads_sdart; others still drop <film>.art into the process working
- * directory. We set ads_sdart before each artwork run, then use this directory
- * only as a fallback relocation source. */
+procedure( boomflow_QTE_JsonStr(str)
+	sprintf(nil "\"%s\"" boomflow_QTE_JsonEscape(if(stringp(str) then str else "")))
+)
+
+procedure( boomflow_QTE_JsonBool(val)
+	if(val then "true" else "false")
+)
+
+procedure( boomflow_QTE_JsonInt(val)
+	if(numberp(val) then sprintf(nil "%d" fix(val)) else "0")
+)
+
+procedure( boomflow_QTE_JsonNum(val)
+let((fv s)
+	fv = if(numberp(val) then float(val) else 0.0)
+	when(abs(fv) < 1e-9 fv = 0.0)
+	s = sprintf(nil "%.4f" fv)
+	rexCompile("0+$")
+	s = rexReplace(s "" 1)
+	rexCompile("\\.$")
+	s = rexReplace(s "" 1)
+	if(s == "" || s == "-0" then "0" else s)
+)
+)
+
+procedure( boomflow_QTE_JsonStrList(items)
+let((parts)
+	parts = '()
+	foreach(item or(items nil)
+		when(stringp(item)
+			parts = append1(parts boomflow_QTE_JsonStr(item))
+		)
+	)
+	strcat("[" buildString(parts ",") "]")
+)
+)
+
+procedure( boomflow_QTE_JsonErr(msg)
+	strcat("{\"ok\":false,\"error\":" boomflow_QTE_JsonStr(msg) "}")
+)
+
+procedure( boomflow_QTE_ToBool(val)
+	cond(
+		(val == t t)
+		(val == nil nil)
+		(numberp(val) val != 0)
+		(stringp(val)
+			member(lowerCase(val) '("t" "true" "1" "yes" "on")) != nil
+		)
+		(t nil)
+	)
+)
+
+procedure( boomflow_QTE_ToFloat(val fallback)
+let((parsed)
+	cond(
+		(numberp(val) float(val))
+		(stringp(val)
+			parsed = errset(atof(val) nil)
+			if(parsed && numberp(car(parsed)) then float(car(parsed)) else float(fallback))
+		)
+		(t float(fallback))
+	)
+)
+)
+
+procedure( boomflow_QTE_ToInt(val fallback)
+	fix(round(boomflow_QTE_ToFloat(val fallback)))
+)
+
+procedure( boomflow_QTE_ToMmScale()
+let((u name)
+	u = car(errset(axlDBGetDesignUnits() nil))
+	name = lowerCase(or(car(u) "mils"))
+	cond(
+		(name == "millimeters" 1.0)
+		(name == "mils" 0.0254)
+		(name == "inches" 25.4)
+		(name == "microns" 0.001)
+		(name == "centimeters" 10.0)
+		(t 0.0254)
+	)
+)
+)
+
+procedure( boomflow_QTE_ParseThicknessMm(raw)
+let((s uu scale parsed)
+	scale = boomflow_QTE_ToMmScale()
+	cond(
+		(numberp(raw)
+			float(raw) * scale
+		)
+		(stringp(raw)
+			s = car(parseString(raw "\r\n"))
+			if(!s || s == "" then
+				0.0
+			else
+				uu = car(errset(axlMKS2UU(s) nil))
+				if(numberp(uu) then
+					float(uu) * scale
+				else
+					parsed = car(errset(atof(s) nil))
+					if(numberp(parsed) then float(parsed) * scale else 0.0)
+				)
+			)
+		)
+		(t 0.0)
+	)
+)
+)
+
+; =============================================================================
+; Path, Directory & Layer Helpers
+; =============================================================================
+
 procedure( boomflow_QTE_WorkDir()
 let((wd)
 	wd = errset(axlOSSlash(getWorkingDir()) t)
@@ -80,29 +168,181 @@ let((wd)
 )
 )
 
+procedure( boomflow_QTE_StripTrailingSlash(p)
+let((s)
+	s = if(stringp(p) then axlOSSlash(p) else "")
+	while(strlen(s) > 1 && substring(s strlen(s) 1) == "/" && !(strlen(s) == 3 && substring(s 2 1) == ":")
+		s = substring(s 1 (strlen(s) - 1))
+	)
+	s
+)
+)
 
-/* Pin Allegro's artwork output preference for the next artwork run. ads_sdart is
- * session-global and otherwise follows whatever the last export left behind. */
+procedure( boomflow_QTE_HasBoardExt(pathStr)
+let((low)
+	low = lowerCase(if(stringp(pathStr) then pathStr else ""))
+	or(
+		rexMatchp("\\.brd$" low)
+		rexMatchp("\\.mcm$" low)
+		rexMatchp("\\.sip$" low)
+		rexMatchp("\\.mdd$" low)
+	)
+)
+)
+
+procedure( boomflow_QTE_DesignPath()
+prog((raw ret name dir)
+	raw = nil
+	ret = errset(axlGetDrawingName() nil)
+	when(ret && stringp(car(ret)) && car(ret) != ""
+		raw = car(ret)
+	)
+	unless(raw
+		ret = errset(axlDBGetDesign()->name nil)
+		when(ret && stringp(car(ret)) && car(ret) != ""
+			raw = car(ret)
+		)
+	)
+	unless(raw
+		ret = errset(axlCurrentDesign() nil)
+		when(ret && stringp(car(ret)) && car(ret) != ""
+			raw = car(ret)
+		)
+	)
+	unless(raw
+		return(nil)
+	)
+	raw = car(parseString(raw "\r\n"))
+	name = axlOSSlash(raw)
+	unless(rexMatchp("/" name)
+		dir = boomflow_QTE_WorkDir()
+		name = strcat(boomflow_QTE_StripTrailingSlash(dir) "/" name)
+	)
+	unless(boomflow_QTE_HasBoardExt(name)
+		name = strcat(name ".brd")
+	)
+	return(name)
+)
+)
+
+procedure( boomflow_QTE_DirOf(path)
+let((s parts dirParts)
+	s = boomflow_QTE_StripTrailingSlash(path)
+	if(!rexMatchp("/" s) then
+		boomflow_QTE_WorkDir()
+	else
+		parts = parseString(s "/")
+		if(length(parts) <= 1 then
+			boomflow_QTE_WorkDir()
+		else
+			dirParts = reverse(cdr(reverse(parts)))
+			if(substring(s 1 1) == "/" then
+				strcat("/" buildString(dirParts "/"))
+			else
+				buildString(dirParts "/")
+			)
+		)
+	)
+)
+)
+
+procedure( boomflow_QTE_BaseName(path)
+let((s base)
+	s = if(stringp(path) then car(parseString(path "\r\n")) else "")
+	s = axlOSSlash(s)
+	base = if(rexMatchp("/" s) then car(last(parseString(s "/"))) else s)
+	when(boomflow_QTE_HasBoardExt(base) && strlen(base) > 4
+		base = substring(base 1 (strlen(base) - 4))
+	)
+	base
+)
+)
+
+procedure( boomflow_QTE_EnsureDir(dirPath)
+let((norm parts acc isFirst)
+	norm = boomflow_QTE_StripTrailingSlash(dirPath)
+	when(norm != "" && !isDir(norm)
+		parts = parseString(norm "/")
+		acc = if(substring(norm 1 1) == "/" then "/" else "")
+		isFirst = t
+		foreach(part parts
+			if(isFirst && acc == "" then
+				acc = part
+			else
+				if(acc == "/" then
+					acc = strcat("/" part)
+				else
+					acc = strcat(acc "/" part)
+				)
+			)
+			isFirst = nil
+			; Skip bare Windows drive letter like "E:"
+			unless(rexMatchp("^[A-Za-z]:$" acc)
+				unless(isDir(acc)
+					errset(createDir(acc) nil)
+				)
+			)
+		)
+	)
+	isDir(norm)
+)
+)
+
+procedure( boomflow_QTE_CleanDirFiles(dirPath)
+let((norm full)
+	norm = boomflow_QTE_StripTrailingSlash(dirPath)
+	when(isDir(norm)
+		foreach(fname or(getDirFiles(norm) nil)
+			unless(fname == "." || fname == ".."
+				full = strcat(norm "/" fname)
+				when(isFile(full) && isWritable(full)
+					errset(deleteFile(full) nil)
+				)
+			)
+		)
+	)
+	t
+)
+)
+
+procedure( boomflow_QTE_LayerExists(layerStr)
+let((ret)
+	if(!stringp(layerStr) || layerStr == "" then
+		nil
+	else
+		ret = errset(axlIsLayer(layerStr) nil)
+		if(ret && car(ret) then t else nil)
+	)
+)
+)
+
+procedure( boomflow_QTE_FilterExistingLayers(layerList)
+let((seen out)
+	seen = makeTable("qteSeenLayer" nil)
+	out = '()
+	foreach(ly or(layerList nil)
+		when(stringp(ly) && ly != "" && !seen[upperCase(ly)]
+			when(boomflow_QTE_LayerExists(ly)
+				seen[upperCase(ly)] = t
+				out = append1(out ly)
+			)
+		)
+	)
+	out
+)
+)
+
 procedure( boomflow_QTE_SetArtworkDir(dir)
+	errset(axlUnsetVariable("ads_sdart") nil)
 	errset(axlSetVariable("ads_sdart" dir) t)
 )
 
-
-/* Clear the session-global manufacturing output directory preference after an
- * export. Leaving ads_sdart set is what lets the next board inherit the previous
- * board/step directory. */
 procedure( boomflow_QTE_ClearArtworkDir()
-	errset(axlSetVariable("ads_sdart" "") t)
+	errset(axlSetVariable("ads_sdart" "") nil)
+	errset(axlUnsetVariable("ads_sdart") nil)
 	t
 )
 
-
-/* Emit the original QuickToExport output-directory commit sequence. In Allegro
- * 17.2, axlSetVariable("ads_sdart" ...) can read back correctly while artwork /
- * nctape still use the previous manufacturing output directory. The original
- * working script commits ads_sdart through the User Preferences Editor form
- * before each manufacturing output step; keep that behaviour in the deferred
- * replay path so the batch engines do not inherit a stale Camera_*_SMT path. */
 procedure( boomflow_QTE_WriteOutputDirReplay(port outDir)
 	fprintf(port "setwindow pcb\n")
 	fprintf(port "generaledit\n")
@@ -113,22 +353,75 @@ procedure( boomflow_QTE_WriteOutputDirReplay(port outDir)
 	t
 )
 
-/* Run one manufacturing batch engine in-session and synchronously.
- *   prog       : engine name, e.g. "artwork", "nctape", "pdf_out".
- *   cmdString  : full command line for the engine (program name + args).
- *   logfile    : log file base name written under ./LogFile/.
- * Returns t on success, nil on failure. ?noUnload t keeps the engine in-process
- * (no child .exe spawned); ?warnProgram is intentionally omitted so a warning
- * never pops a log-viewer window (true silent operation). Confirmation pop-ups
- * (e.g. "overwrite existing file?") are suppressed by the caller via
- * `axlShell("set noconfirm")`, which must be in effect before this is called. */
+procedure( boomflow_QTE_UserEnvPath()
+let((ep firstDir candidate homeDir)
+	candidate = ""
+	ep = car(errset(axlGetVariable("envpath") nil))
+	when(stringp(ep) && ep != ""
+		firstDir = car(parseString(ep " \t"))
+		when(stringp(firstDir) && firstDir != ""
+			firstDir = boomflow_QTE_StripTrailingSlash(firstDir)
+			when(isFile(strcat(firstDir "/env"))
+				candidate = strcat(firstDir "/env")
+			)
+		)
+	)
+	when(candidate == ""
+		homeDir = car(errset(getShellEnvVar("HOME") nil))
+		when(stringp(homeDir) && homeDir != ""
+			homeDir = boomflow_QTE_StripTrailingSlash(homeDir)
+			when(isFile(strcat(homeDir "/pcbenv/env"))
+				candidate = strcat(homeDir "/pcbenv/env")
+			)
+		)
+	)
+	candidate
+)
+)
+
+procedure( boomflow_QTE_CopyTextFile(src dst)
+let((inP outP line)
+	when(isFile(src)
+		inP = car(errset(infile(src) nil))
+		when(inP
+			outP = car(errset(outfile(dst) nil))
+			when(outP
+				while(gets(line inP)
+					fprintf(outP "%s" line)
+				)
+				close(outP)
+			)
+			close(inP)
+		)
+	)
+	t
+)
+)
+
+procedure( boomflow_QTE_CleanTempParams(dirPath)
+let((norm)
+	norm = boomflow_QTE_StripTrailingSlash(dirPath)
+	foreach(fn '("art_param.txt" "nc_param.txt" "nc_tools_auto.txt")
+		when(isFile(strcat(norm "/" fn))
+			errset(deleteFile(strcat(norm "/" fn)) nil)
+		)
+	)
+	boomflow_QTE_DeleteOutputs(norm list(",[0-9]+$"))
+	t
+)
+)
+
 procedure( boomflow_QTE_RunBatch(prog cmdString logfile)
 let((ret rc)
-	ret = errset(axlRunBatchDBProgram(prog cmdString ?noUnload t ?logfile logfile) t)
+	; Always pass ?noLogview t ?silent t so Allegro never blocks the pipeline
+	; with a modal ViewLog / "log does not exist" dialog.
+	; Return code semantics in Allegro: t = exit 0 (clean), 1 = completed with
+	; warnings (outputs still created; warnings are parsed by Rust from log files),
+	; 0 / nil / >=2 = error.
+	ret = errset(axlRunBatchDBProgram(prog cmdString ?noUnload t ?noLogview t ?silent t) t)
 	if(ret then
 		rc = car(ret)
-		; axlRunBatchDBProgram returns 1 on success, 0/nil on failure.
-		if(rc && rc != 0 then
+		if(rc == t || rc == 1 then
 			t
 		else
 			axlUIWPrint(nil sprintf(nil "------------batch %s returned %L (failed)------------" prog rc))
@@ -141,78 +434,73 @@ let((ret rc)
 )
 )
 
-/* Move every file in <srcDir> whose name matches one of <patterns> into
- * <destDir>, overwriting any existing destination file. Used to relocate the
- * artwork the batch engine drops into the working directory into the proper
- * Output/<pcb>_* directory. */
 procedure( boomflow_QTE_MoveOutputs(srcDir destDir patterns)
-let((src dst)
-	foreach(pat patterns
-		foreach(fname setof(x getDirFiles(srcDir) rexMatchp(pat x))
-			src = strcat(srcDir "/" fname)
-			dst = strcat(destDir "/" fname)
-			when(isFile(src)
-				when(isFile(dst) deleteFile(dst))
-				errset(renameFile(src dst) t)
+let((srcNorm dstNorm src dst)
+	srcNorm = boomflow_QTE_StripTrailingSlash(srcDir)
+	dstNorm = boomflow_QTE_StripTrailingSlash(destDir)
+	when(isDir(srcNorm) && isDir(dstNorm) && lowerCase(srcNorm) != lowerCase(dstNorm)
+		foreach(pat patterns
+			foreach(fname setof(x or(getDirFiles(srcNorm) nil) rexMatchp(pat x))
+				src = strcat(srcNorm "/" fname)
+				dst = strcat(dstNorm "/" fname)
+				when(isFile(src)
+					when(isFile(dst) errset(deleteFile(dst) nil))
+					errset(renameFile(src dst) nil)
+				)
 			)
-		)
-	)
-)
-)
-
-
-/* Delete matching files in a directory before an artwork run. This prevents a
- * stale cwd <film>.art from being moved into the current step's destination when
- * the new artwork was written directly to ads_sdart instead of cwd. */
-procedure( boomflow_QTE_DeleteOutputs(dir patterns)
-let((path)
-	foreach(pat patterns
-		foreach(fname setof(x getDirFiles(dir) rexMatchp(pat x))
-			path = strcat(dir "/" fname)
-			when(isFile(path) && isWritable(path)
-				deleteFile(path)
-			)
-		)
-	)
-)
-)
-
-
-/* Clear stale Cadence batch logs/state before a new export. Empirically, files
- * left in ./LogFile (especially photoplot/nc drill related logs generated by a
- * previous board) can make artwork / nctape reuse the previous output directory
- * even after ads_sdart is changed. Keep the directory, but remove writable files
- * at export startup so every run starts with fresh manufacturing state. */
-procedure( boomflow_QTE_ClearLogFile()
-let((logDir path)
-	logDir = "LogFile"
-	createDir(logDir)
-	foreach(fname getDirFiles(logDir)
-		path = strcat(logDir "/" fname)
-		when(isFile(path) && isWritable(path)
-			errset(deleteFile(path) t)
 		)
 	)
 	t
 )
 )
 
+procedure( boomflow_QTE_DeleteOutputs(dir patterns)
+let((norm path)
+	norm = boomflow_QTE_StripTrailingSlash(dir)
+	when(isDir(norm)
+		foreach(pat patterns
+			foreach(fname setof(x or(getDirFiles(norm) nil) rexMatchp(pat x))
+				path = strcat(norm "/" fname)
+				when(isFile(path) && isWritable(path)
+					errset(deleteFile(path) nil)
+				)
+			)
+		)
+	)
+	t
+)
+)
 
-/* Return the artwork film whose name is either <suffix> or NN_<suffix>. This lets
- * paste films carry CAM ordering prefixes (for example 09_PAST_TOP) while SMT
- * export code can still find them without hard-coding the layer count. */
+procedure( boomflow_QTE_ClearLogFile()
+let((logDir path)
+	logDir = strcat(boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir()) "/LogFile")
+	boomflow_QTE_EnsureDir(logDir)
+	when(isDir(logDir)
+		foreach(fname or(getDirFiles(logDir) nil)
+			unless(fname == "." || fname == ".."
+				path = strcat(logDir "/" fname)
+				when(isFile(path) && isWritable(path)
+					errset(deleteFile(path) nil)
+				)
+			)
+		)
+	)
+	logDir
+)
+)
+
 procedure( boomflow_QTE_FilmBySuffix(suffix)
 let((members found pattern)
-	members = axlGetParam("artwork")->groupMembers
+	members = car(errset(axlGetParam("artwork")->groupMembers nil))
 	found = nil
-	foreach(film members
-		when(film == suffix
+	foreach(film or(members nil)
+		when(upperCase(film) == upperCase(suffix)
 			found = film
 		)
 	)
 	unless(found
 		pattern = strcat("^[0-9][0-9]_" suffix "$")
-		foreach(film members
+		foreach(film or(members nil)
 			when(!found && rexMatchp(pattern film)
 				found = film
 			)
@@ -222,686 +510,1800 @@ let((members found pattern)
 )
 )
 
-/* Build the Gerber film stackup / aperture definitions. */
-procedure( boomflow_QTE_SetGerber(deflwidth outlineClass)
-let((List EtchList NcList SilkList OutlineList filmname artworknum n cur_designacc cur_unwidth bgOutline)
-	bgOutline = strcat("BOARD GEOMETRY/" outlineClass)
-	cur_designacc = axlGetParam("paramDesign")->accuracy
-	cur_unwidth = fix(deflwidth * expt(10 cur_designacc))
-
-	; remove any existing artwork films
-	axlDeleteObject(axlGetParam("artwork"))
-
-	; ALL film
-	List = list(bgOutline "BOARD GEOMETRY/CUTOUT"
-		"BOARD GEOMETRY/SILKSCREEN_TOP" "BOARD GEOMETRY/SILKSCREEN_BOTTOM"
-		"PACKAGE GEOMETRY/SILKSCREEN_TOP" "PACKAGE GEOMETRY/SILKSCREEN_BOTTOM"
-		"PIN/TOP" "PIN/BOTTOM"
+procedure( boomflow_QTE_WriteSentinel(sentinelPath statusText)
+let((norm port)
+	norm = axlOSSlash(sentinelPath)
+	port = car(errset(outfile(norm) nil))
+	when(port
+		fprintf(port "%s\n" if(stringp(statusText) then statusText else "OK"))
+		close(port)
 	)
-	filmname = sprintf(nil "ALL")
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) List)
-
-	; ADT film (assembly top)
-	List = list(bgOutline "BOARD GEOMETRY/CUTOUT" "PACKAGE GEOMETRY/SILKSCREEN_TOP" "PIN/TOP" "REF DES/SILKSCREEN_TOP")
-	filmname = sprintf(nil "ADT")
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) List)
-
-	; ADB film (assembly bottom)
-	List = list(bgOutline "BOARD GEOMETRY/CUTOUT" "PACKAGE GEOMETRY/SILKSCREEN_BOTTOM" "PIN/BOTTOM" "REF DES/SILKSCREEN_BOTTOM")
-	filmname = sprintf(nil "ADB")
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) List)
-
-	n = 1
-
-	; one film per etch (copper) layer, honouring negative planes
-	foreach(n0 axlSubclasses("ETCH")
-		EtchList = list(bgOutline "BOARD GEOMETRY/CUTOUT"
-			strcat("ETCH/" n0)
-			strcat("PIN/" n0)
-			strcat("VIA CLASS/" n0)
-		)
-		filmname = sprintf(nil "%02d_%s" n++ n0)
-
-		if(axlIsLayerNegative(n0) == t
-			then artworknum = 0
-			else artworknum = 1
-		)
-
-		axlfcreate(filmname list(0 0 0 cur_unwidth 0 artworknum 0 0 0 0 0 0 1) EtchList)
-	)
-
-	; board outline film
-	OutlineList = list(bgOutline "BOARD GEOMETRY/CUTOUT")
-	filmname = sprintf(nil "%02d_OUTLINE" n++)
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) OutlineList)
-
-	; NC drill legend film
-	NcList = '()
-	foreach(n0 axlSubclasses("MANUFACTURING")
-		if(rexMatchp("^NCLEGEND+" n0) then
-			NcList = append1(NcList strcat("MANUFACTURING/" n0))
-		)
-	)
-	NcList = append(NcList
-		list(bgOutline
-			"BOARD GEOMETRY/CUTOUT"
-			"BOARD GEOMETRY/DIMENSION"
-			"MANUFACTURING/NCDRILL_LEGEND"
-			"MANUFACTURING/NCDRILL_FIGURE"
-		)
-	)
-	filmname = sprintf(nil "%02d_DRILL" n++)
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) NcList)
-
-	; top silkscreen
-	SilkList = list(bgOutline
-		"BOARD GEOMETRY/CUTOUT"
-		"PACKAGE GEOMETRY/SILKSCREEN_TOP"
-		"BOARD GEOMETRY/SILKSCREEN_TOP"
-	)
-	filmname = sprintf(nil "%02d_SILK_TOP" n++)
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) SilkList)
-
-	; bottom silkscreen
-	SilkList = list(bgOutline "BOARD GEOMETRY/CUTOUT"
-		"PACKAGE GEOMETRY/SILKSCREEN_BOTTOM" "BOARD GEOMETRY/SILKSCREEN_BOTTOM"
-	)
-	filmname = sprintf(nil "%02d_SILK_BOTTOM" n++)
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) SilkList)
-
-	; soldermask
-	filmname = sprintf(nil "%02d_SOLD_TOP" n++)
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) list(bgOutline "BOARD GEOMETRY/CUTOUT" "PIN/SOLDERMASK_TOP" "PACKAGE GEOMETRY/SOLDERMASK_TOP" "BOARD GEOMETRY/SOLDERMASK_TOP"))
-	filmname = sprintf(nil "%02d_SOLD_BOTTOM" n++)
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) list(bgOutline "BOARD GEOMETRY/CUTOUT" "PIN/SOLDERMASK_BOTTOM" "PACKAGE GEOMETRY/SOLDERMASK_BOTTOM" "BOARD GEOMETRY/SOLDERMASK_BOTTOM"))
-
-	; pastemask
-	filmname = sprintf(nil "%02d_PAST_TOP" n++)
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) list(bgOutline "BOARD GEOMETRY/CUTOUT" "PIN/PASTEMASK_TOP" "PACKAGE GEOMETRY/PASTEMASK_TOP"))
-	filmname = sprintf(nil "%02d_PAST_BOTTOM" n++)
-	axlfcreate(filmname list(0 0 0 cur_unwidth 0 1 0 0 0 0 0 0 1) list(bgOutline "BOARD GEOMETRY/CUTOUT" "PIN/PASTEMASK_BOTTOM" "PACKAGE GEOMETRY/PASTEMASK_BOTTOM"))
-
-	axlUIWPrint(nil "------------Gerber films created------------")
-)
-)
-
-
-/* Add the NC drill legend table to the design.
- *
- * NOTE: unlike the export steps, this is a design-editing operation -- it places
- * a drill-legend table into the .brd at a picked grid location and rebuilds the
- * drill symbols. Allegro exposes no batch program (axlRunBatchDBProgram engine)
- * nor a SKILL API for placing a legend table, and the placement inherently needs
- * an interactive `pick grid`, so this single step still drives the ncdrill forms
- * via a replayed script. It only runs when the caller passes doDrill = t. The NC
- * parameter block it sets (5:5, enhanced format) is stored on the design and is
- * later read by the nctape batch engine. */
-procedure( boomflow_QTE_AddDrill()
-let((dertar Dx Dy VisList NCID Scr_Port)
-	; remove any existing NC legend objects
-	VisList = axlVisibleGet()
-	axlVisibleDesign(nil)
-	foreach(n0 axlSubclasses("MANUFACTURING")
-		if(rexMatchp("^NCLEGEND+" n0) then
-			axlVisibleLayer(strcat("MANUFACTURING/" n0) t)
-		)
-	)
-	axlSetFindFilter(
-		?enabled '("NOALL" "SHAPES" "LINES" "TEXT" "FIGURES")
-		?onButtons '("ALLTYPES")
-	)
-	axlAddSelectAll()
-	NCID = axlGetSelSet()
-	axlClearSelSet()
-	foreach(n0 NCID
-		axlDeleteObject(n0 'ripup)
-	)
-	axlVisibleSet(VisList)
-	axlVisibleUpdate(nil)
-
-	; place the legend table to the right of the board extents
-	Dx = caadr(axlExtentDB())
-	dertar = axlMKSConvert(20 "mm" car(axlDBGetDesignUnits()))
-	Dx = Dx + dertar
-	Dy = lastelem(cadr(axlExtentDB()))
-
-	Scr_Port = outfile("./scr_file.scr")
-	fprintf(Scr_Port "# Allegro script \n")
-	fprintf(Scr_Port "version 17.2 \n\n")
-
-	; Make sure confirmation prompts are ON: the auto_symbols `fillin yes` below
-	; needs a live confirmer popup to answer. A previous export run may have left
-	; `set noconfirm` enabled for its save/batch phase, which would suppress that
-	; popup and make `fillin yes` fail ("Command not found: fillin yes").
-	fprintf(Scr_Port "unset noconfirm\n")
-
-	; rebuild drill symbols
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "ncdrill customization \n")
-	fprintf(Scr_Port "setwindow form.nc_drillcustomization\n")
-	fprintf(Scr_Port "FORM nc_drillcustomization auto_symbols \n")
-	fprintf(Scr_Port "fillin yes\n")
-	fprintf(Scr_Port "FORM nc_drillcustomization done \n")
-	fprintf(Scr_Port "fillin yes\n")
-
-	; create the legend table
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "ncdrill legend \n")
-	fprintf(Scr_Port "setwindow form.nc_drilllegend\n")
-	fprintf(Scr_Port "FORM nc_drilllegend done \n")
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "pick grid %f %f\n" Dx Dy)
-
-	; NC drill parameters (5:5, enhanced format)
-	fprintf(Scr_Port "setwindow pcb\n")
-	fprintf(Scr_Port "generaledit\n")
-	fprintf(Scr_Port "ncdrill param \n")
-	fprintf(Scr_Port "setwindow form.nc_parameters\n")
-	fprintf(Scr_Port "FORM nc_parameters integer_places 5\n")
-	fprintf(Scr_Port "FORM nc_parameters decimal_places 5\n")
-	fprintf(Scr_Port "FORM nc_parameters enhanced_format YES")
-	fprintf(Scr_Port "\n")
-	fprintf(Scr_Port "FORM nc_parameters Done\n")
-
-	close(Scr_Port)
-	axlShell("replay ./scr_file.scr")
-	deleteFile("./scr_file.scr")
-	axlUIWPrint(nil "------------NC drill legend done------------")
-)
-)
-
-
-/* Generate the Gerber artwork, NC drill and NC route files. */
-procedure( boomflow_QTE_CreateGerber(artpath pcbname)
-let((workDir designPath okAll artAbs ncDrillOut hasRoutePath ncRouteOut cmdString movePatterns)
-	; clear any previous outputs in the target directory
-	foreach(n1 setof(x0 getDirFiles(artpath) isFile(strcat(artpath "/" x0)) && isWritable(strcat(artpath "/" x0)))
-		deleteFile(strcat(artpath "/" n1))
-	)
-
-	workDir = boomflow_QTE_WorkDir()
-	designPath = boomflow_QTE_DesignPath()
-	artAbs = strcat(workDir "/" artpath)
-	okAll = t
-
-	; 5:5 NC drill / Gerber precision is stored on the design's artwork records by
-	; boomflow_QTE_SetGerber (axlfcreate) and the design's NC parameters, so the
-	; batch engines pick it up automatically; no interactive form is needed.
-
-	; database / DRC check first (matches the old dbdoctor form step). -drc
-	; updates batch DRCs, -shapes adds shape checks, -no_backup avoids a .orig.
-	unless(boomflow_QTE_RunBatch("dbdoctor" sprintf(nil "dbdoctor -drc -shapes -no_backup \"%s\"" designPath) "dbdoctor.log")
-		; a database-check failure should not abort the whole export; warn only.
-		axlUIWPrint(nil "------------dbdoctor reported issues (continuing)------------")
-	)
-
-	; Gerber artwork: render CAM/manufacturing films only. ALL, ADT and ADB are
-	; helper/assembly films and should not appear in the CAM Gerber package.
-	boomflow_QTE_SetArtworkDir(artpath)
-	boomflow_QTE_DeleteOutputs(workDir list("\\.art$"))
-	cmdString = "artwork"
-	movePatterns = '()
-	foreach(film axlGetParam("artwork")->groupMembers
-		unless(member(film '("ALL" "ADT" "ADB"))
-			cmdString = sprintf(nil "%s -f %s" cmdString film)
-			movePatterns = append1(movePatterns strcat("^" film "\\.art$"))
-		)
-	)
-	cmdString = sprintf(nil "%s \"%s\"" cmdString designPath)
-	unless(boomflow_QTE_RunBatch("artwork" cmdString "photoplot.log")
-		okAll = nil
-	)
-	; move only the rendered CAM films from the working directory into
-	; Output/<pcb>_CAM; ALL/ADT/ADB are intentionally excluded above.
-	boomflow_QTE_MoveOutputs(workDir artpath movePatterns)
-
-	; NC drill output. nctape reads the design's stored nc_param.txt settings and
-	; honours -o to reduce head travel; -n sets the base output name/dir so the
-	; .drl files land directly in artpath (absolute path, cwd-independent).
-	ncDrillOut = strcat(artAbs "/" pcbname ".drl")
-	unless(boomflow_QTE_RunBatch("nctape" sprintf(nil "nctape -o -n \"%s\" \"%s\"" ncDrillOut designPath) "nctape.log")
-		okAll = nil
-	)
-
-	; NC route output, only when the design actually carries a route path layer
-	; (ncroute requires BOARD GEOMETRY/NCROUTE_PATH; without it the engine errors).
-	hasRoutePath = nil
-	foreach(sc axlSubclasses("BOARD GEOMETRY")
-		when(sc == "NCROUTE_PATH" hasRoutePath = t)
-	)
-	when(hasRoutePath
-		ncRouteOut = strcat(artAbs "/" pcbname ".rou")
-		unless(boomflow_QTE_RunBatch("ncroute" sprintf(nil "ncroute -o \"%s\" \"%s\"" ncRouteOut designPath) "ncroute.log")
-			okAll = nil
-		)
-	)
-
-	axlUIWPrint(nil "------------Gerber output done------------")
-	okAll
-)
-)
-
-
-/* Generate the SMT paste artwork, placement file and condensed BOM. */
-procedure( boomflow_QTE_Createsmt(filepath smtpath htmlpath csvpath pcbname)
-let((workDir designPath okAll placeAbs htmlAbs csvAbs pasteTopFilm pasteBottomFilm pasteTopPat pasteBottomPat)
-	; clear any previous outputs in the target directory
-	foreach(n1 setof(x0 getDirFiles(smtpath) isFile(strcat(smtpath "/" x0)) && isWritable(strcat(smtpath "/" x0)))
-		deleteFile(strcat(smtpath "/" n1))
-	)
-
-	workDir = boomflow_QTE_WorkDir()
-	designPath = boomflow_QTE_DesignPath()
-	; the caller passes "./Output/<pcb>_SMT/..." relative paths; make them absolute
-	; so the batch engines write to the right place regardless of cwd.
-	placeAbs = strcat(workDir "/" filepath)
-	htmlAbs = strcat(workDir "/" htmlpath)
-	csvAbs = strcat(workDir "/" csvpath)
-	okAll = t
-
-	; paste-mask Gerber films now carry ordering prefixes in CAM (for example
-	; 09_PAST_TOP / 10_PAST_BOTTOM). Find them by suffix for SMT export.
-	pasteTopFilm = boomflow_QTE_FilmBySuffix("PAST_TOP")
-	pasteBottomFilm = boomflow_QTE_FilmBySuffix("PAST_BOTTOM")
-	if(pasteTopFilm && pasteBottomFilm then
-		pasteTopPat = strcat("^" pasteTopFilm "\\.art$")
-		pasteBottomPat = strcat("^" pasteBottomFilm "\\.art$")
-		boomflow_QTE_SetArtworkDir(smtpath)
-		boomflow_QTE_DeleteOutputs(workDir list(pasteTopPat pasteBottomPat))
-		unless(boomflow_QTE_RunBatch("artwork" sprintf(nil "artwork -f %s -f %s \"%s\"" pasteTopFilm pasteBottomFilm designPath) "photoplot.log")
-			okAll = nil
-		)
-		boomflow_QTE_MoveOutputs(workDir smtpath list(pasteTopPat pasteBottomPat))
-	else
-		axlUIWPrint(nil "------------SMT paste films not found (failed)------------")
-		okAll = nil
-	)
-
-	; placement text (refdes / origin / rotation), centred on each part body.
-	; plctxt in "create" mode: -c body-center, output design unchanged, write the
-	; place text file. Args: <in_design> <out_design> <place_text_file>; reuse the
-	; design as out_design (no parts are moved in create mode).
-	unless(boomflow_QTE_RunBatch("plctxt" sprintf(nil "plctxt -c \"%s\" \"%s\" \"%s\"" designPath designPath placeAbs) "plctxt.log")
-		okAll = nil
-	)
-
-	; condensed Bill of Materials, HTML then CSV. report -H writes <code>.html, so
-	; for the HTML run we pass the directory/base and let it name the file; for the
-	; plain (CSV-style) run we pass the explicit output name.
-	unless(boomflow_QTE_RunBatch("report" sprintf(nil "report -v cbm -H \"%s\" \"%s\"" designPath htmlAbs) "report.log")
-		okAll = nil
-	)
-	unless(boomflow_QTE_RunBatch("report" sprintf(nil "report -v cbm \"%s\" \"%s\"" designPath csvAbs) "report.log")
-		okAll = nil
-	)
-
-	axlUIWPrint(nil "------------SMT output done------------")
-	okAll
-)
-)
-
-
-/* Generate the assembly drawing artwork (ADT / ADB). */
-procedure( boomflow_QTE_CreateAsm(asmpath)
-let((workDir designPath okAll)
-	; clear any previous outputs in the target directory
-	foreach(n1 setof(x0 getDirFiles(asmpath) isFile(strcat(asmpath "/" x0)) && isWritable(strcat(asmpath "/" x0)))
-		deleteFile(strcat(asmpath "/" n1))
-	)
-
-	workDir = boomflow_QTE_WorkDir()
-	designPath = boomflow_QTE_DesignPath()
-	okAll = t
-
-	; assembly-drawing Gerber (ADT / ADB films). Pin ads_sdart to the ASM
-	; directory and also relocate cwd fallback output if needed.
-	boomflow_QTE_SetArtworkDir(asmpath)
-	boomflow_QTE_DeleteOutputs(workDir list("^ADT\\.art$" "^ADB\\.art$"))
-	unless(boomflow_QTE_RunBatch("artwork" sprintf(nil "artwork -f ADT -f ADB \"%s\"" designPath) "photoplot.log")
-		okAll = nil
-	)
-	boomflow_QTE_MoveOutputs(workDir asmpath list("^ADT\\.art$" "^ADB\\.art$"))
-
-	axlUIWPrint(nil "------------Assembly output done------------")
-	okAll
-)
-)
-
-
-/* Generate the IPC-356 netlist at the given path. */
-procedure( boomflow_QTE_CreateIpc(filepath)
-let((workDir designPath outAbs)
-	deleteFile(filepath)
-	workDir = boomflow_QTE_WorkDir()
-	designPath = boomflow_QTE_DesignPath()
-	; ipc356_out assumes a .ipc extension when none is given; strip a trailing
-	; ".ipc" so we do not end up with "<name>.ipc.ipc". Use an absolute output path.
-	outAbs = strcat(workDir "/" filepath)
-	when(rexMatchp("\\.ipc$" outAbs)
-		outAbs = substring(outAbs 1 (strlen(outAbs) - 4))
-	)
-	if(boomflow_QTE_RunBatch("ipc356_out" sprintf(nil "ipc356_out \"%s\" \"%s\"" designPath outAbs) "ipc356_out.log") then
-		axlUIWPrint(nil "------------IPC netlist done------------")
-		t
-	else
-		nil
-	)
-)
-)
-
-
-/* Generate the PDF assembly drawing at the given path. */
-procedure( boomflow_QTE_CreatePdf(filepath)
-let((workDir designPath outAbs)
-	deleteFile(filepath)
-	workDir = boomflow_QTE_WorkDir()
-	designPath = boomflow_QTE_DesignPath()
-	; pdf_out appends ".pdf"; strip a trailing ".pdf" so the result is not
-	; "<name>.pdf.pdf". Export the ADB assembly film, pad-filled. Use an absolute
-	; output path so the file lands in Output/<pcb>_PDF regardless of cwd.
-	outAbs = strcat(workDir "/" filepath)
-	when(rexMatchp("\\.pdf$" outAbs)
-		outAbs = substring(outAbs 1 (strlen(outAbs) - 4))
-	)
-	if(boomflow_QTE_RunBatch("pdf_out" sprintf(nil "pdf_out \"%s\" -o \"%s\" -f ADB -r -p" designPath outAbs) "pdf_out.log") then
-		axlUIWPrint(nil "------------PDF assembly drawing done------------")
-		t
-	else
-		nil
-	)
-)
-)
-
-
-/* Generate the DXF (top + bottom) including drilled-hole outlines. */
-procedure( boomflow_QTE_CreateDxf(pcbname dxfpath outlineClass)
-let((Out_DXFConfig dxfname cnvpath designPath okAll)
-	; clear any previous outputs in the target directory
-	foreach(n1 setof(x0 getDirFiles(dxfpath) isFile(strcat(dxfpath "/" x0)) && isWritable(strcat(dxfpath "/" x0)))
-		deleteFile(strcat(dxfpath "/" n1))
-	)
-
-	designPath = boomflow_QTE_DesignPath()
-	okAll = t
-	boomflow_QTE_draw_hole_drlh()
-	cnvpath = simplifyFilename("./DXFFilterOut.cnv")
-	foreach(n0 '("TOP" "BOTTOM")
-		Out_DXFConfig = outfile("./DXFFilterOut.cnv")
-		fprintf(Out_DXFConfig "#This is the Layer Conversion File used for\n")
-		fprintf(Out_DXFConfig "#importing DXF data into Allegro/APD.\n")
-		fprintf(Out_DXFConfig "\n")
-		fprintf(Out_DXFConfig "#CLASS!            SUBCLASS!                           DXF_LAYER!\n")
-		fprintf(Out_DXFConfig "\n")
-		fprintf(Out_DXFConfig "BOARD GEOMETRY!\n")
-		fprintf(Out_DXFConfig "                   %s!                            BG_%s!\n" outlineClass outlineClass)
-		fprintf(Out_DXFConfig "\n")
-		fprintf(Out_DXFConfig "BOARD GEOMETRY!\n")
-		fprintf(Out_DXFConfig "                   SILKSCREEN_%s!                  BO_SILKSCREEN_%s!\n" n0 n0)
-		fprintf(Out_DXFConfig "\n")
-		fprintf(Out_DXFConfig "PACKAGE GEOMETRY!\n")
-		fprintf(Out_DXFConfig "                   SILKSCREEN_%s!                  PG_SILKSCREEN_%s!\n" n0 n0)
-		fprintf(Out_DXFConfig "REF DES!\n")
-		fprintf(Out_DXFConfig "                   SILKSCREEN_%s!                  RE_SILKSCREEN_%s!\n" n0 n0)
-		fprintf(Out_DXFConfig "REF DES!\n")
-		fprintf(Out_DXFConfig "                   DISPLAY_TOP!                    RE_DISPLAY_TOP!\n")
-		fprintf(Out_DXFConfig "\n")
-		fprintf(Out_DXFConfig "PIN!\n")
-		fprintf(Out_DXFConfig "                   %s!                             PIN_%s!\n" n0 n0)
-		fprintf(Out_DXFConfig "\n")
-		fprintf(Out_DXFConfig "#END\n")
-		close(Out_DXFConfig)
-
-		dxfname = simplifyFilename(strcat(dxfpath pcbname "_" n0 ".dxf"))
-		; a2dxf <cnv> <dxf> <brd>: export mechanical data straight to the DXF file.
-		; -u MM = millimetre units, -f 14 = DXF R14, -s 0.001 = draw solid-fill
-		; shapes filled (a sensible thin fill line for R14 is ignored but required).
-		unless(boomflow_QTE_RunBatch("a2dxf" sprintf(nil "a2dxf -u MM -f 14 -s 0.001 \"%s\" \"%s\" \"%s\"" cnvpath dxfname designPath) "a2dxf.log")
-			okAll = nil
-		)
-		deleteFile("./DXFFilterOut.cnv")
-	)
-	boomflow_QTE_clear_shape()
-	axlUIWPrint(nil "------------DXF output done------------")
-	okAll
-)
-)
-
-
-/* Build temporary shapes outlining every through-hole (for DXF). */
-procedure( boomflow_QTE_draw_hole_drlh()
-let((cnt saveVis allpins padstack_ x y x_offset y_offset r dia w h)
-	pi = 3.141592
-	cnt = 0
-	saveVis = axlVisibleGet()
-	boomflow_QTE_clear_shape()
-	boomflow_QTE_unselect_object_drlh()
-	axlSetFindFilter(?enabled '(noall pins) ?onButtons '(noall pins))
-	allpins = axlGetSelSet(axlAddSelectAll())
-
-	foreach(item allpins
-		if(item->isThrough then
-			padstack_ = item->definition
-			cnt++
-			case(padstack_->holeType
-				("circle_drill"
-					x = nthelem(1 item->xy)
-					y = nthelem(2 item->xy)
-					x_offset = nthelem(1 padstack_->drillOffset)
-					y_offset = nthelem(2 padstack_->drillOffset)
-					r = item->rotation
-					dia = padstack_->drillDiameter
-					boomflow_QTE_draw_circle((x+(x_offset*cos(pi*r/180)-y_offset*sin(pi*r/180))) (y+(x_offset*sin(pi*r/180)+y_offset*cos(pi*r/180))) dia)
-					t
-				)
-				("oval_slot"
-					x = nthelem(1 item->xy)
-					y = nthelem(2 item->xy)
-					x_offset = nthelem(1 padstack_->drillOffset)
-					y_offset = nthelem(2 padstack_->drillOffset)
-					w = padstack_->drillSizeWidth
-					h = padstack_->drillSizeHeight
-					r = item->rotation
-					boomflow_QTE_draw_oval_slot((x+(x_offset*cos(pi*r/180)-y_offset*sin(pi*r/180))) (y+(x_offset*sin(pi*r/180)+y_offset*cos(pi*r/180))) w h r)
-					t
-				)
-				("rectangle_slot"
-					x = nthelem(1 item->xy)
-					y = nthelem(2 item->xy)
-					x_offset = nthelem(1 padstack_->drillOffset)
-					y_offset = nthelem(2 padstack_->drillOffset)
-					w = padstack_->drillSizeWidth
-					h = padstack_->drillSizeHeight
-					r = item->rotation
-					boomflow_QTE_draw_rect_slot((x+(x_offset*cos(pi*r/180)-y_offset*sin(pi*r/180))) (y+(x_offset*sin(pi*r/180)+y_offset*cos(pi*r/180))) w h r)
-					t
-				)
-				(t
-					x = nthelem(1 item->xy)
-					y = nthelem(2 item->xy)
-					printf("Warning:%f %f %s\n" x y padstack_->holeType)
-				)
-			)
-		)
-	)
-	boomflow_QTE_unselect_object_drlh()
-	axlVisibleSet(saveVis)
-	cnt = 0
-)
-)
-
-
-/* Draw an oval (obround) slot outline as a shape. */
-procedure( boomflow_QTE_draw_oval_slot(x y w h r)
-let((ll ul ur lr mypath myshape)
-	ll = ((x+((-w/2)*cos(pi*r/180)-(-(h-w)/2)*sin(pi*r/180))) : (y+(-(w/2)*sin(pi*r/180)+(-(h-w)/2)*cos(pi*r/180))))
-	ul = ((x+((-w/2)*cos(pi*r/180)-((h-w)/2)*sin(pi*r/180)))  : (y+((-w/2)*sin(pi*r/180)+((h-w)/2)*cos(pi*r/180))))
-	ur = ((x+((w/2)*cos(pi*r/180)-((h-w)/2)*sin(pi*r/180)))   : (y+((w/2)*sin(pi*r/180)+((h-w)/2)*cos(pi*r/180))))
-	lr = ((x+((w/2)*cos(pi*r/180)-(-(h-w)/2)*sin(pi*r/180)))  : (y+((w/2)*sin(pi*r/180)+(-(h-w)/2)*cos(pi*r/180))))
-
-	mypath = axlPathStart(list(ll))
-	mypath = axlPathLine(mypath, 0.0, ul)
-	mypath = axlPathArcAngle(mypath, 0.0, ur, t, 180)
-	mypath = axlPathLine(mypath, 0.0, lr)
-	mypath = axlPathArcAngle(mypath, 0.0, ll, t, 180)
-	myshape = axlDBCreateOpenShape(mypath, t, "REF DES/DISPLAY_TOP", nil)
-	axlDBCreateCloseShape(myshape)
-)
-)
-
-
-/* Draw a rectangular slot outline as a shape. */
-procedure( boomflow_QTE_draw_rect_slot(x y w h r)
-let((ll ul ur lr mypath myshape)
-	ll = ((x+((-w/2)*cos(pi*r/180)-(-h/2)*sin(pi*r/180))) : (y+(-(w/2)*sin(pi*r/180)+(-h/2)*cos(pi*r/180))))
-	ul = ((x+((-w/2)*cos(pi*r/180)-(h/2)*sin(pi*r/180)))  : (y+((-w/2)*sin(pi*r/180)+(h/2)*cos(pi*r/180))))
-	ur = ((x+((w/2)*cos(pi*r/180)-(h/2)*sin(pi*r/180)))   : (y+((w/2)*sin(pi*r/180)+(h/2)*cos(pi*r/180))))
-	lr = ((x+((w/2)*cos(pi*r/180)-(-h/2)*sin(pi*r/180)))  : (y+((w/2)*sin(pi*r/180)+(-h/2)*cos(pi*r/180))))
-	mypath = axlPathStart(list(ll))
-	mypath = axlPathLine(mypath, 0.0, ul)
-	mypath = axlPathLine(mypath, 0.0, ur)
-	mypath = axlPathLine(mypath, 0.0, lr)
-	mypath = axlPathLine(mypath, 0.0, ll)
-	myshape = axlDBCreateOpenShape(mypath, t, "REF DES/DISPLAY_TOP", nil)
-	axlDBCreateCloseShape(myshape)
-)
-)
-
-
-/* Delete the temporary hole-outline shapes from REF DES/DISPLAY_TOP. */
-procedure( boomflow_QTE_clear_shape()
-let((saveVisx)
-	boomflow_QTE_unselect_object_drlh()
-	saveVisx = axlVisibleGet()
-	axlVisibleDesign(nil)
-	axlVisibleLayer("REF DES/DISPLAY_TOP" t)
-	axlSetFindFilter(?enabled '(noall shapes) ?onButtons '(noall shapes))
-	axlAddSelectAll()
-	axlDeleteObject(axlGetSelSet())
-	axlVisibleSet(saveVisx)
-)
-)
-
-
-/* Clear the current selection set used by the hole helpers. */
-procedure( boomflow_QTE_unselect_object_drlh()
-let((allsel)
-	axlSetFindFilter(?enabled '(noall shapes pins vias text) ?onButtons '(noall shapes pins vias text))
-	allsel = axlGetSelSet(axlAddSelectAll())
-	axlClearSelSet()
-
-	axlSetFindFilter(?enabled '(noall symbols) ?onButtons '(noall symbols))
-	allsel = axlGetSelSet(axlAddSelectAll())
-	axlClearSelSet()
-)
-)
-
-
-/* Draw a circular hole outline as a shape. */
-procedure( boomflow_QTE_draw_circle(x y dia)
-let((mycirpath)
-	mycirpath = axlPathStartCircle((list x:y dia/2), 0)
-	axlDBCreateCloseShape(axlDBCreateOpenShape(mycirpath, t, "REF DES/DISPLAY_TOP", nil))
-)
-)
-
-
-/* Queue the save + silent batch export as a SECOND replayed script.
- *
- * axlShell("replay <file>") only QUEUES the script's commands onto Allegro's
- * command stream; they execute AFTER the current SKILL evaluation returns (the
- * same deferred behaviour the original tool relied on). boomflow_QTE_AddDrill
- * drives the interactive ncdrill forms through exactly that mechanism, so the
- * drill table is not actually placed until this evaluation has ended.
- *
- * The artwork / NC / PDF / DXF / IPC engines (axlRunBatchDBProgram) run
- * SYNCHRONOUSLY. If they were called in-line they would execute BEFORE the queued
- * drill forms, so the legend would be missing from the Gerber drill film and the
- * form replay would then fail ("Command not found: fillin yes"). Emitting the
- * save + batch steps here as `skill ...` lines in their OWN replay - queued right
- * after the AddDrill replay - makes the command stream run in order:
- *   drill forms -> set noconfirm -> save -> batch exports.
- *
- * `set noconfirm` is emitted in THIS second script (after the drill forms) so it
- * never suppresses the drill "assign symbols" confirmer, which is answered by the
- * form's own `fillin yes`, while still silencing the overwrite dialog that the
- * save and the artwork engine's re-save would otherwise pop. */
-procedure( boomflow_QTE_QueueDeferredBatch(pcbname artpath asmpath smtpath dxfdir pdffile placename htmlname csvname ipcname outlineClass lineWidthMil doSetGerber doGerber doAsm doSmt doPdf doDxf doIpc)
-let((port)
-	port = outfile("./scr_batch.scr")
-	fprintf(port "# Allegro script \n")
-	fprintf(port "version 17.2 \n\n")
-	; Commit this board's CAM directory BEFORE SetGerber/axlfcreate creates the
-	; film records. This mirrors the original working QuickToExport flow and
-	; prevents newly generated film records from inheriting a stale ads_sdart such
-	; as a previous board's *_SMT directory.
-	fprintf(port "unset noconfirm\n")
-	fprintf(port "set ads_sdart %s\n" artpath)
-	fprintf(port "skill boomflow_QTE_SetArtworkDir(\"%s\")\n" artpath)
-	boomflow_QTE_WriteOutputDirReplay(port artpath)
-	when(doSetGerber
-		fprintf(port "skill errset(boomflow_QTE_SetGerber(axlMKSConvert(%L \"mil\") \"%s\") t)\n" lineWidthMil outlineClass)
-	)
-	; silence the overwrite confirmer for the save below and the artwork re-save
-	fprintf(port "set noconfirm\n")
-	; persist the freshly placed drill table (and any artwork films) before the
-	; batch engines read the .brd from disk
-	fprintf(port "skill errset(axlSaveDesign() t)\n")
-	when(doGerber
-		fprintf(port "set ads_sdart %s\n" artpath)
-		fprintf(port "skill boomflow_QTE_SetArtworkDir(\"%s\")\n" artpath)
-		boomflow_QTE_WriteOutputDirReplay(port artpath)
-		fprintf(port "skill errset(boomflow_QTE_CreateGerber(\"%s\" \"%s\") t)\n" artpath pcbname)
-	)
-	when(doAsm
-		fprintf(port "set ads_sdart %s\n" asmpath)
-		fprintf(port "skill boomflow_QTE_SetArtworkDir(\"%s\")\n" asmpath)
-		boomflow_QTE_WriteOutputDirReplay(port asmpath)
-		fprintf(port "skill errset(boomflow_QTE_CreateAsm(\"%s\") t)\n" asmpath)
-	)
-	when(doSmt
-		fprintf(port "set ads_sdart %s\n" smtpath)
-		fprintf(port "skill boomflow_QTE_SetArtworkDir(\"%s\")\n" smtpath)
-		boomflow_QTE_WriteOutputDirReplay(port smtpath)
-		fprintf(port "skill errset(boomflow_QTE_Createsmt(\"%s\" \"%s\" \"%s\" \"%s\" \"%s\") t)\n" placename smtpath htmlname csvname pcbname)
-	)
-	when(doPdf
-		fprintf(port "skill errset(boomflow_QTE_CreatePdf(\"%s\") t)\n" pdffile)
-	)
-	when(doDxf
-		fprintf(port "skill errset(boomflow_QTE_CreateDxf(\"%s\" \"%s\" \"%s\") t)\n" pcbname dxfdir outlineClass)
-	)
-	when(doIpc
-		fprintf(port "skill errset(boomflow_QTE_CreateIpc(\"%s\") t)\n" ipcname)
-	)
-	; do not leave this session-global preference behind for the next board
-	fprintf(port "unset ads_sdart\n")
-	fprintf(port "skill boomflow_QTE_ClearArtworkDir()\n")
-	fprintf(port "skill printf(\">>QuickExport: deferred batch export finished for %s.\\n\")\n" pcbname)
-	; restore the default (confirmers on) so a later drill replay in the same
-	; Allegro session is not left with noconfirm enabled
-	fprintf(port "unset noconfirm\n")
-	close(port)
-	axlShell("replay ./scr_batch.scr")
-	deleteFile("./scr_batch.scr")
 	t
 )
 )
 
+; =============================================================================
+; art_param.txt & nc_param.txt Generators (RS-274X & Enhanced Excellon)
+; =============================================================================
 
-/* Bridge entry point.
- * outlineClass : "OUTLINE" or "DESIGN_OUTLINE"
- * lineWidthMil : default Gerber line width in mils (e.g. 6)
- * doDrill ... doIpc : t/nil flags selecting which steps to run.
- * Returns t on success, "QUICK_EXPORT_FAILED:<message>" on error.
- */
+procedure( boomflow_QTE_WriteArtParam(workDir gerberUnits intPlaces decPlaces)
+let((norm path port unitsOut iPl dPl targetInt capInt safeInt scaleDec filmLimit)
+	norm = boomflow_QTE_StripTrailingSlash(workDir)
+	path = strcat(norm "/art_param.txt")
+	; Allegro art_param.txt expects "INCHES" or "MM" (NOT "MILLIMETERS")!
+	unitsOut = if(upperCase(gerberUnits) == "INCHES" then "INCHES" else "MM")
+	iPl = boomflow_QTE_ToInt(intPlaces 4)
+	dPl = boomflow_QTE_ToInt(decPlaces 4)
+	when(iPl < 2 iPl = 2)
+	when(dPl < 2 dPl = 2)
+	; Compute generous FILM-SIZE (~2000mm x 2000mm or ~80in x 80in) in 10^(-decPlaces) units,
+	; clamped to both format integer width and 32-bit SKILL fixnum safety.
+	targetInt = if(unitsOut == "INCHES" then 80 else 2000)
+	capInt = if(iPl <= 2 then 90 else if(iPl == 3 then 900 else 9000))
+	safeInt = if(targetInt < capInt then targetInt else capInt)
+	scaleDec = fix(expt(10 if(dPl > 5 then 5 else dPl)))
+	filmLimit = safeInt * scaleDec
+	port = car(errset(outfile(path) nil))
+	when(port
+		fprintf(port "DEVICE-TYPE           GERBER_RS274X\n")
+		fprintf(port "OUTPUT-UNITS          %s\n" unitsOut)
+		fprintf(port "FILM-SIZE             %d %d\n" filmLimit filmLimit)
+		fprintf(port "FORMAT                %d.%d\n" iPl dPl)
+		fprintf(port "ABORT-ON-ERROR        NO\n")
+		fprintf(port "SCALE                 1\n")
+		fprintf(port "OUTPUT-TYPE           POSITIVE\n")
+		fprintf(port "SUPPRESS-LEAD-ZEROES  YES\n")
+		fprintf(port "SUPPRESS-TRAIL-ZEROES NO\n")
+		fprintf(port "SUPPRESS-EQUAL        YES\n")
+		fprintf(port "UNDEF-APT-CONT        NO\n")
+		close(port)
+	)
+	path
+)
+)
+
+procedure( boomflow_QTE_WriteNcParam(workDir gerberUnits intPlaces decPlaces separatePthNpth)
+let((norm path port unitsOut sepStr)
+	norm = boomflow_QTE_StripTrailingSlash(workDir)
+	path = strcat(norm "/nc_param.txt")
+	unitsOut = if(upperCase(gerberUnits) == "INCHES" then "ENGLISH" else "METRIC")
+	sepStr = if(separatePthNpth then "YES" else "NO")
+	port = car(errset(outfile(path) nil))
+	when(port
+		fprintf(port "INTEGER-PLACES         %d\n" intPlaces)
+		fprintf(port "DECIMAL-PLACES         %d\n" decPlaces)
+		fprintf(port "X-OFFSET               0.000000\n")
+		fprintf(port "Y-OFFSET               0.000000\n")
+		fprintf(port "FEEDRATE               1\n")
+		fprintf(port "COORDINATES            ABSOLUTE\n")
+		fprintf(port "OUTPUT-UNITS           %s\n" unitsOut)
+		fprintf(port "TOOL-ORDER             INCREASING\n")
+		fprintf(port "REPEAT-CODES           YES\n")
+		fprintf(port "SUPPRESS-LEAD-ZEROES   NO\n")
+		fprintf(port "SUPPRESS-TRAIL-ZEROES  NO\n")
+		fprintf(port "SUPPRESS-EQUAL         NO\n")
+		fprintf(port "TOOL-SELECT            YES\n")
+		fprintf(port "OPTIMIZE_DRILLING      YES\n")
+		fprintf(port "ENHANCED_EXCELLON      YES\n")
+		fprintf(port "TAPE-FILE              \n")
+		fprintf(port "HEADER                 none\n")
+		fprintf(port "LEADER                 12\n")
+		fprintf(port "CODE                   ASCII\n")
+		fprintf(port "SEPARATE               %s\n" sepStr)
+		fprintf(port "SEPARATE-ROUTING       NO\n")
+		fprintf(port "DRILLING               LAYER-PAIR\n")
+		fprintf(port "BACKDRILL              NO\n")
+		fprintf(port "CAVITY                 NO\n")
+		fprintf(port "COUNTER                NO\n")
+		fprintf(port "TOLERANCE_DRILL        YES\n")
+		fprintf(port "TOLERANCE_TRAVEL       YES\n")
+		fprintf(port "TOOL_SIZE              YES\n")
+		fprintf(port "ROTATION               YES\n")
+		fprintf(port "NON_STANDARD           YES\n")
+		fprintf(port "TOTAL_DRILL            YES\n")
+		fprintf(port "SEPARATE_SLOT          NO\n")
+		fprintf(port "SUPPRESS_TOLERANCE     YES\n")
+		fprintf(port "SUPPRESS_TOOLSIZE      YES\n")
+		fprintf(port "SUPPRESS_ROTATION      YES\n")
+		close(port)
+	)
+	path
+)
+)
+
+procedure( boomflow_QTE_ReadArtParamInfo(workDir)
+let((path port line devType fmt tokens)
+	devType = "UNKNOWN"
+	fmt = ""
+	path = strcat(boomflow_QTE_StripTrailingSlash(workDir) "/art_param.txt")
+	when(isFile(path)
+		port = car(errset(infile(path) nil))
+		when(port
+			while(gets(line port)
+				tokens = parseString(line " \t\r\n")
+				when(length(tokens) >= 2
+					when(upperCase(car(tokens)) == "DEVICE-TYPE"
+						devType = cadr(tokens)
+					)
+					when(upperCase(car(tokens)) == "FORMAT"
+						fmt = cadr(tokens)
+					)
+				)
+			)
+			close(port)
+		)
+	)
+	list(devType fmt)
+)
+)
+
+; =============================================================================
+; Context & Pre-flight DFM Inspection (Read-Only, Non-Destructive)
+; =============================================================================
+
+procedure( boomflow_QTE_CountSubclassObjs(layerStr)
+let((shapes cnt vis objs)
+	cnt = 0
+	when(boomflow_QTE_LayerExists(layerStr)
+		shapes = car(errset(axlDBGetShapes(layerStr) nil))
+		cnt = length(or(shapes nil))
+		when(cnt == 0
+			vis = car(errset(axlVisibleGet() nil))
+			errset(progn(
+				axlVisibleDesign(nil)
+				axlVisibleLayer(layerStr t)
+				axlClearSelSet()
+				axlSetFindFilter(?enabled '("NOALL" "LINES" "SHAPES" "TEXT" "FIGURES") ?onButtons '("ALLTYPES"))
+				objs = axlGetSelSet(axlAddSelectAll())
+				axlClearSelSet()
+				cnt = length(or(objs nil))
+			) nil)
+			when(vis
+				errset(axlVisibleSet(vis) nil)
+				errset(axlVisibleUpdate(nil) nil)
+			)
+		)
+	)
+	cnt
+)
+)
+
+procedure( boomflow_QTE_GetBoardExtents(dsn outlineClass)
+let((shapes ext primary secondary)
+	ext = nil
+	primary = strcat("BOARD GEOMETRY/" outlineClass)
+	secondary = if(outlineClass == "DESIGN_OUTLINE" then "BOARD GEOMETRY/OUTLINE" else "BOARD GEOMETRY/DESIGN_OUTLINE")
+	when(outlineClass == "DESIGN_OUTLINE" && dsn->designOutline
+		ext = car(errset(dsn->designOutline->bBox nil))
+	)
+	unless(ext
+		shapes = car(errset(axlDBGetShapes(primary) nil))
+		when(shapes
+			ext = car(errset(axlDBGetExtents(shapes nil) nil))
+		)
+	)
+	unless(ext
+		shapes = car(errset(axlDBGetShapes(secondary) nil))
+		when(shapes
+			ext = car(errset(axlDBGetExtents(shapes nil) nil))
+		)
+	)
+	unless(ext
+		ext = car(errset(axlExtentDB() nil))
+	)
+	unless(ext
+		ext = car(errset(dsn->bBox nil))
+	)
+	ext
+)
+)
+
+procedure( boomflow_QTE_SelectAllVias()
+let((savedVis savedEn savedOn vias)
+	vias = nil
+	savedVis = car(errset(axlVisibleGet() nil))
+	savedEn = car(errset(axlGetFindFilter(nil) nil))
+	savedOn = car(errset(axlGetFindFilter(t) nil))
+	errset(
+		progn(
+			axlClearSelSet()
+			axlVisibleDesign(t)
+			axlSetFindFilter(?enabled '("NOALL" "VIAS") ?onButtons '("NOALL" "VIAS"))
+			axlAddSelectAll()
+			vias = axlGetSelSet()
+		)
+		nil
+	)
+	errset(axlClearSelSet() nil)
+	when(savedVis
+		errset(axlVisibleSet(savedVis) nil)
+		errset(axlVisibleUpdate(nil) nil)
+	)
+	when(listp(savedEn)
+		errset(
+			axlSetFindFilter(
+				?enabled cons("NOALL" savedEn)
+				?onButtons cons("NOALL" if(listp(savedOn) then savedOn else nil))
+			)
+			nil
+		)
+	)
+	vias
+)
+)
+
+procedure( boomflow_QTE_GetContext()
+prog((dsn verStr designPath designDir designName workDir unitsPair designUnits accuracy scale
+      outlineShapes designOutlineShapes cutoutShapes outlineCnt designOutlineCnt cutoutCnt recommended
+      extents boardW boardH isDirty dirtyRes
+      etchSubs xs stackupParts copperParts idx copperTypeMap totalThickMm
+      row rName rKind rMat rThickMm rNeg
+      artParam filmNames filmParts fParam fNeg fLayers
+      hasAsmTop hasAsmBot hasRefAsmTop hasRefAsmBot hasRefSilkTop hasRefSilkBot
+      hasViaSmTop hasViaSmBot hasBoardPasteTop hasBoardPasteBot hasPlaceTop hasPlaceBot hasNcRoute hasDrillLeg
+      firstEtch lastEtch seenObjs platedCnt nonPlatedCnt slotCnt bbViaCnt holeTbl holeParts
+      allSyms allNets holeInfo hDia hPlated hType hKey curEntry
+      drcCnt outOfDateCnt unroutedCnt unplacedCnt compCnt smdCnt thCnt
+      seenDynShapes bndShapes etchShapes rCountRes
+      artInfo artDevType artFmt)
+
+	dsn = car(errset(axlDBGetDesign() nil))
+	unless(dsn
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+
+	verStr = sprintf(nil "%.1f" boomflow_QTE_ToFloat(car(errset(axlVersion('version) nil)) 17.4))
+	designPath = boomflow_QTE_DesignPath()
+	unless(designPath
+		return(boomflow_QTE_JsonErr("Unable to resolve current design path."))
+	)
+	designDir = boomflow_QTE_DirOf(designPath)
+	designName = boomflow_QTE_BaseName(designPath)
+	workDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir())
+
+	unitsPair = car(errset(axlDBGetDesignUnits() nil))
+	designUnits = or(car(unitsPair) "mils")
+	accuracy = boomflow_QTE_ToInt(car(errset(axlGetParam("paramDesign")->accuracy nil)) 2)
+	scale = boomflow_QTE_ToMmScale()
+
+	; Dirty flag
+	isDirty = nil
+	dirtyRes = errset(axlDBIsDesignModified() nil)
+	if(dirtyRes then
+		isDirty = if(car(dirtyRes) then t else nil)
+	else
+		isDirty = if(car(errset(dsn->modified nil)) then t else nil)
+	)
+
+	; Outline detection
+	outlineShapes = car(errset(axlDBGetShapes("BOARD GEOMETRY/OUTLINE") nil))
+	designOutlineShapes = car(errset(axlDBGetShapes("BOARD GEOMETRY/DESIGN_OUTLINE") nil))
+	cutoutShapes = car(errset(axlDBGetShapes("BOARD GEOMETRY/CUTOUT") nil))
+	outlineCnt = length(or(outlineShapes nil))
+	designOutlineCnt = length(or(designOutlineShapes nil))
+	when(designOutlineCnt == 0 && car(errset(dsn->designOutline nil))
+		designOutlineCnt = 1
+	)
+	cutoutCnt = length(or(cutoutShapes nil))
+	; Line-based outline fallback (common in Allegro 16.6)
+	when(outlineCnt == 0 && designOutlineCnt == 0
+		designOutlineCnt = boomflow_QTE_CountSubclassObjs("BOARD GEOMETRY/DESIGN_OUTLINE")
+		outlineCnt = boomflow_QTE_CountSubclassObjs("BOARD GEOMETRY/OUTLINE")
+	)
+	recommended = if(designOutlineCnt > 0 then "DESIGN_OUTLINE" else "OUTLINE")
+
+	; Board extents in mm
+	extents = boomflow_QTE_GetBoardExtents(dsn recommended)
+	if(extents && listp(car(extents)) && listp(cadr(extents)) then
+		boardW = abs(float(caadr(extents)) - float(caar(extents))) * scale
+		boardH = abs(float(cadadr(extents)) - float(cadar(extents))) * scale
+	else
+		boardW = 0.0
+		boardH = 0.0
+	)
+
+	; Stackup & Copper Layers
+	xs = car(errset(axlGetXSection() nil))
+	copperTypeMap = makeTable("qteCopperType" nil)
+	stackupParts = '()
+	totalThickMm = 0.0
+	foreach(row or(xs nil)
+		when(listp(row)
+			rName = or(car(row) "")
+			rKind = upperCase(or(cadr(row) ""))
+			rMat = or(caddr(row) "")
+			rThickMm = boomflow_QTE_ParseThicknessMm(cadddr(row))
+			when(rThickMm > 0.0 && rKind != "SURFACE"
+				totalThickMm = totalThickMm + rThickMm
+			)
+			rNeg = nil
+			when(rKind == "CONDUCTOR" || rKind == "PLANE"
+				copperTypeMap[upperCase(rName)] = rKind
+				rNeg = (car(errset(axlIsLayerNegative(rName) nil)) == t)
+			)
+			stackupParts = append1(stackupParts
+				strcat("{"
+					"\"name\":" boomflow_QTE_JsonStr(rName) ","
+					"\"layerType\":" boomflow_QTE_JsonStr(rKind) ","
+					"\"material\":" boomflow_QTE_JsonStr(rMat) ","
+					"\"thicknessMm\":" boomflow_QTE_JsonNum(rThickMm) ","
+					"\"isNegative\":" boomflow_QTE_JsonBool(rNeg)
+				"}")
+			)
+		)
+	)
+
+	etchSubs = car(errset(axlSubclasses("ETCH") nil))
+	copperParts = '()
+	idx = 1
+	firstEtch = nil
+	lastEtch = nil
+	foreach(sub or(etchSubs nil)
+		unless(firstEtch firstEtch = upperCase(sub))
+		lastEtch = upperCase(sub)
+		rNeg = (car(errset(axlIsLayerNegative(sub) nil)) == t)
+		rKind = or(copperTypeMap[upperCase(sub)] if(rNeg then "PLANE" else "CONDUCTOR"))
+		copperParts = append1(copperParts
+			strcat("{"
+				"\"index\":" boomflow_QTE_JsonInt(idx) ","
+				"\"name\":" boomflow_QTE_JsonStr(sub) ","
+				"\"isNegative\":" boomflow_QTE_JsonBool(rNeg) ","
+				"\"subclassType\":" boomflow_QTE_JsonStr(rKind)
+			"}")
+		)
+		idx++
+	)
+
+	; Existing artwork films
+	artParam = car(errset(axlGetParam("artwork") nil))
+	filmNames = or(when(artParam artParam->groupMembers) nil)
+	filmParts = '()
+	foreach(fname filmNames
+		fParam = car(errset(axlGetParam(strcat("artwork:" fname)) nil))
+		fLayers = or(when(fParam fParam->groupMembers) nil)
+		fNeg = nil
+		when(fParam
+			when(upperCase(sprintf(nil "%s" or(fParam->filmType ""))) == "NEGATIVE" || fParam->plotMode == 0
+				fNeg = t
+			)
+		)
+		filmParts = append1(filmParts
+			strcat("{"
+				"\"name\":" boomflow_QTE_JsonStr(fname) ","
+				"\"isNegative\":" boomflow_QTE_JsonBool(fNeg) ","
+				"\"layerCount\":" boomflow_QTE_JsonInt(length(fLayers)) ","
+				"\"layers\":" boomflow_QTE_JsonStrList(fLayers)
+			"}")
+		)
+	)
+
+	; Auxiliary subclasses presence
+	hasAsmTop = boomflow_QTE_LayerExists("PACKAGE GEOMETRY/ASSEMBLY_TOP")
+	hasAsmBot = boomflow_QTE_LayerExists("PACKAGE GEOMETRY/ASSEMBLY_BOTTOM")
+	hasRefAsmTop = boomflow_QTE_LayerExists("REF DES/ASSEMBLY_TOP")
+	hasRefAsmBot = boomflow_QTE_LayerExists("REF DES/ASSEMBLY_BOTTOM")
+	hasRefSilkTop = boomflow_QTE_LayerExists("REF DES/SILKSCREEN_TOP")
+	hasRefSilkBot = boomflow_QTE_LayerExists("REF DES/SILKSCREEN_BOTTOM")
+	hasViaSmTop = boomflow_QTE_LayerExists("VIA CLASS/SOLDERMASK_TOP")
+	hasViaSmBot = boomflow_QTE_LayerExists("VIA CLASS/SOLDERMASK_BOTTOM")
+	hasBoardPasteTop = boomflow_QTE_LayerExists("BOARD GEOMETRY/PASTEMASK_TOP")
+	hasBoardPasteBot = boomflow_QTE_LayerExists("BOARD GEOMETRY/PASTEMASK_BOTTOM")
+	hasPlaceTop = boomflow_QTE_LayerExists("PACKAGE GEOMETRY/PLACE_BOUND_TOP")
+	hasPlaceBot = boomflow_QTE_LayerExists("PACKAGE GEOMETRY/PLACE_BOUND_BOTTOM")
+	hasNcRoute = boomflow_QTE_LayerExists("BOARD GEOMETRY/NCROUTE_PATH")
+	hasDrillLeg = nil
+	foreach(msc or(car(errset(axlSubclasses("MANUFACTURING") nil)) nil)
+		when(!hasDrillLeg && rexMatchp("^NCLEGEND" msc)
+			when(car(errset(axlDBGetShapes(strcat("MANUFACTURING/" msc)) nil))
+				hasDrillLeg = t
+			)
+		)
+	)
+
+	; Drill statistics (non-destructive scan of placed symbol pins & net vias)
+	seenObjs = makeTable("qteDrillSeen" nil)
+	holeTbl = makeTable("qteHoleGrp" nil)
+	platedCnt = 0
+	nonPlatedCnt = 0
+	slotCnt = 0
+	bbViaCnt = 0
+
+	allSyms = or(car(errset(dsn->symbols nil)) nil)
+	foreach(sym allSyms
+		foreach(pin or(car(errset(sym->pins nil)) nil)
+			when(pin && !seenObjs[pin] && car(errset(pin->isThrough nil))
+				seenObjs[pin] = t
+				holeInfo = boomflow_QTE_InspectHoleObj(pin nil firstEtch lastEtch scale)
+				when(holeInfo
+					hDia = car(holeInfo)
+					hPlated = cadr(holeInfo)
+					hType = caddr(holeInfo)
+					if(hPlated then platedCnt++ else nonPlatedCnt++)
+					when(hType != "CIRCLE" slotCnt++)
+					hKey = sprintf(nil "%.2f|%s|%s" hDia if(hPlated "P" "N") hType)
+					curEntry = holeTbl[hKey]
+					if(curEntry then
+						holeTbl[hKey] = list(hDia hPlated hType (cadddr(curEntry) + 1))
+					else
+						holeTbl[hKey] = list(hDia hPlated hType 1)
+					)
+				)
+			)
+		)
+	)
+
+	allNets = or(car(errset(dsn->nets nil)) nil)
+	foreach(net allNets
+		foreach(br or(car(errset(net->branches nil)) nil)
+			foreach(ch or(car(errset(br->children nil)) nil)
+				when(ch && !seenObjs[ch] && car(errset(ch->objType nil)) == "via"
+					seenObjs[ch] = t
+					holeInfo = boomflow_QTE_InspectHoleObj(ch t firstEtch lastEtch scale)
+					when(holeInfo
+						hDia = car(holeInfo)
+						hPlated = cadr(holeInfo)
+						hType = caddr(holeInfo)
+						if(hPlated then platedCnt++ else nonPlatedCnt++)
+						when(hType != "CIRCLE" slotCnt++)
+						when(nth(3 holeInfo) bbViaCnt++)
+						hKey = sprintf(nil "%.2f|%s|%s" hDia if(hPlated "P" "N") hType)
+						curEntry = holeTbl[hKey]
+						if(curEntry then
+							holeTbl[hKey] = list(hDia hPlated hType (cadddr(curEntry) + 1))
+						else
+							holeTbl[hKey] = list(hDia hPlated hType 1)
+						)
+					)
+				)
+			)
+		)
+	)
+
+	; Also scan all vias via visibility-saved selection so unassigned / dummy-net vias
+	; (orphan branch vias excluded from dsn->nets, e.g. GND stitching or mechanical vias)
+	; are counted consistently with nctape / ncdrill.log.
+	foreach(ch or(boomflow_QTE_SelectAllVias() nil)
+		when(ch && !seenObjs[ch] && car(errset(ch->objType nil)) == "via"
+			seenObjs[ch] = t
+			holeInfo = boomflow_QTE_InspectHoleObj(ch t firstEtch lastEtch scale)
+			when(holeInfo
+				hDia = car(holeInfo)
+				hPlated = cadr(holeInfo)
+				hType = caddr(holeInfo)
+				if(hPlated then platedCnt++ else nonPlatedCnt++)
+				when(hType != "CIRCLE" slotCnt++)
+				when(nth(3 holeInfo) bbViaCnt++)
+				hKey = sprintf(nil "%.2f|%s|%s" hDia if(hPlated "P" "N") hType)
+				curEntry = holeTbl[hKey]
+				if(curEntry then
+					holeTbl[hKey] = list(hDia hPlated hType (cadddr(curEntry) + 1))
+				else
+					holeTbl[hKey] = list(hDia hPlated hType 1)
+				)
+			)
+		)
+	)
+
+	; Sort hole groups by diameter ascending, cap at 50
+	let((entries sortedEntries lim cntItem)
+		entries = '()
+		foreach(k holeTbl
+			entries = append1(entries holeTbl[k])
+		)
+		sortedEntries = sort(entries lambda((a b) car(a) < car(b)))
+		holeParts = '()
+		lim = 0
+		foreach(e sortedEntries
+			when(lim < 50
+				lim++
+				holeParts = append1(holeParts
+					strcat("{"
+						"\"diameterMm\":" boomflow_QTE_JsonNum(car(e)) ","
+						"\"plated\":" boomflow_QTE_JsonBool(cadr(e)) ","
+						"\"holeType\":" boomflow_QTE_JsonStr(caddr(e)) ","
+						"\"count\":" boomflow_QTE_JsonInt(cadddr(e))
+					"}")
+				)
+			)
+		)
+	)
+
+	; Pre-flight DFM checks
+	drcCnt = length(or(car(errset(dsn->drcs nil)) nil))
+
+	outOfDateCnt = 0
+	seenDynShapes = makeTable("qteDynShape" nil)
+	foreach(sub or(etchSubs nil)
+		bndShapes = or(car(errset(axlDBGetShapes(strcat("BOUNDARY/" sub)) nil)) nil)
+		foreach(sh bndShapes
+			when(sh && !seenDynShapes[sh]
+				seenDynShapes[sh] = t
+				when(boomflow_QTE_IsShapeOutOfDate(sh)
+					outOfDateCnt++
+				)
+			)
+		)
+		etchShapes = or(car(errset(axlDBGetShapes(strcat("ETCH/" sub)) nil)) nil)
+		foreach(sh etchShapes
+			when(sh && !seenDynShapes[sh]
+				seenDynShapes[sh] = t
+				when(boomflow_QTE_IsShapeOutOfDate(sh)
+					outOfDateCnt++
+				)
+			)
+		)
+	)
+
+	unroutedCnt = 0
+	rCountRes = errset(length(dsn->ratsnest) nil)
+	if(rCountRes && numberp(car(rCountRes)) then
+		unroutedCnt = fix(car(rCountRes))
+	else
+		foreach(net allNets
+			when(net
+				rCountRes = errset(length(net->ratsnest) nil)
+				when(rCountRes && numberp(car(rCountRes))
+					unroutedCnt = unroutedCnt + fix(car(rCountRes))
+				)
+			)
+		)
+	)
+
+	compCnt = 0
+	unplacedCnt = 0
+	smdCnt = 0
+	thCnt = 0
+	foreach(comp or(car(errset(dsn->components nil)) nil)
+		when(comp
+			if(car(errset(comp->symbol nil)) then
+				compCnt++
+				if(boomflow_QTE_CompHasThroughPin(comp) then
+					thCnt++
+				else
+					smdCnt++
+				)
+			else
+				unplacedCnt++
+			)
+		)
+	)
+
+	artInfo = boomflow_QTE_ReadArtParamInfo(workDir)
+	artDevType = car(artInfo)
+	artFmt = cadr(artInfo)
+
+	return(strcat(
+		"{"
+		"\"ok\":true,"
+		"\"allegroVersion\":" boomflow_QTE_JsonStr(verStr) ","
+		"\"designName\":" boomflow_QTE_JsonStr(designName) ","
+		"\"designPath\":" boomflow_QTE_JsonStr(designPath) ","
+		"\"designDir\":" boomflow_QTE_JsonStr(designDir) ","
+		"\"workDir\":" boomflow_QTE_JsonStr(workDir) ","
+		"\"pcbEnvPath\":" boomflow_QTE_JsonStr(boomflow_QTE_UserEnvPath()) ","
+		"\"defaultOutputDir\":" boomflow_QTE_JsonStr(strcat(boomflow_QTE_StripTrailingSlash(designDir) "/Output")) ","
+		"\"designUnits\":" boomflow_QTE_JsonStr(designUnits) ","
+		"\"accuracy\":" boomflow_QTE_JsonInt(accuracy) ","
+		"\"boardWidthMm\":" boomflow_QTE_JsonNum(boardW) ","
+		"\"boardHeightMm\":" boomflow_QTE_JsonNum(boardH) ","
+		"\"boardThicknessMm\":" boomflow_QTE_JsonNum(totalThickMm) ","
+		"\"isDirty\":" boomflow_QTE_JsonBool(isDirty) ","
+		"\"outlineDetection\":{"
+			"\"hasOutline\":" boomflow_QTE_JsonBool(outlineCnt > 0) ","
+			"\"outlineCount\":" boomflow_QTE_JsonInt(outlineCnt) ","
+			"\"hasDesignOutline\":" boomflow_QTE_JsonBool(designOutlineCnt > 0) ","
+			"\"designOutlineCount\":" boomflow_QTE_JsonInt(designOutlineCnt) ","
+			"\"hasCutout\":" boomflow_QTE_JsonBool(cutoutCnt > 0) ","
+			"\"cutoutCount\":" boomflow_QTE_JsonInt(cutoutCnt) ","
+			"\"recommended\":" boomflow_QTE_JsonStr(recommended)
+		"},"
+		"\"copperLayers\":[" buildString(copperParts ",") "],"
+		"\"stackup\":[" buildString(stackupParts ",") "],"
+		"\"existingFilms\":[" buildString(filmParts ",") "],"
+		"\"subclasses\":{"
+			"\"hasAssemblyTop\":" boomflow_QTE_JsonBool(hasAsmTop) ","
+			"\"hasAssemblyBottom\":" boomflow_QTE_JsonBool(hasAsmBot) ","
+			"\"hasRefDesAssemblyTop\":" boomflow_QTE_JsonBool(hasRefAsmTop) ","
+			"\"hasRefDesAssemblyBottom\":" boomflow_QTE_JsonBool(hasRefAsmBot) ","
+			"\"hasRefDesSilkTop\":" boomflow_QTE_JsonBool(hasRefSilkTop) ","
+			"\"hasRefDesSilkBottom\":" boomflow_QTE_JsonBool(hasRefSilkBot) ","
+			"\"hasViaSoldermaskTop\":" boomflow_QTE_JsonBool(hasViaSmTop) ","
+			"\"hasViaSoldermaskBottom\":" boomflow_QTE_JsonBool(hasViaSmBot) ","
+			"\"hasBoardPasteTop\":" boomflow_QTE_JsonBool(hasBoardPasteTop) ","
+			"\"hasBoardPasteBottom\":" boomflow_QTE_JsonBool(hasBoardPasteBot) ","
+			"\"hasPlaceBoundTop\":" boomflow_QTE_JsonBool(hasPlaceTop) ","
+			"\"hasPlaceBoundBottom\":" boomflow_QTE_JsonBool(hasPlaceBot) ","
+			"\"hasNcRoutePath\":" boomflow_QTE_JsonBool(hasNcRoute) ","
+			"\"hasDrillLegend\":" boomflow_QTE_JsonBool(hasDrillLeg)
+		"},"
+		"\"drillStats\":{"
+			"\"platedCount\":" boomflow_QTE_JsonInt(platedCnt) ","
+			"\"nonPlatedCount\":" boomflow_QTE_JsonInt(nonPlatedCnt) ","
+			"\"slotCount\":" boomflow_QTE_JsonInt(slotCnt) ","
+			"\"blindBuriedViaCount\":" boomflow_QTE_JsonInt(bbViaCnt) ","
+			"\"uniqueHoleSizes\":" boomflow_QTE_JsonInt(length(holeTbl)) ","
+			"\"holeGroups\":[" buildString(holeParts ",") "]"
+		"},"
+		"\"preflight\":{"
+			"\"drcCount\":" boomflow_QTE_JsonInt(drcCnt) ","
+			"\"outOfDateShapes\":" boomflow_QTE_JsonInt(outOfDateCnt) ","
+			"\"unroutedConnections\":" boomflow_QTE_JsonInt(unroutedCnt) ","
+			"\"unplacedComponents\":" boomflow_QTE_JsonInt(unplacedCnt) ","
+			"\"componentCount\":" boomflow_QTE_JsonInt(compCnt) ","
+			"\"smdComponentCount\":" boomflow_QTE_JsonInt(smdCnt) ","
+			"\"thComponentCount\":" boomflow_QTE_JsonInt(thCnt) ","
+			"\"hasOutline\":" boomflow_QTE_JsonBool((outlineCnt > 0) || (designOutlineCnt > 0)) ","
+			"\"isDirty\":" boomflow_QTE_JsonBool(isDirty) ","
+			"\"artworkDeviceType\":" boomflow_QTE_JsonStr(artDevType) ","
+			"\"artworkFormat\":" boomflow_QTE_JsonStr(artFmt)
+		"}"
+		"}"
+	))
+)
+)
+
+procedure( boomflow_QTE_InspectHoleObj(obj isVia firstEtch lastEtch scale)
+let((ps ht dia w h plated hType se sL eL isBB)
+	ps = car(errset(obj->definition nil))
+	if(!ps then
+		nil
+	else
+		ht = upperCase(sprintf(nil "%s" or(car(errset(ps->holeType nil)) "")))
+		if(ht == "" || ht == "NONE" then
+			nil
+		else
+			dia = boomflow_QTE_ToFloat(car(errset(ps->drillDiameter nil)) 0.0) * scale
+			w = boomflow_QTE_ToFloat(car(errset(ps->drillSizeWidth nil)) 0.0) * scale
+			h = boomflow_QTE_ToFloat(car(errset(ps->drillSizeHeight nil)) 0.0) * scale
+			cond(
+				(ht == "OVAL_SLOT"
+					hType = "OVAL_SLOT"
+					dia = max(w h)
+				)
+				(ht == "RECTANGLE_SLOT"
+					hType = "RECT_SLOT"
+					dia = max(w h)
+				)
+				(t
+					hType = "CIRCLE"
+					when(dia <= 0.0 dia = max(w h))
+				)
+			)
+			if(dia <= 0.001 then
+				nil
+			else
+				plated = t
+				let((plStr)
+					plStr = upperCase(sprintf(nil "%s" or(car(errset(ps->plating nil)) "")))
+					when(plStr == "NON_PLATED" || plStr == "NONPLATED" || plStr == "UNPLATED"
+						plated = nil
+					)
+				)
+				isBB = nil
+				when(isVia && firstEtch && lastEtch
+					se = car(errset(obj->startEnd nil))
+					when(listp(se) && length(se) >= 2
+						sL = upperCase(car(last(parseString(axlOSSlash(sprintf(nil "%s" car(se))) "/"))))
+						eL = upperCase(car(last(parseString(axlOSSlash(sprintf(nil "%s" cadr(se))) "/"))))
+						when((sL != firstEtch && sL != lastEtch) || (eL != firstEtch && eL != lastEtch)
+							isBB = t
+						)
+					)
+				)
+				list(dia plated hType isBB)
+			)
+		)
+	)
+)
+)
+
+procedure( boomflow_QTE_IsShapeOutOfDate(sh)
+let((isDyn needs fillSt)
+	isDyn = car(errset(sh->isDynamic nil))
+	if(!isDyn then
+		nil
+	else
+		needs = car(errset(sh->needsUpdate nil))
+		fillSt = upperCase(sprintf(nil "%s" or(car(errset(sh->fillStatus nil)) "")))
+		if(needs || fillSt == "OUT_OF_DATE" || fillSt == "OUT-OF-DATE" || car(errset(sh->outOfDate nil)) then
+			t
+		else
+			nil
+		)
+	)
+)
+)
+
+procedure( boomflow_QTE_CompHasThroughPin(comp)
+let((sym found)
+	found = nil
+	sym = car(errset(comp->symbol nil))
+	when(sym
+		foreach(pin or(car(errset(sym->pins nil)) nil)
+			when(!found && car(errset(pin->isThrough nil))
+				found = t
+			)
+		)
+	)
+	found
+)
+)
+
+; =============================================================================
+; V2 Atomic Pipeline Steps
+; =============================================================================
+
+/* Step: Force update all out-of-date dynamic copper shapes. */
+procedure( boomflow_QTE_Step_UpdateShapes()
+prog((res)
+	unless(axlDBGetDesign()
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+	res = errset(axlShapeDynamicUpdate(nil t) t)
+	unless(res
+		res = errset(axlShapeDynamicUpdate(nil nil) t)
+	)
+	return(strcat("{\"ok\":" boomflow_QTE_JsonBool(res != nil) "}"))
+)
+)
+
+/* Step: Rebuild drill symbols & place drill legend table with sentinel completion. */
+procedure( boomflow_QTE_Step_AddDrill(intPlaces decPlaces separatePthNpth scrPath sentinelPath)
+prog((dsn visList ncId ext dertar dx dy verStr port scrNorm sentNorm iPl dPl sepPth)
+	dsn = car(errset(axlDBGetDesign() nil))
+	unless(dsn
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+	iPl = boomflow_QTE_ToInt(intPlaces 4)
+	dPl = boomflow_QTE_ToInt(decPlaces 4)
+	sepPth = boomflow_QTE_ToBool(separatePthNpth)
+	scrNorm = axlOSSlash(scrPath)
+	sentNorm = axlOSSlash(sentinelPath)
+
+	; Remove any previous sentinel
+	when(isFile(sentNorm) errset(deleteFile(sentNorm) nil))
+
+	; Remove existing NCLEGEND objects cleanly
+	visList = car(errset(axlVisibleGet() nil))
+	errset(progn(
+		axlVisibleDesign(nil)
+		foreach(n0 or(axlSubclasses("MANUFACTURING") nil)
+			when(rexMatchp("^NCLEGEND" n0)
+				axlVisibleLayer(strcat("MANUFACTURING/" n0) t)
+			)
+		)
+		axlSetFindFilter(
+			?enabled '("NOALL" "SHAPES" "LINES" "TEXT" "FIGURES")
+			?onButtons '("ALLTYPES")
+		)
+		axlAddSelectAll()
+		ncId = axlGetSelSet()
+		axlClearSelSet()
+		foreach(n0 ncId
+			axlDeleteObject(n0 'ripup)
+		)
+	) nil)
+	when(visList
+		errset(axlVisibleSet(visList) nil)
+		errset(axlVisibleUpdate(nil) nil)
+	)
+
+	; Place drill table 20 mm to the right of board extents
+	ext = boomflow_QTE_GetBoardExtents(dsn "DESIGN_OUTLINE")
+	if(ext && listp(cadr(ext)) then
+		dx = float(caadr(ext))
+		dy = float(cadadr(ext))
+	else
+		dx = float(caadr(axlExtentDB()))
+		dy = float(lastelem(cadr(axlExtentDB())))
+	)
+	dertar = boomflow_QTE_ToFloat(car(errset(axlMKSConvert(20 "mm" car(axlDBGetDesignUnits())) nil)) 20.0)
+	dx = dx + dertar
+
+	verStr = sprintf(nil "%.1f" boomflow_QTE_ToFloat(car(errset(axlVersion('version) nil)) 17.2))
+
+	port = car(errset(outfile(scrNorm) nil))
+	unless(port
+		return(boomflow_QTE_JsonErr(strcat("Cannot write drill script: " scrNorm)))
+	)
+	fprintf(port "# Allegro script\n")
+	fprintf(port "version %s\n\n" verStr)
+	; Ensure confirmation popups are enabled for auto_symbols fillin yes
+	fprintf(port "unset noconfirm\n")
+
+	fprintf(port "setwindow pcb\n")
+	fprintf(port "generaledit\n")
+	fprintf(port "ncdrill customization \n")
+	fprintf(port "setwindow form.nc_drillcustomization\n")
+	fprintf(port "FORM nc_drillcustomization auto_symbols \n")
+	fprintf(port "fillin yes\n")
+	fprintf(port "FORM nc_drillcustomization done \n")
+	fprintf(port "fillin yes\n")
+
+	fprintf(port "setwindow pcb\n")
+	fprintf(port "generaledit\n")
+	fprintf(port "ncdrill legend \n")
+	fprintf(port "setwindow form.nc_drilllegend\n")
+	fprintf(port "FORM nc_drilllegend done \n")
+	fprintf(port "setwindow pcb\n")
+	fprintf(port "pick grid %f %f\n" dx dy)
+
+	fprintf(port "setwindow pcb\n")
+	fprintf(port "generaledit\n")
+	fprintf(port "ncdrill param \n")
+	fprintf(port "setwindow form.nc_parameters\n")
+	fprintf(port "FORM nc_parameters integer_places %d\n" iPl)
+	fprintf(port "FORM nc_parameters decimal_places %d\n" dPl)
+	fprintf(port "FORM nc_parameters enhanced_format YES\n")
+	when(sepPth
+		fprintf(port "FORM nc_parameters separate_files YES\n")
+	)
+	fprintf(port "FORM nc_parameters Done\n")
+
+	; Signal completion deterministically to Rust orchestrator
+	fprintf(port "skill boomflow_QTE_WriteSentinel(\"%s\" \"OK\")\n" boomflow_QTE_JsonEscape(sentNorm))
+	close(port)
+
+	axlShell(sprintf(nil "replay \"%s\"" scrNorm))
+	return(strcat(
+		"{\"ok\":true,\"queued\":true,"
+		"\"sentinel\":" boomflow_QTE_JsonStr(sentNorm) ","
+		"\"scrPath\":" boomflow_QTE_JsonStr(scrNorm) "}"
+	))
+)
+)
+
+/* Step: Write RS-274X art_param.txt and configure Gerber films. */
+procedure( boomflow_QTE_Step_SetGerber(outlineClass lineWidthMil filmMode includeRefDesInSilk includeViaSoldermask assemblySource includeOutlineInAllFilms includeBoardPaste vectorBasedPad gerberUnits intPlaces decPlaces)
+prog((dsn workDir artParamPath oClass lwMil fMode incRefSilk incViaSm asmSrc incOutAll incBPaste vecPad gUnits iPl dPl
+      curDesignAcc curUnwidth bgOutline optOutline filmOutline vecFlag
+      n filmName layers artPlotMode createdFilms
+      asmTopLayers asmBotLayers silkTopLayers silkBotLayers soldTopLayers soldBotLayers pastTopLayers pastBotLayers ncLayers)
+	dsn = car(errset(axlDBGetDesign() nil))
+	unless(dsn
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+
+	workDir = boomflow_QTE_WorkDir()
+	oClass = upperCase(if(stringp(outlineClass) && outlineClass != "" then outlineClass else "OUTLINE"))
+	unless(member(oClass '("OUTLINE" "DESIGN_OUTLINE"))
+		oClass = "OUTLINE"
+	)
+	lwMil = boomflow_QTE_ToFloat(lineWidthMil 6.0)
+	when(lwMil <= 0.0 lwMil = 6.0)
+	fMode = lowerCase(if(stringp(filmMode) then filmMode else "rebuild"))
+	incRefSilk = boomflow_QTE_ToBool(includeRefDesInSilk)
+	incViaSm = boomflow_QTE_ToBool(includeViaSoldermask)
+	asmSrc = lowerCase(if(stringp(assemblySource) then assemblySource else "assembly"))
+	incOutAll = boomflow_QTE_ToBool(includeOutlineInAllFilms)
+	incBPaste = boomflow_QTE_ToBool(includeBoardPaste)
+	vecPad = boomflow_QTE_ToBool(vectorBasedPad)
+	gUnits = if(stringp(gerberUnits) && gerberUnits != "" then upperCase(gerberUnits) else "MILLIMETERS")
+	iPl = boomflow_QTE_ToInt(intPlaces 4)
+	dPl = boomflow_QTE_ToInt(decPlaces 4)
+
+	artParamPath = boomflow_QTE_WriteArtParam(workDir gUnits iPl dPl)
+
+	if(fMode == "keep_existing" then
+		createdFilms = or(car(errset(axlGetParam("artwork")->groupMembers nil)) nil)
+		return(strcat(
+			"{\"ok\":true,\"mode\":\"keep_existing\","
+			"\"artParamPath\":" boomflow_QTE_JsonStr(artParamPath) ","
+			"\"films\":" boomflow_QTE_JsonStrList(createdFilms) "}"
+		))
+	)
+
+	curDesignAcc = boomflow_QTE_ToInt(car(errset(axlGetParam("paramDesign")->accuracy nil)) 2)
+	curUnwidth = fix(boomflow_QTE_ToFloat(axlMKSConvert(lwMil "mil") lwMil) * expt(10 curDesignAcc))
+	vecFlag = if(vecPad then 1 else 0)
+	bgOutline = strcat("BOARD GEOMETRY/" oClass)
+	optOutline = list(bgOutline "BOARD GEOMETRY/CUTOUT")
+	filmOutline = if(incOutAll then optOutline else nil)
+
+	; Clear existing film records cleanly
+	errset(axlDeleteObject(axlGetParam("artwork")) nil)
+	createdFilms = '()
+
+	; ALL overview helper film
+	layers = boomflow_QTE_FilterExistingLayers(append(optOutline list(
+		"BOARD GEOMETRY/SILKSCREEN_TOP" "BOARD GEOMETRY/SILKSCREEN_BOTTOM"
+		"PACKAGE GEOMETRY/SILKSCREEN_TOP" "PACKAGE GEOMETRY/SILKSCREEN_BOTTOM"
+		"PIN/TOP" "PIN/BOTTOM"
+	)))
+	axlfcreate("ALL" list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) layers)
+	createdFilms = append1(createdFilms "ALL")
+
+	; ADT / ADB assembly helper films (with smart Assembly->Silkscreen fallback)
+	cond(
+		(asmSrc == "silkscreen"
+			asmTopLayers = list("PACKAGE GEOMETRY/SILKSCREEN_TOP" "REF DES/SILKSCREEN_TOP" "BOARD GEOMETRY/SILKSCREEN_TOP")
+			asmBotLayers = list("PACKAGE GEOMETRY/SILKSCREEN_BOTTOM" "REF DES/SILKSCREEN_BOTTOM" "BOARD GEOMETRY/SILKSCREEN_BOTTOM")
+		)
+		(asmSrc == "both"
+			asmTopLayers = list(
+				"PACKAGE GEOMETRY/ASSEMBLY_TOP" "REF DES/ASSEMBLY_TOP" "BOARD GEOMETRY/ASSEMBLY_TOP"
+				"PACKAGE GEOMETRY/SILKSCREEN_TOP" "REF DES/SILKSCREEN_TOP"
+			)
+			asmBotLayers = list(
+				"PACKAGE GEOMETRY/ASSEMBLY_BOTTOM" "REF DES/ASSEMBLY_BOTTOM" "BOARD GEOMETRY/ASSEMBLY_BOTTOM"
+				"PACKAGE GEOMETRY/SILKSCREEN_BOTTOM" "REF DES/SILKSCREEN_BOTTOM"
+			)
+		)
+		(t
+			if(boomflow_QTE_CountSubclassObjs("PACKAGE GEOMETRY/ASSEMBLY_TOP") > 0 then
+				if(boomflow_QTE_CountSubclassObjs("REF DES/ASSEMBLY_TOP") > 0 then
+					asmTopLayers = list("PACKAGE GEOMETRY/ASSEMBLY_TOP" "REF DES/ASSEMBLY_TOP" "BOARD GEOMETRY/ASSEMBLY_TOP")
+				else
+					asmTopLayers = list("PACKAGE GEOMETRY/ASSEMBLY_TOP" "REF DES/SILKSCREEN_TOP" "BOARD GEOMETRY/ASSEMBLY_TOP")
+				)
+			else
+				asmTopLayers = list("PACKAGE GEOMETRY/SILKSCREEN_TOP" "REF DES/SILKSCREEN_TOP" "BOARD GEOMETRY/SILKSCREEN_TOP")
+			)
+			if(boomflow_QTE_CountSubclassObjs("PACKAGE GEOMETRY/ASSEMBLY_BOTTOM") > 0 then
+				if(boomflow_QTE_CountSubclassObjs("REF DES/ASSEMBLY_BOTTOM") > 0 then
+					asmBotLayers = list("PACKAGE GEOMETRY/ASSEMBLY_BOTTOM" "REF DES/ASSEMBLY_BOTTOM" "BOARD GEOMETRY/ASSEMBLY_BOTTOM")
+				else
+					asmBotLayers = list("PACKAGE GEOMETRY/ASSEMBLY_BOTTOM" "REF DES/SILKSCREEN_BOTTOM" "BOARD GEOMETRY/ASSEMBLY_BOTTOM")
+				)
+			else
+				asmBotLayers = list("PACKAGE GEOMETRY/SILKSCREEN_BOTTOM" "REF DES/SILKSCREEN_BOTTOM" "BOARD GEOMETRY/SILKSCREEN_BOTTOM")
+			)
+		)
+	)
+	layers = boomflow_QTE_FilterExistingLayers(append(optOutline cons("PIN/TOP" asmTopLayers)))
+	axlfcreate("ADT" list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) layers)
+	createdFilms = append1(createdFilms "ADT")
+
+	layers = boomflow_QTE_FilterExistingLayers(append(optOutline cons("PIN/BOTTOM" asmBotLayers)))
+	axlfcreate("ADB" list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) layers)
+	createdFilms = append1(createdFilms "ADB")
+
+	; Numbered CAM manufacturing films
+	n = 1
+
+	; Copper layers (preserving stackup order and negative plane polarity)
+	foreach(sub or(axlSubclasses("ETCH") nil)
+		layers = boomflow_QTE_FilterExistingLayers(append(filmOutline list(
+			strcat("ETCH/" sub)
+			strcat("PIN/" sub)
+			strcat("VIA CLASS/" sub)
+		)))
+		filmName = sprintf(nil "%02d_%s" n++ sub)
+		artPlotMode = if(axlIsLayerNegative(sub) == t then 0 else 1)
+		axlfcreate(filmName list(0 0 0 curUnwidth 0 artPlotMode 0 0 0 0 0 0 vecFlag) layers)
+		createdFilms = append1(createdFilms filmName)
+	)
+
+	; Board outline film
+	filmName = sprintf(nil "%02d_OUTLINE" n++)
+	layers = boomflow_QTE_FilterExistingLayers(optOutline)
+	axlfcreate(filmName list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) layers)
+	createdFilms = append1(createdFilms filmName)
+
+	; NC Drill legend film
+	ncLayers = '()
+	foreach(msc or(axlSubclasses("MANUFACTURING") nil)
+		when(rexMatchp("^NCLEGEND" msc)
+			ncLayers = append1(ncLayers strcat("MANUFACTURING/" msc))
+		)
+	)
+	ncLayers = boomflow_QTE_FilterExistingLayers(append(ncLayers append(optOutline list(
+		"BOARD GEOMETRY/DIMENSION"
+		"MANUFACTURING/NCDRILL_LEGEND"
+		"MANUFACTURING/NCDRILL_FIGURE"
+	))))
+	filmName = sprintf(nil "%02d_DRILL" n++)
+	axlfcreate(filmName list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) ncLayers)
+	createdFilms = append1(createdFilms filmName)
+
+	; Top & Bottom Silkscreen (with optional REF DES/SILKSCREEN_* - fixes missing refdes!)
+	silkTopLayers = append(optOutline list("PACKAGE GEOMETRY/SILKSCREEN_TOP" "BOARD GEOMETRY/SILKSCREEN_TOP"))
+	when(incRefSilk
+		silkTopLayers = append1(silkTopLayers "REF DES/SILKSCREEN_TOP")
+	)
+	filmName = sprintf(nil "%02d_SILK_TOP" n++)
+	axlfcreate(filmName list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) boomflow_QTE_FilterExistingLayers(silkTopLayers))
+	createdFilms = append1(createdFilms filmName)
+
+	silkBotLayers = append(optOutline list("PACKAGE GEOMETRY/SILKSCREEN_BOTTOM" "BOARD GEOMETRY/SILKSCREEN_BOTTOM"))
+	when(incRefSilk
+		silkBotLayers = append1(silkBotLayers "REF DES/SILKSCREEN_BOTTOM")
+	)
+	filmName = sprintf(nil "%02d_SILK_BOTTOM" n++)
+	axlfcreate(filmName list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) boomflow_QTE_FilterExistingLayers(silkBotLayers))
+	createdFilms = append1(createdFilms filmName)
+
+	; Top & Bottom Soldermask (with optional VIA CLASS/SOLDERMASK_* for untented vias!)
+	soldTopLayers = append(filmOutline list("PIN/SOLDERMASK_TOP" "PACKAGE GEOMETRY/SOLDERMASK_TOP" "BOARD GEOMETRY/SOLDERMASK_TOP"))
+	when(incViaSm
+		soldTopLayers = append1(soldTopLayers "VIA CLASS/SOLDERMASK_TOP")
+	)
+	filmName = sprintf(nil "%02d_SOLD_TOP" n++)
+	axlfcreate(filmName list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) boomflow_QTE_FilterExistingLayers(soldTopLayers))
+	createdFilms = append1(createdFilms filmName)
+
+	soldBotLayers = append(filmOutline list("PIN/SOLDERMASK_BOTTOM" "PACKAGE GEOMETRY/SOLDERMASK_BOTTOM" "BOARD GEOMETRY/SOLDERMASK_BOTTOM"))
+	when(incViaSm
+		soldBotLayers = append1(soldBotLayers "VIA CLASS/SOLDERMASK_BOTTOM")
+	)
+	filmName = sprintf(nil "%02d_SOLD_BOTTOM" n++)
+	axlfcreate(filmName list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) boomflow_QTE_FilterExistingLayers(soldBotLayers))
+	createdFilms = append1(createdFilms filmName)
+
+	; Top & Bottom Pastemask (with optional BOARD GEOMETRY/PASTEMASK_*)
+	pastTopLayers = append(filmOutline list("PIN/PASTEMASK_TOP" "PACKAGE GEOMETRY/PASTEMASK_TOP"))
+	when(incBPaste
+		pastTopLayers = append1(pastTopLayers "BOARD GEOMETRY/PASTEMASK_TOP")
+	)
+	filmName = sprintf(nil "%02d_PAST_TOP" n++)
+	axlfcreate(filmName list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) boomflow_QTE_FilterExistingLayers(pastTopLayers))
+	createdFilms = append1(createdFilms filmName)
+
+	pastBotLayers = append(filmOutline list("PIN/PASTEMASK_BOTTOM" "PACKAGE GEOMETRY/PASTEMASK_BOTTOM"))
+	when(incBPaste
+		pastBotLayers = append1(pastBotLayers "BOARD GEOMETRY/PASTEMASK_BOTTOM")
+	)
+	filmName = sprintf(nil "%02d_PAST_BOTTOM" n++)
+	axlfcreate(filmName list(0 0 0 curUnwidth 0 1 0 0 0 0 0 0 vecFlag) boomflow_QTE_FilterExistingLayers(pastBotLayers))
+	createdFilms = append1(createdFilms filmName)
+
+	axlUIWPrint(nil "------------BoomFlow Gerber films configured------------")
+	return(strcat(
+		"{\"ok\":true,\"mode\":\"rebuild\","
+		"\"artParamPath\":" boomflow_QTE_JsonStr(artParamPath) ","
+		"\"films\":" boomflow_QTE_JsonStrList(createdFilms) "}"
+	))
+)
+)
+
+/* Step: Persist current in-memory design silently. */
+procedure( boomflow_QTE_Step_SaveDesign()
+prog((designPath saved)
+	unless(axlDBGetDesign()
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+	designPath = boomflow_QTE_DesignPath()
+	errset(axlShell("set noconfirm") nil)
+	saved = car(errset(axlSaveDesign() t))
+	errset(axlShell("unset noconfirm") nil)
+	if(saved then
+		return(strcat("{\"ok\":true,\"designPath\":" boomflow_QTE_JsonStr(designPath) "}"))
+	else
+		return(boomflow_QTE_JsonErr("axlSaveDesign failed."))
+	)
+)
+)
+
+/* Step: Export CAM Gerber artwork, NC Drill and NC Route into absolute artDir. */
+procedure( boomflow_QTE_Step_ExportGerber(artDir pcbname runDbDoctor gerberUnits intPlaces decPlaces separatePthNpth disabledFilmsCsv)
+prog((artNorm workDir designPath designDir logDir gUnits iPl dPl sepPth doDbDoc
+      disabledList disabledTbl members cmdString movePatterns renderedFilms
+      dbDocOk artworkOk nctapeOk ncrouteRan ncrouteOk ncDrillOut ncRouteOut hasRoutePath)
+	unless(axlDBGetDesign()
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+
+	artNorm = boomflow_QTE_StripTrailingSlash(artDir)
+	boomflow_QTE_EnsureDir(artNorm)
+	boomflow_QTE_CleanDirFiles(artNorm)
+
+	workDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir())
+	designPath = boomflow_QTE_DesignPath()
+	designDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_DirOf(designPath))
+	logDir = boomflow_QTE_ClearLogFile()
+
+	gUnits = if(stringp(gerberUnits) && gerberUnits != "" then upperCase(gerberUnits) else "MILLIMETERS")
+	iPl = boomflow_QTE_ToInt(intPlaces 4)
+	dPl = boomflow_QTE_ToInt(decPlaces 4)
+	sepPth = boomflow_QTE_ToBool(separatePthNpth)
+	doDbDoc = boomflow_QTE_ToBool(runDbDoctor)
+
+	disabledTbl = makeTable("qteDisabledFilms" nil)
+	when(stringp(disabledFilmsCsv) && disabledFilmsCsv != ""
+		disabledList = parseString(disabledFilmsCsv ",")
+		foreach(df disabledList
+			when(df && df != ""
+				disabledTbl[upperCase(df)] = t
+			)
+		)
+	)
+
+	boomflow_QTE_WriteArtParam(workDir gUnits iPl dPl)
+	boomflow_QTE_WriteNcParam(workDir gUnits iPl dPl sepPth)
+	; Allegro 17.2+ artwork/nctape reads art_param.txt & nc_param.txt inside ads_sdart!
+	boomflow_QTE_WriteArtParam(artNorm gUnits iPl dPl)
+	boomflow_QTE_WriteNcParam(artNorm gUnits iPl dPl sepPth)
+
+	errset(axlShell("set noconfirm") nil)
+
+	dbDocOk = t
+	when(doDbDoc
+		unless(boomflow_QTE_RunBatch("dbdoctor" sprintf(nil "dbdoctor -drc -shapes -no_backup \"%s\"" designPath) "dbdoctor.log")
+			dbDocOk = nil
+		)
+	)
+
+	; Build explicit enabled CAM film list
+	boomflow_QTE_SetArtworkDir(artNorm)
+	boomflow_QTE_DeleteOutputs(workDir list("\\.art$"))
+	members = or(car(errset(axlGetParam("artwork")->groupMembers nil)) nil)
+	cmdString = "artwork"
+	movePatterns = '()
+	renderedFilms = '()
+	foreach(film members
+		unless(member(upperCase(film) '("ALL" "ADT" "ADB")) || disabledTbl[upperCase(film)]
+			cmdString = sprintf(nil "%s -f %s" cmdString film)
+			movePatterns = append1(movePatterns strcat("^" film "\\.art$"))
+			renderedFilms = append1(renderedFilms film)
+		)
+	)
+
+	artworkOk = t
+	if(length(renderedFilms) > 0 then
+		cmdString = sprintf(nil "%s \"%s\"" cmdString designPath)
+		unless(boomflow_QTE_RunBatch("artwork" cmdString "photoplot.log")
+			artworkOk = nil
+		)
+		boomflow_QTE_MoveOutputs(workDir artNorm movePatterns)
+		boomflow_QTE_MoveOutputs(designDir artNorm movePatterns)
+	else
+		artworkOk = nil
+	)
+
+	; NC Drill output
+	boomflow_QTE_DeleteOutputs(workDir list("\\.drl$"))
+	ncDrillOut = strcat(artNorm "/" pcbname ".drl")
+	nctapeOk = boomflow_QTE_RunBatch("nctape" sprintf(nil "nctape -o -n \"%s\" \"%s\"" ncDrillOut designPath) "nctape.log")
+	boomflow_QTE_MoveOutputs(workDir artNorm list("\\.drl$"))
+	boomflow_QTE_MoveOutputs(designDir artNorm list("\\.drl$"))
+
+	; NC Route output (only if NCROUTE_PATH exists)
+	ncrouteRan = nil
+	ncrouteOk = t
+	hasRoutePath = boomflow_QTE_LayerExists("BOARD GEOMETRY/NCROUTE_PATH")
+	when(hasRoutePath && boomflow_QTE_CountSubclassObjs("BOARD GEOMETRY/NCROUTE_PATH") > 0
+		ncrouteRan = t
+		boomflow_QTE_DeleteOutputs(workDir list("\\.rou$"))
+		ncRouteOut = strcat(artNorm "/" pcbname ".rou")
+		ncrouteOk = boomflow_QTE_RunBatch("ncroute" sprintf(nil "ncroute -o \"%s\" \"%s\"" ncRouteOut designPath) "ncroute.log")
+		boomflow_QTE_MoveOutputs(workDir artNorm list("\\.rou$"))
+		boomflow_QTE_MoveOutputs(designDir artNorm list("\\.rou$"))
+	)
+
+	boomflow_QTE_CleanTempParams(artNorm)
+	boomflow_QTE_ClearArtworkDir()
+	errset(axlShell("unset ads_sdart") nil)
+	errset(axlShell("unset noconfirm") nil)
+
+	return(strcat(
+		"{"
+		"\"ok\":" boomflow_QTE_JsonBool(artworkOk && nctapeOk) ","
+		"\"artworkOk\":" boomflow_QTE_JsonBool(artworkOk) ","
+		"\"nctapeOk\":" boomflow_QTE_JsonBool(nctapeOk) ","
+		"\"ncrouteRan\":" boomflow_QTE_JsonBool(ncrouteRan) ","
+		"\"ncrouteOk\":" boomflow_QTE_JsonBool(ncrouteOk) ","
+		"\"dbdoctorOk\":" boomflow_QTE_JsonBool(dbDocOk) ","
+		"\"logDir\":" boomflow_QTE_JsonStr(logDir) ","
+		"\"renderedFilms\":" boomflow_QTE_JsonStrList(renderedFilms)
+		"}"
+	))
+)
+)
+
+/* Step: Export Assembly Gerber artwork (ADT / ADB) into absolute asmDir. */
+procedure( boomflow_QTE_Step_ExportAsm(asmDir)
+prog((asmNorm workDir designPath designDir logDir members targetFilms cmd movePats ok)
+	unless(axlDBGetDesign()
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+
+	asmNorm = boomflow_QTE_StripTrailingSlash(asmDir)
+	boomflow_QTE_EnsureDir(asmNorm)
+	boomflow_QTE_CleanDirFiles(asmNorm)
+
+	workDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir())
+	designPath = boomflow_QTE_DesignPath()
+	designDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_DirOf(designPath))
+	logDir = strcat(workDir "/LogFile")
+
+	members = or(car(errset(axlGetParam("artwork")->groupMembers nil)) nil)
+	targetFilms = '()
+	foreach(f '("ADT" "ADB")
+		when(member(f members)
+			targetFilms = append1(targetFilms f)
+		)
+	)
+	when(length(targetFilms) == 0
+		return(boomflow_QTE_JsonErr("Assembly films (ADT/ADB) not found. Enable 'Configure Films' first."))
+	)
+
+	errset(axlShell("set noconfirm") nil)
+	boomflow_QTE_SetArtworkDir(asmNorm)
+	boomflow_QTE_CopyTextFile(strcat(workDir "/art_param.txt") strcat(asmNorm "/art_param.txt"))
+	movePats = '()
+	cmd = "artwork"
+	foreach(f targetFilms
+		cmd = sprintf(nil "%s -f %s" cmd f)
+		movePats = append1(movePats strcat("^" f "\\.art$"))
+	)
+	boomflow_QTE_DeleteOutputs(workDir movePats)
+	cmd = sprintf(nil "%s \"%s\"" cmd designPath)
+	ok = boomflow_QTE_RunBatch("artwork" cmd "photoplot.log")
+	boomflow_QTE_MoveOutputs(workDir asmNorm movePats)
+	boomflow_QTE_MoveOutputs(designDir asmNorm movePats)
+	boomflow_QTE_CleanTempParams(asmNorm)
+	boomflow_QTE_ClearArtworkDir()
+	errset(axlShell("unset ads_sdart") nil)
+	errset(axlShell("unset noconfirm") nil)
+
+	return(strcat(
+		"{"
+		"\"ok\":" boomflow_QTE_JsonBool(ok) ","
+		"\"logDir\":" boomflow_QTE_JsonStr(logDir) ","
+		"\"films\":" boomflow_QTE_JsonStrList(targetFilms)
+		"}"
+	))
+)
+)
+
+/* Helper: Read a string property from component or compdef cleanly. */
+procedure( boomflow_QTE_CompProp(comp propNames)
+let((found cProp dProp val)
+	found = ""
+	cProp = car(errset(comp->prop nil))
+	dProp = car(errset(comp->compdef->prop nil))
+	foreach(p propNames
+		when(found == ""
+			when(cProp
+				val = car(errset(get(cProp p) nil))
+				when(val && sprintf(nil "%s" val) != "" && sprintf(nil "%s" val) != "nil"
+					found = sprintf(nil "%s" val)
+				)
+			)
+			when(found == "" && dProp
+				val = car(errset(get(dProp p) nil))
+				when(val && sprintf(nil "%s" val) != "" && sprintf(nil "%s" val) != "nil"
+					found = sprintf(nil "%s" val)
+				)
+			)
+		)
+	)
+	found
+)
+)
+
+procedure( boomflow_QTE_IsCompDnp(comp valStr)
+let((dnpProp vUp)
+	dnpProp = upperCase(boomflow_QTE_CompProp(comp '(DNP DNI NO_STUFF NOSTUFF NM DO_NOT_POPULATE BOM_IGNORE)))
+	vUp = upperCase(if(stringp(valStr) then valStr else ""))
+	if(member(dnpProp '("YES" "TRUE" "1" "DNP" "DNI" "NM" "NC" "NO_STUFF")) then
+		t
+	else
+		if(member(vUp '("DNP" "DNI" "NC" "NM" "NO_STUFF" "NOSTUFF"))
+			|| rexMatchp("DNP" vUp)
+			|| rexMatchp("DNI" vUp)
+			|| rexMatchp("DO NOT POPULATE" vUp) then
+			t
+		else
+			nil
+		)
+	)
+)
+)
+
+/* Helper: Dump all placed components with exact mm origin & body center to JSON. */
+procedure( boomflow_QTE_DumpComponentsJson(jsonPath)
+let((dsn scale port comps firstItem cnt sym xy bb cx cy ox oy rot side valStr fpStr isTh isDnp mpn mfr lcsc)
+	dsn = car(errset(axlDBGetDesign() nil))
+	scale = boomflow_QTE_ToMmScale()
+	cnt = 0
+	port = car(errset(outfile(jsonPath) nil))
+	when(port && dsn
+		fprintf(port "[")
+		firstItem = t
+		comps = or(car(errset(dsn->components nil)) nil)
+		foreach(comp comps
+			sym = car(errset(comp->symbol nil))
+			when(sym && car(errset(comp->name nil))
+				xy = car(errset(sym->xy nil))
+				ox = if(listp(xy) then float(car(xy)) * scale else 0.0)
+				oy = if(listp(xy) then float(cadr(xy)) * scale else 0.0)
+				bb = car(errset(sym->bBox nil))
+				if(listp(bb) && listp(car(bb)) && listp(cadr(bb)) then
+					cx = ((float(caar(bb)) + float(caadr(bb))) / 2.0) * scale
+					cy = ((float(cadar(bb)) + float(cadadr(bb))) / 2.0) * scale
+				else
+					cx = ox
+					cy = oy
+				)
+				rot = boomflow_QTE_ToFloat(car(errset(sym->rotation nil)) 0.0)
+				side = if(car(errset(sym->isMirrored nil)) then "BOTTOM" else "TOP")
+				valStr = boomflow_QTE_CompProp(comp '(VALUE Value value PART_VALUE))
+				fpStr = or(car(errset(sym->name nil)) boomflow_QTE_CompProp(comp '(JEDEC_TYPE PCB_FOOTPRINT FOOTPRINT)) "")
+				isTh = boomflow_QTE_CompHasThroughPin(comp)
+				isDnp = boomflow_QTE_IsCompDnp(comp valStr)
+				mpn = boomflow_QTE_CompProp(comp '(MPN PART_NUMBER MANUFACTURER_PART_NUMBER MFR_PN))
+				mfr = boomflow_QTE_CompProp(comp '(MANUFACTURER MFR VENDOR))
+				lcsc = boomflow_QTE_CompProp(comp '(LCSC LCSC_PART JLCPCB_PART SUPPLIER_PART LCSC_NO))
+
+				unless(firstItem fprintf(port ","))
+				firstItem = nil
+				fprintf(port "{\"refdes\":%s,\"value\":%s,\"footprint\":%s,\"side\":%s,\"xMm\":%s,\"yMm\":%s,\"bodyCenterXMm\":%s,\"bodyCenterYMm\":%s,\"rotation\":%s,\"isThrough\":%s,\"dnp\":%s,\"mpn\":%s,\"manufacturer\":%s,\"lcscPart\":%s}"
+					boomflow_QTE_JsonStr(comp->name)
+					boomflow_QTE_JsonStr(valStr)
+					boomflow_QTE_JsonStr(fpStr)
+					boomflow_QTE_JsonStr(side)
+					boomflow_QTE_JsonNum(ox)
+					boomflow_QTE_JsonNum(oy)
+					boomflow_QTE_JsonNum(cx)
+					boomflow_QTE_JsonNum(cy)
+					boomflow_QTE_JsonNum(rot)
+					boomflow_QTE_JsonBool(isTh)
+					boomflow_QTE_JsonBool(isDnp)
+					boomflow_QTE_JsonStr(mpn)
+					boomflow_QTE_JsonStr(mfr)
+					boomflow_QTE_JsonStr(lcsc)
+				)
+				cnt++
+			)
+		)
+		fprintf(port "]")
+		close(port)
+	)
+	cnt
+)
+)
+
+/* Step: Export SMT paste Gerbers, placement text, BOM reports, and structured JSON. */
+procedure( boomflow_QTE_Step_ExportSmt(smtDir pcbname)
+prog((smtNorm workDir designPath designDir logDir
+      pasteTop pasteBot pastePats pasteCmd pasteOk plctxtOk bomHtmlOk bomCsvOk
+      placeFile htmlFile csvFile compJsonPath compCnt)
+	unless(axlDBGetDesign()
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+
+	smtNorm = boomflow_QTE_StripTrailingSlash(smtDir)
+	boomflow_QTE_EnsureDir(smtNorm)
+	boomflow_QTE_CleanDirFiles(smtNorm)
+
+	workDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir())
+	designPath = boomflow_QTE_DesignPath()
+	designDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_DirOf(designPath))
+	logDir = strcat(workDir "/LogFile")
+
+	errset(axlShell("set noconfirm") nil)
+
+	; Export paste mask films (dynamically located by suffix)
+	pasteTop = boomflow_QTE_FilmBySuffix("PAST_TOP")
+	pasteBot = boomflow_QTE_FilmBySuffix("PAST_BOTTOM")
+	pasteOk = t
+	if(pasteTop || pasteBot then
+		pastePats = '()
+		pasteCmd = "artwork"
+		when(pasteTop
+			pasteCmd = sprintf(nil "%s -f %s" pasteCmd pasteTop)
+			pastePats = append1(pastePats strcat("^" pasteTop "\\.art$"))
+		)
+		when(pasteBot
+			pasteCmd = sprintf(nil "%s -f %s" pasteCmd pasteBot)
+			pastePats = append1(pastePats strcat("^" pasteBot "\\.art$"))
+		)
+		boomflow_QTE_SetArtworkDir(smtNorm)
+		boomflow_QTE_CopyTextFile(strcat(workDir "/art_param.txt") strcat(smtNorm "/art_param.txt"))
+		boomflow_QTE_DeleteOutputs(workDir pastePats)
+		pasteCmd = sprintf(nil "%s \"%s\"" pasteCmd designPath)
+		pasteOk = boomflow_QTE_RunBatch("artwork" pasteCmd "photoplot.log")
+		boomflow_QTE_MoveOutputs(workDir smtNorm pastePats)
+		boomflow_QTE_MoveOutputs(designDir smtNorm pastePats)
+		boomflow_QTE_CleanTempParams(smtNorm)
+		boomflow_QTE_ClearArtworkDir()
+		errset(axlShell("unset ads_sdart") nil)
+	else
+		pasteOk = nil
+	)
+
+	; Native Allegro placement text + condensed BOM reports
+	placeFile = strcat(smtNorm "/" pcbname "_place.txt")
+	htmlFile = strcat(smtNorm "/" pcbname "_bom.html")
+	csvFile = strcat(smtNorm "/" pcbname "_bom_raw.csv")
+	plctxtOk = boomflow_QTE_RunBatch("plctxt" sprintf(nil "plctxt -c \"%s\" \"%s\" \"%s\"" designPath designPath placeFile) "plctxt.log")
+	bomHtmlOk = boomflow_QTE_RunBatch("report" sprintf(nil "report -v cbm -H \"%s\" \"%s\"" designPath htmlFile) "report.log")
+	bomCsvOk = boomflow_QTE_RunBatch("report" sprintf(nil "report -v cbm \"%s\" \"%s\"" designPath csvFile) "report.log")
+
+	errset(axlShell("unset noconfirm") nil)
+
+	; Direct structured component JSON dump for Rust JLCPCB/Standard CPL & BOM CSV generation
+	compJsonPath = strcat(smtNorm "/_boomflow_components.json")
+	compCnt = boomflow_QTE_DumpComponentsJson(compJsonPath)
+
+	return(strcat(
+		"{"
+		"\"ok\":" boomflow_QTE_JsonBool(compCnt > 0 || plctxtOk || pasteOk) ","
+		"\"pasteOk\":" boomflow_QTE_JsonBool(pasteOk) ","
+		"\"plctxtOk\":" boomflow_QTE_JsonBool(plctxtOk) ","
+		"\"bomHtmlOk\":" boomflow_QTE_JsonBool(bomHtmlOk) ","
+		"\"bomCsvOk\":" boomflow_QTE_JsonBool(bomCsvOk) ","
+		"\"componentsJsonPath\":" boomflow_QTE_JsonStr(compJsonPath) ","
+		"\"componentCount\":" boomflow_QTE_JsonInt(compCnt) ","
+		"\"logDir\":" boomflow_QTE_JsonStr(logDir)
+		"}"
+	))
+)
+)
+
+/* Step: Export Dual-Side (Top & Bottom) PDF assembly drawings. */
+procedure( boomflow_QTE_Step_ExportPdf(pdfDir pcbname pdfMode)
+prog((pdfNorm workDir designPath logDir mode members jobs outFiles okAll job film outBase outPdf)
+	unless(axlDBGetDesign()
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+
+	pdfNorm = boomflow_QTE_StripTrailingSlash(pdfDir)
+	boomflow_QTE_EnsureDir(pdfNorm)
+	boomflow_QTE_CleanDirFiles(pdfNorm)
+
+	workDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir())
+	designPath = boomflow_QTE_DesignPath()
+	logDir = strcat(workDir "/LogFile")
+	mode = lowerCase(if(stringp(pdfMode) && pdfMode != "" then pdfMode else "both"))
+	members = or(car(errset(axlGetParam("artwork")->groupMembers nil)) nil)
+
+	jobs = '()
+	cond(
+		(mode == "top"
+			when(member("ADT" members) jobs = append1(jobs list("ADT" strcat(pdfNorm "/" pcbname "_ASM_TOP"))))
+		)
+		(mode == "bottom"
+			when(member("ADB" members) jobs = append1(jobs list("ADB" strcat(pdfNorm "/" pcbname "_ASM_BOTTOM"))))
+		)
+		(mode == "all_films"
+			when(member("ADT" members) jobs = append1(jobs list("ADT" strcat(pdfNorm "/" pcbname "_ASM_TOP"))))
+			when(member("ADB" members) jobs = append1(jobs list("ADB" strcat(pdfNorm "/" pcbname "_ASM_BOTTOM"))))
+			when(member("ALL" members) jobs = append1(jobs list("ALL" strcat(pdfNorm "/" pcbname "_ALL"))))
+		)
+		(t
+			when(member("ADT" members) jobs = append1(jobs list("ADT" strcat(pdfNorm "/" pcbname "_ASM_TOP"))))
+			when(member("ADB" members) jobs = append1(jobs list("ADB" strcat(pdfNorm "/" pcbname "_ASM_BOTTOM"))))
+		)
+	)
+	when(length(jobs) == 0
+		return(boomflow_QTE_JsonErr("Required assembly films (ADT/ADB) not found for PDF export."))
+	)
+
+	errset(axlShell("set noconfirm") nil)
+	okAll = t
+	outFiles = '()
+	foreach(job jobs
+		film = car(job)
+		outBase = cadr(job)
+		outPdf = strcat(outBase ".pdf")
+		when(isFile(outPdf) errset(deleteFile(outPdf) nil))
+		if(boomflow_QTE_RunBatch("pdf_out" sprintf(nil "pdf_out \"%s\" -o \"%s\" -f %s -r -p" designPath outBase film) "pdf_out.log") then
+			outFiles = append1(outFiles outPdf)
+		else
+			okAll = nil
+		)
+	)
+	errset(axlShell("unset noconfirm") nil)
+
+	return(strcat(
+		"{"
+		"\"ok\":" boomflow_QTE_JsonBool(okAll && length(outFiles) > 0) ","
+		"\"exportedCount\":" boomflow_QTE_JsonInt(length(outFiles)) ","
+		"\"files\":" boomflow_QTE_JsonStrList(outFiles) ","
+		"\"logDir\":" boomflow_QTE_JsonStr(logDir)
+		"}"
+	))
+)
+)
+
+/* Step: Export Top + Bottom DXF with tracked non-destructive hole outlines, fixed oval slots, cutout & optional place_bound. */
+procedure( boomflow_QTE_Step_ExportDxf(dxfDir pcbname outlineClass includeCutout includePlaceBound)
+prog((dxfNorm workDir designPath logDir oClass incCut incPb createdShapes cnvPath outPort dxfFile okAll outFiles side)
+	unless(axlDBGetDesign()
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+
+	dxfNorm = boomflow_QTE_StripTrailingSlash(dxfDir)
+	boomflow_QTE_EnsureDir(dxfNorm)
+	boomflow_QTE_CleanDirFiles(dxfNorm)
+
+	workDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir())
+	designPath = boomflow_QTE_DesignPath()
+	logDir = strcat(workDir "/LogFile")
+	oClass = upperCase(if(stringp(outlineClass) && outlineClass != "" then outlineClass else "OUTLINE"))
+	incCut = boomflow_QTE_ToBool(includeCutout)
+	incPb = boomflow_QTE_ToBool(includePlaceBound)
+
+	; Create temporary hole outline shapes and track EXACT dbids for safe cleanup
+	createdShapes = boomflow_QTE_DrawHolesTracked()
+	cnvPath = strcat(dxfNorm "/_boomflow_dxf.cnv")
+	okAll = t
+	outFiles = '()
+
+	errset(progn(
+		axlShell("set noconfirm")
+		foreach(side '("TOP" "BOTTOM")
+			outPort = outfile(cnvPath)
+			fprintf(outPort "#This is the Layer Conversion File used for\n")
+			fprintf(outPort "#exporting DXF data from Allegro/APD.\n\n")
+			fprintf(outPort "#CLASS!            SUBCLASS!                           DXF_LAYER!\n\n")
+			fprintf(outPort "BOARD GEOMETRY!\n")
+			fprintf(outPort "                   %s!                            BG_%s!\n\n" oClass oClass)
+			when(incCut && boomflow_QTE_LayerExists("BOARD GEOMETRY/CUTOUT")
+				fprintf(outPort "BOARD GEOMETRY!\n")
+				fprintf(outPort "                   CUTOUT!                             BG_CUTOUT!\n\n")
+			)
+			fprintf(outPort "BOARD GEOMETRY!\n")
+			fprintf(outPort "                   SILKSCREEN_%s!                  BO_SILKSCREEN_%s!\n\n" side side)
+			fprintf(outPort "PACKAGE GEOMETRY!\n")
+			fprintf(outPort "                   SILKSCREEN_%s!                  PG_SILKSCREEN_%s!\n" side side)
+			when(incPb && boomflow_QTE_LayerExists(strcat("PACKAGE GEOMETRY/PLACE_BOUND_" side))
+				fprintf(outPort "PACKAGE GEOMETRY!\n")
+				fprintf(outPort "                   PLACE_BOUND_%s!                 PG_PLACE_BOUND_%s!\n" side side)
+			)
+			fprintf(outPort "REF DES!\n")
+			fprintf(outPort "                   SILKSCREEN_%s!                  RE_SILKSCREEN_%s!\n" side side)
+			fprintf(outPort "REF DES!\n")
+			fprintf(outPort "                   DISPLAY_TOP!                    RE_DISPLAY_TOP!\n\n")
+			fprintf(outPort "PIN!\n")
+			fprintf(outPort "                   %s!                             PIN_%s!\n\n" side side)
+			fprintf(outPort "#END\n")
+			close(outPort)
+
+			dxfFile = strcat(dxfNorm "/" pcbname "_" side ".dxf")
+			if(boomflow_QTE_RunBatch("a2dxf" sprintf(nil "a2dxf -u MM -f 14 -s 0.001 \"%s\" \"%s\" \"%s\"" cnvPath dxfFile designPath) "a2dxf.log") then
+				outFiles = append1(outFiles dxfFile)
+			else
+				okAll = nil
+			)
+			when(isFile(cnvPath) errset(deleteFile(cnvPath) nil))
+		)
+	) t)
+
+	; Guaranteed cleanup of ONLY our temporary hole shapes (never touches user shapes!)
+	when(isFile(cnvPath) errset(deleteFile(cnvPath) nil))
+	boomflow_QTE_DeleteTrackedShapes(createdShapes)
+	errset(axlShell("unset noconfirm") nil)
+
+	return(strcat(
+		"{"
+		"\"ok\":" boomflow_QTE_JsonBool(okAll && length(outFiles) > 0) ","
+		"\"files\":" boomflow_QTE_JsonStrList(outFiles) ","
+		"\"holeShapesDrawn\":" boomflow_QTE_JsonInt(length(createdShapes)) ","
+		"\"logDir\":" boomflow_QTE_JsonStr(logDir)
+		"}"
+	))
+)
+)
+
+/* Step: Export IPC-356 netlist into absolute ipcDir. */
+procedure( boomflow_QTE_Step_ExportIpc(ipcDir pcbname)
+prog((ipcNorm workDir designPath logDir outBase outFile ok)
+	unless(axlDBGetDesign()
+		return(boomflow_QTE_JsonErr("No design is open."))
+	)
+	ipcNorm = boomflow_QTE_StripTrailingSlash(ipcDir)
+	boomflow_QTE_EnsureDir(ipcNorm)
+	workDir = boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir())
+	designPath = boomflow_QTE_DesignPath()
+	logDir = strcat(workDir "/LogFile")
+	outBase = strcat(ipcNorm "/" pcbname)
+	outFile = strcat(outBase ".ipc")
+	when(isFile(outFile) errset(deleteFile(outFile) nil))
+
+	errset(axlShell("set noconfirm") nil)
+	ok = boomflow_QTE_RunBatch("ipc356_out" sprintf(nil "ipc356_out \"%s\" \"%s\"" designPath outBase) "ipc356_out.log")
+	errset(axlShell("unset noconfirm") nil)
+
+	return(strcat(
+		"{"
+		"\"ok\":" boomflow_QTE_JsonBool(ok) ","
+		"\"filePath\":" boomflow_QTE_JsonStr(outFile) ","
+		"\"logDir\":" boomflow_QTE_JsonStr(logDir)
+		"}"
+	))
+)
+)
+
+; =============================================================================
+; Tracked Temporary Hole Drawing for DXF (Fixed Horizontal + Vertical Oval Slots)
+; =============================================================================
+
+procedure( boomflow_QTE_DrawHolesTracked()
+let((dsn piVal created sym pin padstack_ x y x_offset y_offset r rad cx cy dia w h sh)
+	piVal = 3.141592653589793
+	created = '()
+	dsn = car(errset(axlDBGetDesign() nil))
+	when(dsn
+		foreach(sym or(car(errset(dsn->symbols nil)) nil)
+			foreach(pin or(car(errset(sym->pins nil)) nil)
+				when(pin && car(errset(pin->isThrough nil))
+					padstack_ = car(errset(pin->definition nil))
+					when(padstack_ && listp(pin->xy)
+						x = float(car(pin->xy))
+						y = float(cadr(pin->xy))
+						x_offset = if(listp(padstack_->drillOffset) then float(or(car(padstack_->drillOffset) 0.0)) else 0.0)
+						y_offset = if(listp(padstack_->drillOffset) then float(or(cadr(padstack_->drillOffset) 0.0)) else 0.0)
+						r = boomflow_QTE_ToFloat(pin->rotation 0.0)
+						rad = piVal * r / 180.0
+						cx = x + (x_offset * cos(rad) - y_offset * sin(rad))
+						cy = y + (x_offset * sin(rad) + y_offset * cos(rad))
+						sh = nil
+						case(padstack_->holeType
+							("circle_drill"
+								dia = boomflow_QTE_ToFloat(padstack_->drillDiameter 0.0)
+								when(dia > 0.0
+									sh = boomflow_QTE_draw_circle(cx cy dia)
+								)
+							)
+							("oval_slot"
+								w = boomflow_QTE_ToFloat(padstack_->drillSizeWidth 0.0)
+								h = boomflow_QTE_ToFloat(padstack_->drillSizeHeight 0.0)
+								when(w > 0.0 && h > 0.0
+									sh = boomflow_QTE_draw_oval_slot(cx cy w h r)
+								)
+							)
+							("rectangle_slot"
+								w = boomflow_QTE_ToFloat(padstack_->drillSizeWidth 0.0)
+								h = boomflow_QTE_ToFloat(padstack_->drillSizeHeight 0.0)
+								when(w > 0.0 && h > 0.0
+									sh = boomflow_QTE_draw_rect_slot(cx cy w h r)
+								)
+							)
+						)
+						when(sh
+							if(listp(sh) then
+								foreach(sItem sh
+									when(sItem created = cons(sItem created))
+								)
+							else
+								created = cons(sh created)
+							)
+						)
+					)
+				)
+			)
+		)
+	)
+	created
+)
+)
+
+procedure( boomflow_QTE_DeleteTrackedShapes(shapeList)
+	foreach(sh or(shapeList nil)
+		when(sh
+			errset(axlDeleteObject(sh) nil)
+		)
+	)
+	t
+)
+
+/* Draw a circular hole outline as a shape on REF DES/DISPLAY_TOP. Returns created dbid. */
+procedure( boomflow_QTE_draw_circle(x y dia)
+let((mycirpath openSh res)
+	mycirpath = axlPathStartCircle(list(x:y dia / 2.0) 0.0)
+	openSh = car(errset(axlDBCreateOpenShape(mycirpath t "REF DES/DISPLAY_TOP" nil) nil))
+	if(openSh then
+		res = car(errset(axlDBCreateCloseShape(openSh) nil))
+		or(res openSh)
+	else
+		nil
+	)
+)
+)
+
+/* Draw an oval (obround) slot outline cleanly for BOTH vertical (h >= w) and horizontal (w > h) slots! */
+procedure( boomflow_QTE_draw_oval_slot(x y w h r)
+let((piVal rad c s halfW halfStraight ll ul ur lr mypath openSh res)
+	if(abs(w - h) < 1e-4 then
+		boomflow_QTE_draw_circle(x y w)
+	else
+		if(w > h then
+			; Rotate 90 degrees and swap w/h so straight axis is always along local Y
+			boomflow_QTE_draw_oval_slot(x y h w (r + 90.0))
+		else
+			piVal = 3.141592653589793
+			rad = piVal * float(r) / 180.0
+			c = cos(rad)
+			s = sin(rad)
+			halfW = float(w) / 2.0
+			halfStraight = (float(h) - float(w)) / 2.0
+			ll = ((x + ((-halfW) * c - (-halfStraight) * s)) : (y + ((-halfW) * s + (-halfStraight) * c)))
+			ul = ((x + ((-halfW) * c - (halfStraight) * s))  : (y + ((-halfW) * s + (halfStraight) * c)))
+			ur = ((x + ((halfW) * c - (halfStraight) * s))   : (y + ((halfW) * s + (halfStraight) * c)))
+			lr = ((x + ((halfW) * c - (-halfStraight) * s))  : (y + ((halfW) * s + (-halfStraight) * c)))
+
+			mypath = axlPathStart(list(ll))
+			mypath = axlPathLine(mypath 0.0 ul)
+			mypath = axlPathArcAngle(mypath 0.0 ur t 180)
+			mypath = axlPathLine(mypath 0.0 lr)
+			mypath = axlPathArcAngle(mypath 0.0 ll t 180)
+			openSh = car(errset(axlDBCreateOpenShape(mypath t "REF DES/DISPLAY_TOP" nil) nil))
+			if(openSh then
+				res = car(errset(axlDBCreateCloseShape(openSh) nil))
+				or(res openSh)
+			else
+				nil
+			)
+		)
+	)
+)
+)
+
+/* Draw a rectangular slot outline as a shape on REF DES/DISPLAY_TOP. Returns created dbid. */
+procedure( boomflow_QTE_draw_rect_slot(x y w h r)
+let((piVal rad c s halfW halfH ll ul ur lr mypath openSh res)
+	piVal = 3.141592653589793
+	rad = piVal * float(r) / 180.0
+	c = cos(rad)
+	s = sin(rad)
+	halfW = float(w) / 2.0
+	halfH = float(h) / 2.0
+	ll = ((x + ((-halfW) * c - (-halfH) * s)) : (y + ((-halfW) * s + (-halfH) * c)))
+	ul = ((x + ((-halfW) * c - (halfH) * s))  : (y + ((-halfW) * s + (halfH) * c)))
+	ur = ((x + ((halfW) * c - (halfH) * s))   : (y + ((halfW) * s + (halfH) * c)))
+	lr = ((x + ((halfW) * c - (-halfH) * s))  : (y + ((halfW) * s + (-halfH) * c)))
+	mypath = axlPathStart(list(ll))
+	mypath = axlPathLine(mypath 0.0 ul)
+	mypath = axlPathLine(mypath 0.0 ur)
+	mypath = axlPathLine(mypath 0.0 lr)
+	mypath = axlPathLine(mypath 0.0 ll)
+	openSh = car(errset(axlDBCreateOpenShape(mypath t "REF DES/DISPLAY_TOP" nil) nil))
+	if(openSh then
+		res = car(errset(axlDBCreateCloseShape(openSh) nil))
+		or(res openSh)
+	else
+		nil
+	)
+)
+)
+
+; =============================================================================
+; Legacy Entry Point (Backward Compatibility)
+; =============================================================================
+
+procedure( boomflow_QTE_LegacySyncRun(pcbname outRoot outlineClass lineWidthMil doSetGerber doGerber doAsm doSmt doPdf doDxf doIpc)
+let((artpath asmpath smtpath dxfpath pdfpath)
+	artpath = strcat(outRoot "/" pcbname "_CAM")
+	asmpath = strcat(outRoot "/" pcbname "_ASM")
+	smtpath = strcat(outRoot "/" pcbname "_SMT")
+	dxfpath = strcat(outRoot "/" pcbname "_DXF")
+	pdfpath = strcat(outRoot "/" pcbname "_PDF")
+	when(doSetGerber
+		boomflow_QTE_Step_SetGerber(outlineClass lineWidthMil "rebuild" t t "assembly" t t nil "MILLIMETERS" 4 4)
+	)
+	when(doSetGerber && (doGerber || doAsm || doSmt || doPdf || doDxf || doIpc)
+		boomflow_QTE_Step_SaveDesign()
+	)
+	when(doGerber
+		boomflow_QTE_Step_ExportGerber(artpath pcbname t "MILLIMETERS" 4 4 nil "")
+	)
+	when(doAsm
+		boomflow_QTE_Step_ExportAsm(asmpath)
+	)
+	when(doSmt
+		boomflow_QTE_Step_ExportSmt(smtpath pcbname)
+	)
+	when(doPdf
+		boomflow_QTE_Step_ExportPdf(pdfpath pcbname "both")
+	)
+	when(doDxf
+		boomflow_QTE_Step_ExportDxf(dxfpath pcbname outlineClass t nil)
+	)
+	when(doIpc
+		boomflow_QTE_Step_ExportIpc(artpath pcbname)
+	)
+	t
+)
+)
+
 procedure( boomflow_QuickExport_Run(outlineClass lineWidthMil doDrill doSetGerber doGerber doAsm doSmt doPdf doDxf doIpc)
-let((pcbname artname asmname smtname dxfnameDir pdfnameDir outputpath artpath asmpath smtpath dxfpath pdfpath csvname htmlname ipcname placename dxfdir pdffile)
+prog((designPath designDir pcbname outRoot scrPath port)
 	unless(axlDBGetDesign()
 		return("QUICK_EXPORT_FAILED:No design is open.")
 	)
-
 	when(!stringp(outlineClass) || outlineClass == ""
 		outlineClass = "OUTLINE"
 	)
@@ -909,163 +2311,36 @@ let((pcbname artname asmname smtname dxfnameDir pdfnameDir outputpath artpath as
 	unless(member(outlineClass '("OUTLINE" "DESIGN_OUTLINE"))
 		return("QUICK_EXPORT_FAILED:Unsupported board outline class. Use OUTLINE or DESIGN_OUTLINE.")
 	)
-
-	when(stringp(lineWidthMil)
-		lineWidthMil = atof(lineWidthMil)
-	)
-	unless(numberp(lineWidthMil) && lineWidthMil > 0.0
-		lineWidthMil = 6.0
-	)
-
+	lineWidthMil = boomflow_QTE_ToFloat(lineWidthMil 6.0)
+	when(lineWidthMil <= 0.0 lineWidthMil = 6.0)
 	unless(doDrill || doSetGerber || doGerber || doAsm || doSmt || doPdf || doDxf || doIpc
 		return("QUICK_EXPORT_FAILED:No export steps selected.")
 	)
 
-	pcbname = axlCurrentDesign()
-	unless(pcbname
+	designPath = boomflow_QTE_DesignPath()
+	unless(designPath
 		return("QUICK_EXPORT_FAILED:Unable to read the current design name.")
 	)
-	; axlCurrentDesign() may return a full path; reduce it to a bare base name
-	; (no directory, no extension) for building Output/<pcb>_* directory and file
-	; names. The export steps obtain the real design path via boomflow_QTE_DesignPath.
-	pcbname = car(parseString(pcbname "\r\n"))
-	pcbname = axlOSSlash(pcbname)
-	when(rexMatchp("/" pcbname)
-		pcbname = car(last(parseString(pcbname "/")))
-	)
-	; strip only a trailing board extension (keep any other dots in the name). The
-	; Allegro SKILL rexReplace is rexReplace(source replacement index) operating on
-	; the most recently rexCompile'd pattern, so compile the extension pattern first
-	; (index 0 = replace all matches).
-	rexCompile("\\.\\(brd\\|mcm\\|sip\\)$")
-	pcbname = rexReplace(pcbname "" 0)
-	when(!stringp(pcbname) || pcbname == ""
-		return("QUICK_EXPORT_FAILED:Unable to read the current design name.")
-	)
+	designDir = boomflow_QTE_DirOf(designPath)
+	pcbname = boomflow_QTE_BaseName(designPath)
+	outRoot = strcat(boomflow_QTE_StripTrailingSlash(designDir) "/Output")
+	boomflow_QTE_EnsureDir(outRoot)
 
-	; Cadence manufacturing batch commands keep state under ./LogFile; stale files
-	; from a previous board can pull artwork/nctape output back to the old path.
-	; Clear it before any drill, film setup or export command runs.
-	boomflow_QTE_ClearLogFile()
-
-	; NOTE: `set noconfirm` is deliberately NOT set here. It suppresses the
-	; "auto-generate symbols?" confirmer that the drill-table form replay answers
-	; with `fillin yes`; with it active before that replay the confirmer never
-	; appears and `fillin yes` errors ("Command not found: fillin yes"), leaving the
-	; Drill Customization form stuck open. The synchronous (no-drill) path sets it
-	; locally before saving; the drill path emits it inside the deferred batch
-	; script, AFTER the drill forms have run.
-
-	; build the Output/ directory tree, mirroring the original tool
-	artname = strcat(pcbname "_CAM")
-	asmname = strcat(pcbname "_ASM")
-	smtname = strcat(pcbname "_SMT")
-	dxfnameDir = strcat(pcbname "_DXF")
-	pdfnameDir = strcat(pcbname "_PDF")
-
-	outputpath = "Output"
-	artpath = strcat(outputpath "/" artname)
-	asmpath = strcat(outputpath "/" asmname)
-	smtpath = strcat(outputpath "/" smtname)
-	dxfpath = strcat(outputpath "/" dxfnameDir)
-	pdfpath = strcat(outputpath "/" pdfnameDir)
-
-	createDir(outputpath)
-	createDir(artpath)
-	createDir(asmpath)
-	createDir(smtpath)
-	createDir(dxfpath)
-	createDir(pdfpath)
-
-	; Start every run from this board's CAM directory. ads_sdart is a persistent
-	; Allegro user preference and can otherwise retain a previous board/step path
-	; such as Camera_IMX294_M43_SMT.
-	boomflow_QTE_SetArtworkDir(artpath)
-
-	csvname = strcat(smtpath "/" pcbname ".csv")
-	htmlname = strcat(smtpath "/" pcbname ".html")
-	ipcname = strcat(artpath "/" pcbname ".ipc")
-	placename = strcat(smtpath "/" pcbname ".txt")
-	dxfdir = strcat(dxfpath "/")
-	pdffile = strcat(pdfpath "/" pcbname ".pdf")
-
-	; --- Step runner --------------------------------------------------------
-	; boomflow_QTE_AddDrill places the NC legend by driving the interactive ncdrill
-	; forms through axlShell("replay ..."), which only QUEUES its commands; they run
-	; after this evaluation returns. The export engines (axlRunBatchDBProgram) run
-	; SYNCHRONOUSLY. Mixing them in one evaluation makes the batch run BEFORE the
-	; queued drill forms, so the legend is missing from the Gerber drill film and the
-	; form replay then fails ("Command not found: fillin yes"). When a drill table is
-	; requested we therefore queue BOTH the drill forms and the save+batch as replayed
-	; scripts so they run in order; otherwise we run the batch synchronously and
-	; report per-step status to the caller.
 	if(doDrill then
-		; ---- Deferred path: the drill table needs the interactive ncdrill forms ----
-		; SetGerber is intentionally deferred into scr_batch.scr. The original tool
-		; commits ads_sdart through prfedit BEFORE creating artwork film records;
-		; doing SetGerber here would create films while the previous board's output
-		; preference may still be active.
-		; Queue the drill symbol / legend / parameter form replay.
-		unless(errset(boomflow_QTE_AddDrill() t)
-			return("QUICK_EXPORT_FAILED:Add drill table step failed in Allegro.")
+		scrPath = strcat(boomflow_QTE_StripTrailingSlash(boomflow_QTE_WorkDir()) "/_boomflow_qte_legacy_drill.scr")
+		boomflow_QTE_Step_AddDrill(4 4 nil scrPath strcat(scrPath ".done"))
+		port = outfile(strcat(scrPath ".batch"))
+		when(port
+			fprintf(port "# Allegro script\nversion 17.2\n")
+			fprintf(port "skill errset(boomflow_QTE_LegacySyncRun(\"%s\" \"%s\" \"%s\" %L %L %L %L %L %L %L %L) t)\n"
+				pcbname outRoot outlineClass lineWidthMil doSetGerber doGerber doAsm doSmt doPdf doDxf doIpc)
+			close(port)
+			axlShell(sprintf(nil "replay \"%s.batch\"" scrPath))
 		)
-		; Queue the save + silent batch export as a SECOND replay so it runs AFTER the
-		; drill table has actually been placed (see boomflow_QTE_QueueDeferredBatch).
-		boomflow_QTE_QueueDeferredBatch(pcbname artpath asmpath smtpath dxfdir pdffile placename htmlname csvname ipcname outlineClass lineWidthMil doSetGerber doGerber doAsm doSmt doPdf doDxf doIpc)
-		printf(">>QuickExport: drill table + export queued for %s (outline=%s, width=%L mil).\n" pcbname outlineClass lineWidthMil)
-		t
+		return(t)
 	else
-		; ---- Synchronous path: no design-editing drill step ----
-		; No interactive drill form runs on this path, so it is safe to suppress
-		; confirmation pop-ups (e.g. the "overwrite existing file?" dialog that
-		; axlSaveDesign / the artwork engine would otherwise raise and that would
-		; block the bridge thread).
-		errset(axlShell("set noconfirm") t)
-		when(doSetGerber
-			unless(errset(boomflow_QTE_SetGerber(axlMKSConvert(lineWidthMil "mil") outlineClass) t)
-				return("QUICK_EXPORT_FAILED:Set Gerber films step failed in Allegro.")
-			)
-		)
-		; SetGerber edits the in-memory design (artwork films); persist before export.
-		when(doSetGerber && (doGerber || doAsm || doSmt || doPdf || doDxf || doIpc)
-			errset(axlSaveDesign() t)
-		)
-		when(doGerber
-			unless(car(errset(boomflow_QTE_CreateGerber(artpath pcbname) t))
-				return("QUICK_EXPORT_FAILED:Create Gerber step failed in Allegro.")
-			)
-		)
-		when(doAsm
-			unless(car(errset(boomflow_QTE_CreateAsm(asmpath) t))
-				return("QUICK_EXPORT_FAILED:Create assembly step failed in Allegro.")
-			)
-		)
-		when(doSmt
-			unless(car(errset(boomflow_QTE_Createsmt(placename smtpath htmlname csvname pcbname) t))
-				return("QUICK_EXPORT_FAILED:Create SMT step failed in Allegro.")
-			)
-		)
-		when(doPdf
-			unless(car(errset(boomflow_QTE_CreatePdf(pdffile) t))
-				return("QUICK_EXPORT_FAILED:Create PDF step failed in Allegro.")
-			)
-		)
-		when(doDxf
-			unless(car(errset(boomflow_QTE_CreateDxf(pcbname dxfdir outlineClass) t))
-				return("QUICK_EXPORT_FAILED:Create DXF step failed in Allegro.")
-			)
-		)
-		when(doIpc
-			unless(car(errset(boomflow_QTE_CreateIpc(ipcname) t))
-				return("QUICK_EXPORT_FAILED:Create IPC step failed in Allegro.")
-			)
-		)
-		; Clear the session output preference so a later board cannot inherit this
-		; run's CAM/SMT/ASM directory.
-		boomflow_QTE_ClearArtworkDir()
-		errset(axlShell("unset ads_sdart") t)
-		printf(">>QuickExport: export finished for %s (outline=%s, width=%L mil).\n" pcbname outlineClass lineWidthMil)
-		t
+		boomflow_QTE_LegacySyncRun(pcbname outRoot outlineClass lineWidthMil doSetGerber doGerber doAsm doSmt doPdf doDxf doIpc)
+		return(t)
 	)
 )
 )

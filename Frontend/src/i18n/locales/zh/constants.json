@@ -57,8 +57,8 @@
     },
     "quickExport": {
       "title": "Gerber一键导出",
-      "keyword": "Gerber · 钻孔 · SMT",
-      "description": "一键批量导出 Gerber、NC 钻孔、装配图、SMT、PDF、DXF 和 IPC 文件。"
+      "keyword": "Gerber · 钻孔 · SMT · ZIP",
+      "description": "发板前 DFM 自检、RS-274X 光绘/钻孔/双面 PDF/DXF/IPC/SMT/iBOM 分步导出，支持嘉立创/华秋/Protel 规范重命名、自动打包 ZIP 与产物核验。"
     },
     "ibom": {
       "title": "交互式位号图 (iBOM)",

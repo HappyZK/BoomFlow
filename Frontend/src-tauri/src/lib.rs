@@ -13,6 +13,7 @@ mod ibom;
 mod install;
 mod lcsc;
 mod models;
+mod quick_export;
 mod resource_update;
 mod runtime;
 mod session_scope;
@@ -159,6 +160,11 @@ pub fn run() {
             env_shortcut::env_shortcut_save_raw,
             commands::quick_grids,
             commands::quick_export,
+            quick_export::quick_export_get_context,
+            quick_export::quick_export_run,
+            quick_export::quick_export_reveal_path,
+            quick_export::quick_export_read_log,
+            quick_export::quick_export_save_ibom,
             commands::add_dyn_shape,
             commands::get_symbol_list,
             commands::export_symbols,

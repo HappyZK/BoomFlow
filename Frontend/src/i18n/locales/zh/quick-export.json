@@ -1,37 +1,251 @@
 {
-  "quickExportConfiguration": "Gerber一键导出",
-  "quickExportConfigurationDescription": "从当前 PCB 一键批量导出 Gerber、NC 钻孔、装配图、SMT、PDF、DXF 和 IPC 文件。",
-  "outlineClass": "板框所在 Class",
-  "outlineClassOutline": "OUTLINE",
-  "outlineClassDesignOutline": "DESIGN_OUTLINE",
-  "outlineClassHint": "选择存放板框的 Board Geometry 子类。",
-  "lineWidth": "线宽 (mil)",
-  "lineWidthHint": "生成胶片时使用的默认光圈线宽。",
-  "exportSteps": "导出项目",
-  "steps": {
-    "drill": "添加钻孔图例表",
-    "setGerber": "添加 Gerber 设置",
-    "gerber": "输出 Gerber 光绘",
-    "asm": "输出装配图",
-    "smt": "输出 SMT 贴片坐标与 BOM",
-    "pdf": "输出 PDF",
-    "dxf": "输出 DXF",
-    "ipc": "输出 IPC-356 网表"
+  "title": "Gerber 一键导出工作台",
+  "subtitle": "发板前 DFM 自检 · RS-274X 光绘/钻孔 · 板厂命名与 ZIP 打包 · 实时进度核验",
+  "bridgeNotAvailable": "Allegro 桥接未连接，请先启动 Allegro 并打开 PCB 设计。",
+  "loadingContext": "正在读取当前 PCB 层叠与 DFM 信息...",
+  "refreshContext": "刷新板卡状态",
+  "noDesignLoaded": "尚未读取到打开的 PCB 设计",
+  "noDesignLoadedHint": "请在 Allegro 中打开 .brd 设计文件，然后点击右上角刷新按钮。",
+  "expandWide": "宽屏工作台",
+  "collapseCompact": "窄屏模式",
+  "tabs": {
+    "config": "配置与预检",
+    "output": "进度与产物"
   },
-  "runExport": "开始导出",
-  "exporting": "正在导出文件...",
-  "exportFinished": "导出完成。请查看 PCB 同目录下的 Output 文件夹。",
-  "quickExportFailed": "导出失败。",
-  "selectAtLeastOneStep": "请至少选择一个导出项目。",
-  "bridgeNotAvailable": "桥接不可用。请确保 Allegro 正在运行。",
-  "checkAllegroAndLogs": "请检查 Allegro 状态和日志，然后重试。",
-  "valueMustBeGreaterThanZero": "线宽必须大于 0。",
-  "errorNoDesign": "当前没有打开设计文件。",
-  "errorInvalidValue": "线宽必须大于 0。",
-  "errorNoSteps": "未选择任何导出项目。",
-  "usageTips": "使用提示",
-  "tip1": "运行导出前请先在 Allegro 中打开 PCB 设计。",
-  "tip2": "导出文件会写入 .brd 文件同目录下的 Output 文件夹。",
-  "tip3": "若板框位于 DESIGN_OUTLINE 子类，请改选 DESIGN_OUTLINE。",
-  "tip4": "导出可能需要一些时间，完成前请保持 Allegro 在前台运行。"
+  "board": {
+    "layers": "{{count}} 层板",
+    "thickness": "板厚 {{value}} mm",
+    "components": "{{total}} 器件 (SMD {{smd}} / TH {{th}})",
+    "holes": "{{total}} 孔 (PTH {{pth}} / NPTH {{npth}})",
+    "slots": "槽孔 {{count}}",
+    "blindBuried": "盲埋孔 {{count}}",
+    "unsaved": "有未保存更改",
+    "saved": "已保存",
+    "stackupAndHoles": "查看叠层结构与钻孔明细 ({{layers}} 层 / {{sizes}} 种孔径)",
+    "stackupTitle": "板卡叠层 ({{count}} 层)",
+    "holesTitle": "钻孔统计 (共 {{sizes}} 种规格)",
+    "positive": "正片",
+    "negative": "负片",
+    "plated": "金属化",
+    "nonPlated": "非金属化",
+    "noStackup": "未读取到叠层记录",
+    "noHoles": "当前板卡未检测到钻孔"
+  },
+  "preflight": {
+    "title": "发板前 DFM 预检",
+    "allClear": "核心检查全部通过",
+    "hasIssues": "发现 {{count}} 项发板风险提醒",
+    "outlineOk": "板框就绪 ({{subclass}})",
+    "outlineMissing": "未检测到板框图形",
+    "shapesOk": "动态铜皮已最新",
+    "shapesOutOfDate": "{{count}} 块动态铜皮过期",
+    "unroutedOk": "无未连线飞线",
+    "unroutedWarn": "{{count}} 条未连线飞线",
+    "drcOk": "0 条 DRC 违规",
+    "drcWarn": "{{count}} 条 DRC 违规",
+    "unplacedWarn": "{{count}} 个器件未摆放",
+    "unsavedWarn": "设计尚未保存",
+    "blindBuriedWarn": "含 {{count}} 个盲埋孔",
+    "quickFixShapes": "已勾选导出前刷新铜皮"
+  },
+  "presets": {
+    "title": "场景与板厂预设",
+    "allegro_native": {
+      "label": "Allegro 原生",
+      "desc": "保留 .art / .drl 原生命名 + 5:5 全套输出"
+    },
+    "jlcpcb_pcb": {
+      "label": "嘉立创打板",
+      "desc": "Gerber + 钻孔 + Protel 命名 + ZIP"
+    },
+    "jlcpcb_smt": {
+      "label": "嘉立创 + SMT",
+      "desc": "含钢网、立创标准 CPL/BOM 与双面 PDF"
+    },
+    "hqpcb": {
+      "label": "华秋打板",
+      "desc": "华秋规范命名 + 自动匹配精度 + ZIP + 制造说明"
+    },
+    "protel_std": {
+      "label": "通用 Protel",
+      "desc": "英制 2:5 + .GTL/.GBL 标准后缀 + ZIP"
+    },
+    "full_archive": {
+      "label": "完整交付归档",
+      "desc": "CAM / SMT / PDF / DXF / IPC / iBOM + 总包 ZIP"
+    }
+  },
+  "exportSteps": {
+    "title": "导出内容",
+    "selectAll": "全选",
+    "fabOnly": "仅打板",
+    "drill": "钻孔图例表",
+    "drillDesc": "自动更新钻孔符号并放置钻孔表",
+    "setGerber": "配置光绘胶片",
+    "setGerberDesc": "按板卡叠层生成 RS-274X 胶片与参数",
+    "gerber": "Gerber & NC 钻孔",
+    "gerberDesc": "导出各层光绘、Excellon 钻孔与铣槽",
+    "asm": "装配图光绘",
+    "asmDesc": "导出 ADT / ADB 装配参考层",
+    "smt": "SMT 贴片包",
+    "smtDesc": "钢网 + 嘉立创/通用标准 CPL & BOM CSV",
+    "pdf": "双面装配 PDF",
+    "pdfDesc": "支持正面/背面/双面高清焊盘填充 PDF",
+    "dxf": "结构 DXF",
+    "dxfDesc": "顶/底层板框、挖槽、通孔/腰型槽轮廓",
+    "ipc": "IPC-356 网表",
+    "ipcDesc": "供板厂飞针测试与 CAM 开短路比对",
+    "ibom": "交互位号图 (iBOM)",
+    "ibomDesc": "联动导出离线 HTML 交互焊接位号图"
+  },
+  "delivery": {
+    "title": "输出目录与交付打包",
+    "outputDir": "输出根目录",
+    "defaultDirHint": "默认：.brd 同级 Output 目录",
+    "browse": "选择",
+    "resetDefault": "默认",
+    "revision": "版本号（可选）",
+    "revisionPlaceholder": "如 V1.2 / RevA",
+    "fabNaming": "板厂命名规范",
+    "fabPresets": {
+      "jlcpcb": "嘉立创 JLCPCB (.GTL/.GBL/.G2L/.GKO/.DRL)",
+      "hqpcb": "华秋 HQPCB (.GTL/.GBL/.G2L/.GKO/.DRL)",
+      "protel": "通用 Protel (.GTL/.GBL/.G2L/.GKO/.DRL)",
+      "allegro_raw": "Allegro 原生命名 (01_TOP.art / .drl)"
+    },
+    "useTimestampFolder": "按版本号与时间戳建立子目录",
+    "createGerberZip": "自动打包板厂直传 Gerber ZIP",
+    "createFullArchiveZip": "额外打包完整交付归档 ZIP",
+    "generateReadme": "自动生成叠层与层映射制造说明 (README)",
+    "keepRawArtFiles": "保留原始 .art 副本至 Raw_ART 目录",
+    "backupBeforeExport": "导出前备份 .brd 到 .boomflow_backup",
+    "updateShapesBeforeExport": "导出前自动刷新过期动态铜皮",
+    "runDbDoctor": "光绘前运行 DBDoctor 数据库与 DRC 检查"
+  },
+  "engineering": {
+    "title": "光绘与工程细节参数",
+    "outlineClass": "板框子类",
+    "outlineRecommended": "推荐",
+    "gerberFormat": "Gerber / 钻孔格式精度",
+    "formats": {
+      "auto": "自动匹配板卡单位（无损零舍入 · 推荐）",
+      "autoResolvedInch": "自动匹配（当前英制板 → 英制 2:5 无损）",
+      "autoResolvedMm": "自动匹配（当前公制板 → 公制 4:4 无损）",
+      "mm_4_4": "公制 4:4 (mm · RS-274X + Excellon Metric)",
+      "inch_2_5": "英制 2:5 (inch · 国际工业标准 0.01mil)",
+      "legacy_5_5": "传统 5:5 (跟随板卡单位 · 兼容旧脚本)"
+    },
+    "lineWidth": "未定义线宽 (mil)",
+    "filmMode": "胶片配置策略",
+    "filmModes": {
+      "rebuild": "按叠层重建标准胶片（推荐）",
+      "keep_existing": "保留板卡已有胶片（不删除）"
+    },
+    "includeRefDesInSilk": "丝印层包含元件位号 (REF DES/SILKSCREEN)",
+    "includeViaSoldermask": "过孔阻焊遵循焊盘定义（关闭 = 强制全过孔盖油）",
+    "includeOutlineInAllFilms": "各制造层均叠加板框与挖槽轮廓",
+    "includeBoardPaste": "钢网层叠加 BOARD GEOMETRY/PASTEMASK",
+    "separatePthNpth": "钻孔分离金属化与非金属化文件 (PTH / NPTH)",
+    "vectorBasedPad": "启用矢量填充焊盘 (Vector Based Pad，RS-274X 建议关闭)",
+    "assemblySource": "装配图 (ADT/ADB) 图层来源",
+    "assemblySources": {
+      "assembly": "Assembly 装配层优先（无则自动回退丝印）",
+      "silkscreen": "Silkscreen 丝印层",
+      "both": "Assembly + Silkscreen 叠加"
+    },
+    "pdfMode": "PDF 装配图页面",
+    "pdfModes": {
+      "both": "正面 + 背面双 PDF (ADT & ADB)",
+      "top": "仅正面 (ADT)",
+      "bottom": "仅背面 (ADB)",
+      "all_films": "正面 + 背面 + 总览 (ALL)"
+    },
+    "dxfIncludeCutout": "DXF 包含挖槽/镂空 (CUTOUT)",
+    "dxfIncludePlaceBound": "DXF 包含器件实体轮廓 (PLACE_BOUND)",
+    "smtExcludeDnp": "SMT BOM / 坐标自动剔除 DNP 不贴器件",
+    "smtUnit": "SMT 坐标单位"
+  },
+  "films": {
+    "title": "胶片清单预览与微调",
+    "summary": "已启用 {{enabled}} / {{total}} 张 CAM 胶片",
+    "keepExistingNotice": "当前为「保留板卡已有胶片」模式，将直接按板卡现存 {{count}} 张胶片导出。",
+    "enableAll": "全部启用",
+    "helperBadge": "辅助层",
+    "negativeBadge": "负片",
+    "positiveBadge": "正片",
+    "layersCount": "{{count}} 个子类"
+  },
+  "pipeline": {
+    "title": "实时导出管线",
+    "idleTitle": "准备就绪，等待执行",
+    "idleHint": "确认左侧板卡预检与交付参数后，点击「一键导出制造包」开始分步执行。",
+    "running": "正在执行：{{step}}",
+    "completedOk": "全部导出与核验完成",
+    "completedWarn": "导出完成，检测到 {{count}} 项提醒请核对",
+    "completedError": "导出过程中发生错误",
+    "elapsed": "耗时 {{sec}}s",
+    "warningBadge": "{{count}} 警告",
+    "errorBadge": "{{count}} 错误",
+    "stepLabels": {
+      "backup": "备份原 .brd 文件",
+      "updateShapes": "刷新动态铜皮",
+      "drill": "生成并放置钻孔图例表",
+      "setGerber": "写入 RS-274X 参数与胶片",
+      "save": "保存板卡设计",
+      "gerber": "输出 Gerber 光绘与 NC 钻孔",
+      "asm": "输出装配图光绘 (ADT/ADB)",
+      "smt": "输出钢网、贴片坐标与标准 BOM",
+      "pdf": "输出高清装配 PDF",
+      "dxf": "输出结构 DXF 与孔轮廓",
+      "ipc": "输出 IPC-356 测试网表",
+      "postProcess": "板厂重命名、制造说明与 ZIP 打包",
+      "verify": "产物完整性与日志核验",
+      "ibom": "生成离线交互位号图 (iBOM)"
+    },
+    "status": {
+      "pending": "等待",
+      "running": "执行中",
+      "done": "完成",
+      "warning": "警告",
+      "error": "失败",
+      "skipped": "跳过"
+    }
+  },
+  "results": {
+    "summaryTitle": "交付产物核验",
+    "filesCount": "{{count}} 个文件",
+    "gerberCount": "{{count}} 光绘",
+    "drillCount": "{{count}} 钻孔",
+    "openOutputDir": "打开输出目录",
+    "revealGerberZip": "定位 Gerber ZIP",
+    "revealFullZip": "定位完整交付 ZIP",
+    "openReadme": "打开制造说明",
+    "diagnosticsTitle": "日志与核验诊断 ({{count}})",
+    "viewLog": "查看原始日志",
+    "logModalTitle": "Allegro 原始日志",
+    "logTruncated": "日志较长，已截断显示前 128 KB。",
+    "emptyFileBadge": "空文件警告",
+    "revealFile": "定位文件",
+    "categories": {
+      "all": "全部",
+      "cam": "Gerber & 钻孔",
+      "smt": "SMT & BOM",
+      "asm": "装配 & PDF & iBOM",
+      "mech": "DXF & IPC",
+      "zip": "压缩包 & 文档"
+    }
+  },
+  "actions": {
+    "runExport": "一键导出制造包",
+    "exporting": "正在分步导出 ({{percent}}%)...",
+    "selectAtLeastOne": "请至少勾选一个导出内容。",
+    "invalidLineWidth": "线宽必须大于 0。",
+    "toastStarted": "已启动分步导出流程...",
+    "toastSuccess": "导出与核验完成！",
+    "toastSuccessWithWarnings": "导出完成，但有 {{count}} 条核验或日志提醒，请查看详情。",
+    "toastFailed": "导出失败",
+    "ibomFailed": "交互位号图 (iBOM) 联动导出失败：{{detail}}"
+  },
+  "errorNoDesign": "Allegro 中当前没有打开设计文件。",
+  "checkAllegroAndLogs": "请检查 Allegro 状态与下方诊断日志。"
 }

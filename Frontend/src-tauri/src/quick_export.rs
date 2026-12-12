@@ -1,0 +1,3477 @@
+//! BoomFlow Quick Export V2 — Staged Allegro CAM/NPI pipeline, log diagnostics,
+//! fab-standard Gerber renaming (JLCPCB/HQPCB/Protel), SMT CPL/BOM normalization,
+//! fabrication README generation, ZIP packaging, and post-export verification.
+
+use std::{
+    collections::{BTreeMap, HashSet},
+    fs::{self, File},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+
+use crate::{
+    bridge,
+    error::{CommandError, CommandResult},
+    util::{parse_skill_json_ok, run_blocking_command},
+};
+
+const PROGRESS_EVENT_NAME: &str = "quick-export-progress";
+const DRILL_SENTINEL_POLL_MS: u64 = 150;
+const DRILL_SENTINEL_TIMEOUT_SECS: u64 = 90;
+const MAX_LOG_READ_BYTES: usize = 128 * 1024;
+const MAX_DIAGNOSTICS_PER_LOG: usize = 40;
+
+// =============================================================================
+// Public Serde Models (camelCase — 1:1 with Frontend/src/features/boomflow/types.ts)
+// =============================================================================
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportOutlineDetection {
+    #[serde(default)]
+    pub has_outline: bool,
+    #[serde(default)]
+    pub outline_count: usize,
+    #[serde(default)]
+    pub has_design_outline: bool,
+    #[serde(default)]
+    pub design_outline_count: usize,
+    #[serde(default)]
+    pub has_cutout: bool,
+    #[serde(default)]
+    pub cutout_count: usize,
+    #[serde(default = "default_outline")]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"OUTLINE\" | \"DESIGN_OUTLINE\""))]
+    pub recommended: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportCopperLayer {
+    #[serde(default)]
+    pub index: usize,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub is_negative: bool,
+    #[serde(default)]
+    pub subclass_type: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportStackupEntry {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub layer_type: String,
+    #[serde(default)]
+    pub material: String,
+    #[serde(default)]
+    pub thickness_mm: f64,
+    #[serde(default)]
+    pub is_negative: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportExistingFilm {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub is_negative: bool,
+    #[serde(default)]
+    pub layer_count: usize,
+    #[serde(default)]
+    pub layers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportSubclasses {
+    #[serde(default)]
+    pub has_assembly_top: bool,
+    #[serde(default)]
+    pub has_assembly_bottom: bool,
+    #[serde(default)]
+    pub has_ref_des_assembly_top: bool,
+    #[serde(default)]
+    pub has_ref_des_assembly_bottom: bool,
+    #[serde(default)]
+    pub has_ref_des_silk_top: bool,
+    #[serde(default)]
+    pub has_ref_des_silk_bottom: bool,
+    #[serde(default)]
+    pub has_via_soldermask_top: bool,
+    #[serde(default)]
+    pub has_via_soldermask_bottom: bool,
+    #[serde(default)]
+    pub has_board_paste_top: bool,
+    #[serde(default)]
+    pub has_board_paste_bottom: bool,
+    #[serde(default)]
+    pub has_place_bound_top: bool,
+    #[serde(default)]
+    pub has_place_bound_bottom: bool,
+    #[serde(default)]
+    pub has_nc_route_path: bool,
+    #[serde(default)]
+    pub has_drill_legend: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportHoleGroup {
+    #[serde(default)]
+    pub diameter_mm: f64,
+    #[serde(default)]
+    pub plated: bool,
+    #[serde(default)]
+    pub hole_type: String,
+    #[serde(default)]
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportDrillStats {
+    #[serde(default)]
+    pub plated_count: usize,
+    #[serde(default)]
+    pub non_plated_count: usize,
+    #[serde(default)]
+    pub slot_count: usize,
+    #[serde(default)]
+    pub blind_buried_via_count: usize,
+    #[serde(default)]
+    pub unique_hole_sizes: usize,
+    #[serde(default)]
+    pub hole_groups: Vec<QuickExportHoleGroup>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportPreflight {
+    #[serde(default)]
+    pub drc_count: usize,
+    #[serde(default)]
+    pub out_of_date_shapes: usize,
+    #[serde(default)]
+    pub unrouted_connections: usize,
+    #[serde(default)]
+    pub unplaced_components: usize,
+    #[serde(default)]
+    pub component_count: usize,
+    #[serde(default)]
+    pub smd_component_count: usize,
+    #[serde(default)]
+    pub th_component_count: usize,
+    #[serde(default)]
+    pub has_outline: bool,
+    #[serde(default)]
+    pub is_dirty: bool,
+    #[serde(default)]
+    pub artwork_device_type: String,
+    #[serde(default)]
+    pub artwork_format: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportContext {
+    #[serde(default)]
+    pub allegro_version: String,
+    #[serde(default)]
+    pub design_name: String,
+    #[serde(default)]
+    pub design_path: String,
+    #[serde(default)]
+    pub design_dir: String,
+    #[serde(default)]
+    pub work_dir: String,
+    #[serde(default)]
+    pub pcb_env_path: String,
+    #[serde(default)]
+    pub default_output_dir: String,
+    #[serde(default)]
+    pub design_units: String,
+    #[serde(default)]
+    pub accuracy: i32,
+    #[serde(default)]
+    pub board_width_mm: f64,
+    #[serde(default)]
+    pub board_height_mm: f64,
+    #[serde(default)]
+    pub board_thickness_mm: f64,
+    #[serde(default)]
+    pub is_dirty: bool,
+    #[serde(default)]
+    pub outline_detection: QuickExportOutlineDetection,
+    #[serde(default)]
+    pub copper_layers: Vec<QuickExportCopperLayer>,
+    #[serde(default)]
+    pub stackup: Vec<QuickExportStackupEntry>,
+    #[serde(default)]
+    pub existing_films: Vec<QuickExportExistingFilm>,
+    #[serde(default)]
+    pub subclasses: QuickExportSubclasses,
+    #[serde(default)]
+    pub drill_stats: QuickExportDrillStats,
+    #[serde(default)]
+    pub preflight: QuickExportPreflight,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportSteps {
+    #[serde(default = "default_true")]
+    pub drill: bool,
+    #[serde(default = "default_true")]
+    pub set_gerber: bool,
+    #[serde(default = "default_true")]
+    pub gerber: bool,
+    #[serde(default = "default_true")]
+    pub asm: bool,
+    #[serde(default = "default_true")]
+    pub smt: bool,
+    #[serde(default = "default_true")]
+    pub pdf: bool,
+    #[serde(default)]
+    pub dxf: bool,
+    #[serde(default)]
+    pub ipc: bool,
+}
+
+impl Default for QuickExportSteps {
+    fn default() -> Self {
+        Self {
+            drill: true,
+            set_gerber: true,
+            gerber: true,
+            asm: true,
+            smt: true,
+            pdf: true,
+            dxf: false,
+            ipc: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportRunPayload {
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub run_id: Option<String>,
+    #[serde(default = "default_outline")]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"OUTLINE\" | \"DESIGN_OUTLINE\""))]
+    pub outline_class: String,
+    #[serde(default = "default_line_width")]
+    pub line_width: f64,
+    #[serde(default)]
+    pub steps: QuickExportSteps,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub output_dir: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub use_timestamp_folder: bool,
+    #[serde(default = "default_true")]
+    pub backup_before_export: bool,
+    #[serde(default)]
+    pub update_shapes_before_export: bool,
+    #[serde(default)]
+    pub run_db_doctor: bool,
+    #[serde(default = "default_film_mode")]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"rebuild\" | \"keep_existing\""))]
+    pub film_mode: String,
+    #[serde(default = "default_gerber_format")]
+    #[cfg_attr(
+        feature = "ts-export",
+        ts(type = "\"auto\" | \"mm_4_4\" | \"inch_2_5\" | \"legacy_5_5\"")
+    )]
+    pub gerber_format: String,
+    #[serde(default = "default_true")]
+    pub include_ref_des_in_silk: bool,
+    #[serde(default = "default_true")]
+    pub include_via_soldermask: bool,
+    #[serde(default = "default_assembly_source")]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"assembly\" | \"silkscreen\" | \"both\""))]
+    pub assembly_source: String,
+    #[serde(default = "default_true")]
+    pub include_outline_in_all_films: bool,
+    #[serde(default = "default_true")]
+    pub include_board_paste: bool,
+    #[serde(default)]
+    pub vector_based_pad: bool,
+    #[serde(default)]
+    pub separate_pth_npth: bool,
+    #[serde(default)]
+    pub disabled_films: Vec<String>,
+    #[serde(default = "default_pdf_mode")]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"both\" | \"top\" | \"bottom\" | \"all_films\""))]
+    pub pdf_mode: String,
+    #[serde(default = "default_true")]
+    pub dxf_include_cutout: bool,
+    #[serde(default)]
+    pub dxf_include_place_bound: bool,
+    #[serde(default = "default_true")]
+    pub smt_exclude_dnp: bool,
+    #[serde(default = "default_smt_unit")]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"mm\" | \"mil\""))]
+    pub smt_unit: String,
+    #[serde(default = "default_fab_preset")]
+    #[cfg_attr(feature = "ts-export", ts(type = "\"jlcpcb\" | \"hqpcb\" | \"protel\" | \"allegro_raw\""))]
+    pub fab_preset: String,
+    #[serde(default)]
+    pub keep_raw_art_files: bool,
+    #[serde(default = "default_true")]
+    pub create_gerber_zip: bool,
+    #[serde(default)]
+    pub create_full_archive_zip: bool,
+    #[serde(default = "default_true")]
+    pub generate_readme: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportStepStatus {
+    pub key: String,
+    #[cfg_attr(
+        feature = "ts-export",
+        ts(type = "\"pending\" | \"running\" | \"done\" | \"warning\" | \"error\" | \"skipped\"")
+    )]
+    pub status: String,
+    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
+    pub elapsed_ms: u64,
+    pub message: String,
+    pub warning_count: usize,
+    pub error_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportProgressEvent {
+    pub run_id: String,
+    #[cfg_attr(
+        feature = "ts-export",
+        ts(type = "\"starting\" | \"running\" | \"finished\" | \"failed\"")
+    )]
+    pub phase: String,
+    pub current_step_key: String,
+    pub current_step_label: String,
+    pub completed_steps: usize,
+    pub total_steps: usize,
+    pub percent: u8,
+    pub message: String,
+    pub step_states: Vec<QuickExportStepStatus>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportFileItem {
+    pub name: String,
+    pub relative_path: String,
+    pub full_path: String,
+    #[cfg_attr(
+        feature = "ts-export",
+        ts(type = "\"cam\" | \"drill\" | \"asm\" | \"smt\" | \"pdf\" | \"dxf\" | \"ipc\" | \"zip\" | \"doc\" | \"ibom\" | \"other\"")
+    )]
+    pub category: String,
+    pub layer_role: String,
+    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
+    pub size_bytes: u64,
+    pub is_empty_warning: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportDiagnostic {
+    #[cfg_attr(feature = "ts-export", ts(type = "\"error\" | \"warning\" | \"info\""))]
+    pub severity: String,
+    pub source: String,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub log_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportRunStats {
+    pub total_files: usize,
+    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
+    pub total_bytes: u64,
+    pub gerber_count: usize,
+    pub drill_count: usize,
+    pub warning_count: usize,
+    pub error_count: usize,
+    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportRunResult {
+    pub ok: bool,
+    pub has_warnings: bool,
+    pub design_name: String,
+    pub output_root: String,
+    pub cam_dir: String,
+    pub asm_dir: String,
+    pub smt_dir: String,
+    pub pdf_dir: String,
+    pub dxf_dir: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub backup_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub gerber_zip_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub full_archive_zip_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub readme_path: Option<String>,
+    pub steps: Vec<QuickExportStepStatus>,
+    pub files: Vec<QuickExportFileItem>,
+    pub diagnostics: Vec<QuickExportDiagnostic>,
+    pub stats: QuickExportRunStats,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportPathPayload {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportLogResult {
+    pub path: String,
+    pub content: String,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuickExportSaveIbomPayload {
+    pub output_root: String,
+    pub asm_dir: String,
+    pub file_name: String,
+    pub html: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
+    pub full_zip_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawComponentRecord {
+    #[serde(default)]
+    refdes: String,
+    #[serde(default)]
+    value: String,
+    #[serde(default)]
+    footprint: String,
+    #[serde(default)]
+    side: String,
+    #[serde(default)]
+    x_mm: f64,
+    #[serde(default)]
+    y_mm: f64,
+    #[serde(default)]
+    body_center_x_mm: f64,
+    #[serde(default)]
+    body_center_y_mm: f64,
+    #[serde(default)]
+    rotation: f64,
+    #[serde(default)]
+    is_through: bool,
+    #[serde(default)]
+    dnp: bool,
+    #[serde(default)]
+    mpn: String,
+    #[serde(default)]
+    manufacturer: String,
+    #[serde(default)]
+    lcsc_part: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_outline() -> String {
+    "OUTLINE".to_string()
+}
+fn default_line_width() -> f64 {
+    6.0
+}
+fn default_film_mode() -> String {
+    "rebuild".to_string()
+}
+fn default_gerber_format() -> String {
+    "auto".to_string()
+}
+fn default_assembly_source() -> String {
+    "assembly".to_string()
+}
+fn default_pdf_mode() -> String {
+    "both".to_string()
+}
+fn default_smt_unit() -> String {
+    "mm".to_string()
+}
+fn default_fab_preset() -> String {
+    "jlcpcb".to_string()
+}
+
+// =============================================================================
+// Tauri Commands
+// =============================================================================
+
+#[tauri::command]
+pub async fn quick_export_get_context(app: AppHandle) -> CommandResult<QuickExportContext> {
+    run_blocking_command(move || fetch_context(&app)).await
+}
+
+#[tauri::command]
+pub async fn quick_export_run(
+    app: AppHandle,
+    payload: QuickExportRunPayload,
+) -> CommandResult<QuickExportRunResult> {
+    run_blocking_command(move || run_pipeline(&app, payload)).await
+}
+
+#[tauri::command]
+pub async fn quick_export_reveal_path(payload: QuickExportPathPayload) -> CommandResult<()> {
+    run_blocking_command(move || {
+        let target = payload.path.trim().to_string();
+        let path = Path::new(&target);
+        if target.is_empty() || !path.exists() {
+            return Err(CommandError::new(
+                "PATH_NOT_FOUND",
+                "Target file or directory does not exist.",
+                target,
+            ));
+        }
+        #[cfg(windows)]
+        {
+            use std::process::Command;
+            let mut cmd = Command::new("explorer.exe");
+            if path.is_file() {
+                cmd.arg(format!("/select,{}", target.replace('/', "\\")));
+            } else {
+                cmd.arg(target.replace('/', "\\"));
+            }
+            cmd.spawn().map_err(|error| {
+                CommandError::new(
+                    "REVEAL_PATH_FAILED",
+                    "Failed to open path in Explorer.",
+                    error.to_string(),
+                )
+            })?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn quick_export_read_log(
+    payload: QuickExportPathPayload,
+) -> CommandResult<QuickExportLogResult> {
+    run_blocking_command(move || {
+        let target = payload.path.trim().to_string();
+        let path = Path::new(&target);
+        if target.is_empty() || !path.is_file() {
+            return Err(CommandError::new(
+                "LOG_FILE_NOT_FOUND",
+                "Allegro log file does not exist.",
+                target,
+            ));
+        }
+        let mut file = File::open(path).map_err(|e| {
+            CommandError::new(
+                "LOG_READ_FAILED",
+                "Failed to open Allegro log file.",
+                e.to_string(),
+            )
+        })?;
+        let mut buf = vec![0u8; MAX_LOG_READ_BYTES + 1];
+        let n = file.read(&mut buf).map_err(|e| {
+            CommandError::new(
+                "LOG_READ_FAILED",
+                "Failed to read Allegro log file.",
+                e.to_string(),
+            )
+        })?;
+        let truncated = n > MAX_LOG_READ_BYTES;
+        let slice = if truncated {
+            &buf[..MAX_LOG_READ_BYTES]
+        } else {
+            &buf[..n]
+        };
+        let content = String::from_utf8_lossy(slice).into_owned();
+        Ok(QuickExportLogResult {
+            path: target,
+            content,
+            truncated,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn quick_export_save_ibom(
+    payload: QuickExportSaveIbomPayload,
+) -> CommandResult<QuickExportFileItem> {
+    run_blocking_command(move || {
+        let asm_dir = PathBuf::from(payload.asm_dir.trim());
+        fs::create_dir_all(&asm_dir).map_err(|e| {
+            CommandError::new(
+                "IBOM_DIR_CREATE_FAILED",
+                "Failed to create assembly output directory for iBOM.",
+                e.to_string(),
+            )
+        })?;
+        let file_name = sanitize_filename(&payload.file_name, "board_iBOM.html");
+        let target = asm_dir.join(&file_name);
+        fs::write(&target, payload.html.as_bytes()).map_err(|e| {
+            CommandError::new(
+                "IBOM_WRITE_FAILED",
+                "Failed to write standalone iBOM HTML.",
+                e.to_string(),
+            )
+        })?;
+
+        if let Some(zip_str) = payload
+            .full_zip_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let zip_path = Path::new(zip_str);
+            if zip_path.is_file() {
+                let entry_name = format!("ASM/{file_name}");
+                let _ = append_file_to_zip(zip_path, &entry_name, payload.html.as_bytes());
+            }
+        }
+
+        let size_bytes = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+        let root_path = Path::new(payload.output_root.trim());
+        let rel = target
+            .strip_prefix(root_path)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| file_name.clone());
+
+        Ok(QuickExportFileItem {
+            name: file_name,
+            relative_path: rel,
+            full_path: target.to_string_lossy().into_owned(),
+            category: "ibom".to_string(),
+            layer_role: "Interactive HTML BOM".to_string(),
+            size_bytes,
+            is_empty_warning: size_bytes == 0,
+        })
+    })
+    .await
+}
+
+// =============================================================================
+// Allegro Context Fetch & Pipeline Orchestrator
+// =============================================================================
+
+fn fetch_context(app: &AppHandle) -> CommandResult<QuickExportContext> {
+    let result = bridge::execute_allegro_command(
+        app,
+        "boomflow_QTE_GetContext",
+        vec![],
+        Some("quick_export"),
+        false,
+        30_000,
+    )?;
+    let val = parse_skill_json_ok(
+        &result,
+        "QUICK_EXPORT_CONTEXT_INVALID",
+        "Failed to parse board context from Allegro.",
+        "QUICK_EXPORT_CONTEXT_FAILED",
+        "Failed to inspect active board in Allegro.",
+    )?;
+    let mut ctx: QuickExportContext = serde_json::from_value(val).map_err(|e| {
+        CommandError::new(
+            "QUICK_EXPORT_CONTEXT_DECODE",
+            "Failed to decode Allegro board context.",
+            e.to_string(),
+        )
+    })?;
+    if ctx.default_output_dir.trim().is_empty() && !ctx.design_dir.trim().is_empty() {
+        ctx.default_output_dir = PathBuf::from(&ctx.design_dir)
+            .join("Output")
+            .to_string_lossy()
+            .into_owned();
+    }
+    Ok(ctx)
+}
+
+struct PipelineTracker<'a> {
+    app: &'a AppHandle,
+    run_id: String,
+    steps: Vec<QuickExportStepStatus>,
+}
+
+impl<'a> PipelineTracker<'a> {
+    fn new(app: &'a AppHandle, run_id: String, step_keys: Vec<&str>) -> Self {
+        let steps = step_keys
+            .into_iter()
+            .map(|key| QuickExportStepStatus {
+                key: key.to_string(),
+                status: "pending".to_string(),
+                elapsed_ms: 0,
+                message: String::new(),
+                warning_count: 0,
+                error_count: 0,
+            })
+            .collect();
+        Self { app, run_id, steps }
+    }
+
+    fn emit(&self, phase: &str, active_key: &str, message: &str) {
+        let total = self.steps.len().max(1);
+        let completed = self
+            .steps
+            .iter()
+            .filter(|s| matches!(s.status.as_str(), "done" | "warning" | "error" | "skipped"))
+            .count();
+        let percent = ((completed * 100) / total).min(100) as u8;
+        let payload = QuickExportProgressEvent {
+            run_id: self.run_id.clone(),
+            phase: phase.to_string(),
+            current_step_key: active_key.to_string(),
+            current_step_label: active_key.to_string(),
+            completed_steps: completed,
+            total_steps: self.steps.len(),
+            percent,
+            message: message.to_string(),
+            step_states: self.steps.clone(),
+        };
+        let _ = self.app.emit(PROGRESS_EVENT_NAME, &payload);
+    }
+
+    fn start_step(&mut self, key: &str, message: &str) -> Instant {
+        if let Some(s) = self.steps.iter_mut().find(|s| s.key == key) {
+            s.status = "running".to_string();
+            s.message = message.to_string();
+        }
+        self.emit("running", key, message);
+        Instant::now()
+    }
+
+    fn finish_step(
+        &mut self,
+        key: &str,
+        started: Instant,
+        status: &str,
+        message: String,
+        warning_count: usize,
+        error_count: usize,
+    ) {
+        if let Some(s) = self.steps.iter_mut().find(|s| s.key == key) {
+            s.status = status.to_string();
+            s.elapsed_ms = started.elapsed().as_millis() as u64;
+            s.message = message.clone();
+            s.warning_count = warning_count;
+            s.error_count = error_count;
+        }
+        self.emit("running", key, &message);
+    }
+}
+
+fn run_pipeline(
+    app: &AppHandle,
+    payload: QuickExportRunPayload,
+) -> CommandResult<QuickExportRunResult> {
+    let total_start = Instant::now();
+
+    if !payload.line_width.is_finite() || payload.line_width <= 0.0 {
+        return Err(CommandError::new(
+            "QUICK_EXPORT_VALUE_INVALID",
+            "Line width must be greater than 0.",
+            String::new(),
+        ));
+    }
+
+    let steps = &payload.steps;
+    let any_selected = steps.drill
+        || steps.set_gerber
+        || steps.gerber
+        || steps.asm
+        || steps.smt
+        || steps.pdf
+        || steps.dxf
+        || steps.ipc;
+    if !any_selected {
+        return Err(CommandError::new(
+            "QUICK_EXPORT_NO_STEPS",
+            "No export steps selected.",
+            String::new(),
+        ));
+    }
+
+    let outline_class = if payload.outline_class.eq_ignore_ascii_case("DESIGN_OUTLINE") {
+        "DESIGN_OUTLINE"
+    } else {
+        "OUTLINE"
+    };
+
+    // Fetch authoritative live context from Allegro
+    let context = fetch_context(app)?;
+    let pcbname = context.design_name.clone();
+    let rev_clean = sanitize_tag(payload.revision.as_deref().unwrap_or(""));
+    let timestamp = format_utc_timestamp_compact();
+
+    let base_output = payload
+        .output_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(&context.design_dir).join("Output"));
+
+    let output_root = if payload.use_timestamp_folder {
+        let folder = if rev_clean.is_empty() {
+            format!("{pcbname}_{timestamp}")
+        } else {
+            format!("{pcbname}_{rev_clean}_{timestamp}")
+        };
+        base_output.join(folder)
+    } else {
+        base_output
+    };
+
+    fs::create_dir_all(&output_root).map_err(|e| {
+        CommandError::new(
+            "QUICK_EXPORT_DIR_FAILED",
+            "Failed to create output root directory.",
+            format!("{}: {}", output_root.display(), e),
+        )
+    })?;
+
+    let cam_dir = output_root.join(format!("{pcbname}_CAM"));
+    let asm_dir = output_root.join(format!("{pcbname}_ASM"));
+    let smt_dir = output_root.join(format!("{pcbname}_SMT"));
+    let pdf_dir = output_root.join(format!("{pcbname}_PDF"));
+    let dxf_dir = output_root.join(format!("{pcbname}_DXF"));
+
+    let needs_save = (payload.update_shapes_before_export || steps.drill || steps.set_gerber)
+        && (steps.gerber || steps.asm || steps.smt || steps.pdf || steps.dxf || steps.ipc);
+    let needs_post = steps.gerber
+        || steps.smt
+        || payload.create_gerber_zip
+        || payload.create_full_archive_zip
+        || payload.generate_readme;
+
+    let mut planned_keys: Vec<&str> = Vec::new();
+    if payload.backup_before_export {
+        planned_keys.push("backup");
+    }
+    if payload.update_shapes_before_export {
+        planned_keys.push("updateShapes");
+    }
+    if steps.drill {
+        planned_keys.push("drill");
+    }
+    if steps.set_gerber {
+        planned_keys.push("setGerber");
+    }
+    if needs_save {
+        planned_keys.push("save");
+    }
+    if steps.gerber {
+        planned_keys.push("gerber");
+    }
+    if steps.asm {
+        planned_keys.push("asm");
+    }
+    if steps.smt {
+        planned_keys.push("smt");
+    }
+    if steps.pdf {
+        planned_keys.push("pdf");
+    }
+    if steps.dxf {
+        planned_keys.push("dxf");
+    }
+    if steps.ipc {
+        planned_keys.push("ipc");
+    }
+    if needs_post {
+        planned_keys.push("postProcess");
+    }
+    planned_keys.push("verify");
+
+    let run_id = payload
+        .run_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("qe-{}", uuid::Uuid::new_v4().simple()));
+
+    let mut tracker = PipelineTracker::new(app, run_id, planned_keys);
+    tracker.emit("starting", "", "Initializing export pipeline...");
+
+    // RAII guard: temporarily steers Allegro's pcbenv/env `ads_sdart` to each
+    // step's exact target folder so external batch engines (artwork/nctape) never
+    // inherit a stale `ads_sdart` from a previous board, and atomically restores
+    // the user's original pcbenv/env on exit or error.
+    let mut env_guard = PcbEnvAdsSdartGuard::new(&context.pcb_env_path);
+
+    let (gerber_units, int_places, dec_places) =
+        resolve_gerber_format(&payload.gerber_format, &context.design_units);
+
+    let mut diagnostics: Vec<QuickExportDiagnostic> = Vec::new();
+    let mut overall_ok = true;
+    let mut backup_path: Option<String> = None;
+    let mut gerber_zip_path: Option<String> = None;
+    let mut full_archive_zip_path: Option<String> = None;
+    let mut readme_path: Option<String> = None;
+
+    // 1. Optional Backup .brd before any modification
+    if payload.backup_before_export {
+        let st = tracker.start_step("backup", "Backing up original .brd...");
+        let src = PathBuf::from(&context.design_path);
+        if src.is_file() {
+            let bak_dir = PathBuf::from(&context.design_dir).join(".boomflow_backup");
+            let bak_file = bak_dir.join(format!("{pcbname}_pre_export_{timestamp}.brd"));
+            match fs::create_dir_all(&bak_dir).and_then(|_| fs::copy(&src, &bak_file)) {
+                Ok(_) => {
+                    let bak_str = bak_file.to_string_lossy().into_owned();
+                    backup_path = Some(bak_str);
+                    tracker.finish_step(
+                        "backup",
+                        st,
+                        "done",
+                        bak_file
+                            .file_name()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        0,
+                        0,
+                    );
+                }
+                Err(err) => {
+                    diagnostics.push(QuickExportDiagnostic {
+                        severity: "warning".to_string(),
+                        source: "backup".to_string(),
+                        message: format!("Backup skipped: {err}"),
+                        log_path: None,
+                    });
+                    tracker.finish_step("backup", st, "warning", format!("Backup failed: {err}"), 1, 0);
+                }
+            }
+        } else {
+            tracker.finish_step("backup", st, "skipped", "Source .brd not found on disk".to_string(), 0, 0);
+        }
+    }
+
+    // 2. Optional Dynamic Shape Update
+    if payload.update_shapes_before_export {
+        let st = tracker.start_step("updateShapes", "Updating dynamic copper shapes...");
+        match call_skill_json(app, "boomflow_QTE_Step_UpdateShapes", vec![], 120_000) {
+            Ok(_) => tracker.finish_step("updateShapes", st, "done", "Dynamic shapes updated".to_string(), 0, 0),
+            Err(err) => {
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "warning".to_string(),
+                    source: "updateShapes".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("updateShapes", st, "warning", err.message, 1, 0);
+            }
+        }
+    }
+
+    // 3. Drill Legend Table (with deterministic sentinel wait!)
+    if steps.drill {
+        let st = tracker.start_step("drill", "Building drill symbols & legend table...");
+        let total_holes = context.drill_stats.plated_count + context.drill_stats.non_plated_count;
+        if total_holes == 0 {
+            diagnostics.push(QuickExportDiagnostic {
+                severity: "info".to_string(),
+                source: "drill".to_string(),
+                message: "No drill holes detected on board; skipped drill legend table.".to_string(),
+                log_path: None,
+            });
+            tracker.finish_step("drill", st, "done", "No drill holes (skipped)".to_string(), 0, 0);
+        } else {
+            let tmp_dir = std::env::temp_dir().join("boomflow_qte");
+            let _ = fs::create_dir_all(&tmp_dir);
+            let uid = uuid::Uuid::new_v4().simple().to_string();
+            let scr_path = tmp_dir.join(format!("drill_{uid}.scr"));
+            let sentinel_path = tmp_dir.join(format!("drill_{uid}.done"));
+            let scr_str = to_forward_slash(&scr_path);
+            let sent_str = to_forward_slash(&sentinel_path);
+
+            match call_skill_json(
+                app,
+                "boomflow_QTE_Step_AddDrill",
+                vec![
+                    json!(int_places),
+                    json!(dec_places),
+                    json!(payload.separate_pth_npth),
+                    Value::String(scr_str),
+                    Value::String(sent_str),
+                ],
+                60_000,
+            ) {
+                Ok(_) => {
+                    let completed = wait_for_sentinel(
+                        &sentinel_path,
+                        Duration::from_secs(DRILL_SENTINEL_TIMEOUT_SECS),
+                    );
+                    let _ = fs::remove_file(&scr_path);
+                    let _ = fs::remove_file(&sentinel_path);
+                    if completed {
+                        tracker.finish_step(
+                            "drill",
+                            st,
+                            "done",
+                            format!("Drill legend placed ({total_holes} holes)"),
+                            0,
+                            0,
+                        );
+                    } else {
+                        let msg = "Drill legend replay timed out (check Allegro for a pending confirmation dialog).".to_string();
+                        diagnostics.push(QuickExportDiagnostic {
+                            severity: "warning".to_string(),
+                            source: "drill".to_string(),
+                            message: msg.clone(),
+                            log_path: None,
+                        });
+                        tracker.finish_step("drill", st, "warning", msg, 1, 0);
+                    }
+                }
+                Err(err) => {
+                    let _ = fs::remove_file(&scr_path);
+                    let _ = fs::remove_file(&sentinel_path);
+                    overall_ok = false;
+                    diagnostics.push(QuickExportDiagnostic {
+                        severity: "error".to_string(),
+                        source: "drill".to_string(),
+                        message: err.message.clone(),
+                        log_path: None,
+                    });
+                    tracker.finish_step("drill", st, "error", err.message, 0, 1);
+                }
+            }
+        }
+    }
+
+    // 4. Configure Gerber Films & RS-274X art_param.txt
+    if steps.set_gerber {
+        let st = tracker.start_step("setGerber", "Configuring RS-274X artwork films...");
+        match call_skill_json(
+            app,
+            "boomflow_QTE_Step_SetGerber",
+            vec![
+                Value::String(outline_class.to_string()),
+                json!(payload.line_width),
+                Value::String(payload.film_mode.clone()),
+                json!(payload.include_ref_des_in_silk),
+                json!(payload.include_via_soldermask),
+                Value::String(payload.assembly_source.clone()),
+                json!(payload.include_outline_in_all_films),
+                json!(payload.include_board_paste),
+                json!(payload.vector_based_pad),
+                Value::String(gerber_units.to_string()),
+                json!(int_places),
+                json!(dec_places),
+            ],
+            60_000,
+        ) {
+            Ok(val) => {
+                let film_cnt = val
+                    .get("films")
+                    .and_then(Value::as_array)
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                tracker.finish_step(
+                    "setGerber",
+                    st,
+                    "done",
+                    format!("{film_cnt} film(s) ready ({gerber_units} {int_places}:{dec_places})"),
+                    0,
+                    0,
+                );
+            }
+            Err(err) => {
+                overall_ok = false;
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "error".to_string(),
+                    source: "setGerber".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("setGerber", st, "error", err.message, 0, 1);
+            }
+        }
+    }
+
+    // 5. Persist design before batch engines read .brd from disk
+    if needs_save {
+        let st = tracker.start_step("save", "Saving design before batch export...");
+        match call_skill_json(app, "boomflow_QTE_Step_SaveDesign", vec![], 90_000) {
+            Ok(_) => tracker.finish_step("save", st, "done", "Design saved".to_string(), 0, 0),
+            Err(err) => {
+                overall_ok = false;
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "error".to_string(),
+                    source: "save".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("save", st, "error", err.message, 0, 1);
+            }
+        }
+    }
+
+    // 6. Export Gerber Artwork, NC Drill, NC Route
+    if steps.gerber {
+        let st = tracker.start_step("gerber", "Exporting Gerber artwork & NC drill...");
+        let _ = fs::create_dir_all(&cam_dir);
+        env_guard.set_ads_sdart(&cam_dir);
+        let disabled_csv = payload.disabled_films.join(",");
+        match call_skill_json(
+            app,
+            "boomflow_QTE_Step_ExportGerber",
+            vec![
+                Value::String(to_forward_slash(&cam_dir)),
+                Value::String(pcbname.clone()),
+                json!(payload.run_db_doctor),
+                Value::String(gerber_units.to_string()),
+                json!(int_places),
+                json!(dec_places),
+                json!(payload.separate_pth_npth),
+                Value::String(disabled_csv),
+            ],
+            300_000,
+        ) {
+            Ok(val) => {
+                let log_dir = val
+                    .get("logDir")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let mut log_diags = Vec::new();
+                for lf in ["photoplot.log", "ncdrill.log", "nctape.log", "ncroute.log", "dbdoctor.log"] {
+                    log_diags.extend(parse_allegro_log_file(&log_dir, lf));
+                }
+                let warns = log_diags.iter().filter(|d| d.severity == "warning").count();
+                let errs = log_diags.iter().filter(|d| d.severity == "error").count();
+                diagnostics.extend(log_diags);
+
+                let artwork_ok = val.get("artworkOk").and_then(Value::as_bool).unwrap_or(true);
+                let nctape_ok = val.get("nctapeOk").and_then(Value::as_bool).unwrap_or(true);
+                let rendered_cnt = val
+                    .get("renderedFilms")
+                    .and_then(Value::as_array)
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+
+                if !artwork_ok || !nctape_ok {
+                    overall_ok = false;
+                    tracker.finish_step(
+                        "gerber",
+                        st,
+                        "error",
+                        format!("artwork={artwork_ok}, nctape={nctape_ok}"),
+                        warns,
+                        errs.max(1),
+                    );
+                } else {
+                    let status = if warns > 0 || errs > 0 { "warning" } else { "done" };
+                    tracker.finish_step(
+                        "gerber",
+                        st,
+                        status,
+                        format!("{rendered_cnt} film(s) + NC drill exported"),
+                        warns,
+                        errs,
+                    );
+                }
+            }
+            Err(err) => {
+                overall_ok = false;
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "error".to_string(),
+                    source: "gerber".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("gerber", st, "error", err.message, 0, 1);
+            }
+        }
+    }
+
+    // 7. Assembly Artwork (ADT / ADB)
+    if steps.asm {
+        let st = tracker.start_step("asm", "Exporting assembly Gerber (ADT/ADB)...");
+        let _ = fs::create_dir_all(&asm_dir);
+        env_guard.set_ads_sdart(&asm_dir);
+        match call_skill_json(
+            app,
+            "boomflow_QTE_Step_ExportAsm",
+            vec![Value::String(to_forward_slash(&asm_dir))],
+            120_000,
+        ) {
+            Ok(val) => {
+                let log_dir = val.get("logDir").and_then(Value::as_str).unwrap_or("");
+                let log_diags = parse_allegro_log_file(log_dir, "photoplot.log");
+                let warns = log_diags.iter().filter(|d| d.severity == "warning").count();
+                let errs = log_diags.iter().filter(|d| d.severity == "error").count();
+                diagnostics.extend(log_diags);
+                let status = if errs > 0 || warns > 0 { "warning" } else { "done" };
+                tracker.finish_step("asm", st, status, "ADT & ADB exported".to_string(), warns, errs);
+            }
+            Err(err) => {
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "warning".to_string(),
+                    source: "asm".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("asm", st, "warning", err.message, 1, 0);
+            }
+        }
+    }
+
+    // 8. SMT Paste + Placement + BOM + Standardized JLCPCB/Generic CSVs
+    if steps.smt {
+        let st = tracker.start_step("smt", "Exporting SMT paste, placement & BOM...");
+        let _ = fs::create_dir_all(&smt_dir);
+        env_guard.set_ads_sdart(&smt_dir);
+        match call_skill_json(
+            app,
+            "boomflow_QTE_Step_ExportSmt",
+            vec![
+                Value::String(to_forward_slash(&smt_dir)),
+                Value::String(pcbname.clone()),
+            ],
+            180_000,
+        ) {
+            Ok(val) => {
+                let log_dir = val.get("logDir").and_then(Value::as_str).unwrap_or("");
+                let mut log_diags = Vec::new();
+                for lf in ["photoplot.log", "plctxt.log", "report.log"] {
+                    log_diags.extend(parse_allegro_log_file(log_dir, lf));
+                }
+                let mut warns = log_diags.iter().filter(|d| d.severity == "warning").count();
+                let errs = log_diags.iter().filter(|d| d.severity == "error").count();
+                diagnostics.extend(log_diags);
+
+                let comp_json_path = smt_dir.join("_boomflow_components.json");
+                let mut csv_note = String::new();
+                if comp_json_path.is_file() {
+                    match generate_smt_csv_files(
+                        &comp_json_path,
+                        &smt_dir,
+                        &pcbname,
+                        payload.smt_exclude_dnp,
+                        &payload.smt_unit,
+                    ) {
+                        Ok((part_cnt, bom_rows)) => {
+                            csv_note = format!("{part_cnt} parts, {bom_rows} BOM groups");
+                        }
+                        Err(e) => {
+                            warns += 1;
+                            diagnostics.push(QuickExportDiagnostic {
+                                severity: "warning".to_string(),
+                                source: "smt".to_string(),
+                                message: format!("Standard SMT CSV generation warning: {e}"),
+                                log_path: None,
+                            });
+                        }
+                    }
+                    let _ = fs::remove_file(&comp_json_path);
+                }
+
+                let status = if warns > 0 || errs > 0 { "warning" } else { "done" };
+                tracker.finish_step(
+                    "smt",
+                    st,
+                    status,
+                    if csv_note.is_empty() {
+                        "SMT files exported".to_string()
+                    } else {
+                        csv_note
+                    },
+                    warns,
+                    errs,
+                );
+            }
+            Err(err) => {
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "warning".to_string(),
+                    source: "smt".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("smt", st, "warning", err.message, 1, 0);
+            }
+        }
+    }
+
+    // 9. Dual-Side Assembly PDFs (ADT + ADB)
+    if steps.pdf {
+        let st = tracker.start_step("pdf", "Exporting assembly PDFs...");
+        let _ = fs::create_dir_all(&pdf_dir);
+        match call_skill_json(
+            app,
+            "boomflow_QTE_Step_ExportPdf",
+            vec![
+                Value::String(to_forward_slash(&pdf_dir)),
+                Value::String(pcbname.clone()),
+                Value::String(payload.pdf_mode.clone()),
+            ],
+            180_000,
+        ) {
+            Ok(val) => {
+                let log_dir = val.get("logDir").and_then(Value::as_str).unwrap_or("");
+                let log_diags = parse_allegro_log_file(log_dir, "pdf_out.log");
+                let warns = log_diags.iter().filter(|d| d.severity == "warning").count();
+                let errs = log_diags.iter().filter(|d| d.severity == "error").count();
+                diagnostics.extend(log_diags);
+                let cnt = val.get("exportedCount").and_then(Value::as_u64).unwrap_or(0);
+                let status = if warns > 0 || errs > 0 { "warning" } else { "done" };
+                tracker.finish_step(
+                    "pdf",
+                    st,
+                    status,
+                    format!("{cnt} PDF file(s) exported"),
+                    warns,
+                    errs,
+                );
+            }
+            Err(err) => {
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "warning".to_string(),
+                    source: "pdf".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("pdf", st, "warning", err.message, 1, 0);
+            }
+        }
+    }
+
+    // 10. Mechanical DXF (Top & Bottom + Tracked Holes + Cutout + Optional PlaceBound)
+    if steps.dxf {
+        let st = tracker.start_step("dxf", "Exporting Top & Bottom DXF...");
+        let _ = fs::create_dir_all(&dxf_dir);
+        match call_skill_json(
+            app,
+            "boomflow_QTE_Step_ExportDxf",
+            vec![
+                Value::String(to_forward_slash(&dxf_dir)),
+                Value::String(pcbname.clone()),
+                Value::String(outline_class.to_string()),
+                json!(payload.dxf_include_cutout),
+                json!(payload.dxf_include_place_bound),
+            ],
+            240_000,
+        ) {
+            Ok(val) => {
+                let log_dir = val.get("logDir").and_then(Value::as_str).unwrap_or("");
+                let log_diags = parse_allegro_log_file(log_dir, "a2dxf.log");
+                let warns = log_diags.iter().filter(|d| d.severity == "warning").count();
+                let errs = log_diags.iter().filter(|d| d.severity == "error").count();
+                diagnostics.extend(log_diags);
+                let holes = val.get("holeShapesDrawn").and_then(Value::as_u64).unwrap_or(0);
+                let status = if warns > 0 || errs > 0 { "warning" } else { "done" };
+                tracker.finish_step(
+                    "dxf",
+                    st,
+                    status,
+                    format!("TOP & BOTTOM DXF ({holes} hole outlines)"),
+                    warns,
+                    errs,
+                );
+            }
+            Err(err) => {
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "warning".to_string(),
+                    source: "dxf".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("dxf", st, "warning", err.message, 1, 0);
+            }
+        }
+    }
+
+    // 11. IPC-356 Bare-Board Netlist
+    if steps.ipc {
+        let st = tracker.start_step("ipc", "Exporting IPC-356 netlist...");
+        let _ = fs::create_dir_all(&cam_dir);
+        match call_skill_json(
+            app,
+            "boomflow_QTE_Step_ExportIpc",
+            vec![
+                Value::String(to_forward_slash(&cam_dir)),
+                Value::String(pcbname.clone()),
+            ],
+            120_000,
+        ) {
+            Ok(val) => {
+                let log_dir = val.get("logDir").and_then(Value::as_str).unwrap_or("");
+                let log_diags = parse_allegro_log_file(log_dir, "ipc356_out.log");
+                let warns = log_diags.iter().filter(|d| d.severity == "warning").count();
+                let errs = log_diags.iter().filter(|d| d.severity == "error").count();
+                diagnostics.extend(log_diags);
+                let status = if warns > 0 || errs > 0 { "warning" } else { "done" };
+                tracker.finish_step("ipc", st, status, format!("{pcbname}.ipc exported"), warns, errs);
+            }
+            Err(err) => {
+                diagnostics.push(QuickExportDiagnostic {
+                    severity: "warning".to_string(),
+                    source: "ipc".to_string(),
+                    message: err.message.clone(),
+                    log_path: None,
+                });
+                tracker.finish_step("ipc", st, "warning", err.message, 1, 0);
+            }
+        }
+    }
+
+    // 12. Fab Post-Processing: Rename -> README -> ZIP Packaging
+    if needs_post {
+        let st = tracker.start_step("postProcess", "Renaming layers, writing README & ZIP...");
+        let mut post_warns = 0usize;
+        let mut mapped_table: Vec<(String, String)> = Vec::new();
+
+        if steps.gerber && cam_dir.is_dir() {
+            match apply_fab_gerber_renaming(
+                &cam_dir,
+                &pcbname,
+                &payload.fab_preset,
+                &context.copper_layers,
+                payload.keep_raw_art_files,
+            ) {
+                Ok(mappings) => mapped_table = mappings,
+                Err(e) => {
+                    post_warns += 1;
+                    diagnostics.push(QuickExportDiagnostic {
+                        severity: "warning".to_string(),
+                        source: "postProcess".to_string(),
+                        message: format!("Gerber rename warning: {e}"),
+                        log_path: None,
+                    });
+                }
+            }
+        }
+
+        if payload.generate_readme {
+            let readme_dir = if cam_dir.is_dir() {
+                cam_dir.clone()
+            } else {
+                output_root.clone()
+            };
+            let target_readme = readme_dir.join("README_Fabrication.txt");
+            let content = build_fabrication_readme(
+                &context,
+                &payload,
+                gerber_units,
+                int_places,
+                dec_places,
+                &mapped_table,
+            );
+            match fs::write(&target_readme, content.as_bytes()) {
+                Ok(_) => {
+                    readme_path = Some(target_readme.to_string_lossy().into_owned());
+                }
+                Err(e) => {
+                    post_warns += 1;
+                    diagnostics.push(QuickExportDiagnostic {
+                        severity: "warning".to_string(),
+                        source: "postProcess".to_string(),
+                        message: format!("Failed to write README_Fabrication.txt: {e}"),
+                        log_path: None,
+                    });
+                }
+            }
+        }
+
+        let rev_part = if rev_clean.is_empty() {
+            String::new()
+        } else {
+            format!("_{rev_clean}")
+        };
+
+        if payload.create_gerber_zip && steps.gerber && cam_dir.is_dir() {
+            let zip_name = format!(
+                "{pcbname}{rev_part}_Gerber_{}.zip",
+                payload.fab_preset.to_uppercase()
+            );
+            let target_zip = output_root.join(&zip_name);
+            match create_gerber_zip_from_cam(&cam_dir, &target_zip) {
+                Ok(_) => {
+                    gerber_zip_path = Some(target_zip.to_string_lossy().into_owned());
+                }
+                Err(e) => {
+                    post_warns += 1;
+                    diagnostics.push(QuickExportDiagnostic {
+                        severity: "warning".to_string(),
+                        source: "postProcess".to_string(),
+                        message: format!("Failed to create Gerber ZIP: {e}"),
+                        log_path: None,
+                    });
+                }
+            }
+        }
+
+        if payload.create_full_archive_zip {
+            let zip_name = format!("{pcbname}{rev_part}_Delivery_Full.zip");
+            let target_zip = output_root.join(&zip_name);
+            let dirs = [
+                ("CAM", cam_dir.as_path()),
+                ("ASM", asm_dir.as_path()),
+                ("SMT", smt_dir.as_path()),
+                ("PDF", pdf_dir.as_path()),
+                ("DXF", dxf_dir.as_path()),
+            ];
+            match create_full_delivery_zip(&dirs, &target_zip) {
+                Ok(_) => {
+                    full_archive_zip_path = Some(target_zip.to_string_lossy().into_owned());
+                }
+                Err(e) => {
+                    post_warns += 1;
+                    diagnostics.push(QuickExportDiagnostic {
+                        severity: "warning".to_string(),
+                        source: "postProcess".to_string(),
+                        message: format!("Failed to create full delivery ZIP: {e}"),
+                        log_path: None,
+                    });
+                }
+            }
+        }
+
+        let mut summary_parts = Vec::new();
+        if !mapped_table.is_empty() {
+            summary_parts.push(format!("{} CAM files", mapped_table.len()));
+        }
+        if gerber_zip_path.is_some() {
+            summary_parts.push("Gerber ZIP".to_string());
+        }
+        if full_archive_zip_path.is_some() {
+            summary_parts.push("Full ZIP".to_string());
+        }
+        if readme_path.is_some() {
+            summary_parts.push("README".to_string());
+        }
+        let status = if post_warns > 0 { "warning" } else { "done" };
+        tracker.finish_step(
+            "postProcess",
+            st,
+            status,
+            summary_parts.join(" · "),
+            post_warns,
+            0,
+        );
+    }
+
+    // 13. Post-Export Verification & Manifest Audit (scoped strictly to THIS board's outputs!)
+    let st = tracker.start_step("verify", "Auditing output integrity...");
+    let scoped_dirs: Vec<&Path> = vec![
+        cam_dir.as_path(),
+        asm_dir.as_path(),
+        smt_dir.as_path(),
+        pdf_dir.as_path(),
+        dxf_dir.as_path(),
+    ];
+    let scoped_root_files: Vec<PathBuf> = [
+        gerber_zip_path.as_deref(),
+        full_archive_zip_path.as_deref(),
+        readme_path.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(PathBuf::from)
+    .collect();
+    let (files, verify_diags) = verify_outputs_scoped(
+        &output_root,
+        &scoped_dirs,
+        &scoped_root_files,
+        &context,
+        steps,
+    );
+    let verify_warns = verify_diags.iter().filter(|d| d.severity == "warning").count();
+    let verify_errs = verify_diags.iter().filter(|d| d.severity == "error").count();
+    diagnostics.extend(verify_diags);
+    tracker.finish_step(
+        "verify",
+        st,
+        if verify_errs > 0 {
+            "error"
+        } else if verify_warns > 0 {
+            "warning"
+        } else {
+            "done"
+        },
+        format!("Verified {} output file(s)", files.len()),
+        verify_warns,
+        verify_errs,
+    );
+
+    let warning_count = diagnostics.iter().filter(|d| d.severity == "warning").count();
+    let error_count = diagnostics.iter().filter(|d| d.severity == "error").count();
+    let total_files = files.len();
+    let gerber_count = files.iter().filter(|f| f.category == "cam").count();
+    let drill_count = files.iter().filter(|f| f.category == "drill").count();
+    let total_bytes: u64 = files.iter().map(|f| f.size_bytes).sum();
+    let elapsed_ms = total_start.elapsed().as_millis() as u64;
+
+    let final_ok = overall_ok && error_count == 0;
+    tracker.emit(
+        if final_ok { "finished" } else { "failed" },
+        "verify",
+        if final_ok {
+            "Export complete"
+        } else {
+            "Export finished with errors"
+        },
+    );
+
+    Ok(QuickExportRunResult {
+        ok: final_ok,
+        has_warnings: warning_count > 0,
+        design_name: pcbname,
+        output_root: output_root.to_string_lossy().into_owned(),
+        cam_dir: cam_dir.to_string_lossy().into_owned(),
+        asm_dir: asm_dir.to_string_lossy().into_owned(),
+        smt_dir: smt_dir.to_string_lossy().into_owned(),
+        pdf_dir: pdf_dir.to_string_lossy().into_owned(),
+        dxf_dir: dxf_dir.to_string_lossy().into_owned(),
+        backup_path,
+        gerber_zip_path,
+        full_archive_zip_path,
+        readme_path,
+        steps: tracker.steps,
+        files,
+        diagnostics,
+        stats: QuickExportRunStats {
+            total_files,
+            total_bytes,
+            gerber_count,
+            drill_count,
+            warning_count,
+            error_count,
+            elapsed_ms,
+        },
+    })
+}
+
+fn call_skill_json(
+    app: &AppHandle,
+    func_name: &str,
+    params: Vec<Value>,
+    timeout_ms: u64,
+) -> CommandResult<Value> {
+    let result = bridge::execute_allegro_command(
+        app,
+        func_name,
+        params,
+        Some("quick_export"),
+        false,
+        timeout_ms,
+    )?;
+    parse_skill_json_ok(
+        &result,
+        "QUICK_EXPORT_SKILL_INVALID",
+        &format!("{func_name} returned an invalid response."),
+        "QUICK_EXPORT_SKILL_FAILED",
+        &format!("{func_name} failed in Allegro."),
+    )
+}
+
+fn wait_for_sentinel(sentinel_path: &Path, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if sentinel_path.is_file() {
+            // Give Allegro a tiny grace window to finish closing the file handle
+            thread::sleep(Duration::from_millis(120));
+            return true;
+        }
+        thread::sleep(Duration::from_millis(DRILL_SENTINEL_POLL_MS));
+    }
+    sentinel_path.is_file()
+}
+
+/// RAII guard for Allegro's user `pcbenv/env` `ads_sdart` variable.
+///
+/// External batch programs (`artwork.exe`, `nctape.exe`) spawned by Allegro
+/// reload `pcbenv/env` on startup, overriding in-session `axlSetVariable`.
+/// This guard temporarily pins `set ads_sdart = <step_dir>` during manufacturing
+/// batch steps and restores the exact original file contents on `Drop`.
+struct PcbEnvAdsSdartGuard {
+    env_path: Option<PathBuf>,
+    original_bytes: Option<Vec<u8>>,
+    modified: bool,
+}
+
+impl PcbEnvAdsSdartGuard {
+    fn new(allegro_env_path: &str) -> Self {
+        let candidate = Self::resolve_env_path(allegro_env_path);
+        let original_bytes = candidate.as_ref().and_then(|p| fs::read(p).ok());
+        Self {
+            env_path: candidate,
+            original_bytes,
+            modified: false,
+        }
+    }
+
+    fn resolve_env_path(allegro_env_path: &str) -> Option<PathBuf> {
+        let trimmed = allegro_env_path.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        for var in ["HOME", "USERPROFILE"] {
+            if let Ok(base) = std::env::var(var) {
+                let p = PathBuf::from(base).join("pcbenv").join("env");
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+
+    fn set_ads_sdart(&mut self, target_dir: &Path) {
+        let (Some(env_path), Some(orig_bytes)) = (&self.env_path, &self.original_bytes) else {
+            return;
+        };
+        let target_str = to_forward_slash(target_dir);
+        let updated = rewrite_env_ads_sdart(&String::from_utf8_lossy(orig_bytes), &target_str);
+        if fs::write(env_path, updated.as_bytes()).is_ok() {
+            self.modified = true;
+        }
+    }
+}
+
+impl Drop for PcbEnvAdsSdartGuard {
+    fn drop(&mut self) {
+        if self.modified {
+            if let (Some(env_path), Some(orig_bytes)) = (&self.env_path, &self.original_bytes) {
+                let _ = fs::write(env_path, orig_bytes);
+            }
+        }
+    }
+}
+
+pub fn rewrite_env_ads_sdart(content: &str, target_dir: &str) -> String {
+    let line_ending = if content.contains("\r\n") { "\r\n" } else { "\n" };
+    let new_line = format!("set ads_sdart = {target_dir}");
+    let mut replaced = false;
+    let mut lines: Vec<String> = Vec::new();
+
+    for raw in content.lines() {
+        let trimmed = raw.trim();
+        let low = trimmed.to_ascii_lowercase();
+        let is_ads_sdart = !trimmed.starts_with('#')
+            && (low.starts_with("set ads_sdart ")
+                || low.starts_with("set ads_sdart=")
+                || low.starts_with("set ads_sdart\t")
+                || low == "set ads_sdart");
+        if is_ads_sdart {
+            if !replaced {
+                lines.push(new_line.clone());
+                replaced = true;
+            }
+            // Drop any duplicate ads_sdart lines while overridden
+        } else {
+            lines.push(raw.to_string());
+        }
+    }
+
+    if !replaced {
+        lines.push(new_line);
+    }
+
+    let mut out = lines.join(line_ending);
+    if content.ends_with('\n') || !replaced {
+        out.push_str(line_ending);
+    }
+    out
+}
+
+// =============================================================================
+// Gerber Format & Fab Naming Mapper
+// =============================================================================
+
+fn is_imperial_design_units(design_units: &str) -> bool {
+    let low = design_units.trim().to_ascii_lowercase();
+    if low.contains("milli")
+        || low == "mm"
+        || low.contains("centi")
+        || low == "cm"
+        || low.contains("micro")
+    {
+        return false;
+    }
+    low == "mil" || low == "mils" || low.contains("inch") || low == "in"
+}
+
+pub fn resolve_gerber_format(format_id: &str, design_units: &str) -> (&'static str, i32, i32) {
+    let is_imperial = is_imperial_design_units(design_units);
+    match format_id {
+        "auto" => {
+            if is_imperial {
+                ("INCHES", 2, 5)
+            } else {
+                ("MILLIMETERS", 4, 4)
+            }
+        }
+        "inch_2_5" => ("INCHES", 2, 5),
+        "mm_4_4" => ("MILLIMETERS", 4, 4),
+        "legacy_5_5" => {
+            if is_imperial {
+                ("INCHES", 5, 5)
+            } else {
+                ("MILLIMETERS", 5, 5)
+            }
+        }
+        _ => {
+            if is_imperial {
+                ("INCHES", 2, 5)
+            } else {
+                ("MILLIMETERS", 4, 4)
+            }
+        }
+    }
+}
+
+/// Maps an Allegro CAM filename (e.g. `01_TOP.art`, `02_GND.art`, `07_SILK_TOP.art`, `board.drl`)
+/// into the target fab-standard filename + human-readable layer role.
+pub fn map_gerber_filename(
+    file_name: &str,
+    pcbname: &str,
+    fab_preset: &str,
+    copper_layers: &[QuickExportCopperLayer],
+) -> (String, String) {
+    let lower = file_name.to_ascii_lowercase();
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(file_name);
+    let upper_stem = stem.to_ascii_uppercase();
+
+    // Strip optional NN_ numeric prefix
+    let stripped = if upper_stem.len() > 3
+        && upper_stem.as_bytes()[0].is_ascii_digit()
+        && upper_stem.as_bytes()[1].is_ascii_digit()
+        && upper_stem.as_bytes()[2] == b'_'
+    {
+        &upper_stem[3..]
+    } else {
+        upper_stem.as_str()
+    };
+
+    let use_protel = matches!(fab_preset, "jlcpcb" | "hqpcb" | "protel");
+
+    // NC Drill & Route files
+    if lower.ends_with(".drl") {
+        let role = if upper_stem.contains("NPTH") {
+            "NC Drill (NPTH)".to_string()
+        } else if upper_stem.contains("PTH") {
+            "NC Drill (PTH)".to_string()
+        } else {
+            "NC Drill (Excellon)".to_string()
+        };
+        let mapped = if use_protel {
+            format!("{stem}.DRL")
+        } else {
+            file_name.to_string()
+        };
+        return (mapped, role);
+    }
+    if lower.ends_with(".rou") {
+        let mapped = if use_protel {
+            format!("{stem}.ROU")
+        } else {
+            file_name.to_string()
+        };
+        return (mapped, "NC Route / Milling".to_string());
+    }
+    if lower.ends_with(".ipc") {
+        return (file_name.to_string(), "IPC-356 Netlist".to_string());
+    }
+
+    if !lower.ends_with(".art") {
+        return (file_name.to_string(), classify_generic_role(file_name));
+    }
+
+    // Standard non-copper CAM films
+    let fixed_map: Option<(&str, &str)> = match stripped {
+        "OUTLINE" | "BOARD_OUTLINE" | "DESIGN_OUTLINE" => Some(("GKO", "Board Outline (GKO)")),
+        "DRILL" | "NC_DRILL" | "DRILL_DRAWING" => Some(("GDD", "Drill Drawing (GDD)")),
+        "SILK_TOP" | "SILKSCREEN_TOP" | "SST" => Some(("GTO", "Top Silkscreen (GTO)")),
+        "SILK_BOTTOM" | "SILKSCREEN_BOTTOM" | "SSB" => Some(("GBO", "Bottom Silkscreen (GBO)")),
+        "SOLD_TOP" | "SOLDERMASK_TOP" | "SMT" => Some(("GTS", "Top Soldermask (GTS)")),
+        "SOLD_BOTTOM" | "SOLDERMASK_BOTTOM" | "SMB" => Some(("GBS", "Bottom Soldermask (GBS)")),
+        "PAST_TOP" | "PASTEMASK_TOP" | "PMT" => Some(("GTP", "Top Paste / Stencil (GTP)")),
+        "PAST_BOTTOM" | "PASTEMASK_BOTTOM" | "PMB" => Some(("GBP", "Bottom Paste / Stencil (GBP)")),
+        _ => None,
+    };
+
+    if let Some((ext, role)) = fixed_map {
+        let mapped = if use_protel {
+            format!("{pcbname}.{ext}")
+        } else {
+            file_name.to_string()
+        };
+        return (mapped, role.to_string());
+    }
+
+    // Copper layer matching against stackup order
+    let total_copper = copper_layers.len();
+    if let Some((pos, ly)) = copper_layers
+        .iter()
+        .enumerate()
+        .find(|(_, l)| l.name.eq_ignore_ascii_case(stripped))
+    {
+        let layer_num = pos + 1;
+        let (ext, role) = if layer_num == 1 {
+            ("GTL".to_string(), format!("Top Copper · {} (GTL)", ly.name))
+        } else if layer_num == total_copper && total_copper >= 2 {
+            (
+                "GBL".to_string(),
+                format!("Bottom Copper · {} (GBL)", ly.name),
+            )
+        } else {
+            let ext = format!("G{layer_num}L");
+            let pol = if ly.is_negative { "Neg" } else { "Pos" };
+            (ext.clone(), format!("Inner L{layer_num} · {} ({ext}, {pol})", ly.name))
+        };
+        let mapped = if use_protel {
+            format!("{pcbname}.{ext}")
+        } else {
+            file_name.to_string()
+        };
+        return (mapped, role);
+    }
+
+    // Fallback for TOP / BOTTOM without stackup list
+    if stripped == "TOP" {
+        let mapped = if use_protel {
+            format!("{pcbname}.GTL")
+        } else {
+            file_name.to_string()
+        };
+        return (mapped, "Top Copper (GTL)".to_string());
+    }
+    if stripped == "BOTTOM" {
+        let mapped = if use_protel {
+            format!("{pcbname}.GBL")
+        } else {
+            file_name.to_string()
+        };
+        return (mapped, "Bottom Copper (GBL)".to_string());
+    }
+
+    (file_name.to_string(), format!("Gerber Film ({stem})"))
+}
+
+pub fn apply_fab_gerber_renaming(
+    cam_dir: &Path,
+    pcbname: &str,
+    fab_preset: &str,
+    copper_layers: &[QuickExportCopperLayer],
+    keep_raw_art: bool,
+) -> Result<Vec<(String, String)>, String> {
+    let mut entries: Vec<PathBuf> = fs::read_dir(cam_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    entries.sort();
+
+    let use_protel = matches!(fab_preset, "jlcpcb" | "hqpcb" | "protel");
+    let raw_backup_dir = cam_dir.join("Raw_ART");
+    if use_protel && keep_raw_art {
+        fs::create_dir_all(&raw_backup_dir).map_err(|e| e.to_string())?;
+    }
+
+    let mut mapped_list: Vec<(String, String)> = Vec::new();
+    let mut used_targets: HashSet<String> = HashSet::new();
+
+    for path in entries {
+        let Some(orig_name) = path.file_name().and_then(|s| s.to_str()).map(str::to_string) else {
+            continue;
+        };
+        if orig_name.eq_ignore_ascii_case("README_Fabrication.txt")
+            || orig_name.eq_ignore_ascii_case("art_param.txt")
+            || orig_name.eq_ignore_ascii_case("nc_param.txt")
+            || orig_name.eq_ignore_ascii_case("nc_tools_auto.txt")
+            || is_allegro_backup_file(&orig_name)
+        {
+            continue;
+        }
+        let (mut target_name, role) =
+            map_gerber_filename(&orig_name, pcbname, fab_preset, copper_layers);
+
+        // Guard against duplicate destination filenames
+        if !used_targets.insert(target_name.to_ascii_lowercase()) {
+            target_name = orig_name.clone();
+            used_targets.insert(target_name.to_ascii_lowercase());
+        }
+
+        if use_protel && orig_name != target_name {
+            if keep_raw_art && orig_name.to_ascii_lowercase().ends_with(".art") {
+                let _ = fs::copy(&path, raw_backup_dir.join(&orig_name));
+            }
+            let dest = cam_dir.join(&target_name);
+            // CRITICAL on Windows (case-insensitive NTFS): never remove_file when
+            // orig_name and target_name only differ in letter case (e.g. .drl -> .DRL),
+            // otherwise remove_file deletes the source file itself!
+            let same_file_ci = orig_name.eq_ignore_ascii_case(&target_name);
+            if !same_file_ci && dest.exists() && dest != path {
+                let _ = fs::remove_file(&dest);
+            }
+            fs::rename(&path, &dest).map_err(|e| format!("{orig_name} -> {target_name}: {e}"))?;
+        }
+
+        mapped_list.push((target_name, role));
+    }
+
+    Ok(mapped_list)
+}
+
+// =============================================================================
+// Allegro Log Parser
+// =============================================================================
+
+fn parse_log_summary_count_line(upper: &str) -> Option<(&'static str, u64)> {
+    let (kind, rest) = if let Some(r) = upper.strip_prefix("ERRORS:") {
+        ("error", r)
+    } else if let Some(r) = upper.strip_prefix("TOTAL ERRORS:") {
+        ("error", r)
+    } else if let Some(r) = upper.strip_prefix("WARNINGS:") {
+        ("warning", r)
+    } else if let Some(r) = upper.strip_prefix("TOTAL WARNINGS:") {
+        ("warning", r)
+    } else {
+        return None;
+    };
+    let trimmed = rest.trim();
+    if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    trimmed.parse::<u64>().ok().map(|n| (kind, n))
+}
+
+fn extract_ipc_record_length_warning(line: &str, upper: &str) -> Option<(String, bool)> {
+    if !upper.contains("EXCEEDS RECORD LENGTH") {
+        return None;
+    }
+    if !(upper.starts_with("WARNING") || upper.contains("WARNING:")) {
+        return None;
+    }
+    let is_refdes_col = upper.contains("AT COLUMN 20");
+    let token = if let Some(start_idx) = upper.find("STRING ") {
+        let tok_start = start_idx + "STRING ".len();
+        let tail_upper = &upper[tok_start..];
+        let tok_end = tail_upper
+            .find(" EXCEEDS RECORD LENGTH")
+            .map(|rel| tok_start + rel)
+            .unwrap_or(line.len());
+        line[tok_start..tok_end].trim().to_string()
+    } else {
+        String::new()
+    };
+    Some((token, is_refdes_col))
+}
+
+fn format_sample_tokens(items: &[String], max_samples: usize) -> String {
+    let shown: Vec<&str> = items.iter().take(max_samples).map(|s| s.as_str()).collect();
+    if items.len() > max_samples {
+        format!("{} (+{} more)", shown.join(", "), items.len() - max_samples)
+    } else {
+        shown.join(", ")
+    }
+}
+
+pub fn parse_allegro_log_text(
+    source: &str,
+    content: &str,
+    log_path: Option<String>,
+) -> Vec<QuickExportDiagnostic> {
+    let mut out = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    let mut ipc_trunc_total: usize = 0;
+    let mut ipc_trunc_refdes: Vec<String> = Vec::new();
+    let mut ipc_trunc_refdes_seen: HashSet<String> = HashSet::new();
+    let mut ipc_trunc_other: Vec<String> = Vec::new();
+    let mut ipc_trunc_other_seen: HashSet<String> = HashSet::new();
+    let mut deferred_nonzero_error_summary: Option<String> = None;
+
+    for raw_line in content.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with("---") || line.starts_with("===") {
+            continue;
+        }
+        let upper = line.to_ascii_uppercase();
+
+        // Ignore summary count lines like "Errors: 0" or "Warnings: 220" (details are parsed above)
+        if let Some((kind, count)) = parse_log_summary_count_line(&upper) {
+            if kind == "error" && count > 0 {
+                deferred_nonzero_error_summary = Some(line.to_string());
+            }
+            continue;
+        }
+
+        // Ignore summary lines reporting zero errors/warnings
+        if upper.contains("0 ERRORS")
+            || upper.contains("0 WARNINGS")
+            || upper.contains("NO ERRORS")
+            || upper.contains("NO WARNINGS")
+            || upper.starts_with("ABORT-ON-ERROR")
+        {
+            continue;
+        }
+
+        // Collapse repeated IPC-356 fixed-width field truncation warnings into one summary entry
+        if let Some((token, is_refdes_col)) = extract_ipc_record_length_warning(line, &upper) {
+            ipc_trunc_total += 1;
+            if !token.is_empty() {
+                if is_refdes_col {
+                    if ipc_trunc_refdes_seen.insert(token.clone()) {
+                        ipc_trunc_refdes.push(token);
+                    }
+                } else if ipc_trunc_other_seen.insert(token.clone()) {
+                    ipc_trunc_other.push(token);
+                }
+            }
+            continue;
+        }
+
+        // Downgrade benign Allegro informational notices to "info"
+        let is_benign_info = upper.contains("SPMHMF-358")
+            || upper.contains("SPMHMF-359")
+            || upper.contains("SPMHMF-368")
+            || upper.contains("SPMHMF-369")
+            || upper.contains("SPMHMF-363")
+            || upper.contains("AUTO-GENERATE TOOL FILE")
+            || upper.contains("GENERATING METRIC OUTPUT DATA FROM AN ENGLISH DATABASE")
+            || upper.contains("GENERATING ENGLISH OUTPUT DATA FROM A METRIC DATABASE");
+
+        let severity = if is_benign_info {
+            Some("info")
+        } else if upper.starts_with("ERROR")
+            || upper.starts_with("E-")
+            || upper.contains(" ERROR:")
+            || upper.contains("ERROR(")
+            || upper.contains("FATAL")
+            || upper.contains("ABORTED")
+        {
+            Some("error")
+        } else if upper.starts_with("WARNING")
+            || upper.starts_with("W-")
+            || upper.contains(" WARNING:")
+            || upper.contains("WARNING(")
+            || upper.contains("ZERO-WIDTH")
+            || upper.contains("OUT OF DATE")
+        {
+            Some("warning")
+        } else {
+            None
+        };
+
+        if let Some(sev) = severity {
+            let key = format!("{sev}:{line}");
+            if out.len() < MAX_DIAGNOSTICS_PER_LOG && seen.insert(key) {
+                out.push(QuickExportDiagnostic {
+                    severity: sev.to_string(),
+                    source: source.to_string(),
+                    message: line.to_string(),
+                    log_path: log_path.clone(),
+                });
+            }
+        }
+    }
+
+    if ipc_trunc_total > 0 {
+        let mut details: Vec<String> = Vec::new();
+        if !ipc_trunc_refdes.is_empty() {
+            details.push(format!(
+                "RefDes >6 chars: {}",
+                format_sample_tokens(&ipc_trunc_refdes, 5)
+            ));
+        }
+        if !ipc_trunc_other.is_empty() {
+            details.push(format!(
+                "{} long pad/net name(s): {}",
+                ipc_trunc_other.len(),
+                format_sample_tokens(&ipc_trunc_other, 3)
+            ));
+        }
+        let message = if details.is_empty() {
+            format!("IPC-356 field truncation: {ipc_trunc_total} occurrence(s)")
+        } else {
+            format!(
+                "IPC-356 field truncation: {ipc_trunc_total} occurrence(s) ({})",
+                details.join("; ")
+            )
+        };
+        out.push(QuickExportDiagnostic {
+            severity: "warning".to_string(),
+            source: source.to_string(),
+            message,
+            log_path: log_path.clone(),
+        });
+    }
+
+    if let Some(summary_err) = deferred_nonzero_error_summary {
+        if !out.iter().any(|d| d.severity == "error") {
+            out.push(QuickExportDiagnostic {
+                severity: "error".to_string(),
+                source: source.to_string(),
+                message: summary_err,
+                log_path,
+            });
+        }
+    }
+
+    out
+}
+
+fn parse_allegro_log_file(log_dir: &str, file_name: &str) -> Vec<QuickExportDiagnostic> {
+    if log_dir.trim().is_empty() {
+        return Vec::new();
+    }
+    let path = PathBuf::from(log_dir).join(file_name);
+    if !path.is_file() {
+        return Vec::new();
+    }
+    let Ok(bytes) = fs::read(&path) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    parse_allegro_log_text(file_name, &text, Some(path.to_string_lossy().into_owned()))
+}
+
+// =============================================================================
+// SMT Standardized CPL & BOM CSV Generators (JLCPCB / HQPCB / Generic)
+// =============================================================================
+
+fn generate_smt_csv_files(
+    json_path: &Path,
+    smt_dir: &Path,
+    pcbname: &str,
+    exclude_dnp: bool,
+    unit: &str,
+) -> Result<(usize, usize), String> {
+    let raw = fs::read_to_string(json_path).map_err(|e| e.to_string())?;
+    let comps: Vec<RawComponentRecord> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let (cpl_jlc, bom_jlc, pnp_std, part_cnt, bom_rows) =
+        build_smt_csv_contents(&comps, exclude_dnp, unit);
+
+    // UTF-8 BOM prefix so Chinese Excel opens cleanly without garbled headers
+    let bom_prefix = "\u{FEFF}";
+    fs::write(
+        smt_dir.join(format!("{pcbname}_CPL_JLCPCB.csv")),
+        format!("{bom_prefix}{cpl_jlc}"),
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(
+        smt_dir.join(format!("{pcbname}_BOM_JLCPCB.csv")),
+        format!("{bom_prefix}{bom_jlc}"),
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(
+        smt_dir.join(format!("{pcbname}_PickAndPlace.csv")),
+        format!("{bom_prefix}{pnp_std}"),
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok((part_cnt, bom_rows))
+}
+
+fn build_smt_csv_contents(
+    components: &[RawComponentRecord],
+    exclude_dnp: bool,
+    unit: &str,
+) -> (String, String, String, usize, usize) {
+    let use_mil = unit.eq_ignore_ascii_case("mil");
+    let factor = if use_mil { 1.0 / 0.0254 } else { 1.0 };
+    let suffix = if use_mil { "mil" } else { "mm" };
+
+    let mut filtered: Vec<&RawComponentRecord> = components
+        .iter()
+        .filter(|c| !c.refdes.trim().is_empty())
+        .filter(|c| !(exclude_dnp && c.dnp))
+        .collect();
+    filtered.sort_by(|a, b| natural_cmp(&a.refdes, &b.refdes));
+
+    // 1. JLCPCB CPL CSV
+    let mut cpl = String::from("Designator,Mid X,Mid Y,Layer,Rotation\r\n");
+    // 2. General Pick & Place CSV
+    let mut pnp = format!(
+        "Designator,Value,Footprint,Layer,Mount,Mid X ({suffix}),Mid Y ({suffix}),Origin X ({suffix}),Origin Y ({suffix}),Rotation,DNP\r\n"
+    );
+
+    // 3. Grouped BOM map
+    #[derive(Default)]
+    struct BomGroup {
+        value: String,
+        footprint: String,
+        mpn: String,
+        manufacturer: String,
+        lcsc_part: String,
+        refs: Vec<String>,
+    }
+    let mut groups: BTreeMap<(String, String, String, String), BomGroup> = BTreeMap::new();
+
+    for comp in &filtered {
+        let layer = if comp.side.eq_ignore_ascii_case("BOTTOM") {
+            "Bottom"
+        } else {
+            "Top"
+        };
+        let rot = normalize_rotation(comp.rotation);
+        let cx = comp.body_center_x_mm * factor;
+        let cy = comp.body_center_y_mm * factor;
+        let ox = comp.x_mm * factor;
+        let oy = comp.y_mm * factor;
+
+        cpl.push_str(&format!(
+            "{},{:.3}{},{:.3}{},{},{}\r\n",
+            csv_escape(&comp.refdes),
+            cx,
+            suffix,
+            cy,
+            suffix,
+            layer,
+            format_rot(rot)
+        ));
+
+        pnp.push_str(&format!(
+            "{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{},{}\r\n",
+            csv_escape(&comp.refdes),
+            csv_escape(&comp.value),
+            csv_escape(&comp.footprint),
+            layer,
+            if comp.is_through { "TH" } else { "SMD" },
+            cx,
+            cy,
+            ox,
+            oy,
+            format_rot(rot),
+            if comp.dnp { "YES" } else { "NO" }
+        ));
+
+        let key = (
+            comp.value.trim().to_ascii_uppercase(),
+            comp.footprint.trim().to_ascii_uppercase(),
+            comp.mpn.trim().to_ascii_uppercase(),
+            comp.lcsc_part.trim().to_ascii_uppercase(),
+        );
+        let entry = groups.entry(key).or_insert_with(|| BomGroup {
+            value: comp.value.trim().to_string(),
+            footprint: comp.footprint.trim().to_string(),
+            mpn: comp.mpn.trim().to_string(),
+            manufacturer: comp.manufacturer.trim().to_string(),
+            lcsc_part: comp.lcsc_part.trim().to_string(),
+            refs: Vec::new(),
+        });
+        entry.refs.push(comp.refdes.trim().to_string());
+    }
+
+    let mut bom_list: Vec<BomGroup> = groups
+        .into_values()
+        .map(|mut g| {
+            g.refs.sort_by(|a, b| natural_cmp(a, b));
+            g
+        })
+        .collect();
+    bom_list.sort_by(|a, b| {
+        let ra = a.refs.first().map(String::as_str).unwrap_or("");
+        let rb = b.refs.first().map(String::as_str).unwrap_or("");
+        natural_cmp(ra, rb)
+    });
+
+    let mut bom = String::from("Comment,Designator,Footprint,Quantity,MPN,Manufacturer,LCSC Part #\r\n");
+    for g in &bom_list {
+        let refs_joined = g.refs.join(", ");
+        bom.push_str(&format!(
+            "{},{},{},{},{},{},{}\r\n",
+            csv_escape(&g.value),
+            csv_escape(&refs_joined),
+            csv_escape(&g.footprint),
+            g.refs.len(),
+            csv_escape(&g.mpn),
+            csv_escape(&g.manufacturer),
+            csv_escape(&g.lcsc_part)
+        ));
+    }
+
+    (cpl, bom, pnp, filtered.len(), bom_list.len())
+}
+
+fn csv_escape(s: &str) -> String {
+    if s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r') {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+fn normalize_rotation(rot: f64) -> f64 {
+    if !rot.is_finite() {
+        return 0.0;
+    }
+    let mut r = rot % 360.0;
+    if r < 0.0 {
+        r += 360.0;
+    }
+    if (r - 360.0).abs() < 1e-4 || r.abs() < 1e-4 {
+        0.0
+    } else {
+        r
+    }
+}
+
+fn format_rot(rot: f64) -> String {
+    if (rot - rot.round()).abs() < 1e-3 {
+        format!("{}", rot.round() as i32)
+    } else {
+        format!("{rot:.2}")
+    }
+}
+
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let split = |s: &str| -> (String, u64, String) {
+        let prefix: String = s.chars().take_while(|c| !c.is_ascii_digit()).collect();
+        let rest = &s[prefix.len()..];
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let tail = &rest[digits.len()..];
+        let num = digits.parse::<u64>().unwrap_or(0);
+        (prefix.to_ascii_uppercase(), num, tail.to_ascii_uppercase())
+    };
+    split(a).cmp(&split(b))
+}
+
+// =============================================================================
+// Fabrication README Generator
+// =============================================================================
+
+pub fn build_fabrication_readme(
+    context: &QuickExportContext,
+    payload: &QuickExportRunPayload,
+    gerber_units: &str,
+    int_places: i32,
+    dec_places: i32,
+    mapped_files: &[(String, String)],
+) -> String {
+    let mut out = String::new();
+    let rev = payload
+        .revision
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("N/A");
+
+    out.push_str("========================================================================\r\n");
+    out.push_str("  PCB FABRICATION & CAM SPECIFICATION (Generated by BoomFlow)\r\n");
+    out.push_str("========================================================================\r\n\r\n");
+
+    out.push_str(&format!("Board Name        : {}\r\n", context.design_name));
+    out.push_str(&format!("Revision          : {rev}\r\n"));
+    out.push_str(&format!("Export Timestamp  : {} UTC\r\n", format_utc_timestamp_pretty()));
+    out.push_str(&format!("EDA Tool          : Cadence Allegro SPB {}\r\n", context.allegro_version));
+    out.push_str(&format!(
+        "Board Dimensions  : {:.2} mm x {:.2} mm\r\n",
+        context.board_width_mm, context.board_height_mm
+    ));
+    out.push_str(&format!("Copper Layers     : {}\r\n", context.copper_layers.len()));
+    if context.board_thickness_mm > 0.0 {
+        out.push_str(&format!("Board Thickness   : {:.2} mm\r\n", context.board_thickness_mm));
+    }
+    out.push_str(&format!(
+        "Gerber Format     : RS-274X, {}, Format {}:{}, Leading Zero Suppression\r\n",
+        gerber_units, int_places, dec_places
+    ));
+    out.push_str(&format!(
+        "NC Drill Format   : Enhanced Excellon, {}, Format {}:{}\r\n",
+        if gerber_units == "INCHES" { "ENGLISH" } else { "METRIC" },
+        int_places,
+        dec_places
+    ));
+    out.push_str(&format!(
+        "Naming Standard   : {}\r\n",
+        payload.fab_preset.to_ascii_uppercase()
+    ));
+    out.push_str(&format!(
+        "Via Soldermask    : {}\r\n\r\n",
+        if payload.include_via_soldermask {
+            "Per Padstack Definition (Untented where defined)"
+        } else {
+            "All Vias Tented (Covered with Soldermask)"
+        }
+    ));
+
+    out.push_str("------------------------------------------------------------------------\r\n");
+    out.push_str("  1. COPPER STACKUP ORDER (TOP -> BOTTOM)\r\n");
+    out.push_str("------------------------------------------------------------------------\r\n");
+    for ly in &context.copper_layers {
+        let pol = if ly.is_negative { "NEGATIVE" } else { "POSITIVE" };
+        out.push_str(&format!(
+            "  L{:<2}  {:<22}  {:<10}  {}\r\n",
+            ly.index, ly.name, ly.subclass_type, pol
+        ));
+    }
+    out.push_str("\r\n");
+
+    let ds = &context.drill_stats;
+    out.push_str("------------------------------------------------------------------------\r\n");
+    out.push_str("  2. DRILL SUMMARY\r\n");
+    out.push_str("------------------------------------------------------------------------\r\n");
+    out.push_str(&format!(
+        "  Plated Holes (PTH)     : {}\r\n  Non-Plated Holes (NPTH): {}\r\n  Slot Holes             : {}\r\n  Blind/Buried Vias      : {}\r\n  Unique Hole Sizes      : {}\r\n",
+        ds.plated_count, ds.non_plated_count, ds.slot_count, ds.blind_buried_via_count, ds.unique_hole_sizes
+    ));
+    if !ds.hole_groups.is_empty() {
+        out.push_str("\r\n  Diameter(mm)   Plating   Type        Count\r\n");
+        for g in &ds.hole_groups {
+            out.push_str(&format!(
+                "  {:<13.2}  {:<8}  {:<10}  {}\r\n",
+                g.diameter_mm,
+                if g.plated { "PTH" } else { "NPTH" },
+                g.hole_type,
+                g.count
+            ));
+        }
+    }
+    out.push_str("\r\n");
+
+    if !mapped_files.is_empty() {
+        out.push_str("------------------------------------------------------------------------\r\n");
+        out.push_str("  3. GERBER & DRILL FILE MAPPING\r\n");
+        out.push_str("------------------------------------------------------------------------\r\n");
+        for (fname, role) in mapped_files {
+            out.push_str(&format!("  {:<36}  ->  {}\r\n", fname, role));
+        }
+        out.push_str("\r\n");
+    }
+
+    out
+}
+
+// =============================================================================
+// ZIP Packaging
+// =============================================================================
+
+fn zip_file_options() -> SimpleFileOptions {
+    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)
+}
+
+pub fn create_gerber_zip_from_cam(cam_dir: &Path, zip_path: &Path) -> Result<usize, String> {
+    let file = File::create(zip_path).map_err(|e| e.to_string())?;
+    let mut writer = ZipWriter::new(file);
+    let opts = zip_file_options();
+
+    let mut entries: Vec<PathBuf> = fs::read_dir(cam_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    entries.sort();
+
+    let mut count = 0usize;
+    for path in entries {
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+        writer.start_file(name, opts).map_err(|e| e.to_string())?;
+        writer.write_all(&bytes).map_err(|e| e.to_string())?;
+        count += 1;
+    }
+
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(count)
+}
+
+pub fn create_full_delivery_zip(dirs: &[(&str, &Path)], zip_path: &Path) -> Result<usize, String> {
+    let file = File::create(zip_path).map_err(|e| e.to_string())?;
+    let mut writer = ZipWriter::new(file);
+    let opts = zip_file_options();
+    let mut count = 0usize;
+
+    for (prefix, dir) in dirs {
+        if !dir.is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        collect_files_recursive(dir, &mut files);
+        files.sort();
+        for fpath in files {
+            let rel = fpath
+                .strip_prefix(dir)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if rel.is_empty() || rel.starts_with("Raw_ART/") {
+                continue;
+            }
+            let archive_name = format!("{prefix}/{rel}");
+            let bytes = fs::read(&fpath).map_err(|e| e.to_string())?;
+            writer
+                .start_file(&archive_name, opts)
+                .map_err(|e| e.to_string())?;
+            writer.write_all(&bytes).map_err(|e| e.to_string())?;
+            count += 1;
+        }
+    }
+
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(count)
+}
+
+pub fn append_file_to_zip(zip_path: &Path, entry_name: &str, data: &[u8]) -> Result<(), String> {
+    let existing_bytes = fs::read(zip_path).map_err(|e| e.to_string())?;
+    let cursor = std::io::Cursor::new(existing_bytes);
+    let mut archive = ZipArchive::new(cursor).map_err(|e| e.to_string())?;
+
+    let tmp_path = zip_path.with_extension("zip.tmp");
+    {
+        let out_file = File::create(&tmp_path).map_err(|e| e.to_string())?;
+        let mut writer = ZipWriter::new(out_file);
+        let opts = zip_file_options();
+
+        for i in 0..archive.len() {
+            let mut item = archive.by_index(i).map_err(|e| e.to_string())?;
+            let name = item.name().to_string();
+            if name.eq_ignore_ascii_case(entry_name) {
+                continue;
+            }
+            let mut buf = Vec::new();
+            item.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+            writer.start_file(&name, opts).map_err(|e| e.to_string())?;
+            writer.write_all(&buf).map_err(|e| e.to_string())?;
+        }
+
+        writer
+            .start_file(entry_name, opts)
+            .map_err(|e| e.to_string())?;
+        writer.write_all(data).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())?;
+    }
+
+    fs::rename(&tmp_path, zip_path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// =============================================================================
+// Post-Export Verification & Manifest Audit
+// =============================================================================
+
+#[cfg(test)]
+pub fn verify_outputs(
+    output_root: &Path,
+    context: &QuickExportContext,
+    steps: &QuickExportSteps,
+) -> (Vec<QuickExportFileItem>, Vec<QuickExportDiagnostic>) {
+    let mut raw_files = Vec::new();
+    collect_files_recursive(output_root, &mut raw_files);
+    verify_file_list(output_root, raw_files, context, steps)
+}
+
+pub fn verify_outputs_scoped(
+    output_root: &Path,
+    scoped_dirs: &[&Path],
+    scoped_root_files: &[PathBuf],
+    context: &QuickExportContext,
+    steps: &QuickExportSteps,
+) -> (Vec<QuickExportFileItem>, Vec<QuickExportDiagnostic>) {
+    let mut raw_files = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for dir in scoped_dirs {
+        if dir.is_dir() {
+            let mut sub = Vec::new();
+            collect_files_recursive(dir, &mut sub);
+            for p in sub {
+                let k = p.to_string_lossy().to_ascii_lowercase();
+                if seen.insert(k) {
+                    raw_files.push(p);
+                }
+            }
+        }
+    }
+    for f in scoped_root_files {
+        if f.is_file() {
+            let k = f.to_string_lossy().to_ascii_lowercase();
+            if seen.insert(k) {
+                raw_files.push(f.clone());
+            }
+        }
+    }
+    verify_file_list(output_root, raw_files, context, steps)
+}
+
+fn verify_file_list(
+    output_root: &Path,
+    mut raw_files: Vec<PathBuf>,
+    context: &QuickExportContext,
+    steps: &QuickExportSteps,
+) -> (Vec<QuickExportFileItem>, Vec<QuickExportDiagnostic>) {
+    raw_files.sort();
+
+    let mut items = Vec::new();
+    let mut diags = Vec::new();
+
+    let mut has_top_copper = false;
+    let mut has_bottom_copper = false;
+    let mut has_outline = false;
+    let mut has_soldermask = false;
+    let mut has_drill = false;
+
+    for path in raw_files {
+        let Some(name) = path.file_name().and_then(|s| s.to_str()).map(str::to_string) else {
+            continue;
+        };
+        if name.starts_with("_boomflow_")
+            || name.eq_ignore_ascii_case("art_param.txt")
+            || name.eq_ignore_ascii_case("nc_param.txt")
+            || name.eq_ignore_ascii_case("nc_tools_auto.txt")
+            || is_allegro_backup_file(&name)
+        {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(output_root)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| name.clone());
+        let size_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let (category, layer_role) = classify_output_file(&name, &rel);
+
+        let is_empty_warning = size_bytes == 0
+            || (matches!(category.as_str(), "cam" | "drill") && size_bytes < 64);
+
+        if is_empty_warning {
+            diags.push(QuickExportDiagnostic {
+                severity: "warning".to_string(),
+                source: "verifier".to_string(),
+                message: format!("Output file '{name}' is empty or suspiciously small ({size_bytes} B)."),
+                log_path: None,
+            });
+        }
+
+        let low = name.to_ascii_lowercase();
+        let in_raw_art = rel.to_ascii_lowercase().contains("/raw_art/");
+        if !in_raw_art {
+            let first_copper = context
+                .copper_layers
+                .first()
+                .map(|l| format!("_{}.art", l.name.to_ascii_lowercase()));
+            let last_copper = context
+                .copper_layers
+                .last()
+                .map(|l| format!("_{}.art", l.name.to_ascii_lowercase()));
+            if low.ends_with(".gtl")
+                || low.contains("_top.art")
+                || first_copper
+                    .as_deref()
+                    .map(|suf| low.ends_with(suf))
+                    .unwrap_or(false)
+            {
+                has_top_copper = true;
+            }
+            if low.ends_with(".gbl")
+                || low.contains("_bottom.art")
+                || last_copper
+                    .as_deref()
+                    .map(|suf| low.ends_with(suf))
+                    .unwrap_or(false)
+            {
+                has_bottom_copper = true;
+            }
+            if low.ends_with(".gko") || low.contains("_outline.art") {
+                has_outline = true;
+            }
+            if low.ends_with(".gts")
+                || low.ends_with(".gbs")
+                || low.contains("_sold_top.art")
+                || low.contains("_sold_bottom.art")
+            {
+                has_soldermask = true;
+            }
+            if low.ends_with(".drl") {
+                has_drill = true;
+            }
+        }
+
+        items.push(QuickExportFileItem {
+            name,
+            relative_path: rel,
+            full_path: path.to_string_lossy().into_owned(),
+            category,
+            layer_role,
+            size_bytes,
+            is_empty_warning,
+        });
+    }
+
+    // Critical layer completeness audit when Gerber export was enabled
+    if steps.gerber {
+        if !has_top_copper {
+            diags.push(QuickExportDiagnostic {
+                severity: "warning".to_string(),
+                source: "verifier".to_string(),
+                message: "Missing Top Copper Gerber layer (GTL / TOP.art).".to_string(),
+                log_path: None,
+            });
+        }
+        if context.copper_layers.len() >= 2 && !has_bottom_copper {
+            diags.push(QuickExportDiagnostic {
+                severity: "warning".to_string(),
+                source: "verifier".to_string(),
+                message: "Missing Bottom Copper Gerber layer (GBL / BOTTOM.art).".to_string(),
+                log_path: None,
+            });
+        }
+        if !has_outline {
+            diags.push(QuickExportDiagnostic {
+                severity: "warning".to_string(),
+                source: "verifier".to_string(),
+                message: "Missing Board Outline Gerber layer (GKO / OUTLINE.art).".to_string(),
+                log_path: None,
+            });
+        }
+        if !has_soldermask {
+            diags.push(QuickExportDiagnostic {
+                severity: "warning".to_string(),
+                source: "verifier".to_string(),
+                message: "Missing Soldermask Gerber layer (GTS / GBS).".to_string(),
+                log_path: None,
+            });
+        }
+        let total_holes = context.drill_stats.plated_count + context.drill_stats.non_plated_count;
+        if total_holes > 0 && !has_drill {
+            diags.push(QuickExportDiagnostic {
+                severity: "warning".to_string(),
+                source: "verifier".to_string(),
+                message: format!(
+                    "Board has {total_holes} drill hole(s), but no .DRL file was found in output."
+                ),
+                log_path: None,
+            });
+        }
+    }
+
+    (items, diags)
+}
+
+fn classify_output_file(name: &str, rel_path: &str) -> (String, String) {
+    let low = name.to_ascii_lowercase();
+    let rel_low = rel_path.to_ascii_lowercase();
+
+    if low.ends_with(".zip") {
+        let role = if low.contains("gerber") {
+            "Fab Gerber Package (ZIP)"
+        } else {
+            "Full Delivery Archive (ZIP)"
+        };
+        return ("zip".to_string(), role.to_string());
+    }
+    if low.ends_with(".drl") {
+        return ("drill".to_string(), "NC Drill (Excellon)".to_string());
+    }
+    if low.ends_with(".rou") {
+        return ("drill".to_string(), "NC Route / Milling".to_string());
+    }
+    if low.ends_with(".ipc") {
+        return ("ipc".to_string(), "IPC-356 Netlist".to_string());
+    }
+    if low.ends_with(".pdf") {
+        let role = if low.contains("asm_top") {
+            "Top Assembly PDF"
+        } else if low.contains("asm_bottom") {
+            "Bottom Assembly PDF"
+        } else {
+            "Assembly PDF"
+        };
+        return ("pdf".to_string(), role.to_string());
+    }
+    if low.ends_with(".dxf") {
+        let role = if low.contains("_top.dxf") {
+            "Top Mechanical DXF"
+        } else if low.contains("_bottom.dxf") {
+            "Bottom Mechanical DXF"
+        } else {
+            "Mechanical DXF"
+        };
+        return ("dxf".to_string(), role.to_string());
+    }
+    if low.contains("ibom") && low.ends_with(".html") {
+        return ("ibom".to_string(), "Interactive HTML BOM".to_string());
+    }
+    if low.eq_ignore_ascii_case("readme_fabrication.txt") {
+        return ("doc".to_string(), "Fabrication Spec README".to_string());
+    }
+    if rel_low.contains("_smt/") {
+        let role = if low.contains("cpl_jlcpcb") {
+            "SMT CPL (JLCPCB CSV)"
+        } else if low.contains("bom_jlcpcb") {
+            "SMT BOM (JLCPCB CSV)"
+        } else if low.contains("pickandplace") {
+            "Pick & Place CSV"
+        } else if low.ends_with(".art") {
+            "SMT Paste Gerber"
+        } else if low.ends_with(".html") {
+            "Allegro Condensed BOM (HTML)"
+        } else if low.ends_with(".csv") {
+            "Allegro Raw BOM (CSV)"
+        } else {
+            "Allegro Placement Text"
+        };
+        return ("smt".to_string(), role.to_string());
+    }
+    if rel_low.contains("_asm/") {
+        let role = if low.starts_with("adt") {
+            "Top Assembly Gerber (ADT)"
+        } else if low.starts_with("adb") {
+            "Bottom Assembly Gerber (ADB)"
+        } else {
+            "Assembly Output"
+        };
+        return ("asm".to_string(), role.to_string());
+    }
+
+    // Standard Protel / Gerber extensions
+    if let Some(ext) = Path::new(name).extension().and_then(|s| s.to_str()) {
+        let ext_up = ext.to_ascii_uppercase();
+        let role = match ext_up.as_str() {
+            "GTL" => Some("Top Copper (GTL)"),
+            "GBL" => Some("Bottom Copper (GBL)"),
+            "GKO" => Some("Board Outline (GKO)"),
+            "GTO" => Some("Top Silkscreen (GTO)"),
+            "GBO" => Some("Bottom Silkscreen (GBO)"),
+            "GTS" => Some("Top Soldermask (GTS)"),
+            "GBS" => Some("Bottom Soldermask (GBS)"),
+            "GTP" => Some("Top Paste / Stencil (GTP)"),
+            "GBP" => Some("Bottom Paste / Stencil (GBP)"),
+            "GDD" => Some("Drill Drawing (GDD)"),
+            "ART" => Some("Gerber Artwork (.art)"),
+            _ if ext_up.starts_with('G')
+                && ext_up.ends_with('L')
+                && ext_up.len() >= 3
+                && ext_up[1..ext_up.len() - 1].chars().all(|c| c.is_ascii_digit()) =>
+            {
+                return ("cam".to_string(), format!("Inner Copper ({ext_up})"));
+            }
+            _ => None,
+        };
+        if let Some(r) = role {
+            return ("cam".to_string(), r.to_string());
+        }
+    }
+
+    ("other".to_string(), classify_generic_role(name))
+}
+
+fn classify_generic_role(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|e| format!("{} File", e.to_ascii_uppercase()))
+        .unwrap_or_else(|| "Output File".to_string())
+}
+
+// =============================================================================
+// General Helpers (No extra datetime crate required)
+// =============================================================================
+
+fn collect_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files_recursive(&path, out);
+        } else if path.is_file() {
+            out.push(path);
+        }
+    }
+}
+
+fn is_allegro_backup_file(name: &str) -> bool {
+    if let Some((_, tail)) = name.rsplit_once(',') {
+        !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())
+    } else {
+        false
+    }
+}
+
+fn to_forward_slash(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn sanitize_tag(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_string()
+}
+
+fn sanitize_filename(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    if cleaned.is_empty() {
+        fallback.to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn utc_ymdhms() -> (i32, u32, u32, u32, u32, u32) {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400) as u32;
+    let hour = rem / 3600;
+    let min = (rem % 3600) / 60;
+    let sec = rem % 60;
+
+    // Howard Hinnant's civil_from_days algorithm (exact proleptic Gregorian)
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
+    (year, m, d, hour, min, sec)
+}
+
+fn format_utc_timestamp_compact() -> String {
+    let (y, m, d, h, min, s) = utc_ymdhms();
+    format!("{y:04}{m:02}{d:02}_{h:02}{min:02}{s:02}")
+}
+
+fn format_utc_timestamp_pretty() -> String {
+    let (y, m, d, h, min, s) = utc_ymdhms();
+    format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}")
+}
+
+// =============================================================================
+// Unit Tests
+// =============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_4layer_copper() -> Vec<QuickExportCopperLayer> {
+        vec![
+            QuickExportCopperLayer {
+                index: 1,
+                name: "TOP".into(),
+                is_negative: false,
+                subclass_type: "CONDUCTOR".into(),
+            },
+            QuickExportCopperLayer {
+                index: 2,
+                name: "GND02".into(),
+                is_negative: true,
+                subclass_type: "PLANE".into(),
+            },
+            QuickExportCopperLayer {
+                index: 3,
+                name: "PWR03".into(),
+                is_negative: true,
+                subclass_type: "PLANE".into(),
+            },
+            QuickExportCopperLayer {
+                index: 4,
+                name: "BOTTOM".into(),
+                is_negative: false,
+                subclass_type: "CONDUCTOR".into(),
+            },
+        ]
+    }
+
+    #[test]
+    fn test_gerber_mapping_4layer_jlcpcb_and_raw() {
+        let layers = sample_4layer_copper();
+        assert_eq!(
+            map_gerber_filename("01_TOP.art", "Main", "jlcpcb", &layers).0,
+            "Main.GTL"
+        );
+        assert_eq!(
+            map_gerber_filename("02_GND02.art", "Main", "jlcpcb", &layers).0,
+            "Main.G2L"
+        );
+        assert_eq!(
+            map_gerber_filename("03_PWR03.art", "Main", "hqpcb", &layers).0,
+            "Main.G3L"
+        );
+        assert_eq!(
+            map_gerber_filename("04_BOTTOM.art", "Main", "protel", &layers).0,
+            "Main.GBL"
+        );
+        assert_eq!(
+            map_gerber_filename("05_OUTLINE.art", "Main", "jlcpcb", &layers).0,
+            "Main.GKO"
+        );
+        assert_eq!(
+            map_gerber_filename("07_SILK_TOP.art", "Main", "jlcpcb", &layers).0,
+            "Main.GTO"
+        );
+        assert_eq!(
+            map_gerber_filename("09_SOLD_TOP.art", "Main", "jlcpcb", &layers).0,
+            "Main.GTS"
+        );
+        assert_eq!(
+            map_gerber_filename("11_PAST_TOP.art", "Main", "jlcpcb", &layers).0,
+            "Main.GTP"
+        );
+        assert_eq!(
+            map_gerber_filename("Main.drl", "Main", "jlcpcb", &layers).0,
+            "Main.DRL"
+        );
+        assert_eq!(
+            map_gerber_filename("01_TOP.art", "Main", "allegro_raw", &layers).0,
+            "01_TOP.art"
+        );
+    }
+
+    #[test]
+    fn test_allegro_log_parser() {
+        let log = r#"
+------------------------------------------------------------
+  Photoplot Summary
+  ABORT-ON-ERROR NO
+  0 warnings, 0 errors
+  WARNING: Zero-width line found on SILK_TOP at (10, 20)
+  ERROR: Aperture missing for padstack SMD_0402
+  WARNING: Zero-width line found on SILK_TOP at (10, 20)
+  E- Cannot write film output
+"#;
+        let diags = parse_allegro_log_text("photoplot.log", log, Some("LogFile/photoplot.log".into()));
+        assert_eq!(diags.len(), 3);
+        assert_eq!(diags[0].severity, "warning");
+        assert_eq!(diags[1].severity, "error");
+        assert_eq!(diags[2].severity, "error");
+    }
+
+    #[test]
+    fn test_smt_csv_generation_and_natural_sort() {
+        let comps = vec![
+            RawComponentRecord {
+                refdes: "R10".into(),
+                value: "10k,1%".into(),
+                footprint: "R0603".into(),
+                side: "TOP".into(),
+                x_mm: 10.0,
+                y_mm: 20.0,
+                body_center_x_mm: 10.5,
+                body_center_y_mm: 20.25,
+                rotation: -90.0,
+                is_through: false,
+                dnp: false,
+                mpn: "RC0603FR-0710KL".into(),
+                manufacturer: "YAGEO".into(),
+                lcsc_part: "C25804".into(),
+            },
+            RawComponentRecord {
+                refdes: "R2".into(),
+                value: "10k,1%".into(),
+                footprint: "R0603".into(),
+                side: "BOTTOM".into(),
+                x_mm: 5.0,
+                y_mm: 8.0,
+                body_center_x_mm: 5.0,
+                body_center_y_mm: 8.0,
+                rotation: 180.0,
+                is_through: false,
+                dnp: false,
+                mpn: "RC0603FR-0710KL".into(),
+                manufacturer: "YAGEO".into(),
+                lcsc_part: "C25804".into(),
+            },
+            RawComponentRecord {
+                refdes: "R99".into(),
+                value: "DNP".into(),
+                footprint: "R0603".into(),
+                side: "TOP".into(),
+                x_mm: 1.0,
+                y_mm: 1.0,
+                body_center_x_mm: 1.0,
+                body_center_y_mm: 1.0,
+                rotation: 0.0,
+                is_through: false,
+                dnp: true,
+                mpn: "".into(),
+                manufacturer: "".into(),
+                lcsc_part: "".into(),
+            },
+        ];
+
+        let (cpl, bom, _pnp, cnt, groups) = build_smt_csv_contents(&comps, true, "mm");
+        assert_eq!(cnt, 2);
+        assert_eq!(groups, 1);
+        assert!(cpl.contains("R2,5.000mm,8.000mm,Bottom,180"));
+        assert!(cpl.contains("R10,10.500mm,20.250mm,Top,270"));
+        assert!(!cpl.contains("R99"));
+        assert!(bom.contains("\"10k,1%\",\"R2, R10\",R0603,2,RC0603FR-0710KL,YAGEO,C25804"));
+    }
+
+    #[test]
+    fn test_zip_pack_append_and_verifier() {
+        let tmp = std::env::temp_dir().join(format!("bf_qe_test_{}", uuid::Uuid::new_v4().simple()));
+        let cam = tmp.join("Board_CAM");
+        fs::create_dir_all(&cam).unwrap();
+        fs::write(cam.join("Board.GTL"), vec![b'X'; 200]).unwrap();
+        fs::write(cam.join("Board.GBL"), vec![b'Y'; 200]).unwrap();
+        fs::write(cam.join("Board.GKO"), vec![b'Z'; 200]).unwrap();
+        fs::write(cam.join("Board.GTS"), vec![b'S'; 200]).unwrap();
+        fs::write(cam.join("Board.DRL"), Vec::<u8>::new()).unwrap(); // 0-byte empty file!
+
+        let zip_path = tmp.join("Board_Gerber_JLCPCB.zip");
+        let n = create_gerber_zip_from_cam(&cam, &zip_path).unwrap();
+        assert_eq!(n, 5);
+
+        append_file_to_zip(&zip_path, "ASM/Board_iBOM.html", b"<html>ok</html>").unwrap();
+        let f = File::open(&zip_path).unwrap();
+        let arc = ZipArchive::new(f).unwrap();
+        assert_eq!(arc.len(), 6);
+
+        let ctx = QuickExportContext {
+            design_name: "Board".into(),
+            copper_layers: sample_4layer_copper(),
+            drill_stats: QuickExportDrillStats {
+                plated_count: 10,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let steps = QuickExportSteps {
+            gerber: true,
+            ..Default::default()
+        };
+        let (items, diags) = verify_outputs(&tmp, &ctx, &steps);
+        assert!(items.iter().any(|i| i.name == "Board.DRL" && i.is_empty_warning));
+        assert!(diags.iter().any(|d| d.source == "verifier" && d.message.contains("Board.DRL")));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_readme_contains_stackup_and_mapping() {
+        let ctx = QuickExportContext {
+            allegro_version: "17.4".into(),
+            design_name: "DemoPCB".into(),
+            board_width_mm: 80.0,
+            board_height_mm: 50.0,
+            board_thickness_mm: 1.6,
+            copper_layers: sample_4layer_copper(),
+            drill_stats: QuickExportDrillStats {
+                plated_count: 55,
+                non_plated_count: 4,
+                unique_hole_sizes: 2,
+                hole_groups: vec![QuickExportHoleGroup {
+                    diameter_mm: 0.3,
+                    plated: true,
+                    hole_type: "CIRCLE".into(),
+                    count: 55,
+                }],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let payload = QuickExportRunPayload {
+            run_id: None,
+            outline_class: "DESIGN_OUTLINE".into(),
+            line_width: 6.0,
+            steps: QuickExportSteps::default(),
+            output_dir: None,
+            revision: Some("V2.1".into()),
+            use_timestamp_folder: false,
+            backup_before_export: true,
+            update_shapes_before_export: false,
+            run_db_doctor: false,
+            film_mode: "rebuild".into(),
+            gerber_format: "mm_4_4".into(),
+            include_ref_des_in_silk: true,
+            include_via_soldermask: true,
+            assembly_source: "assembly".into(),
+            include_outline_in_all_films: true,
+            include_board_paste: true,
+            vector_based_pad: false,
+            separate_pth_npth: false,
+            disabled_films: vec![],
+            pdf_mode: "both".into(),
+            dxf_include_cutout: true,
+            dxf_include_place_bound: false,
+            smt_exclude_dnp: true,
+            smt_unit: "mm".into(),
+            fab_preset: "jlcpcb".into(),
+            keep_raw_art_files: false,
+            create_gerber_zip: true,
+            create_full_archive_zip: false,
+            generate_readme: true,
+        };
+        let mapping = vec![
+            ("DemoPCB.GTL".to_string(), "Top Copper (GTL)".to_string()),
+            ("DemoPCB.GKO".to_string(), "Board Outline (GKO)".to_string()),
+        ];
+        let txt = build_fabrication_readme(&ctx, &payload, "MILLIMETERS", 4, 4, &mapping);
+        assert!(txt.contains("DemoPCB"));
+        assert!(txt.contains("V2.1"));
+        assert!(txt.contains("GND02"));
+        assert!(txt.contains("DemoPCB.GTL"));
+        assert!(txt.contains("0.30"));
+    }
+
+    #[test]
+    fn test_pcb_env_guard_overrides_and_restores() {
+        let tmp = std::env::temp_dir().join(format!("bf_env_guard_{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&tmp).unwrap();
+        let env_file = tmp.join("env");
+        let original = "source $telenv\r\nset ads_sdart = Output/OLD_STALE_SMT\r\nset ads_sdlog = LogFile\r\n";
+        fs::write(&env_file, original).unwrap();
+
+        {
+            let mut guard = PcbEnvAdsSdartGuard::new(&env_file.to_string_lossy());
+            guard.set_ads_sdart(Path::new("D:\\Proj\\Output\\Board_CAM"));
+            let mid = fs::read_to_string(&env_file).unwrap();
+            assert!(mid.contains("set ads_sdart = D:/Proj/Output/Board_CAM"));
+            assert!(!mid.contains("OLD_STALE_SMT"));
+            assert!(mid.contains("set ads_sdlog = LogFile"));
+        }
+
+        // After Drop, exact original content must be restored
+        let restored = fs::read_to_string(&env_file).unwrap();
+        assert_eq!(restored, original);
+        assert!(is_allegro_backup_file("01_TOP.art,1"));
+        assert!(!is_allegro_backup_file("01_TOP.art"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_case_only_rename_preserves_drl_file() {
+        let tmp = std::env::temp_dir().join(format!("bf_drl_case_{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&tmp).unwrap();
+        let drl = tmp.join("Board-1-6.drl");
+        fs::write(&drl, b"M48\nMETRIC\nT01C0.300\n%\nM30\n").unwrap();
+
+        let layers = sample_4layer_copper();
+        let mapped = apply_fab_gerber_renaming(&tmp, "Board", "jlcpcb", &layers, false).unwrap();
+        assert_eq!(mapped.len(), 1);
+        assert_eq!(mapped[0].0, "Board-1-6.DRL");
+
+        // The renamed .DRL file MUST still exist with its exact contents!
+        let renamed = tmp.join("Board-1-6.DRL");
+        assert!(renamed.is_file());
+        assert_eq!(fs::read(&renamed).unwrap(), b"M48\nMETRIC\nT01C0.300\n%\nM30\n");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_ipc_and_ncdrill_log_parser_polish() {
+        let ipc_log = r#"
+Warning: String VIA_0MM5_0MM5_NO_SOLDER exceeds record length on line 42 at column 0
+Warning: String S_R120T180M120_180P120_180 exceeds record length on line 43 at column 0
+Warning: String S_R60T155M60_155P60_155 exceeds record length on line 44 at column 0
+Warning: String SMD_ROUNDRECTANGLE_140_170_NOPAST exceeds record length on line 53 at column 0
+Warning: String BTB9901 exceeds record length on line 975 at column 20
+Warning: String BTB9901 exceeds record length on line 977 at column 20
+Warning: String BTB9900 exceeds record length on line 1006 at column 20
+------------------------------------------
+SUMMARY:
+  Errors:       0
+  Warnings:     7
+"#;
+        let ipc_diags = parse_allegro_log_text("ipc356_out.log", ipc_log, None);
+        assert_eq!(ipc_diags.len(), 1);
+        assert_eq!(ipc_diags[0].severity, "warning");
+        assert!(ipc_diags[0].message.contains("7 occurrence(s)"));
+        assert!(ipc_diags[0].message.contains("RefDes >6 chars: BTB9901, BTB9900"));
+        assert!(ipc_diags[0].message.contains("4 long pad/net name(s): VIA_0MM5_0MM5_NO_SOLDER"));
+        assert!(ipc_diags[0].message.contains("(+1 more)"));
+
+        let drill_log = r#"
+ WARNING(SPMHMF-358): Design precision is the same as that of the drill output file data.
+ WARNING(SPMHMF-359): Data rounding errors may still be possible.
+ WARNING(SPMHMF-368): Cannot find NC Drill tool file 'nc_tools.txt'
+ WARNING(SPMHMF-369): ... will auto-generate tool file 'nc_tools_auto.txt'.
+"#;
+        let drill_diags = parse_allegro_log_text("ncdrill.log", drill_log, None);
+        assert_eq!(drill_diags.len(), 4);
+        assert!(drill_diags.iter().all(|d| d.severity == "info"));
+    }
+
+    #[test]
+    fn test_resolve_gerber_format_auto_and_explicit() {
+        assert_eq!(resolve_gerber_format("auto", "mils"), ("INCHES", 2, 5));
+        assert_eq!(resolve_gerber_format("auto", "Inches"), ("INCHES", 2, 5));
+        assert_eq!(resolve_gerber_format("auto", "millimeters"), ("MILLIMETERS", 4, 4));
+        assert_eq!(resolve_gerber_format("auto", "mm"), ("MILLIMETERS", 4, 4));
+        assert_eq!(resolve_gerber_format("mm_4_4", "mils"), ("MILLIMETERS", 4, 4));
+        assert_eq!(resolve_gerber_format("inch_2_5", "mm"), ("INCHES", 2, 5));
+        assert_eq!(resolve_gerber_format("legacy_5_5", "mils"), ("INCHES", 5, 5));
+        assert_eq!(resolve_gerber_format("legacy_5_5", "mm"), ("MILLIMETERS", 5, 5));
+    }
+}

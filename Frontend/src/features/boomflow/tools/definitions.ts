@@ -195,14 +195,16 @@ export const TOOL_DEFINITIONS: readonly ToolDescriptor[] = [
     id: "quick-export",
     title: "1-Click Gerber Export",
     titleKey: "constants:tools.quickExport.title",
-    keyword: "Gerber · Drill · SMT",
+    keyword: "Gerber · Drill · SMT · ZIP",
     keywordKey: "constants:tools.quickExport.keyword",
-    description: "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs.",
+    description:
+      "Pre-flight DFM check, smart Gerber/NC drill/dual-side PDF/DXF/IPC/SMT/iBOM batch export, JLCPCB/HQPCB/Protel auto-renaming & ZIP packaging, with live pipeline progress and verification.",
     descriptionKey: "constants:tools.quickExport.description",
     tags: ["export", "manufacturing"],
     category: "allegro",
     icon: { lucide: "FileDown", hugeicons: "FileExportIcon", remixicon: "RiFileDownloadLine" },
     requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
     loader: () =>
       import("@/features/boomflow/views/quick-export-view").then((m) => ({
         default: m.QuickExportView

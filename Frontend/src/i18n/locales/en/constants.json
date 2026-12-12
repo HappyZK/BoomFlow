@@ -57,8 +57,8 @@
     },
     "quickExport": {
       "title": "1-Click Gerber Export",
-      "keyword": "Gerber · Drill · SMT",
-      "description": "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs."
+      "keyword": "Gerber · Drill · SMT · ZIP",
+      "description": "Pre-flight DFM check, RS-274X Gerber/NC drill/dual PDF/DXF/IPC/SMT/iBOM staged export, JLCPCB/HQPCB/Protel auto-renaming, ZIP packaging & verification."
     },
     "ibom": {
       "title": "Interactive BOM (iBOM)",

@@ -1,37 +1,251 @@
 {
-  "quickExportConfiguration": "1-Click Gerber Export",
-  "quickExportConfigurationDescription": "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs from the current board.",
-  "outlineClass": "Board outline class",
-  "outlineClassOutline": "OUTLINE",
-  "outlineClassDesignOutline": "DESIGN_OUTLINE",
-  "outlineClassHint": "Choose the Board Geometry subclass that holds the board outline.",
-  "lineWidth": "Line width (mil)",
-  "lineWidthHint": "Default aperture width for generated films.",
-  "exportSteps": "Export steps",
-  "steps": {
-    "drill": "Add drill legend table",
-    "setGerber": "Add Gerber settings",
-    "gerber": "Export Gerber artwork",
-    "asm": "Export assembly drawings",
-    "smt": "Export SMT placement & BOM",
-    "pdf": "Export PDF",
-    "dxf": "Export DXF",
-    "ipc": "Export IPC-356 netlist"
+  "title": "1-Click Gerber Export Workbench",
+  "subtitle": "Pre-flight DFM · RS-274X & Excellon · Fab Naming & ZIP · Live Step Verification",
+  "bridgeNotAvailable": "Allegro bridge is offline. Start Allegro and open a PCB design first.",
+  "loadingContext": "Inspecting active PCB stackup and DFM health...",
+  "refreshContext": "Refresh board state",
+  "noDesignLoaded": "No open PCB design detected",
+  "noDesignLoadedHint": "Open a .brd board in Allegro, then click Refresh above.",
+  "expandWide": "Wide Workbench",
+  "collapseCompact": "Compact Mode",
+  "tabs": {
+    "config": "Setup & Pre-flight",
+    "output": "Progress & Files"
   },
-  "runExport": "Run export",
-  "exporting": "Exporting outputs...",
-  "exportFinished": "Export finished. Check the Output folder next to the board.",
-  "quickExportFailed": "Export failed.",
-  "selectAtLeastOneStep": "Select at least one export step.",
-  "bridgeNotAvailable": "Bridge not available. Please ensure Allegro is running.",
-  "checkAllegroAndLogs": "Check Allegro state and logs, then retry.",
-  "valueMustBeGreaterThanZero": "Line width must be greater than 0.",
-  "errorNoDesign": "No design is open.",
-  "errorInvalidValue": "Line width must be greater than 0.",
-  "errorNoSteps": "No export steps selected.",
-  "usageTips": "Usage Tips",
-  "tip1": "Open the board design in Allegro before running the export.",
-  "tip2": "Outputs are written to an Output folder beside the .brd file.",
-  "tip3": "Pick DESIGN_OUTLINE when the outline lives on that subclass instead of OUTLINE.",
-  "tip4": "Exporting may take a while; keep Allegro in the foreground until it finishes."
+  "board": {
+    "layers": "{{count}}L Board",
+    "thickness": "Thick {{value}} mm",
+    "components": "{{total}} parts (SMD {{smd}} / TH {{th}})",
+    "holes": "{{total}} holes (PTH {{pth}} / NPTH {{npth}})",
+    "slots": "{{count}} slots",
+    "blindBuried": "{{count}} blind/buried",
+    "unsaved": "Unsaved edits",
+    "saved": "Saved",
+    "stackupAndHoles": "Inspect Stackup & Drill Table ({{layers}} layers / {{sizes}} hole sizes)",
+    "stackupTitle": "Board Stackup ({{count}} entries)",
+    "holesTitle": "Drill Breakdown ({{sizes}} unique sizes)",
+    "positive": "Positive",
+    "negative": "Negative",
+    "plated": "PTH",
+    "nonPlated": "NPTH",
+    "noStackup": "No stackup records reported",
+    "noHoles": "No drill holes detected"
+  },
+  "preflight": {
+    "title": "Pre-flight DFM Checks",
+    "allClear": "All critical checks passed",
+    "hasIssues": "{{count}} pre-flight warning(s)",
+    "outlineOk": "Outline ready ({{subclass}})",
+    "outlineMissing": "Board outline missing",
+    "shapesOk": "Dynamic shapes up-to-date",
+    "shapesOutOfDate": "{{count}} out-of-date dynamic shape(s)",
+    "unroutedOk": "0 unrouted connections",
+    "unroutedWarn": "{{count}} unrouted net connection(s)",
+    "drcOk": "0 DRC violations",
+    "drcWarn": "{{count}} DRC violation(s)",
+    "unplacedWarn": "{{count}} unplaced component(s)",
+    "unsavedWarn": "Board has unsaved edits",
+    "blindBuriedWarn": "{{count}} blind/buried via(s)",
+    "quickFixShapes": "Auto-update shapes enabled"
+  },
+  "presets": {
+    "title": "Fab & Delivery Presets",
+    "allegro_native": {
+      "label": "Allegro Native",
+      "desc": "Keep native .art / .drl names + 5:5 full export"
+    },
+    "jlcpcb_pcb": {
+      "label": "JLCPCB Fab",
+      "desc": "Gerber + Drill + Protel naming + ZIP"
+    },
+    "jlcpcb_smt": {
+      "label": "JLCPCB + SMT",
+      "desc": "Adds stencil, JLCPCB CPL/BOM CSV & dual PDF"
+    },
+    "hqpcb": {
+      "label": "HQPCB Fab",
+      "desc": "HQPCB naming + Auto-matched precision + ZIP + README"
+    },
+    "protel_std": {
+      "label": "Protel Standard",
+      "desc": "Inch 2:5 + .GTL/.GBL standard + ZIP"
+    },
+    "full_archive": {
+      "label": "Full Delivery Pack",
+      "desc": "CAM/SMT/PDF/DXF/IPC/iBOM + Full Archive ZIP"
+    }
+  },
+  "exportSteps": {
+    "title": "Export Deliverables",
+    "selectAll": "Select All",
+    "fabOnly": "Fab Only",
+    "drill": "NC Drill Legend",
+    "drillDesc": "Rebuild drill symbols and place legend table",
+    "setGerber": "Configure Films",
+    "setGerberDesc": "Build RS-274X film records & artwork params",
+    "gerber": "Gerber & NC Drill",
+    "gerberDesc": "Export copper/mask/silk films, Excellon drill & route",
+    "asm": "Assembly Artwork",
+    "asmDesc": "Export ADT / ADB assembly Gerber films",
+    "smt": "SMT Package",
+    "smtDesc": "Paste + JLCPCB/Standard CPL & BOM CSV",
+    "pdf": "Dual-Side PDF",
+    "pdfDesc": "Filled-pad Top & Bottom assembly PDFs",
+    "dxf": "Mechanical DXF",
+    "dxfDesc": "Top/Bottom outline, cutouts & slot/hole geometry",
+    "ipc": "IPC-356 Netlist",
+    "ipcDesc": "Bare-board electrical test netlist for CAM",
+    "ibom": "Interactive BOM (iBOM)",
+    "ibomDesc": "Generate offline interactive HTML placement map"
+  },
+  "delivery": {
+    "title": "Output Path & Packaging",
+    "outputDir": "Output Root Folder",
+    "defaultDirHint": "Default: Output folder beside the .brd file",
+    "browse": "Browse",
+    "resetDefault": "Default",
+    "revision": "Revision Tag (Optional)",
+    "revisionPlaceholder": "e.g. V1.2 / RevA",
+    "fabNaming": "Fab Naming Standard",
+    "fabPresets": {
+      "jlcpcb": "JLCPCB (.GTL/.GBL/.G2L/.GKO/.DRL)",
+      "hqpcb": "HQPCB (.GTL/.GBL/.G2L/.GKO/.DRL)",
+      "protel": "Standard Protel (.GTL/.GBL/.G2L/.GKO/.DRL)",
+      "allegro_raw": "Allegro Native (01_TOP.art / .drl)"
+    },
+    "useTimestampFolder": "Create revision & timestamp subfolder",
+    "createGerberZip": "Package upload-ready Gerber ZIP",
+    "createFullArchiveZip": "Package complete Delivery Archive ZIP",
+    "generateReadme": "Generate stackup & layer-map README",
+    "keepRawArtFiles": "Keep raw .art copies in Raw_ART subfolder",
+    "backupBeforeExport": "Backup .brd to .boomflow_backup before export",
+    "updateShapesBeforeExport": "Update out-of-date dynamic shapes first",
+    "runDbDoctor": "Run DBDoctor database & DRC check first"
+  },
+  "engineering": {
+    "title": "Gerber & Manufacturing Options",
+    "outlineClass": "Board Outline Subclass",
+    "outlineRecommended": "Detected",
+    "gerberFormat": "Gerber / Drill Precision",
+    "formats": {
+      "auto": "Auto-match board units (Zero roundoff · Recommended)",
+      "autoResolvedInch": "Auto-match (Imperial board → Inch 2:5 lossless)",
+      "autoResolvedMm": "Auto-match (Metric board → Metric 4:4 lossless)",
+      "mm_4_4": "Metric 4:4 (mm · RS-274X + Excellon Metric)",
+      "inch_2_5": "Imperial 2:5 (inch · Industry Standard 0.01mil)",
+      "legacy_5_5": "Legacy 5:5 (Match board units)"
+    },
+    "lineWidth": "Undefined Line Width (mil)",
+    "filmMode": "Film Strategy",
+    "filmModes": {
+      "rebuild": "Rebuild standard stackup films (Recommended)",
+      "keep_existing": "Keep existing board films (Non-destructive)"
+    },
+    "includeRefDesInSilk": "Include RefDes in Silkscreen (REF DES/SILKSCREEN)",
+    "includeViaSoldermask": "Follow padstack via soldermask (Off = Tent all vias)",
+    "includeOutlineInAllFilms": "Include board outline & cutout on every CAM film",
+    "includeBoardPaste": "Include BOARD GEOMETRY/PASTEMASK on paste films",
+    "separatePthNpth": "Separate Plated & Non-Plated drill files (PTH/NPTH)",
+    "vectorBasedPad": "Vector-based pad behavior (Keep Off for RS-274X)",
+    "assemblySource": "Assembly Film (ADT/ADB) Source",
+    "assemblySources": {
+      "assembly": "Assembly layers first (auto-fallback to Silkscreen)",
+      "silkscreen": "Silkscreen layers",
+      "both": "Assembly + Silkscreen combined"
+    },
+    "pdfMode": "PDF Assembly Pages",
+    "pdfModes": {
+      "both": "Top + Bottom PDFs (ADT & ADB)",
+      "top": "Top only (ADT)",
+      "bottom": "Bottom only (ADB)",
+      "all_films": "Top + Bottom + Overview (ALL)"
+    },
+    "dxfIncludeCutout": "Include BOARD GEOMETRY/CUTOUT in DXF",
+    "dxfIncludePlaceBound": "Include PACKAGE GEOMETRY/PLACE_BOUND in DXF",
+    "smtExcludeDnp": "Exclude DNP parts from SMT BOM & CPL",
+    "smtUnit": "SMT Coordinate Unit"
+  },
+  "films": {
+    "title": "Planned Film Preview & Toggle",
+    "summary": "{{enabled}} / {{total}} CAM films enabled",
+    "keepExistingNotice": "Keep-existing mode active: will export the {{count}} film(s) currently saved in the board.",
+    "enableAll": "Enable All",
+    "helperBadge": "Helper",
+    "negativeBadge": "Negative",
+    "positiveBadge": "Positive",
+    "layersCount": "{{count}} subclasses"
+  },
+  "pipeline": {
+    "title": "Live Export Pipeline",
+    "idleTitle": "Ready to Export",
+    "idleHint": "Review pre-flight checks and options, then click Run 1-Click Export.",
+    "running": "Running: {{step}}",
+    "completedOk": "Export & verification completed",
+    "completedWarn": "Export finished with {{count}} warning(s)",
+    "completedError": "Export encountered errors",
+    "elapsed": "{{sec}}s",
+    "warningBadge": "{{count}} warn",
+    "errorBadge": "{{count}} err",
+    "stepLabels": {
+      "backup": "Backup original .brd",
+      "updateShapes": "Update dynamic copper shapes",
+      "drill": "Build & place NC drill legend",
+      "setGerber": "Configure RS-274X params & films",
+      "save": "Save board design",
+      "gerber": "Export Gerber artwork & NC drill",
+      "asm": "Export assembly films (ADT/ADB)",
+      "smt": "Export paste, CPL & standard BOM",
+      "pdf": "Export assembly PDFs",
+      "dxf": "Export mechanical DXF & holes",
+      "ipc": "Export IPC-356 test netlist",
+      "postProcess": "Fab rename, README & ZIP packaging",
+      "verify": "Audit output integrity & logs",
+      "ibom": "Generate standalone Interactive BOM"
+    },
+    "status": {
+      "pending": "Pending",
+      "running": "Running",
+      "done": "Done",
+      "warning": "Warn",
+      "error": "Failed",
+      "skipped": "Skipped"
+    }
+  },
+  "results": {
+    "summaryTitle": "Delivery Verification",
+    "filesCount": "{{count}} files",
+    "gerberCount": "{{count}} Gerber",
+    "drillCount": "{{count}} Drill",
+    "openOutputDir": "Open Folder",
+    "revealGerberZip": "Reveal Gerber ZIP",
+    "revealFullZip": "Reveal Full ZIP",
+    "openReadme": "Open README",
+    "diagnosticsTitle": "Logs & Verification Diagnostics ({{count}})",
+    "viewLog": "View Raw Log",
+    "logModalTitle": "Allegro Raw Log",
+    "logTruncated": "Log truncated to first 128 KB.",
+    "emptyFileBadge": "Empty File",
+    "revealFile": "Reveal in Explorer",
+    "categories": {
+      "all": "All",
+      "cam": "Gerber & Drill",
+      "smt": "SMT & BOM",
+      "asm": "ASM / PDF / iBOM",
+      "mech": "DXF & IPC",
+      "zip": "ZIP & Docs"
+    }
+  },
+  "actions": {
+    "runExport": "Run 1-Click Export",
+    "exporting": "Exporting ({{percent}}%)...",
+    "selectAtLeastOne": "Select at least one export item.",
+    "invalidLineWidth": "Line width must be greater than 0.",
+    "toastStarted": "Starting staged export pipeline...",
+    "toastSuccess": "Export & verification finished!",
+    "toastSuccessWithWarnings": "Export finished with {{count}} warning(s). Review diagnostics.",
+    "toastFailed": "Export failed",
+    "ibomFailed": "Interactive BOM (iBOM) export failed: {{detail}}"
+  },
+  "errorNoDesign": "No design is open in Allegro.",
+  "checkAllegroAndLogs": "Check Allegro state and the diagnostics panel below."
 }
