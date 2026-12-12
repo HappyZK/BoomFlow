@@ -216,6 +216,7 @@ module.exports = {
   OPENSOURCE_TAURI_CONFIG,
   GO_ENV,
   BRIDGE_SERVER_EXE,
+  buildNativeBridgeServer,
   buildOpenSourceCadenceResources
 };
 

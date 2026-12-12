@@ -181,12 +181,41 @@ fn connect_and_stream(
         return SubscribeOutcome::Disconnected;
     };
 
-    // 2. Send subscribe handshake
+    // 2. Preflight `ping` capability check before sending `subscribe` so legacy v1
+    //    bridges (which forward unknown commands to Allegro SKILL) never see `subscribe`.
+    let ping_req = json!({
+        "id": format!("cap-{}-{}", port, std::process::id()),
+        "command": "ping",
+        "hmac": hmac_hex
+    });
+    let Ok(mut ping_bytes) = serde_json::to_vec(&ping_req) else {
+        return SubscribeOutcome::Disconnected;
+    };
+    ping_bytes.push(b'\n');
+    if stream.write_all(&ping_bytes).is_err() {
+        return SubscribeOutcome::Disconnected;
+    }
+
+    let mut ping_line = String::new();
+    if reader.read_line(&mut ping_line).unwrap_or(0) == 0 {
+        return SubscribeOutcome::Disconnected;
+    }
+    let ping_resp = serde_json::from_str::<Value>(ping_line.trim()).ok();
+    let protocol_ver = ping_resp
+        .as_ref()
+        .and_then(|v| v.get("result"))
+        .and_then(|r| r.get("protocol"))
+        .and_then(Value::as_u64)
+        .unwrap_or(1);
+    if protocol_ver < 2 {
+        return SubscribeOutcome::Unsupported;
+    }
+
+    // 3. Peer advertises protocol >= 2: send `subscribe` on the authenticated connection
     let req = json!({
         "id": format!("sub-{}-{}", port, std::process::id()),
         "command": "subscribe",
-        "params": { "topics": ["*"] },
-        "hmac": hmac_hex
+        "params": { "topics": ["*"] }
     });
     let Ok(mut line_bytes) = serde_json::to_vec(&req) else {
         return SubscribeOutcome::Disconnected;
@@ -196,7 +225,7 @@ fn connect_and_stream(
         return SubscribeOutcome::Disconnected;
     }
 
-    // 3. Read subscribe ack
+    // 4. Read subscribe ack
     let mut ack_line = String::new();
     if reader.read_line(&mut ack_line).unwrap_or(0) == 0 {
         return SubscribeOutcome::Disconnected;
@@ -211,7 +240,7 @@ fn connect_and_stream(
         return SubscribeOutcome::Unsupported;
     }
 
-    // 4. Switch to short read timeout for responsive shutdown & port switching
+    // 5. Switch to short read timeout for responsive shutdown & port switching
     let _ = reader.get_ref().set_read_timeout(Some(READ_POLL_TIMEOUT));
     let mut buf = String::new();
     while !stop.load(Ordering::SeqCst) {
@@ -335,5 +364,117 @@ fn run_capture_event_loop(app: AppHandle, stop: Arc<AtomicBool>) {
                 backoff_ms = (backoff_ms * 2).min(5000);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn legacy_v1_bridge_never_receives_subscribe_command() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test listener");
+        let port = listener.local_addr().unwrap().port();
+        let received_commands = Arc::new(Mutex::new(Vec::<String>::new()));
+        let rec_clone = Arc::clone(&received_commands);
+
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            sock.write_all(b"{\"challenge\":\"deadbeef\"}\n").unwrap();
+            let mut reader = BufReader::new(sock.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if let Ok(req) = serde_json::from_str::<Value>(line.trim()) {
+                    let cmd = req
+                        .get("command")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    rec_clone.lock().unwrap().push(cmd.clone());
+                    if cmd == "ping" {
+                        let id = req.get("id").and_then(Value::as_str).unwrap_or("1");
+                        let resp = json!({
+                            "id": id,
+                            "status": "OK",
+                            "result": { "pong": true, "bridge": "boomflow-allegro-bridge" }
+                        });
+                        let mut bytes = serde_json::to_vec(&resp).unwrap();
+                        bytes.push(b'\n');
+                        let _ = sock.write_all(&bytes);
+                    }
+                }
+                line.clear();
+            }
+        });
+
+        let stop = AtomicBool::new(false);
+        let outcome = connect_and_stream(port, &stop, None, |_| {});
+        let _ = server.join();
+
+        assert!(matches!(outcome, SubscribeOutcome::Unsupported));
+        assert_eq!(*received_commands.lock().unwrap(), vec!["ping"]);
+    }
+
+    #[test]
+    fn v2_bridge_subscribes_and_streams_events() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test listener");
+        let port = listener.local_addr().unwrap().port();
+
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            sock.write_all(b"{\"challenge\":\"cafebabe\"}\n").unwrap();
+            let mut reader = BufReader::new(sock.try_clone().unwrap());
+
+            let mut ping_line = String::new();
+            reader.read_line(&mut ping_line).unwrap();
+            let ping_req: Value = serde_json::from_str(ping_line.trim()).unwrap();
+            assert_eq!(ping_req["command"], "ping");
+            let ping_resp = json!({
+                "id": ping_req["id"],
+                "status": "OK",
+                "result": { "pong": true, "protocol": 2 }
+            });
+            let mut b = serde_json::to_vec(&ping_resp).unwrap();
+            b.push(b'\n');
+            sock.write_all(&b).unwrap();
+
+            let mut sub_line = String::new();
+            reader.read_line(&mut sub_line).unwrap();
+            let sub_req: Value = serde_json::from_str(sub_line.trim()).unwrap();
+            assert_eq!(sub_req["command"], "subscribe");
+            let sub_resp = json!({
+                "id": sub_req["id"],
+                "status": "OK",
+                "result": { "subscribed": true, "protocol": 2 }
+            });
+            let mut b2 = serde_json::to_vec(&sub_resp).unwrap();
+            b2.push(b'\n');
+            sock.write_all(&b2).unwrap();
+
+            let ev = json!({
+                "event": "design.changed",
+                "ts": 123456,
+                "bridge": "boomflow-allegro-bridge",
+                "port": port,
+                "instanceId": "inst-1",
+                "payload": { "designName": "demo.brd" }
+            });
+            let mut b3 = serde_json::to_vec(&ev).unwrap();
+            b3.push(b'\n');
+            sock.write_all(&b3).unwrap();
+        });
+
+        let stop = AtomicBool::new(false);
+        let mut received = Vec::new();
+        let outcome = connect_and_stream(port, &stop, None, |evt| {
+            received.push(evt);
+        });
+        let _ = server.join();
+
+        assert!(matches!(outcome, SubscribeOutcome::Disconnected));
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].event, "design.changed");
+        assert_eq!(received[0].payload["designName"], "demo.brd");
     }
 }

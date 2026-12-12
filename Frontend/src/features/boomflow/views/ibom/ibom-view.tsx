@@ -15,7 +15,7 @@ import { SearchCombobox, type SearchComboboxOption } from "@/components/ui/searc
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { boomflowApi, isNativeBridgeAvailable } from "@/features/boomflow/api/boomflow-api";
 import {
   COMPACT_WINDOW_WIDTH,
   SHADCN_CONTROL_RADIUS,
@@ -31,6 +31,7 @@ import type {
 } from "@/features/boomflow/types";
 import {
   formatMiddleEllipsisPath,
+  getLogicalWindowWidth,
   loadWideModePref,
   saveWideModePref,
   setWindowExpandedByTool
@@ -183,7 +184,7 @@ export function IbomView() {
   const isWideRef = useRef(false);
 
   const [isWide, setIsWide] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth >= WIDE_BREAKPOINT_PX : false
+    typeof window !== "undefined" ? getLogicalWindowWidth() >= WIDE_BREAKPOINT_PX : false
   );
   const [windowTransition, setWindowTransition] = useState<"expanding" | "collapsing" | null>(null);
   const [justRevealed, setJustRevealed] = useState(false);
@@ -245,7 +246,7 @@ export function IbomView() {
   useEffect(() => {
     const onResize = () => {
       if (resizingWindowRef.current) return;
-      setIsWide(window.innerWidth >= WIDE_BREAKPOINT_PX);
+      setIsWide(getLogicalWindowWidth() >= WIDE_BREAKPOINT_PX);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -286,7 +287,9 @@ export function IbomView() {
     if (windowTransitionSeqRef.current !== seq) return;
 
     resizingWindowRef.current = false;
-    setIsWide(nextWide ? window.innerWidth >= WIDE_BREAKPOINT_PX : false);
+    setIsWide(
+      nextWide ? isNativeBridgeAvailable() || getLogicalWindowWidth() >= WIDE_BREAKPOINT_PX : false
+    );
     setWindowTransition(null);
     setJustRevealed(true);
     revealTimerRef.current = window.setTimeout(() => {
@@ -296,8 +299,11 @@ export function IbomView() {
   }, []);
 
   useEffect(() => {
-    if (loadWideModePref(WIDE_PREF_TOOL_ID) && window.innerWidth < WIDE_BREAKPOINT_PX) {
+    if (loadWideModePref(WIDE_PREF_TOOL_ID) && getLogicalWindowWidth() < WIDE_BREAKPOINT_PX) {
       void runWindowWidthTransition(true, false);
+    } else if (getLogicalWindowWidth() >= WIDE_BREAKPOINT_PX) {
+      setWindowExpandedByTool(true);
+      setIsWide(true);
     }
     return () => {
       windowTransitionSeqRef.current += 1;

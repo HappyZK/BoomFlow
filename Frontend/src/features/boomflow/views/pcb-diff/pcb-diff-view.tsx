@@ -11,7 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
+import { boomflowApi, isNativeBridgeAvailable } from "@/features/boomflow/api/boomflow-api";
 import {
   COMPACT_WINDOW_WIDTH,
   SHADCN_CONTROL_RADIUS,
@@ -28,6 +28,7 @@ import type {
 } from "@/features/boomflow/types";
 import {
   formatMiddleEllipsisPath,
+  getLogicalWindowWidth,
   loadWideModePref,
   saveWideModePref,
   setWindowExpandedByTool
@@ -143,7 +144,7 @@ export function PcbDiffView() {
   const revealTimerRef = useRef<number | null>(null);
 
   const [isWide, setIsWide] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth >= WIDE_BREAKPOINT_PX : false
+    typeof window !== "undefined" ? getLogicalWindowWidth() >= WIDE_BREAKPOINT_PX : false
   );
   const [windowTransition, setWindowTransition] = useState<"expanding" | "collapsing" | null>(null);
   const [justRevealed, setJustRevealed] = useState(false);
@@ -191,7 +192,7 @@ export function PcbDiffView() {
   useEffect(() => {
     const onResize = () => {
       if (resizingWindowRef.current) return;
-      setIsWide(window.innerWidth >= WIDE_BREAKPOINT_PX);
+      setIsWide(getLogicalWindowWidth() >= WIDE_BREAKPOINT_PX);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -227,7 +228,9 @@ export function PcbDiffView() {
     }
     if (windowTransitionSeqRef.current !== seq) return;
     resizingWindowRef.current = false;
-    setIsWide(nextWide ? window.innerWidth >= WIDE_BREAKPOINT_PX : false);
+    setIsWide(
+      nextWide ? isNativeBridgeAvailable() || getLogicalWindowWidth() >= WIDE_BREAKPOINT_PX : false
+    );
     setWindowTransition(null);
     setJustRevealed(true);
     revealTimerRef.current = window.setTimeout(() => {
@@ -237,13 +240,11 @@ export function PcbDiffView() {
   }, []);
 
   useEffect(() => {
-    // PCB Diff defaults to wide mode on first launch unless user explicitly collapsed it
-    const pref = loadWideModePref(WIDE_PREF_TOOL_ID);
-    const hasSavedPref =
-      typeof window !== "undefined" &&
-      window.localStorage.getItem(`boomflow.wideMode.${WIDE_PREF_TOOL_ID}`) !== null;
-    if ((pref || !hasSavedPref) && window.innerWidth < WIDE_BREAKPOINT_PX) {
+    if (loadWideModePref(WIDE_PREF_TOOL_ID) && getLogicalWindowWidth() < WIDE_BREAKPOINT_PX) {
       void runWindowWidthTransition(true, false);
+    } else if (getLogicalWindowWidth() >= WIDE_BREAKPOINT_PX) {
+      setWindowExpandedByTool(true);
+      setIsWide(true);
     }
     return () => {
       windowTransitionSeqRef.current += 1;
@@ -1584,22 +1585,9 @@ export function PcbDiffView() {
     </ScrollArea>
   );
 
-  // Skeleton during smooth 400px <-> 1280px window transition
-  if (windowTransition !== null) {
-    return (
-      <div className="flex h-full min-h-0 flex-1 flex-col gap-3 p-3">
-        <div className="flex h-9 items-center justify-between border-b border-border pb-2">
-          <div className={cn("h-6 w-52 animate-pulse bg-muted", SHADCN_CONTROL_RADIUS)} />
-          <div className={cn("h-6 w-28 animate-pulse bg-muted", SHADCN_CONTROL_RADIUS)} />
-        </div>
-        <div className="grid min-h-0 flex-1 grid-cols-12 gap-3">
-          <div className={cn("col-span-3 animate-pulse bg-muted/60", SHADCN_PANEL_RADIUS)} />
-          <div className={cn("col-span-6 animate-pulse bg-muted/40", SHADCN_PANEL_RADIUS)} />
-          <div className={cn("col-span-3 animate-pulse bg-muted/60", SHADCN_PANEL_RADIUS)} />
-        </div>
-      </div>
-    );
-  }
+  const isWindowResizing = windowTransition !== null;
+  const showCollapseLabel =
+    windowTransition === "expanding" || (windowTransition === null && isWide);
 
   return (
     <div
@@ -1609,118 +1597,163 @@ export function PcbDiffView() {
       )}
     >
       {/* Top Action Header */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border bg-card px-2.5 py-2">
-        <div
-          className={cn(
-            "flex min-w-0 flex-nowrap items-center gap-1",
-            isWide ? "max-w-[460px] flex-1" : "w-full"
-          )}
-        >
-          {renderSlotPicker("A", slotA)}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="size-6 shrink-0 p-0"
-            title="互换 A / B 基准与新版"
-            disabled={!slotA && !slotB}
-            onClick={handleSwapSlots}
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-between gap-1.5 border-b border-border bg-card px-2.5 py-2",
+          isWindowResizing ? "h-[45px] flex-nowrap overflow-hidden" : "flex-wrap"
+        )}
+      >
+        {isWindowResizing ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="h-6 w-28 shrink-0 rounded bg-muted/70" />
+            <span className="truncate text-xs text-muted-foreground">
+              {windowTransition === "expanding" ? "正在展开宽屏对比工作台..." : "正在收起为侧栏视图..."}
+            </span>
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "flex min-w-0 flex-nowrap items-center gap-1",
+              isWide ? "max-w-[460px] flex-1" : "w-full"
+            )}
           >
-            <IconPlaceholder
-              lucide="ArrowLeftRight"
-              hugeicons="ArrowLeftRightIcon"
-              remixicon="RiArrowLeftRightLine"
-              className="size-3.5"
-            />
-          </Button>
-          {renderSlotPicker("B", slotB)}
-        </div>
+            {renderSlotPicker("A", slotA)}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="size-6 shrink-0 p-0"
+              title="互换 A / B 基准与新版"
+              disabled={!slotA && !slotB}
+              onClick={handleSwapSlots}
+            >
+              <IconPlaceholder
+                lucide="ArrowLeftRight"
+                hugeicons="ArrowLeftRightIcon"
+                remixicon="RiArrowLeftRightLine"
+                className="size-3.5"
+              />
+            </Button>
+            {renderSlotPicker("B", slotB)}
+          </div>
+        )}
 
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 px-2.5 text-xs"
-            disabled={!diff}
-            onClick={() => void handleExportHtmlReport()}
-          >
-            <IconPlaceholder
-              lucide="FileDown"
-              hugeicons="FileExportIcon"
-              remixicon="RiFileDownloadLine"
-              className="size-3.5"
-            />
-            <span>导出 HTML 报告</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="size-7 p-0"
-            title="配置 PCB 扫描目录与导出选项"
-            onClick={() => setConfigOpen(true)}
-          >
-            <IconPlaceholder
-              lucide="FolderCog"
-              hugeicons="FolderManagementIcon"
-              remixicon="RiFolderSettingsLine"
-              className="size-3.5"
-            />
-          </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!isWindowResizing && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-xs"
+                disabled={!diff}
+                onClick={() => void handleExportHtmlReport()}
+              >
+                <IconPlaceholder
+                  lucide="FileDown"
+                  hugeicons="FileExportIcon"
+                  remixicon="RiFileDownloadLine"
+                  className="size-3.5"
+                />
+                <span>导出 HTML 报告</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="size-7 p-0"
+                title="配置 PCB 扫描目录与导出选项"
+                onClick={() => setConfigOpen(true)}
+              >
+                <IconPlaceholder
+                  lucide="FolderCog"
+                  hugeicons="FolderManagementIcon"
+                  remixicon="RiFolderSettingsLine"
+                  className="size-3.5"
+                />
+              </Button>
+            </>
+          )}
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="h-7 gap-1 px-2 text-xs"
             onClick={() => void handleToggleWide()}
+            title={showCollapseLabel ? "恢复 400px 侧栏宽度" : "展开至 1280px 宽屏工作台"}
           >
             <IconPlaceholder
-              lucide={isWide ? "Minimize2" : "Maximize2"}
-              hugeicons={isWide ? "MinimizeScreenIcon" : "MaximizeScreenIcon"}
-              remixicon={isWide ? "RiCollapseDiagonalLine" : "RiExpandDiagonalLine"}
+              lucide={showCollapseLabel ? "Minimize2" : "Maximize2"}
+              hugeicons={showCollapseLabel ? "ArrowShrink02Icon" : "ArrowExpand02Icon"}
+              remixicon={showCollapseLabel ? "RiContractLeftRightLine" : "RiExpandLeftRightLine"}
               className="size-3.5"
             />
-            <span>{isWide ? "收起" : "展开"}</span>
+            <span>{showCollapseLabel ? "收起" : "宽屏"}</span>
           </Button>
         </div>
       </div>
 
-      {/* Main Content Area: Wide 3-Pane vs Narrow 3-Tab */}
-      {isWide ? (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <aside className="flex w-72 shrink-0 flex-col border-r border-border">
-            {leftSidebar}
-          </aside>
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">{centerStage}</main>
-          <aside className="flex w-64 shrink-0 flex-col border-l border-border">
-            {rightInspector}
-          </aside>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="border-b border-border bg-card px-2 py-1.5">
-            <Tabs value={narrowPane} onValueChange={(v) => setNarrowPane(v as NarrowPane)}>
-              <TabsList className="grid h-7 w-full grid-cols-3">
-                <TabsTrigger value="list" className="text-xs">
-                  差异清单
-                </TabsTrigger>
-                <TabsTrigger value="canvas" className="text-xs">
-                  对比画布
-                </TabsTrigger>
-                <TabsTrigger value="inspector" className="text-xs">
-                  详情与对齐
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+      {/* Main Content Area + Ultra-lightweight Transition Skeleton */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {isWindowResizing && (
+          <div
+            aria-hidden="true"
+            style={{ contain: "strict" }}
+            className="absolute inset-0 z-20 flex gap-3 bg-background p-3"
+          >
+            {windowTransition === "expanding" ? (
+              <>
+                <div className={cn("w-64 shrink-0 animate-pulse bg-muted/60", SHADCN_PANEL_RADIUS)} />
+                <div className={cn("min-w-0 flex-1 animate-pulse bg-muted/40", SHADCN_PANEL_RADIUS)} />
+                <div className={cn("w-56 shrink-0 animate-pulse bg-muted/60", SHADCN_PANEL_RADIUS)} />
+              </>
+            ) : (
+              <div className={cn("flex-1 animate-pulse bg-muted/45", SHADCN_PANEL_RADIUS)} />
+            )}
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {narrowPane === "list" && leftSidebar}
-            {narrowPane === "canvas" && centerStage}
-            {narrowPane === "inspector" && rightInspector}
-          </div>
+        )}
+
+        <div
+          style={isWindowResizing ? { contentVisibility: "hidden", contain: "strict" } : undefined}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          {/* Main Content Area: Wide 3-Pane vs Narrow 3-Tab */}
+          {isWide ? (
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+              <aside className="flex w-72 shrink-0 flex-col border-r border-border">
+                {leftSidebar}
+              </aside>
+              <main className="flex min-h-0 min-w-0 flex-1 flex-col">{centerStage}</main>
+              <aside className="flex w-64 shrink-0 flex-col border-l border-border">
+                {rightInspector}
+              </aside>
+            </div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div className="border-b border-border bg-card px-2 py-1.5">
+                <Tabs value={narrowPane} onValueChange={(v) => setNarrowPane(v as NarrowPane)}>
+                  <TabsList className="grid h-7 w-full grid-cols-3">
+                    <TabsTrigger value="list" className="text-xs">
+                      差异清单
+                    </TabsTrigger>
+                    <TabsTrigger value="canvas" className="text-xs">
+                      对比画布
+                    </TabsTrigger>
+                    <TabsTrigger value="inspector" className="text-xs">
+                      详情与对齐
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                {narrowPane === "list" && leftSidebar}
+                {narrowPane === "canvas" && centerStage}
+                {narrowPane === "inspector" && rightInspector}
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Shared PCB Directory Config Dialog */}
       <IbomConfigDialog

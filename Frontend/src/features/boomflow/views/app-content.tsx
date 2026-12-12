@@ -9,6 +9,7 @@ import { useToolUsageStore } from "@/features/boomflow/stores/tool-usage-store";
 import { getToolById } from "@/features/boomflow/tools";
 import type { AppView } from "@/features/boomflow/types";
 import {
+  getLogicalWindowWidth,
   isWindowExpandedByTool,
   loadWideModePref,
   setWindowExpandedByTool
@@ -64,13 +65,27 @@ export function AppContent({
     !isFullWidth &&
     isWindowExpandedByTool() &&
     typeof window !== "undefined" &&
-    window.innerWidth > COMPACT_WINDOW_WIDTH + 40;
+    getLogicalWindowWidth() > COMPACT_WINDOW_WIDTH + 40;
   const showCompactSkeleton = collapsingToCompact || needsCompactCollapse;
 
   const shouldRenderHomeRef = useRef(shouldRenderHome);
   useEffect(() => {
     shouldRenderHomeRef.current = shouldRenderHome;
   }, [shouldRenderHome]);
+
+  // Keep the expanded-by-tool flag synchronized whenever any full-width tool is shown in a wide
+  // window (survives HMR, reloads, interrupted collapses, and already-wide entries).
+  useEffect(() => {
+    if (!isFullWidth) return;
+    if (getLogicalWindowWidth() > COMPACT_WINDOW_WIDTH + 40) {
+      setWindowExpandedByTool(true);
+    }
+    const onResize = () => {
+      setWindowExpandedByTool(getLogicalWindowWidth() > COMPACT_WINDOW_WIDTH + 40);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [isFullWidth, pageKey]);
 
   useEffect(() => {
     if (currentView === "tool" && selectedTool) {
@@ -82,6 +97,9 @@ export function AppContent({
     if (isFullWidth && collapsingToCompact) {
       collapseSeqRef.current += 1;
       setCollapsingToCompact(false);
+      if (getLogicalWindowWidth() > COMPACT_WINDOW_WIDTH + 40) {
+        setWindowExpandedByTool(true);
+      }
     }
   }, [isFullWidth, collapsingToCompact]);
 
