@@ -1488,9 +1488,16 @@ procedure( boomflow_pcv_rollback_all_tx()
 	t
 )
 
+procedure( boomflow_pcv_emit_pick_state(stateName)
+	when(getd('boomflow_bridge_emit_event)
+		errset(boomflow_bridge_emit_event("pick.state" sprintf(nil "{\"tool\":\"pad-corner-void\",\"state\":%s}" boomflow_pcv_json_str(stateName))) t)
+	)
+)
+
 procedure( boomflow_pcv_pick_done()
 	boomflow_pcv_state->pickContinue = nil
 	boomflow_pcv_commit_all_tx()
+	boomflow_pcv_emit_pick_state("done")
 	axlCancelEnterFun()
 )
 
@@ -1519,6 +1526,7 @@ procedure( boomflow_pcv_pick_cancel()
 	when(boomflow_pcv_state->cfg && boomflow_pcv_state->cfg->autoUpdateShape
 		errset(axlShapeDynamicUpdate(nil t) nil)
 	)
+	boomflow_pcv_emit_pick_state("cancelled")
 	axlCancelEnterFun()
 )
 
@@ -1671,6 +1679,7 @@ prog((design built cfg)
 	boomflow_pcv_state->cfg = cfg
 
 	; Queue interactive command without blocking the TCP bridge
+	boomflow_pcv_emit_pick_state("started")
 	axlShell("bf_pad_corner_void_pick")
 
 	return(sprintf(nil

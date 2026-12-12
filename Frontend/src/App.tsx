@@ -46,6 +46,19 @@ export default function App() {
   useEffect(() => {
     let disposeLog: (() => void) | null = null;
     let disposeResourceUpdate: (() => void) | null = null;
+    let disposeAllegroEvent: (() => void) | null = null;
+    let disposeCaptureEvent: (() => void) | null = null;
+    let bridgeRefreshTimer: number | null = null;
+
+    const scheduleBridgeStatusRefresh = () => {
+      if (bridgeRefreshTimer !== null) {
+        window.clearTimeout(bridgeRefreshTimer);
+      }
+      bridgeRefreshTimer = window.setTimeout(() => {
+        bridgeRefreshTimer = null;
+        void useAppStore.getState().refreshBridgeStatus({ silent: true });
+      }, 200);
+    };
 
     if (bridgeAvailable) {
       const api = boomflowApi;
@@ -58,6 +71,22 @@ export default function App() {
           .setResourceUpdateStatus(
             status as import("@/features/boomflow/types").ResourceUpdateStatus
           );
+      });
+      disposeAllegroEvent = api.onAllegroBridgeEvent((evt) => {
+        if (!evt?.event) return;
+        if (evt.event === "design.changed") {
+          scheduleBridgeStatusRefresh();
+        } else if (evt.event === "pick.state" || evt.event === "skill.form.event") {
+          useAppStore
+            .getState()
+            .appendLog(`[event][allegro:${evt.event}] ${JSON.stringify(evt.payload ?? {})}`);
+        }
+      });
+      disposeCaptureEvent = api.onCaptureBridgeEvent((evt) => {
+        if (!evt?.event) return;
+        if (evt.event === "capture.design.changed") {
+          scheduleBridgeStatusRefresh();
+        }
       });
     }
 
@@ -82,8 +111,11 @@ export default function App() {
     void bootstrap();
 
     return () => {
+      if (bridgeRefreshTimer !== null) window.clearTimeout(bridgeRefreshTimer);
       if (disposeLog) disposeLog();
       if (disposeResourceUpdate) disposeResourceUpdate();
+      if (disposeAllegroEvent) disposeAllegroEvent();
+      if (disposeCaptureEvent) disposeCaptureEvent();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

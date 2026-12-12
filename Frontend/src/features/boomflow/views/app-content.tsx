@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
-import { COMPACT_WINDOW_WIDTH, SKILL_TOOL_ITEMS } from "@/features/boomflow/constants";
+import { COMPACT_WINDOW_WIDTH } from "@/features/boomflow/constants";
 import { useToolUsageStore } from "@/features/boomflow/stores/tool-usage-store";
+import { getToolById } from "@/features/boomflow/tools";
 import type { AppView } from "@/features/boomflow/types";
 import {
   isWindowExpandedByTool,
@@ -14,45 +15,26 @@ import {
 } from "@/features/boomflow/utils";
 import { GenericToolView } from "@/features/boomflow/views/generic-tool-view";
 import { HomeView } from "@/features/boomflow/views/home-view";
-import { SettingsView } from "@/features/boomflow/views/settings-view";
-import { SilkToolView } from "@/features/boomflow/views/silk-tool-view";
-import { CalculatorView } from "@/features/boomflow/views/calculator-view";
-import { ExportSymbolView } from "@/features/boomflow/views/export-symbol-view";
-import { AutoViaView } from "@/features/boomflow/views/auto-via-view";
-import { DiffViaKeepoutView } from "@/features/boomflow/views/diff-via-keepout-view";
-import { PadCornerVoidView } from "@/features/boomflow/views/pad-corner-void-view";
-import { ColorPresetView } from "@/features/boomflow/views/color-preset-view";
-import { LibPathView } from "@/features/boomflow/views/lib-path-view";
-import { EnvShortcutView } from "@/features/boomflow/views/env-shortcut-view";
-import { QuickGridsView } from "@/features/boomflow/views/quick-grids-view";
-import { QuickExportView } from "@/features/boomflow/views/quick-export-view";
-import { AddDynShapeView } from "@/features/boomflow/views/add-dyn-shape-view";
-import { CaptureOffpageView } from "@/features/boomflow/views/capture-offpage-view";
-import { CapturePartAnnotationView } from "@/features/boomflow/views/capture-part-annotation-view";
-import { CapturePropertyManagerView } from "@/features/boomflow/views/capture-property-manager-view";
-import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannotate-view";
-import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/library-creator-view";
-import { CustomSkillView } from "@/features/boomflow/views/custom-skill-view";
-import { FootprintHubView } from "@/features/boomflow/views/footprint-hub/footprint-hub-view";
-import { IbomView } from "@/features/boomflow/views/ibom/ibom-view";
-import { PcbDiffView } from "@/features/boomflow/views/pcb-diff/pcb-diff-view";
 
-const FLEX_FILL_TOOL_IDS = new Set([
-  "footprint-hub",
-  "ibom",
-  "pcb-diff",
-  "lib-path",
-  "env-shortcut",
-  "export-symbol",
-  "capture-property-manager"
-]);
+const SettingsView = lazy(() =>
+  import("@/features/boomflow/views/settings-view").then((m) => ({
+    default: m.SettingsView
+  }))
+);
 
-const FULL_WIDTH_TOOL_IDS = new Set([
-  "footprint-hub",
-  "ibom",
-  "pcb-diff",
-  "capture-property-manager"
-]);
+function ToolLoadingFallback() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Loading tool"
+      className="flex flex-1 flex-col gap-3 py-1"
+    >
+      <div className="h-9 w-2/3 animate-pulse rounded-md bg-muted/60" />
+      <div className="h-28 w-full animate-pulse rounded-lg bg-muted/45" />
+      <div className="h-24 w-full animate-pulse rounded-lg bg-muted/35" />
+    </div>
+  );
+}
 
 interface AppContentProps {
   currentView: AppView;
@@ -63,11 +45,11 @@ export function AppContent({
   currentView,
   selectedToolId
 }: AppContentProps) {
-  const selectedTool = SKILL_TOOL_ITEMS.find((tool) => tool.id === selectedToolId) || null;
+  const selectedTool = getToolById(selectedToolId);
 
   const shouldRenderHome = currentView === "home";
-  const isFlexFill = currentView === "tool" && FLEX_FILL_TOOL_IDS.has(selectedToolId);
-  const isFullWidth = currentView === "tool" && FULL_WIDTH_TOOL_IDS.has(selectedToolId);
+  const isFlexFill = currentView === "tool" && Boolean(selectedTool?.layout.flexFill);
+  const isFullWidth = currentView === "tool" && Boolean(selectedTool?.layout.fullWidth);
   const pageKey = currentView === "tool" ? `tool-${selectedToolId}` : currentView;
 
   const [homeDormant, setHomeDormant] = useState(false);
@@ -86,7 +68,9 @@ export function AppContent({
   const showCompactSkeleton = collapsingToCompact || needsCompactCollapse;
 
   const shouldRenderHomeRef = useRef(shouldRenderHome);
-  shouldRenderHomeRef.current = shouldRenderHome;
+  useEffect(() => {
+    shouldRenderHomeRef.current = shouldRenderHome;
+  }, [shouldRenderHome]);
 
   useEffect(() => {
     if (currentView === "tool" && selectedTool) {
@@ -173,95 +157,23 @@ export function AppContent({
   }, []);
 
   const renderToolBody = () => {
-    if (currentView === "tool" && selectedToolId === "silk") {
-      return <SilkToolView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "calculator") {
-      return <CalculatorView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "export-symbol") {
-      return <ExportSymbolView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "auto-via") {
-      return <AutoViaView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "diff-via-keepout") {
-      return <DiffViaKeepoutView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "pad-corner-void") {
-      return <PadCornerVoidView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "color-preset") {
-      return <ColorPresetView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "lib-path") {
-      return <LibPathView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "env-shortcut") {
-      return <EnvShortcutView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "quick-grids") {
-      return <QuickGridsView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "quick-export") {
-      return <QuickExportView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "add-dyn-shape") {
-      return <AddDynShapeView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "library-creator") {
-      return <LibraryCreatorView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "custom-skill") {
-      return <CustomSkillView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "footprint-hub") {
-      return <FootprintHubView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "ibom") {
-      return <IbomView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "pcb-diff") {
-      return <PcbDiffView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "capture-part-annotation") {
-      return <CapturePartAnnotationView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "capture-property-manager") {
-      return <CapturePropertyManagerView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "capture-reannotate") {
-      return <CaptureReannotateView />;
-    }
-
-    if (currentView === "tool" && selectedToolId === "capture-offpage") {
-      return <CaptureOffpageView />;
-    }
-
     if (currentView === "tool") {
-      return <GenericToolView title={selectedTool?.title} />;
+      if (selectedTool) {
+        const ToolComponent = selectedTool.component;
+        return (
+          <Suspense fallback={<ToolLoadingFallback />}>
+            <ToolComponent />
+          </Suspense>
+        );
+      }
+      return <GenericToolView title={selectedToolId} />;
     }
 
-    return <SettingsView />;
+    return (
+      <Suspense fallback={<ToolLoadingFallback />}>
+        <SettingsView />
+      </Suspense>
+    );
   };
 
   return (

@@ -1,158 +1,51 @@
-# commands.rs 全面架构重构计划
+# commands.rs 全面架构重构记录（已落地）
 
-## Context
+> **状态**：✅ 已完成落地（2026-12-13，基线版本 `v0.3.9`）
+> **演进上下文**：原规划撰写于 `1,113 行 / 37 命令` 阶段；截至 `v0.3.9`，单体 `commands.rs` 已膨胀至 `3,091 行 / 75 命令`，`lib.rs` 平铺注册达 `135` 个命令。本次重构结合 [docs/plans/2026-12-13-p0-p1-architecture-design.md](../../docs/plans/2026-12-13-p0-p1-architecture-design.md) 落地为目录模块化拆分 + `RuntimeRegistry` 生命周期托管，保持全部 135 个前端 IPC 命令名 100% 兼容。
 
-commands.rs 当前 1113 行、37 个 command handler，其中 9 个包含大量内联业务逻辑（共 ~559 行）。多个命令存在重复模式（package 三胞胎、offpage 参数归一化、component 参数校验、JSON 双重解析）。`string_field`/`number_field` 在 4 个文件中各复制一份。目标：建立清晰的分层架构和开发规范，让 commands.rs 成为纯路由层，后续新增命令自然遵循约定。
+---
 
-## 架构设计
+## 落地后的模块结构
 
-```
-commands.rs          — 纯路由层（~220 行），每个 command 3-5 行
-├── util.rs          — 共享工具函数
-├── allegro_ops.rs   — Allegro 工具命令（auto_via, add_dyn_shape）
-├── capture_ops.rs   — Capture 桥接命令（reannotate, bom, offpage 等）
-├── component_lib.rs — 元器件库操作（download, place）
-├── package_manager.rs — 包管理（get_installed, install/uninstall/update）
-├── diagnostics.rs   — 诊断与 BMP 工具（diagnose, save_temp_silk_bmp）
-├── silk.rs          — [已有] 丝印放置
-├── pad.rs           — [已有] 焊盘创建
-├── footprint.rs     — [已有] 封装创建
-└── (其余 11 个模块不变)
-```
-
-## 新建文件
-
-### 1. `src/util.rs` (~60 行) — 消除 4x 重复
-
-```rust
-pub fn string_field(payload: &Value, key: &str, default: &str) -> String
-pub fn number_field(payload: &Value, key: &str, default: f64) -> f64
-pub async fn run_blocking_command<T, F>(task: F) -> CommandResult<T>
-pub fn parse_skill_json_result(raw: &Value) -> Value  // 消除 get_symbol_list / get_installed_packages 的双重 JSON 解析
-```
-
-### 2. `src/allegro_ops.rs` (~90 行)
-
-- `pub fn auto_via(app, payload) -> CommandResult<BridgeCommandResult>`
-- `pub fn add_dyn_shape(app, payload) -> CommandResult<BridgeCommandResult>`
-- 私有 `execute_and_validate_nil()` 消除两函数间的 nil 检查重复
-
-### 3. `src/capture_ops.rs` (~110 行)
-
-- `pub fn reannotate(app, payload) -> CommandResult<BridgeCommandResult>`
-- `pub fn export_bom(app, payload) -> CommandResult<BridgeCommandResult>`
-- `pub fn preview_offpage(app, payload) -> CommandResult<Value>`
-- `pub fn apply_offpage(app, payload) -> CommandResult<Value>`
-- `pub fn unsupported_capture_bom() -> Value`
-- 私有 `normalize_offpage_params()` 消除 preview/apply 间的 15 行归一化重复
-
-### 4. `src/component_lib.rs` (~70 行)
-
-- `pub fn download_file(app, payload) -> CommandResult<Value>`
-- `pub fn place(app, payload) -> CommandResult<Value>`
-- 私有 `struct ComponentRequest` + `parse_component_request()` 消除 30 行校验重复
-
-### 5. `src/package_manager.rs` (~55 行)
-
-- `pub fn get_installed(app) -> CommandResult<Vec<Value>>`
-- `pub fn execute(app, payload, kind: &str) -> CommandResult<()>` — 一个函数替代 install/uninstall/update 三个 27 行的复制粘贴
-
-### 6. `src/diagnostics.rs` (~120 行)
-
-- `pub fn save_temp_silk_bmp(app, payload) -> CommandResult<SaveTempSilkBmpResult>`
-- `pub fn diagnose(app) -> DiagnoseResult`
-- 私有 `validate_bmp_bytes()`, `normalize_bmp_bytes()`
-
-## 修改文件
-
-### `src/lib.rs` — 新增 6 个 mod 声明
-
-在现有 mod 列表中按字母序添加：`allegro_ops`, `capture_ops`, `component_lib`, `diagnostics`, `package_manager`, `util`。
-
-### `src/commands.rs` — 从 1113 行缩减到 ~220 行
-
-- 删除所有内联业务逻辑、helper 函数、常量
-- 删除 `run_blocking_command`, `string_field`, `number_field`, `validate_bmp_bytes`, `unsupported_capture_bom`, `MAX_TEMP_BMP_BYTES`
-- 每个 command 改为 3-5 行 thin wrapper
-- package 三胞胎改为调用 `package_manager::execute(app, &payload, "install"|"uninstall"|"update")`
-- 更新 import：`use crate::util::run_blocking_command;`
-- 保留 `search_external`（35 行，已简洁）和 `ai_recognize`（5 行）
-- 保留 detect/font/bridge_status 等返回非 Result 类型的命令（它们的 unwrap_or_default 模式是 intentional）
-
-### `src/silk.rs`, `src/pad.rs`, `src/footprint.rs` — 删除重复 helper
-
-每个文件删除本地 `string_field`/`number_field`（~17 行），改为 `use crate::util::{string_field, number_field};`
-
-## commands.rs 最终形态
-
-```rust
-use crate::{util, allegro_ops, capture_ops, component_lib, diagnostics, package_manager, ...};
-
-// --- Settings ---
-#[tauri::command] pub fn get_settings(app: AppHandle) -> SettingsState { settings::read_settings(&app) }
-#[tauri::command] pub fn save_settings(app: AppHandle, patch: SettingsPatch) -> CommandResult<SettingsState> { settings::save_settings(&app, patch) }
-
-// --- Window (synchronous, no blocking) ---
-#[tauri::command] pub fn get_window_state(window: Window) -> CommandResult<WindowState> { ... }
-#[tauri::command] pub fn set_always_on_top(window: Window, value: bool) -> CommandResult<WindowState> { ... }
-#[tauri::command] pub fn minimize_window(window: Window) -> CommandResult<()> { ... }
-#[tauri::command] pub fn close_window(window: Window) -> CommandResult<()> { ... }
-
-// --- System detection (intentionally swallow errors) ---
-#[tauri::command] pub async fn auto_detect_allegro(...) -> AutoDetectResult { spawn_blocking(...).unwrap_or_default() }
-#[tauri::command] pub async fn auto_detect_capture(...) -> AutoDetectResult { spawn_blocking(...).unwrap_or_default() }
-#[tauri::command] pub async fn get_system_font_families() -> SystemFontFamiliesResult { spawn_blocking(...).unwrap_or_default() }
-
-// --- Bridge status (returns non-Result, intentionally) ---
-#[tauri::command] pub async fn get_bridge_status(app: AppHandle) -> BridgeStatus { ... }
-#[tauri::command] pub async fn get_capture_bridge_status(app: AppHandle) -> CaptureBridgeStatus { ... }
-
-// --- Delegation pattern (标准模式) ---
-#[tauri::command]
-pub async fn auto_via(app: AppHandle, payload: Value) -> CommandResult<BridgeCommandResult> {
-    util::run_blocking_command(move || allegro_ops::auto_via(&app, &payload)).await
-}
-// ... 其余 ~20 个 command 同样 3-5 行
+```text
+Frontend/src-tauri/src/
+├─ lib.rs                           # 应用装配器：注册 RuntimeRegistry + invoke_handler（135 命令）
+├─ runtime.rs                       # RuntimeModule trait + RuntimeRegistry（setup 正序 / Exit 逆序 LIFO 清理）
+├─ util.rs                          # 共享工具：run_blocking_command / string_field / number_field / bool_field / parse_skill_json_*
+├─ commands/
+│  ├─ mod.rs                        # glob re-export（保留 Tauri 生成的 __cmd__* 宏可见性）
+│  ├─ system_cmds.rs                # settings / cadence_env / switch_cadence_version / auto_detect_* / fonts / write_*_file / open_local_path
+│  ├─ window_cmds.rs                # window state / topmost / minimize / close / zoom / VSync 平滑缩放动画
+│  ├─ bridge_cmds.rs                # diagnose / get_*bridge_status / target port & active design / capture_ping / run_install
+│  ├─ capture_cmds.rs               # Capture BOM / NC 标注 / 位号重标 / 跨页连接(6) / 属性管理器(5)
+│  ├─ allegro_cmds.rs               # auto_via / quick_grids / quick_export / add_dyn_shape / export_symbol(2) / package_manager(4)
+│  ├─ allegro_layout_cmds.rs        # diff_via_keepout(3) / pad_corner_void(3) / color_preset(5) / lib_path(4)
+│  └─ lcsc_cmds.rs                  # save_temp_silk_bmp / create_footprint / create_symbol / search_external / ai_recognize / lcsc_*(6)
+└─ (独立重型领域模块)
+   ├─ silk.rs                       # 真矢量丝印引擎
+   ├─ env_shortcut.rs               # Allegro ENV 快捷键管理
+   ├─ custom_skill.rs               # 自定义 SKILL 托管与虚拟表单改写
+   ├─ footprint_hub.rs              # 封装工作台与无头 Worker
+   ├─ ibom.rs                       # Interactive BOM
+   └─ resource_update.rs            # OTA 更新管理器
 ```
 
-## 开发规范（写入 CLAUDE.md 或代码注释）
+---
 
-### 新增 Command 的标准流程
+## 本次顺带消除的重复代码
 
-1. **简单委托**（调用已有模块的函数）→ 直接在 `commands.rs` 加 3-5 行 thin wrapper
-2. **有业务逻辑** → 在对应领域模块实现 `pub fn`，`commands.rs` 加 thin wrapper
-3. **无对应模块** → 新建 `mod foo.rs`，加 `mod foo;` 到 `lib.rs`，实现后加 thin wrapper
+- `src/util.rs` 统一收敛 `run_blocking_command`、`string_field`、`number_field`、`bool_field`（同步清理 `footprint.rs` 中的本地副本）；
+- 新增 `util::parse_skill_json_ok` 消除 `diff_via_keepout` / `pad_corner_void` / `color_preset` / `lib_path` 共 14 处重复的 JSON 解析 + `ok` 字段错误映射；
+- 新增 `util::parse_skill_json_array` 消除 `get_symbol_list` 与 `get_installed_packages` 的双重 JSON 字符串解包重复；
+- 新增 `allegro_cmds::execute_package_action` 收拢 `install_package` / `uninstall_package` / `update_package` 三胞胎逻辑。
 
-### 必须遵守的约定
+---
 
-- `string_field` / `number_field`：始终 `use crate::util::{string_field, number_field}`，禁止本地复制
-- `run_blocking_command`：始终 `use crate::util::run_blocking_command`，禁止直接调用 `spawn_blocking`（除非命令故意吞错误，需加注释说明）
-- 返回类型：能返回 `CommandResult<T>` 的必须返回，方便前端错误处理
-- 命名：模块函数名与 command handler 名一致（`auto_via` → `allegro_ops::auto_via`）
-- 参数：模块函数接收 `&AppHandle` + `&Value`，内部提取字段；对于强类型场景可用 `Deserialize` 结构体
+## 后续新增 Command 开发规范
 
-### 文件头模板
-
-```rust
-// <module_name>.rs — <领域描述>
-//
-// 职责：<一句话说明>
-// 关联 commands：<列出对应的 command handler 名>
-
-use crate::{bridge, error::{CommandError, CommandResult}, util};
-```
-
-## 执行顺序
-
-1. 创建 `util.rs` + 注册 mod（不破坏现有代码）
-2. 创建 5 个业务模块 + 注册 mod（不破坏现有代码）
-3. 重写 `commands.rs` 委托到新模块（核心变更）
-4. 清理 `silk.rs`/`pad.rs`/`footprint.rs` 的重复 helper
-5. `cargo check` 验证零 warning
-
-## 验证
-
-- `cargo check` 零 warning
-- `cargo clippy` 无新增 lint
-- `lib.rs` invoke_handler 37 个命令注册不变
-- git diff 确认每个命令的行为与重构前完全一致
+1. **按域归档**：
+   - 已有重型独立模块（如 `silk.rs`、`footprint_hub.rs`、`ibom.rs`、`env_shortcut.rs`、`custom_skill.rs`）→ 直接留在对应领域模块；
+   - 常规系统/桥接/Capture/Allegro/LCSC 命令 → 放入 `src/commands/<domain>_cmds.rs`，自动通过 `commands/mod.rs` 的 `pub use ...::*;` 暴露到 `commands::*`；
+   - 新增独立有状态后台子系统 → 实现 `crate::runtime::RuntimeModule` 并在 `lib.rs` 注册到 `RuntimeRegistry`。
+2. **严禁本地复制工具函数**：统一使用 `crate::util::{run_blocking_command, string_field, number_field, bool_field, parse_skill_json_ok, parse_skill_json_array}`。
+3. **优先强类型 DTO**：新命令的入参与返回结构体优先定义具名 `Serialize` / `Deserialize` Struct 并接入 `ts-rs`（`#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]`），避免新增 `payload: Value` 透传。

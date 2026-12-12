@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscComponentIr {
     pub lcsc_code: String,
@@ -16,6 +17,7 @@ pub struct LcscComponentIr {
     pub datasheet_url: String,
     pub product_url: String,
     pub price: Option<f64>,
+    #[cfg_attr(feature = "ts-export", ts(type = "number | null"))]
     pub stock: Option<i64>,
     pub symbol: SymbolIr,
     pub footprint: FootprintIr,
@@ -25,6 +27,7 @@ pub struct LcscComponentIr {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SymbolIr {
     pub is_heterogeneous: bool,
@@ -32,6 +35,7 @@ pub struct SymbolIr {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SymbolUnitIr {
     pub unit_index: usize,
@@ -43,12 +47,14 @@ pub struct SymbolUnitIr {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SymbolPinIr {
     pub number: String,
     pub name: String,
     /// Original pin number before repair (if modified)
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub original_number: Option<String>,
     /// Connection hotspot in OrCAD 10-mil units
     pub hot_x: i32,
@@ -68,6 +74,7 @@ pub struct SymbolPinIr {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SymbolGraphic {
     Rect {
@@ -117,6 +124,7 @@ pub enum SymbolGraphic {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FootprintIr {
     pub origin_x_mm: f64,
@@ -128,6 +136,7 @@ pub struct FootprintIr {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum PadLayer {
     Top,
@@ -136,6 +145,7 @@ pub enum PadLayer {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PadShape {
     Rect,
@@ -148,6 +158,7 @@ pub enum PadShape {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum DrillKind {
     Circle,
@@ -156,6 +167,7 @@ pub enum DrillKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DrillIr {
     pub kind: DrillKind,
@@ -167,10 +179,12 @@ pub struct DrillIr {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PadIr {
     pub number: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub original_number: Option<String>,
     pub layer: PadLayer,
     pub x_mm: f64,
@@ -184,16 +198,20 @@ pub struct PadIr {
     pub pastemask_expansion_mm: f64,
     pub padstack_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub shape_symbol_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub sm_shape_symbol_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub pm_shape_symbol_name: Option<String>,
     #[serde(default)]
     pub is_thermal_pad: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HoleIr {
     pub x_mm: f64,
@@ -203,6 +221,7 @@ pub struct HoleIr {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum FootprintLayer {
     SilkTop,
@@ -213,6 +232,7 @@ pub enum FootprintLayer {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum FootprintGraphic {
     Polyline {
@@ -235,6 +255,7 @@ pub enum FootprintGraphic {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FootprintDimensions {
     pub total_width_mm: f64,
@@ -255,6 +276,7 @@ pub struct FootprintDimensions {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StepModelIr {
     pub uuid: String,
@@ -275,6 +297,7 @@ pub struct StepModelIr {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairItem {
     /// "info" | "warning"
@@ -284,6 +307,7 @@ pub struct RepairItem {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscFetchErrorItem {
     pub lcsc_code: String,
@@ -293,6 +317,7 @@ pub struct LcscFetchErrorItem {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscBatchFetchResult {
     pub items: Vec<LcscComponentIr>,
@@ -300,6 +325,7 @@ pub struct LcscBatchFetchResult {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscOpenDatasheetResult {
     pub lcsc_code: String,
@@ -307,6 +333,7 @@ pub struct LcscOpenDatasheetResult {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscAppendPaths {
     #[serde(default)]
@@ -320,6 +347,7 @@ pub struct LcscAppendPaths {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscGenerateOptions {
     #[serde(default = "default_true")]
@@ -374,6 +402,7 @@ impl Default for LcscGenerateOptions {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscGeneratePayload {
     pub lcsc_codes: Vec<String>,
@@ -385,11 +414,13 @@ pub struct LcscGeneratePayload {
     #[serde(default)]
     pub output_dir: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub append_paths: Option<LcscAppendPaths>,
     /// "skip" | "overwrite"
     #[serde(default = "default_duplicate_skip")]
     pub duplicate_policy: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub cadence_root: Option<String>,
     #[serde(default)]
     pub options: LcscGenerateOptions,
@@ -404,6 +435,7 @@ fn default_duplicate_skip() -> String {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscComponentGenStatus {
     pub lcsc_code: String,
@@ -412,6 +444,7 @@ pub struct LcscComponentGenStatus {
     pub footprint_name: String,
     pub olb_status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub olb_path: Option<String>,
     pub allegro_status: String,
     pub step_status: String,
@@ -427,6 +460,7 @@ pub struct LcscComponentGenStatus {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscGenerateResult {
     pub ok: bool,
@@ -443,13 +477,16 @@ pub struct LcscGenerateResult {
     pub summary_txt_path: Option<String>,
     pub manifest_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-export", ts(optional))]
     pub allegro_script_path: Option<String>,
+    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
     pub elapsed_ms: u64,
     pub components: Vec<LcscComponentGenStatus>,
     pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LcscProgressEvent {
     pub stage: String,

@@ -1,0 +1,339 @@
+//! Persistent TCP event subscriber for Allegro and OrCAD Capture bridges.
+//!
+//! Connects to Go bridge servers (`protocol >= 2`) using the `subscribe` command
+//! after HMAC challenge-response auth and relays `EVENT:<topic>:<json>` frames
+//! to the frontend via Tauri events:
+//! - `bridge://allegro-event`
+//! - `bridge://capture-event`
+//!
+//! Gracefully degrades (silent backoff) when talking to legacy v1 Go bridges or
+//! legacy Capture Tcl sockets that do not implement `subscribe`.
+
+use std::{
+    io::{BufRead, BufReader, ErrorKind, Write},
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
+    sync::{
+        atomic::{AtomicBool, AtomicU16, Ordering},
+        Arc, Mutex,
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::{bridge, runtime::RuntimeModule, session_scope::SessionScopeManager};
+
+pub const ALLEGRO_BRIDGE_EVENT_CHANNEL: &str = "bridge://allegro-event";
+pub const CAPTURE_BRIDGE_EVENT_CHANNEL: &str = "bridge://capture-event";
+
+const CAPTURE_BRIDGE_PORT: u16 = 8330;
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(400);
+const READ_POLL_TIMEOUT: Duration = Duration::from_millis(600);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_millis(1500);
+const LEGACY_BACKOFF: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeEventEnvelope {
+    pub event: String,
+    #[cfg_attr(feature = "ts-export", ts(type = "number"))]
+    pub ts: u64,
+    pub bridge: String,
+    pub port: u16,
+    pub instance_id: String,
+    pub payload: Value,
+}
+
+pub struct BridgeEventHub {
+    stop_flag: Arc<AtomicBool>,
+    allegro_port: Arc<AtomicU16>,
+    workers: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl BridgeEventHub {
+    pub fn new() -> Self {
+        Self {
+            stop_flag: Arc::new(AtomicBool::new(false)),
+            allegro_port: Arc::new(AtomicU16::new(0)),
+            workers: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn set_allegro_port(&self, port: Option<u16>) {
+        self.allegro_port.store(port.unwrap_or(0), Ordering::SeqCst);
+    }
+
+    pub fn start(&self, app: AppHandle) {
+        let Ok(mut guard) = self.workers.lock() else {
+            return;
+        };
+        if !guard.is_empty() {
+            return;
+        }
+
+        let stop_allegro = Arc::clone(&self.stop_flag);
+        let allegro_port = Arc::clone(&self.allegro_port);
+        let app_allegro = app.clone();
+        if let Ok(handle) = thread::Builder::new()
+            .name("boomflow-allegro-events".into())
+            .spawn(move || run_allegro_event_loop(app_allegro, stop_allegro, allegro_port))
+        {
+            guard.push(handle);
+        }
+
+        let stop_capture = Arc::clone(&self.stop_flag);
+        let app_capture = app;
+        if let Ok(handle) = thread::Builder::new()
+            .name("boomflow-capture-events".into())
+            .spawn(move || run_capture_event_loop(app_capture, stop_capture))
+        {
+            guard.push(handle);
+        }
+    }
+
+    pub fn shutdown(&self) {
+        self.stop_flag.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = self.workers.lock() {
+            for handle in guard.drain(..) {
+                let _ = handle.join();
+            }
+        }
+    }
+}
+
+impl Default for BridgeEventHub {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub struct BridgeEventHubModule;
+
+impl RuntimeModule for BridgeEventHubModule {
+    fn name(&self) -> &'static str {
+        "bridge-event-hub"
+    }
+
+    fn on_setup(&self, app: &AppHandle) -> Result<(), String> {
+        app.state::<BridgeEventHub>().start(app.clone());
+        Ok(())
+    }
+
+    fn on_shutdown(&self, app: &AppHandle) {
+        app.state::<BridgeEventHub>().shutdown();
+    }
+}
+
+fn sleep_interruptible(stop: &AtomicBool, total: Duration) {
+    let step = Duration::from_millis(120);
+    let mut elapsed = Duration::ZERO;
+    while elapsed < total && !stop.load(Ordering::SeqCst) {
+        let nap = (total - elapsed).min(step);
+        thread::sleep(nap);
+        elapsed += nap;
+    }
+}
+
+enum SubscribeOutcome {
+    /// Stream disconnected normally or port changed; retry with short backoff.
+    Disconnected,
+    /// Peer does not support `subscribe` (v1 bridge / legacy Tcl socket); back off longer.
+    Unsupported,
+    /// Connect failed (bridge not running); retry with backoff.
+    Unreachable,
+}
+
+fn connect_and_stream(
+    port: u16,
+    stop: &AtomicBool,
+    watch_port: Option<&AtomicU16>,
+    mut on_event: impl FnMut(BridgeEventEnvelope),
+) -> SubscribeOutcome {
+    let addr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) else {
+        return SubscribeOutcome::Unreachable;
+    };
+    let _ = stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(HANDSHAKE_TIMEOUT));
+
+    let Ok(reader_stream) = stream.try_clone() else {
+        return SubscribeOutcome::Disconnected;
+    };
+    let mut reader = BufReader::new(reader_stream);
+
+    // 1. Read HMAC challenge
+    let mut challenge_line = String::new();
+    if reader.read_line(&mut challenge_line).unwrap_or(0) == 0 {
+        return SubscribeOutcome::Disconnected;
+    }
+    let challenge = serde_json::from_str::<Value>(challenge_line.trim())
+        .ok()
+        .and_then(|v| v.get("challenge").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default();
+    if challenge.is_empty() {
+        return SubscribeOutcome::Unsupported;
+    }
+    let Ok(hmac_hex) = bridge::compute_hmac_for_challenge(&challenge) else {
+        return SubscribeOutcome::Disconnected;
+    };
+
+    // 2. Send subscribe handshake
+    let req = json!({
+        "id": format!("sub-{}-{}", port, std::process::id()),
+        "command": "subscribe",
+        "params": { "topics": ["*"] },
+        "hmac": hmac_hex
+    });
+    let Ok(mut line_bytes) = serde_json::to_vec(&req) else {
+        return SubscribeOutcome::Disconnected;
+    };
+    line_bytes.push(b'\n');
+    if stream.write_all(&line_bytes).is_err() {
+        return SubscribeOutcome::Disconnected;
+    }
+
+    // 3. Read subscribe ack
+    let mut ack_line = String::new();
+    if reader.read_line(&mut ack_line).unwrap_or(0) == 0 {
+        return SubscribeOutcome::Disconnected;
+    }
+    let ack = serde_json::from_str::<Value>(ack_line.trim()).ok();
+    let subscribed_ok = ack
+        .as_ref()
+        .and_then(|v| v.get("status").and_then(Value::as_str))
+        .map(|s| s.eq_ignore_ascii_case("OK"))
+        .unwrap_or(false);
+    if !subscribed_ok {
+        return SubscribeOutcome::Unsupported;
+    }
+
+    // 4. Switch to short read timeout for responsive shutdown & port switching
+    let _ = reader.get_ref().set_read_timeout(Some(READ_POLL_TIMEOUT));
+    let mut buf = String::new();
+    while !stop.load(Ordering::SeqCst) {
+        if let Some(target_port) = watch_port {
+            let current = target_port.load(Ordering::SeqCst);
+            if current != 0 && current != port {
+                return SubscribeOutcome::Disconnected;
+            }
+        }
+        buf.clear();
+        match reader.read_line(&mut buf) {
+            Ok(0) => return SubscribeOutcome::Disconnected,
+            Ok(_) => {
+                let trimmed = buf.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(envelope) = serde_json::from_str::<BridgeEventEnvelope>(trimmed) {
+                    on_event(envelope);
+                }
+            }
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => return SubscribeOutcome::Disconnected,
+        }
+    }
+    SubscribeOutcome::Disconnected
+}
+
+fn run_allegro_event_loop(
+    app: AppHandle,
+    stop: Arc<AtomicBool>,
+    desired_port: Arc<AtomicU16>,
+) {
+    let mut backoff_ms: u64 = 1000;
+    while !stop.load(Ordering::SeqCst) {
+        let port = {
+            let pinned = desired_port.load(Ordering::SeqCst);
+            if pinned > 0 {
+                pinned
+            } else {
+                bridge::peek_preferred_allegro_port().unwrap_or(0)
+            }
+        };
+        if port == 0 {
+            sleep_interruptible(&stop, Duration::from_millis(1500));
+            continue;
+        }
+
+        let app_for_emit = app.clone();
+        let mut received_any = false;
+        let outcome = connect_and_stream(port, &stop, Some(&desired_port), |envelope| {
+            received_any = true;
+            if envelope.event == "design.changed" {
+                bridge::invalidate_allegro_session_cache();
+            }
+            let _ = app_for_emit.emit(ALLEGRO_BRIDGE_EVENT_CHANNEL, &envelope);
+        });
+
+        match outcome {
+            SubscribeOutcome::Unsupported => {
+                sleep_interruptible(&stop, LEGACY_BACKOFF);
+            }
+            SubscribeOutcome::Unreachable => {
+                backoff_ms = (backoff_ms * 2).min(4000);
+                sleep_interruptible(&stop, Duration::from_millis(backoff_ms));
+            }
+            SubscribeOutcome::Disconnected => {
+                if received_any {
+                    backoff_ms = 500;
+                }
+                // Bridge disconnected or port switched: unwind Allegro-scoped cleanups
+                let disposed = app.state::<SessionScopeManager>().dispose_prefix("allegro:");
+                if disposed > 0 {
+                    log::info!(
+                        "[bridge-events] Allegro port {} disconnected; disposed {} session cleanup(s)",
+                        port,
+                        disposed
+                    );
+                }
+                sleep_interruptible(&stop, Duration::from_millis(backoff_ms));
+                backoff_ms = (backoff_ms * 2).min(4000);
+            }
+        }
+    }
+}
+
+fn run_capture_event_loop(app: AppHandle, stop: Arc<AtomicBool>) {
+    let mut backoff_ms: u64 = 1500;
+    while !stop.load(Ordering::SeqCst) {
+        let app_for_emit = app.clone();
+        let mut received_any = false;
+        let outcome = connect_and_stream(CAPTURE_BRIDGE_PORT, &stop, None, |envelope| {
+            received_any = true;
+            if envelope.event == "capture.design.changed" {
+                bridge::invalidate_capture_design_cache();
+            }
+            let _ = app_for_emit.emit(CAPTURE_BRIDGE_EVENT_CHANNEL, &envelope);
+        });
+
+        match outcome {
+            SubscribeOutcome::Unsupported => {
+                sleep_interruptible(&stop, LEGACY_BACKOFF);
+            }
+            SubscribeOutcome::Unreachable => {
+                backoff_ms = (backoff_ms * 2).min(5000);
+                sleep_interruptible(&stop, Duration::from_millis(backoff_ms));
+            }
+            SubscribeOutcome::Disconnected => {
+                if received_any {
+                    backoff_ms = 500;
+                }
+                let _ = app.state::<SessionScopeManager>().dispose_prefix("capture:");
+                sleep_interruptible(&stop, Duration::from_millis(backoff_ms));
+                backoff_ms = (backoff_ms * 2).min(5000);
+            }
+        }
+    }
+}

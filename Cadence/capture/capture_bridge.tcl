@@ -360,6 +360,10 @@ namespace eval ::BoomFlowCapture {
     }
     variable coreSignature
     if {![info exists coreSignature]} { set coreSignature "" }
+    variable designPollTimerId
+    if {![info exists designPollTimerId]} { set designPollTimerId "" }
+    variable lastActiveDesignPath
+    if {![info exists lastActiveDesignPath]} { set lastActiveDesignPath "" }
     variable hmacKey "boomflow-bridge-hmac-v1-9f3a7c2e8d1b"
     variable clientAuth
     if {![info exists clientAuth]} { set clientAuth [dict create] }
@@ -1165,6 +1169,81 @@ proc ::BoomFlowCapture::acceptClient {sock addr port} {
     fileevent $sock readable [list ::BoomFlowCapture::handleClient $sock]
 }
 
+proc ::BoomFlowCapture::emitEvent {topic payloadJson} {
+    variable routerPipe
+
+    if {$routerPipe eq "" || $topic eq ""} {
+        return 0
+    }
+    set safeTopic [string trim $topic]
+    if {$safeTopic eq ""} {
+        return 0
+    }
+    set sanitized [string map [list "\n" " " "\r" " "] $payloadJson]
+    if {[string trim $sanitized] eq ""} {
+        set sanitized "{}"
+    }
+    set rc [catch {puts $routerPipe "EVENT:${safeTopic}:${sanitized}"; flush $routerPipe}]
+    return [expr {$rc == 0 ? 1 : 0}]
+}
+
+proc ::BoomFlowCapture::cancelDesignWatcher {} {
+    variable designPollTimerId
+    if {$designPollTimerId ne ""} {
+        catch {after cancel $designPollTimerId}
+        set designPollTimerId ""
+    }
+}
+
+proc ::BoomFlowCapture::pollActiveDesignChange {} {
+    variable started
+    variable bridgeMode
+    variable routerPipe
+    variable designPollTimerId
+    variable lastActiveDesignPath
+
+    set designPollTimerId ""
+    if {!$started || $bridgeMode ne "router" || $routerPipe eq ""} {
+        return
+    }
+
+    catch {
+        set activePath ""
+        set activeName ""
+        if {[info exists ::DboSession_s_pDboSession]} {
+            set sessionObj $::DboSession_s_pDboSession
+            if {$sessionObj ne "" && $sessionObj ne "NULL" && [llength [info procs ::BoomFlowCapture::getActiveDesignObject]] > 0} {
+                set status [::BoomFlowCapture::newDboState]
+                set activeObj [::BoomFlowCapture::getActiveDesignObject $sessionObj $status]
+                if {![::BoomFlowCapture::isNullLike $activeObj]} {
+                    if {[llength [info procs ::BoomFlowCapture::tryGetObjectPath]] > 0} {
+                        set activePath [::BoomFlowCapture::tryGetObjectPath $activeObj]
+                    }
+                    if {[llength [info procs ::BoomFlowCapture::tryGetObjectName]] > 0} {
+                        set activeName [::BoomFlowCapture::tryGetObjectName $activeObj]
+                    }
+                }
+            }
+        }
+        if {$activePath ne "" && ![string equal -nocase $activePath $lastActiveDesignPath]} {
+            set lastActiveDesignPath $activePath
+            if {$activeName eq ""} {
+                set activeName [file tail $activePath]
+            }
+            set payload "{\"name\":[::BoomFlowCapture::jsonString $activeName],\"path\":[::BoomFlowCapture::jsonString $activePath]}"
+            ::BoomFlowCapture::emitEvent "capture.design.changed" $payload
+        }
+    }
+
+    set designPollTimerId [after 2500 ::BoomFlowCapture::pollActiveDesignChange]
+}
+
+proc ::BoomFlowCapture::scheduleDesignWatcher {} {
+    variable designPollTimerId
+    ::BoomFlowCapture::cancelDesignWatcher
+    set designPollTimerId [after 2500 ::BoomFlowCapture::pollActiveDesignChange]
+}
+
 proc ::BoomFlowCapture::stopBridge {} {
     variable bridgeServer
     variable routerPipe
@@ -1172,6 +1251,10 @@ proc ::BoomFlowCapture::stopBridge {} {
     variable routerStartDone
     variable bridgeMode
     variable started
+    variable lastActiveDesignPath
+
+    ::BoomFlowCapture::cancelDesignWatcher
+    set lastActiveDesignPath ""
 
     if {$bridgeServer ne ""} {
         catch {close $bridgeServer}
@@ -1250,6 +1333,7 @@ proc ::BoomFlowCapture::startBridge {{port 8330}} {
                 fileevent $routerPipe readable [list ::BoomFlowCapture::handleRouterReadable]
                 set bridgeMode "router"
                 set started 1
+                ::BoomFlowCapture::scheduleDesignWatcher
                 ::BoomFlowCapture::log "started router on port $routerReadyPort"
                 return $routerReadyPort
             }

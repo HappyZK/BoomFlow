@@ -7,6 +7,7 @@ use crate::{
     bridge,
     error::{CommandError, CommandResult},
     settings,
+    util::{number_field, string_field},
 };
 
 pub fn create_footprint(app: &AppHandle, payload: &Value) -> CommandResult<Value> {
@@ -100,17 +101,4 @@ pub fn create_footprint(app: &AppHandle, payload: &Value) -> CommandResult<Value
       "result": result.result,
       "filePath": file_path
     }))
-}
-
-fn string_field(payload: &Value, key: &str, default: &str) -> String {
-    payload
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or(default)
-        .trim()
-        .to_string()
-}
-
-fn number_field(payload: &Value, key: &str, default: f64) -> f64 {
-    payload.get(key).and_then(Value::as_f64).unwrap_or(default)
 }

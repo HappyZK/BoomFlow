@@ -442,12 +442,19 @@ prog((design designName designUnits unitStr rkLayers etchLayers layerJsonItems d
 
 ; ── Public Entry 2: Interactive Pick Mode ────────────────────────────────────
 
+procedure( boomflow_dvk_emit_pick_state(stateName)
+	when(getd('boomflow_bridge_emit_event)
+		errset(boomflow_bridge_emit_event("pick.state" sprintf(nil "{\"tool\":\"diff-via-keepout\",\"state\":%s}" boomflow_dvk_json_str(stateName))) t)
+	)
+)
+
 procedure( boomflow_dvk_pick_done()
 	boomflow_dvk_state->pickContinue = nil
 	when(boomflow_dvk_state->pickTx
 		errset(axlDBTransactionCommit(boomflow_dvk_state->pickTx) nil)
 		boomflow_dvk_state->pickTx = nil
 	)
+	boomflow_dvk_emit_pick_state("done")
 	axlCancelEnterFun()
 )
 
@@ -470,6 +477,7 @@ procedure( boomflow_dvk_pick_cancel()
 			errset(axlShapeDynamicUpdate(nil t) nil)
 		)
 	)
+	boomflow_dvk_emit_pick_state("cancelled")
 	axlCancelEnterFun()
 )
 
@@ -774,6 +782,7 @@ prog((design layers expandNum expandUU)
 	boomflow_dvk_state->autoUpdateShape = boomflow_dvk_bool(autoUpdateShape)
 
 	; Queue interactive command without blocking TCP bridge
+	boomflow_dvk_emit_pick_state("started")
 	axlShell("bf_diff_via_keepout_pick")
 
 	return(sprintf(nil

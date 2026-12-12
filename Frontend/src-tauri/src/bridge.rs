@@ -3,7 +3,7 @@ use std::{
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
     path::PathBuf,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
         LazyLock, Mutex,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -78,6 +78,7 @@ static ALLEGRO_SELECTED_PORT: LazyLock<Mutex<Option<u16>>> = LazyLock::new(|| Mu
 static CAPTURE_SELECTED_DESIGN: LazyLock<Mutex<Option<String>>> =
     LazyLock::new(|| Mutex::new(None));
 static CAPTURE_ACTIVE_COMMANDS: AtomicUsize = AtomicUsize::new(0);
+static BRIDGE_REQUEST_SEQ: AtomicU64 = AtomicU64::new(1);
 static CAPTURE_LAST_COMMAND_ACTIVITY: LazyLock<Mutex<Option<Instant>>> =
     LazyLock::new(|| Mutex::new(None));
 
@@ -169,8 +170,10 @@ fn get_boomflow_tool_path(app: &AppHandle, tool: &str) -> CommandResult<PathBuf>
         .join(format!("{tool}.il")))
 }
 
-fn build_tool_load_expression(load_path: &str) -> String {
-    format!("boomflow_load_skill_file({})", load_path)
+fn build_tool_load_expression(load_path: &str, guard_fn: &str) -> String {
+    format!(
+        "if(getd('boomflow_ensure_tool_loaded) boomflow_ensure_tool_loaded({load_path} '{guard_fn}) unless(getd('{guard_fn}) boomflow_load_skill_file({load_path})))"
+    )
 }
 
 fn create_bridge_request_id() -> String {
@@ -178,7 +181,40 @@ fn create_bridge_request_id() -> String {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis();
-    format!("{}-{}", now, std::process::id())
+    let seq = BRIDGE_REQUEST_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{}-{}", now, std::process::id(), seq)
+}
+
+pub fn compute_hmac_for_challenge(challenge: &str) -> CommandResult<String> {
+    compute_bridge_hmac(challenge)
+}
+
+pub fn peek_preferred_allegro_port() -> Option<u16> {
+    if let Ok(guard) = ALLEGRO_SELECTED_PORT.lock() {
+        if let Some(port) = *guard {
+            return Some(port);
+        }
+    }
+    if let Ok(guard) = ALLEGRO_SESSION_CACHE.lock() {
+        if let Some(sessions) = guard.value.as_ref() {
+            if let Some(first) = sessions.first() {
+                return Some(first.port);
+            }
+        }
+    }
+    None
+}
+
+pub fn invalidate_allegro_session_cache() {
+    if let Ok(mut guard) = ALLEGRO_SESSION_CACHE.lock() {
+        guard.expires_at = None;
+    }
+}
+
+pub fn invalidate_capture_design_cache() {
+    if let Ok(mut guard) = CAPTURE_DESIGN_CACHE.lock() {
+        guard.expires_at = None;
+    }
 }
 
 fn compute_bridge_hmac(challenge: &str) -> CommandResult<String> {
@@ -1282,15 +1318,8 @@ pub fn execute_allegro_command(
     let final_expression = if let Some(tool) = tool_file {
         let load_path =
             to_skill_path_literal(&get_boomflow_tool_path(app, tool)?.to_string_lossy());
-        let load_expr = build_tool_load_expression(&load_path);
-        if matches!(tool, "auto_via" | "silk") {
-            format!("progn({} {})", load_expr, built_expr)
-        } else {
-            format!(
-                "progn(unless(getd('{}) {}) {})",
-                load_guard_function, load_expr, built_expr
-            )
-        }
+        let load_expr = build_tool_load_expression(&load_path, load_guard_function);
+        format!("progn({} {})", load_expr, built_expr)
     } else if load_main {
         let load_path = to_skill_path_literal(&get_boomflow_main_path(app)?);
         format!(
@@ -1315,16 +1344,9 @@ pub fn execute_allegro_expression(
     let final_expression = if let Some(tool) = tool_file {
         let load_path =
             to_skill_path_literal(&get_boomflow_tool_path(app, tool)?.to_string_lossy());
-        let load_expr = build_tool_load_expression(&load_path);
         let guard = load_guard_function.unwrap_or("boomflow_bridge_init");
-        if matches!(tool, "auto_via" | "silk") {
-            format!("progn({} {})", load_expr, expression)
-        } else {
-            format!(
-                "progn(unless(getd('{}) {}) {})",
-                guard, load_expr, expression
-            )
-        }
+        let load_expr = build_tool_load_expression(&load_path, guard);
+        format!("progn({} {})", load_expr, expression)
     } else if load_main {
         let guard = load_guard_function.unwrap_or("boomflow_bridge_init");
         let load_path = to_skill_path_literal(&get_boomflow_main_path(app)?);

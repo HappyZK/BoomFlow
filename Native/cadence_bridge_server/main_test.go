@@ -248,3 +248,258 @@ func TestCaptureRouterProtocol(t *testing.T) {
 		t.Fatalf("router did not exit on stdin EOF")
 	}
 }
+
+func openEventSubscriber(t *testing.T, port int, topics []string) (net.Conn, *bufio.Reader) {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial subscriber %d: %v", port, err)
+	}
+	_ = conn.SetDeadline(time.Now().Add(4 * time.Second))
+	reader := bufio.NewReader(conn)
+	chLine, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read subscriber challenge: %v", err)
+	}
+	var ch struct {
+		Challenge string `json:"challenge"`
+	}
+	if err := json.Unmarshal([]byte(chLine), &ch); err != nil || ch.Challenge == "" {
+		t.Fatalf("invalid subscriber challenge %q: %v", chLine, err)
+	}
+	subReq := map[string]any{
+		"id":      "sub-1",
+		"command": "subscribe",
+		"params":  map[string]any{"topics": topics},
+		"hmac":    computeHMAC(ch.Challenge),
+	}
+	raw, _ := json.Marshal(subReq)
+	if _, err := conn.Write(append(raw, '\n')); err != nil {
+		t.Fatalf("write subscribe: %v", err)
+	}
+	ackLine, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read subscribe ack: %v", err)
+	}
+	var ack map[string]any
+	if err := json.Unmarshal([]byte(ackLine), &ack); err != nil || ack["status"] != "OK" {
+		t.Fatalf("unexpected subscribe ack: %q (%v)", ackLine, err)
+	}
+	return conn, reader
+}
+
+func TestAllegroServerFIFOAndEvents(t *testing.T) {
+	stdinR, stdinW := io.Pipe()
+	stdoutR, stdoutW := io.Pipe()
+	var stderrBuf bytes.Buffer
+
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen probe: %v", err)
+	}
+	freePort := probe.Addr().(*net.TCPAddr).Port
+	_ = probe.Close()
+
+	cfg := config{
+		mode:       "allegro",
+		instanceID: "inst-fifo-1",
+		designName: "init.brd",
+		portStart:  freePort,
+		portEnd:    freePort + 5,
+	}
+	srv := newAllegroServer(cfg, stdinR, stdoutW, &stderrBuf)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- srv.run()
+	}()
+
+	outReader := bufio.NewReader(stdoutR)
+	port := waitReadyPort(t, outReader)
+
+	// 1. Subscribe to events
+	subConn, subReader := openEventSubscriber(t, port, []string{"design.*", "skill.form.event"})
+	defer subConn.Close()
+
+	// 2. NOTIFY:designName broadcasts design.changed
+	_, _ = io.WriteString(stdinW, "NOTIFY:designName:power_board.brd\n")
+	evLine1, err := subReader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read design.changed event: %v", err)
+	}
+	var ev1 map[string]any
+	if err := json.Unmarshal([]byte(evLine1), &ev1); err != nil {
+		t.Fatalf("unmarshal ev1: %v", err)
+	}
+	if ev1["event"] != "design.changed" {
+		t.Fatalf("expected design.changed, got %v", ev1)
+	}
+
+	// 3. Explicit EVENT:skill.form.event broadcasts and non-matching topic is filtered
+	_, _ = io.WriteString(stdinW, "EVENT:ignored.topic:{\"x\":1}\n")
+	_, _ = io.WriteString(stdinW, "EVENT:skill.form.event:{\"formId\":\"f1\",\"field\":\"ok\"}\n")
+	evLine2, err := subReader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read skill.form.event: %v", err)
+	}
+	var ev2 map[string]any
+	if err := json.Unmarshal([]byte(evLine2), &ev2); err != nil {
+		t.Fatalf("unmarshal ev2: %v", err)
+	}
+	if ev2["event"] != "skill.form.event" {
+		t.Fatalf("expected skill.form.event, got %v", ev2)
+	}
+
+	// 4. FIFO serialization: req-1 stays active while req-2 queues, then req-2 dispatches after req-1 completes
+	resp1Ch := make(chan map[string]any, 1)
+	resp2Ch := make(chan map[string]any, 1)
+	go func() {
+		resp1Ch <- sendTCPRequest(t, port, map[string]any{
+			"id":      "fifo-1",
+			"command": "boomflow_step1()",
+			"timeout": 5000,
+		}, false)
+	}()
+
+	reqLine1, err := outReader.ReadString('\n')
+	if err != nil || strings.TrimSpace(reqLine1) != "REQUEST:fifo-1:boomflow_step1()" {
+		t.Fatalf("unexpected first REQUEST: %q (%v)", reqLine1, err)
+	}
+
+	// Queue second request while first is active
+	go func() {
+		resp2Ch <- sendTCPRequest(t, port, map[string]any{
+			"id":      "fifo-2",
+			"command": "boomflow_step2()",
+			"timeout": 5000,
+		}, false)
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	// Ping should report busy=true and protocol=2 while fifo-1 is in flight
+	pingResp := sendTCPRequest(t, port, map[string]any{
+		"id":      "fifo-ping",
+		"command": "ping",
+	}, false)
+	resMap := pingResp["result"].(map[string]any)
+	if resMap["protocol"] != float64(2) || resMap["busy"] != true {
+		t.Fatalf("expected protocol=2 and busy=true, got %v", resMap)
+	}
+
+	// Complete fifo-1; only now should fifo-2 be forwarded
+	_, _ = io.WriteString(stdinW, "RESPONSE:fifo-1:OK:\"one\"\n")
+	if r1 := <-resp1Ch; r1["status"] != "OK" {
+		t.Fatalf("unexpected resp1: %v", r1)
+	}
+	reqLine2, err := outReader.ReadString('\n')
+	if err != nil || strings.TrimSpace(reqLine2) != "REQUEST:fifo-2:boomflow_step2()" {
+		t.Fatalf("unexpected second REQUEST: %q (%v)", reqLine2, err)
+	}
+	_, _ = io.WriteString(stdinW, "RESPONSE:fifo-2:OK:\"two\"\n")
+	if r2 := <-resp2Ch; r2["status"] != "OK" {
+		t.Fatalf("unexpected resp2: %v", r2)
+	}
+
+	_ = stdinW.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("server returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("server did not exit")
+	}
+}
+
+func TestCaptureRouterEventsAndTimeoutUnblock(t *testing.T) {
+	stdinR, stdinW := io.Pipe()
+	stdoutR, stdoutW := io.Pipe()
+	var stderrBuf bytes.Buffer
+
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen probe: %v", err)
+	}
+	freePort := probe.Addr().(*net.TCPAddr).Port
+	_ = probe.Close()
+
+	cfg := config{
+		mode:       "capture",
+		instanceID: "cap-ev-1",
+		port:       freePort,
+	}
+	router := newCaptureRouter(cfg, stdinR, stdoutW, &stderrBuf)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- router.run()
+	}()
+
+	outReader := bufio.NewReader(stdoutR)
+	port := waitReadyPort(t, outReader)
+
+	subConn, subReader := openEventSubscriber(t, port, []string{"*"})
+	defer subConn.Close()
+
+	// 1. Capture EVENT broadcast
+	_, _ = io.WriteString(stdinW, "EVENT:capture.design.changed:{\"name\":\"top.dsn\",\"path\":\"C:/proj/top.dsn\"}\n")
+	evLine, err := subReader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read capture event: %v", err)
+	}
+	var ev map[string]any
+	if err := json.Unmarshal([]byte(evLine), &ev); err != nil {
+		t.Fatalf("unmarshal capture event: %v", err)
+	}
+	if ev["event"] != "capture.design.changed" || ev["bridge"] != captureBridgeSignature {
+		t.Fatalf("unexpected capture event: %v", ev)
+	}
+
+	// 2. Active request times out -> next queued request still dispatches instead of stalling
+	resp1Ch := make(chan map[string]any, 1)
+	resp2Ch := make(chan map[string]any, 1)
+	go func() {
+		resp1Ch <- sendTCPRequest(t, port, map[string]any{
+			"id":      "cap-slow",
+			"command": "slowCmd",
+			"timeout": 250,
+		}, false)
+	}()
+	reqLine1, err := outReader.ReadString('\n')
+	if err != nil || !strings.HasPrefix(reqLine1, "REQUEST:cap-slow:") {
+		t.Fatalf("unexpected cap-slow REQUEST: %q (%v)", reqLine1, err)
+	}
+
+	go func() {
+		resp2Ch <- sendTCPRequest(t, port, map[string]any{
+			"id":      "cap-next",
+			"command": "nextCmd",
+			"timeout": 5000,
+		}, false)
+	}()
+
+	// Let cap-slow time out (timeoutLoop ticks every 500ms)
+	r1 := <-resp1Ch
+	if r1["error"] != "CAPTURE_BRIDGE_TIMEOUT" {
+		t.Fatalf("expected CAPTURE_BRIDGE_TIMEOUT, got %v", r1)
+	}
+
+	reqLine2, err := outReader.ReadString('\n')
+	if err != nil || !strings.HasPrefix(reqLine2, "REQUEST:cap-next:") {
+		t.Fatalf("expected cap-next to dispatch after active timeout, got %q (%v)", reqLine2, err)
+	}
+	_, _ = io.WriteString(stdinW, "RESPONSE:cap-next:{\"id\":\"cap-next\",\"status\":\"OK\",\"result\":{}}\n")
+	if r2 := <-resp2Ch; r2["status"] != "OK" {
+		t.Fatalf("unexpected cap-next response: %v", r2)
+	}
+
+	_ = stdinW.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("router returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("router did not exit")
+	}
+}

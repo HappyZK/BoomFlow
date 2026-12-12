@@ -458,10 +458,20 @@ prog((st formId form formText targetSym)
 )
 )
 
+procedure( boomflow_vf_emit_form_event(actionName form)
+let((fid)
+	when(getd('boomflow_bridge_emit_event) && boomflow_vf_is_vform(form)
+		fid = or(form->bf_id "")
+		errset(boomflow_bridge_emit_event("skill.form.event" sprintf(nil "{\"action\":\"%s\",\"formId\":\"%s\"}" actionName fid)) t)
+	)
+)
+)
+
 procedure( bf_vf_axlFormDisplay(form @rest rest)
 	if(boomflow_vf_is_vform(form) then
 		form->bf_displayed = t
 		form->bf_closed = nil
+		boomflow_vf_emit_form_event("displayed" form)
 		t
 	else
 		apply('axlFormDisplay cons(form rest))
@@ -472,6 +482,7 @@ procedure( bf_vf_axlFormClose(form @rest rest)
 	if(boomflow_vf_is_vform(form) then
 		form->bf_closed = t
 		form->bf_displayed = nil
+		boomflow_vf_emit_form_event("closed" form)
 		t
 	else
 		apply('axlFormClose cons(form rest))

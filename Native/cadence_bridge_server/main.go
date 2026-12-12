@@ -190,13 +190,237 @@ func parseFlags(args []string) (config, error) {
 	return cfg, nil
 }
 
+type eventSubscriber struct {
+	client *clientConn
+	topics []string
+	ch     chan []byte
+	done   chan struct{}
+	once   sync.Once
+}
+
+func (sub *eventSubscriber) close() {
+	sub.once.Do(func() {
+		close(sub.done)
+	})
+}
+
+type eventHub struct {
+	mu     sync.Mutex
+	bridge string
+	port   int
+	instID string
+	subs   map[*eventSubscriber]struct{}
+	closed bool
+}
+
+func newEventHub(bridge, instID string) *eventHub {
+	return &eventHub{
+		bridge: bridge,
+		instID: instID,
+		subs:   make(map[*eventSubscriber]struct{}),
+	}
+}
+
+func (h *eventHub) setPort(port int) {
+	h.mu.Lock()
+	h.port = port
+	h.mu.Unlock()
+}
+
+func parseSubscribeTopics(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return []string{"*"}
+	}
+	var params struct {
+		Topics []string `json:"topics"`
+	}
+	if err := json.Unmarshal(raw, &params); err != nil || len(params.Topics) == 0 {
+		return []string{"*"}
+	}
+	out := make([]string, 0, len(params.Topics))
+	for _, t := range params.Topics {
+		trimmed := strings.TrimSpace(t)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"*"}
+	}
+	return out
+}
+
+func eventTopicMatches(topic string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return true
+	}
+	for _, pat := range patterns {
+		if pat == "*" {
+			return true
+		}
+		if strings.HasSuffix(pat, "*") {
+			prefix := strings.TrimSuffix(pat, "*")
+			if strings.HasPrefix(topic, prefix) {
+				return true
+			}
+			continue
+		}
+		if strings.EqualFold(topic, pat) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseEventStdinLine(line string) (string, string, bool) {
+	if !strings.HasPrefix(line, "EVENT:") {
+		return "", "", false
+	}
+	parts := strings.SplitN(line, ":", 3)
+	if len(parts) < 3 {
+		return "", "", false
+	}
+	topic := strings.TrimSpace(parts[1])
+	if topic == "" {
+		return "", "", false
+	}
+	return topic, strings.TrimSpace(parts[2]), true
+}
+
+func (h *eventHub) subscribe(client *clientConn, topics []string) *eventSubscriber {
+	sub := &eventSubscriber{
+		client: client,
+		topics: topics,
+		ch:     make(chan []byte, 128),
+		done:   make(chan struct{}),
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		sub.close()
+		return sub
+	}
+	h.subs[sub] = struct{}{}
+	h.mu.Unlock()
+
+	go func() {
+		defer h.unsubscribe(sub)
+		for {
+			select {
+			case <-sub.done:
+				return
+			case line := <-sub.ch:
+				if err := sub.client.writeRawLine(line); err != nil {
+					sub.client.close()
+					return
+				}
+			}
+		}
+	}()
+	return sub
+}
+
+func (h *eventHub) unsubscribe(sub *eventSubscriber) {
+	if sub == nil {
+		return
+	}
+	h.mu.Lock()
+	delete(h.subs, sub)
+	h.mu.Unlock()
+	sub.close()
+}
+
+func (h *eventHub) unsubscribeClient(client *clientConn) {
+	h.mu.Lock()
+	var matched []*eventSubscriber
+	for sub := range h.subs {
+		if sub.client == client {
+			matched = append(matched, sub)
+			delete(h.subs, sub)
+		}
+	}
+	h.mu.Unlock()
+	for _, sub := range matched {
+		sub.close()
+	}
+}
+
+func (h *eventHub) publish(topic string, payloadRaw string) {
+	topic = strings.TrimSpace(topic)
+	if topic == "" {
+		return
+	}
+
+	var payloadVal any
+	trimmedPayload := strings.TrimSpace(payloadRaw)
+	if trimmedPayload != "" && json.Valid([]byte(trimmedPayload)) {
+		payloadVal = json.RawMessage(trimmedPayload)
+	} else if trimmedPayload == "" {
+		payloadVal = map[string]any{}
+	} else {
+		payloadVal = map[string]any{"raw": trimmedPayload}
+	}
+
+	h.mu.Lock()
+	if h.closed || len(h.subs) == 0 {
+		h.mu.Unlock()
+		return
+	}
+	frame, err := json.Marshal(map[string]any{
+		"event":      topic,
+		"ts":         time.Now().UnixMilli(),
+		"bridge":     h.bridge,
+		"port":       h.port,
+		"instanceId": h.instID,
+		"payload":    payloadVal,
+	})
+	if err != nil {
+		h.mu.Unlock()
+		return
+	}
+	frame = append(frame, '\n')
+	targets := make([]*eventSubscriber, 0, len(h.subs))
+	for sub := range h.subs {
+		if eventTopicMatches(topic, sub.topics) {
+			targets = append(targets, sub)
+		}
+	}
+	h.mu.Unlock()
+
+	for _, sub := range targets {
+		select {
+		case sub.ch <- frame:
+		default:
+			// Slow subscriber: drop frame rather than blocking stdinLoop
+		}
+	}
+}
+
+func (h *eventHub) closeAll() {
+	h.mu.Lock()
+	h.closed = true
+	subs := make([]*eventSubscriber, 0, len(h.subs))
+	for sub := range h.subs {
+		subs = append(subs, sub)
+		delete(h.subs, sub)
+	}
+	h.mu.Unlock()
+	for _, sub := range subs {
+		sub.close()
+		sub.client.close()
+	}
+}
+
 // =============================================================================
 // Allegro Mode
 // =============================================================================
 
 type allegroPending struct {
-	client   *clientConn
-	deadline time.Time
+	client    *clientConn
+	requestID string
+	command   string
+	deadline  time.Time
+	active    bool
 }
 
 type allegroServer struct {
@@ -207,10 +431,14 @@ type allegroServer struct {
 	stdoutMu   sync.Mutex
 	listener   net.Listener
 	activePort int
+	events     *eventHub
 
 	mu                 sync.Mutex
 	resolvedDesignName string
+	activeRequestID    string
+	activeCommand      string
 	pending            map[string]*allegroPending
+	queue              []string
 	shuttingDown       bool
 	stopCh             chan struct{}
 	stopOnce           sync.Once
@@ -222,6 +450,7 @@ func newAllegroServer(cfg config, stdin io.Reader, stdout, stderr io.Writer) *al
 		stdin:   stdin,
 		stdout:  stdout,
 		stderr:  stderr,
+		events:  newEventHub(allegroBridgeSignature, cfg.instanceID),
 		pending: make(map[string]*allegroPending),
 		stopCh:  make(chan struct{}),
 	}
@@ -264,6 +493,7 @@ func (s *allegroServer) bind() error {
 		}
 		s.listener = ln
 		s.activePort = ln.Addr().(*net.TCPAddr).Port
+		s.events.setPort(s.activePort)
 		return nil
 	}
 	s.logError("no available port in pool (%d-%d)", s.cfg.portStart, s.cfg.portEnd)
@@ -279,8 +509,12 @@ func (s *allegroServer) shutdown() {
 			conns = append(conns, p.client)
 			delete(s.pending, id)
 		}
+		s.queue = nil
+		s.activeRequestID = ""
+		s.activeCommand = ""
 		s.mu.Unlock()
 
+		s.events.closeAll()
 		close(s.stopCh)
 		if s.listener != nil {
 			_ = s.listener.Close()
@@ -387,44 +621,108 @@ func (s *allegroServer) handleClientLine(client *clientConn, challenge string, a
 		s.logVerbose("client authenticated")
 	}
 
-	if strings.EqualFold(command, "ping") {
+	if strings.EqualFold(command, "ping") || strings.EqualFold(command, "status") {
+		s.mu.Lock()
+		busy := s.activeRequestID != "" || len(s.pending) > 0
+		activeCmd := s.activeCommand
+		pendingCount := len(s.pending)
+		s.mu.Unlock()
 		_ = client.writeJSON(map[string]any{
 			"id":     reqID,
 			"status": "OK",
 			"result": map[string]any{
-				"pong":       true,
-				"bridge":     allegroBridgeSignature,
-				"port":       s.activePort,
-				"instanceId": s.cfg.instanceID,
-				"nodePid":    os.Getpid(),
-				"designName": s.displayDesignName(),
+				"pong":          true,
+				"protocol":      2,
+				"bridge":        allegroBridgeSignature,
+				"port":          s.activePort,
+				"instanceId":    s.cfg.instanceID,
+				"nodePid":       os.Getpid(),
+				"designName":    s.displayDesignName(),
+				"busy":          busy,
+				"activeCommand": activeCmd,
+				"pendingCount":  pendingCount,
 			},
 		})
 		return true
 	}
 
+	if strings.EqualFold(command, "subscribe") {
+		topics := parseSubscribeTopics(req.Params)
+		s.events.subscribe(client, topics)
+		_ = client.writeJSON(map[string]any{
+			"id":     reqID,
+			"status": "OK",
+			"result": map[string]any{
+				"subscribed": true,
+				"protocol":   2,
+				"topics":     topics,
+			},
+		})
+		s.logVerbose("event subscriber registered (%v)", topics)
+		return true
+	}
+
 	timeout := resolveTimeout(req.Timeout)
+	var dispatchLine string
 	s.mu.Lock()
 	if s.shuttingDown {
 		s.mu.Unlock()
 		return false
 	}
-	s.pending[reqID] = &allegroPending{
-		client:   client,
-		deadline: time.Now().Add(timeout),
+	if _, dup := s.pending[reqID]; dup {
+		s.mu.Unlock()
+		_ = client.writeJSON(map[string]any{
+			"id":      reqID,
+			"error":   "DUPLICATE_REQUEST",
+			"message": "Duplicate request id",
+		})
+		return true
 	}
+	s.pending[reqID] = &allegroPending{
+		client:    client,
+		requestID: reqID,
+		command:   command,
+		deadline:  time.Now().Add(timeout),
+		active:    false,
+	}
+	s.queue = append(s.queue, reqID)
+	dispatchLine = s.popNextLocked()
 	s.mu.Unlock()
 
-	s.logVerbose("request %s", reqID)
-	s.writeStdout(fmt.Sprintf("REQUEST:%s:%s\n", reqID, command))
+	s.logVerbose("queued %s", reqID)
+	if dispatchLine != "" {
+		s.writeStdout(dispatchLine)
+	}
 	return true
 }
 
+func (s *allegroServer) popNextLocked() string {
+	if s.shuttingDown || s.activeRequestID != "" {
+		return ""
+	}
+	for len(s.queue) > 0 {
+		nextID := s.queue[0]
+		s.queue = s.queue[1:]
+		p, ok := s.pending[nextID]
+		if !ok {
+			continue
+		}
+		p.active = true
+		s.activeRequestID = nextID
+		s.activeCommand = p.command
+		s.logVerbose("request %s", nextID)
+		return fmt.Sprintf("REQUEST:%s:%s\n", nextID, p.command)
+	}
+	s.activeCommand = ""
+	return ""
+}
+
 func (s *allegroServer) cleanupConn(client *clientConn) {
+	s.events.unsubscribeClient(client)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, p := range s.pending {
-		if p.client == client {
+		if p.client == client && !p.active {
 			delete(s.pending, id)
 		}
 	}
@@ -455,10 +753,20 @@ func (s *allegroServer) handleStdinLine(line string) {
 		name := strings.TrimSpace(strings.TrimPrefix(line, "NOTIFY:designName:"))
 		if name != "" && !strings.EqualFold(name, "unnamed.brd") {
 			s.mu.Lock()
+			changed := s.resolvedDesignName != name
 			s.resolvedDesignName = name
 			s.mu.Unlock()
 			s.logVerbose("design name updated: %s", name)
+			if changed {
+				payloadBytes, _ := json.Marshal(map[string]string{"designName": name})
+				s.events.publish("design.changed", string(payloadBytes))
+			}
 		}
+		return
+	}
+
+	if topic, payload, ok := parseEventStdinLine(line); ok {
+		s.events.publish(topic, payload)
 		return
 	}
 
@@ -476,22 +784,30 @@ func (s *allegroServer) handleStdinLine(line string) {
 	result := parts[3]
 
 	s.mu.Lock()
+	if s.activeRequestID == reqID {
+		s.activeRequestID = ""
+		s.activeCommand = ""
+	}
 	p, ok := s.pending[reqID]
 	if ok {
 		delete(s.pending, reqID)
 	}
+	dispatchLine := s.popNextLocked()
 	s.mu.Unlock()
 
-	if !ok {
+	if ok {
+		_ = p.client.writeJSON(map[string]any{
+			"id":     reqID,
+			"status": status,
+			"result": result,
+		})
+	} else {
 		s.logVerbose("no pending request %s", reqID)
-		return
 	}
-	_ = p.client.writeJSON(map[string]any{
-		"id":     reqID,
-		"status": status,
-		"result": result,
-	})
 	s.logVerbose("response %s %s", reqID, strings.TrimSpace(status))
+	if dispatchLine != "" {
+		s.writeStdout(dispatchLine)
+	}
 }
 
 func (s *allegroServer) timeoutLoop() {
@@ -502,29 +818,32 @@ func (s *allegroServer) timeoutLoop() {
 		case <-s.stopCh:
 			return
 		case now := <-ticker.C:
-			var expired []struct {
-				id     string
-				client *clientConn
-			}
+			var expired []*allegroPending
+			var dispatchLine string
 			s.mu.Lock()
 			for id, p := range s.pending {
 				if now.After(p.deadline) {
-					expired = append(expired, struct {
-						id     string
-						client *clientConn
-					}{id: id, client: p.client})
+					expired = append(expired, p)
 					delete(s.pending, id)
+					if s.activeRequestID == id {
+						s.activeRequestID = ""
+						s.activeCommand = ""
+						dispatchLine = s.popNextLocked()
+					}
 				}
 			}
 			s.mu.Unlock()
 
 			for _, item := range expired {
 				_ = item.client.writeJSON(map[string]any{
-					"id":      item.id,
+					"id":      item.requestID,
 					"error":   "TIMEOUT",
 					"message": "Request timed out",
 				})
-				s.logVerbose("timeout %s", item.id)
+				s.logVerbose("timeout %s", item.requestID)
+			}
+			if dispatchLine != "" {
+				s.writeStdout(dispatchLine)
 			}
 		}
 	}
@@ -551,6 +870,7 @@ type captureRouter struct {
 	stdoutMu   sync.Mutex
 	listener   net.Listener
 	activePort int
+	events     *eventHub
 
 	mu              sync.Mutex
 	activeRequestID string
@@ -568,6 +888,7 @@ func newCaptureRouter(cfg config, stdin io.Reader, stdout, stderr io.Writer) *ca
 		stdin:   stdin,
 		stdout:  stdout,
 		stderr:  stderr,
+		events:  newEventHub(captureBridgeSignature, cfg.instanceID),
 		pending: make(map[string]*capturePending),
 		stopCh:  make(chan struct{}),
 	}
@@ -597,6 +918,7 @@ func (r *captureRouter) bind() error {
 	}
 	r.listener = ln
 	r.activePort = ln.Addr().(*net.TCPAddr).Port
+	r.events.setPort(r.activePort)
 	return nil
 }
 
@@ -610,8 +932,11 @@ func (r *captureRouter) shutdown() {
 			delete(r.pending, id)
 		}
 		r.queue = nil
+		r.activeRequestID = ""
+		r.activeCommand = ""
 		r.mu.Unlock()
 
+		r.events.closeAll()
 		close(r.stopCh)
 		if r.listener != nil {
 			_ = r.listener.Close()
@@ -662,6 +987,7 @@ func (r *captureRouter) statusResult() map[string]any {
 	}
 	return map[string]any{
 		"pong":          true,
+		"protocol":      2,
 		"bridge":        captureBridgeSignature,
 		"mode":          "router",
 		"port":          r.activePort,
@@ -759,6 +1085,22 @@ func (r *captureRouter) handleClientLine(client *clientConn, challenge string, a
 		return true
 	}
 
+	if strings.EqualFold(command, "subscribe") {
+		topics := parseSubscribeTopics(req.Params)
+		r.events.subscribe(client, topics)
+		_ = client.writeJSON(map[string]any{
+			"id":     reqID,
+			"status": "OK",
+			"result": map[string]any{
+				"subscribed": true,
+				"protocol":   2,
+				"topics":     topics,
+			},
+		})
+		r.logVerbose("event subscriber registered (%v)", topics)
+		return true
+	}
+
 	payloadBytes, err := json.Marshal(struct {
 		ID      string          `json:"id"`
 		Command string          `json:"command"`
@@ -835,6 +1177,7 @@ func (r *captureRouter) popNextLocked() string {
 }
 
 func (r *captureRouter) cleanupConn(client *clientConn) {
+	r.events.unsubscribeClient(client)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for id, p := range r.pending {
@@ -863,6 +1206,10 @@ func (r *captureRouter) stdinLoop() {
 func (r *captureRouter) handleStdinLine(line string) {
 	if line == "SHUTDOWN" {
 		r.shutdown()
+		return
+	}
+	if topic, payload, ok := parseEventStdinLine(line); ok {
+		r.events.publish(topic, payload)
 		return
 	}
 	if !strings.HasPrefix(line, "RESPONSE:") {
@@ -913,7 +1260,7 @@ func (r *captureRouter) timeoutLoop() {
 				if now.After(p.deadline) {
 					expired = append(expired, p)
 					delete(r.pending, id)
-					if !p.active && r.activeRequestID == id {
+					if r.activeRequestID == id {
 						r.activeRequestID = ""
 						r.activeCommand = ""
 						dispatchLine = r.popNextLocked()

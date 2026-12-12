@@ -1,0 +1,396 @@
+import { defineTool, type ToolDescriptor } from "@/features/boomflow/tools/types";
+
+export const TOOL_DEFINITIONS: readonly ToolDescriptor[] = [
+  // 1. Library & Preparation
+  defineTool({
+    id: "library-creator",
+    title: "1-Click Library (LCSC)",
+    titleKey: "constants:tools.libraryCreator.title",
+    keyword: ".olb · Footprints · 3D",
+    keywordKey: "constants:tools.libraryCreator.keyword",
+    description: "Search LCSC parts to generate .olb, Allegro footprints & 3D STEP.",
+    descriptionKey: "constants:tools.libraryCreator.description",
+    tags: ["management", "schematic", "import"],
+    category: "allegro",
+    categories: ["capture", "allegro"],
+    icon: { lucide: "CircuitBoard", hugeicons: "ChipIcon", remixicon: "RiCpuLine" },
+    isHero: true,
+    requiresBridge: "both",
+    loader: () =>
+      import("@/features/boomflow/views/library-creator/library-creator-view").then((m) => ({
+        default: m.LibraryCreatorView
+      }))
+  }),
+  defineTool({
+    id: "footprint-hub",
+    title: "Footprint Workbench",
+    titleKey: "constants:tools.footprintHub.title",
+    keyword: "Browse · Diff · Audit",
+    keywordKey: "constants:tools.footprintHub.keyword",
+    description:
+      "Browse local .dra/.psm thumbnails by pin count & pitch, overlay datasheet screenshots, visual diff two footprints, audit health issues, batch normalize, and light-edit .dra files.",
+    descriptionKey: "constants:tools.footprintHub.description",
+    tags: ["management", "graphics", "automation"],
+    category: "allegro",
+    icon: { lucide: "LayoutGrid", hugeicons: "GridViewIcon", remixicon: "RiLayoutGridLine" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/footprint-hub/footprint-hub-view").then((m) => ({
+        default: m.FootprintHubView
+      }))
+  }),
+  defineTool({
+    id: "lib-path",
+    title: "Library Paths",
+    titleKey: "constants:tools.libPath.title",
+    keyword: "psm · pad · step",
+    keywordKey: "constants:tools.libPath.keyword",
+    description:
+      "Manage Allegro psmpath, padpath, steppath & devpath with priority ordering, missing-dir detection, and session/env modes.",
+    descriptionKey: "constants:tools.libPath.description",
+    tags: ["management"],
+    category: "allegro",
+    icon: { lucide: "FolderCog", hugeicons: "FolderManagementIcon", remixicon: "RiFolderSettingsLine" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true },
+    loader: () =>
+      import("@/features/boomflow/views/lib-path-view").then((m) => ({
+        default: m.LibPathView
+      }))
+  }),
+  defineTool({
+    id: "env-shortcut",
+    title: "ENV Shortcuts",
+    titleKey: "constants:tools.envShortcut.title",
+    keyword: "funckey · alias · env",
+    keywordKey: "constants:tools.envShortcut.keyword",
+    description:
+      "Read your active Allegro pcbenv/env shortcuts (funckey & alias), record keys, detect conflicts, and apply changes live without restarting Allegro.",
+    descriptionKey: "constants:tools.envShortcut.description",
+    tags: ["management", "utility"],
+    category: "allegro",
+    icon: { lucide: "Keyboard", hugeicons: "KeyboardIcon", remixicon: "RiKeyboardBoxLine" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true },
+    loader: () =>
+      import("@/features/boomflow/views/env-shortcut-view").then((m) => ({
+        default: m.EnvShortcutView
+      }))
+  }),
+
+  // 2. Board Setup & Calculation
+  defineTool({
+    id: "color-preset",
+    title: "PCB Color Tool",
+    titleKey: "constants:tools.colorPreset.title",
+    keyword: "AD · PADS · KiCad",
+    keywordKey: "constants:tools.colorPreset.keyword",
+    description:
+      "One-click KiCad / AD / PADS / custom 192-color PCB themes with GND highlighting, transparency, board capture and rollback.",
+    descriptionKey: "constants:tools.colorPreset.description",
+    tags: ["graphics", "utility"],
+    category: "allegro",
+    icon: { lucide: "Palette", hugeicons: "PaintBoardIcon", remixicon: "RiPaletteLine" },
+    requiresBridge: "allegro",
+    loader: () =>
+      import("@/features/boomflow/views/color-preset-view").then((m) => ({
+        default: m.ColorPresetView
+      }))
+  }),
+  defineTool({
+    id: "quick-grids",
+    title: "Quick Grids",
+    titleKey: "constants:tools.quickGrids.title",
+    keyword: "mil / mm Presets",
+    keywordKey: "constants:tools.quickGrids.keyword",
+    description: "Quickly switch the working grid.",
+    descriptionKey: "constants:tools.quickGrids.description",
+    tags: ["utility"],
+    category: "allegro",
+    icon: { lucide: "Grid3x3", hugeicons: "GridIcon", remixicon: "RiGridLine" },
+    requiresBridge: "allegro",
+    loader: () =>
+      import("@/features/boomflow/views/quick-grids-view").then((m) => ({
+        default: m.QuickGridsView
+      }))
+  }),
+  defineTool({
+    id: "calculator",
+    title: "Calculator",
+    titleKey: "constants:tools.calculator.title",
+    keyword: "Trace · Via Math",
+    keywordKey: "constants:tools.calculator.keyword",
+    description: "Quick PCB-related calculations.",
+    descriptionKey: "constants:tools.calculator.description",
+    tags: ["utility"],
+    category: "allegro",
+    icon: { lucide: "Calculator", hugeicons: "Calculator01Icon", remixicon: "RiCalculatorLine" },
+    requiresBridge: "none",
+    loader: () =>
+      import("@/features/boomflow/views/calculator-view").then((m) => ({
+        default: m.CalculatorView
+      }))
+  }),
+
+  // 3. Routing, Vias & Copper
+  defineTool({
+    id: "diff-via-keepout",
+    title: "Diff Via Keepout",
+    titleKey: "constants:tools.diffViaKeepout.title",
+    keyword: "Anti-Pad · Batch",
+    keywordKey: "constants:tools.diffViaKeepout.keyword",
+    description:
+      "Create rounded anti-pad route keepouts for differential vias (click or board-wide batch).",
+    descriptionKey: "constants:tools.diffViaKeepout.description",
+    tags: ["automation"],
+    category: "allegro",
+    icon: { lucide: "Layers", hugeicons: "Layers01Icon", remixicon: "RiStackLine" },
+    requiresBridge: "allegro",
+    loader: () =>
+      import("@/features/boomflow/views/diff-via-keepout-view").then((m) => ({
+        default: m.DiffViaKeepoutView
+      }))
+  }),
+  defineTool({
+    id: "pad-corner-void",
+    title: "Pad Corner Void",
+    titleKey: "constants:tools.padCornerVoid.title",
+    keyword: "Corner Cutout · Pick",
+    keywordKey: "constants:tools.padCornerVoid.keyword",
+    description:
+      "Cut rounded rectangular voids or keepouts at the 4 corners of clicked or box-selected component pads (default 10×10 mil, R2.5 mil).",
+    descriptionKey: "constants:tools.padCornerVoid.description",
+    tags: ["automation"],
+    category: "allegro",
+    icon: { lucide: "Crop", hugeicons: "CropIcon", remixicon: "RiCropLine" },
+    requiresBridge: "allegro",
+    loader: () =>
+      import("@/features/boomflow/views/pad-corner-void-view").then((m) => ({
+        default: m.PadCornerVoidView
+      }))
+  }),
+
+  // 4. Silkscreen & Finishing
+  defineTool({
+    id: "silk",
+    title: "Silk Import Tool",
+    titleKey: "constants:tools.silk.title",
+    keyword: "Text · SVG · Marks",
+    keywordKey: "constants:tools.silk.keyword",
+    description: "Text to BMP or direct BMP import.",
+    descriptionKey: "constants:tools.silk.description",
+    tags: ["import", "graphics"],
+    category: "allegro",
+    icon: { lucide: "Stamp", hugeicons: "StampIcon", remixicon: "RiInkBottleLine" },
+    requiresBridge: "allegro",
+    loader: () =>
+      import("@/features/boomflow/views/silk-tool-view").then((m) => ({
+        default: m.SilkToolView
+      }))
+  }),
+
+  // 5. Manufacturing Output
+  defineTool({
+    id: "quick-export",
+    title: "1-Click Gerber Export",
+    titleKey: "constants:tools.quickExport.title",
+    keyword: "Gerber · Drill · SMT",
+    keywordKey: "constants:tools.quickExport.keyword",
+    description: "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs.",
+    descriptionKey: "constants:tools.quickExport.description",
+    tags: ["export", "manufacturing"],
+    category: "allegro",
+    icon: { lucide: "FileDown", hugeicons: "FileExportIcon", remixicon: "RiFileDownloadLine" },
+    requiresBridge: "allegro",
+    loader: () =>
+      import("@/features/boomflow/views/quick-export-view").then((m) => ({
+        default: m.QuickExportView
+      }))
+  }),
+  defineTool({
+    id: "ibom",
+    title: "Interactive BOM (iBOM)",
+    titleKey: "constants:tools.ibom.title",
+    keyword: "PCB · BOM · HTML",
+    keywordKey: "constants:tools.ibom.keyword",
+    description:
+      "Export and render Interactive HTML BOM directly from the bridged Allegro board or local .brd directories, with front/back views, net highlighting, assembly checklist, and standalone HTML export.",
+    descriptionKey: "constants:tools.ibom.description",
+    tags: ["export", "manufacturing", "graphics"],
+    category: "allegro",
+    icon: { lucide: "Map", hugeicons: "MapsIcon", remixicon: "RiMap2Line" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/ibom/ibom-view").then((m) => ({
+        default: m.IbomView
+      }))
+  }),
+  defineTool({
+    id: "pcb-diff",
+    title: "PCB Diff Tool",
+    titleKey: "constants:tools.pcbDiff.title",
+    keyword: "All Layers · XOR · Report",
+    keywordKey: "constants:tools.pcbDiff.keyword",
+    description:
+      "Compare two Allegro PCB designs across all outer & inner copper layers, silkscreen, soldermask, components, and nets with pixel-exact XOR overlay, swipe curtain, blink, side-by-side sync, and offline HTML report export.",
+    descriptionKey: "constants:tools.pcbDiff.description",
+    tags: ["management", "graphics", "manufacturing"],
+    category: "allegro",
+    icon: { lucide: "GitCompareArrows", hugeicons: "GitCompareIcon", remixicon: "RiGitBranchLine" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/pcb-diff/pcb-diff-view").then((m) => ({
+        default: m.PcbDiffView
+      }))
+  }),
+
+  // 6. Low-Frequency, Maintenance & Extension
+  defineTool({
+    id: "auto-via",
+    title: "Auto Via",
+    titleKey: "constants:tools.autoVia.title",
+    keyword: "Net Via Matrix",
+    keywordKey: "constants:tools.autoVia.keyword",
+    description: "Automatically place vias on nets.",
+    descriptionKey: "constants:tools.autoVia.description",
+    tags: ["automation"],
+    category: "allegro",
+    icon: { lucide: "Route", hugeicons: "Route02Icon", remixicon: "RiRouteLine" },
+    requiresBridge: "allegro",
+    loader: () =>
+      import("@/features/boomflow/views/auto-via-view").then((m) => ({
+        default: m.AutoViaView
+      }))
+  }),
+  defineTool({
+    id: "export-symbol",
+    title: "Export Symbol",
+    titleKey: "constants:tools.exportSymbol.title",
+    keyword: "Symbols & Pads",
+    keywordKey: "constants:tools.exportSymbol.keyword",
+    description: "Export symbols from Allegro.",
+    descriptionKey: "constants:tools.exportSymbol.description",
+    tags: ["import", "management"],
+    category: "allegro",
+    icon: { lucide: "FileOutput", hugeicons: "FileUploadIcon", remixicon: "RiFileTransferLine" },
+    requiresBridge: "allegro",
+    layout: { flexFill: true },
+    loader: () =>
+      import("@/features/boomflow/views/export-symbol-view").then((m) => ({
+        default: m.ExportSymbolView
+      }))
+  }),
+  defineTool({
+    id: "add-dyn-shape",
+    title: "Add Dynamic Shape",
+    titleKey: "constants:tools.addDynShape.title",
+    keyword: "Dynamic Copper",
+    keywordKey: "constants:tools.addDynShape.keyword",
+    description: "Add dynamic copper shapes.",
+    descriptionKey: "constants:tools.addDynShape.description",
+    tags: ["automation", "graphics"],
+    category: "allegro",
+    icon: { lucide: "Shapes", hugeicons: "ShapesIcon", remixicon: "RiShapesLine" },
+    badge: "maintenance",
+    requiresBridge: "allegro",
+    loader: () =>
+      import("@/features/boomflow/views/add-dyn-shape-view").then((m) => ({
+        default: m.AddDynShapeView
+      }))
+  }),
+  defineTool({
+    id: "custom-skill",
+    title: "Custom SKILL Host",
+    titleKey: "constants:tools.customSkill.title",
+    keyword: ".il UI Host",
+    keywordKey: "constants:tools.customSkill.keyword",
+    description:
+      "Upload personal .il scripts to render axlForm UI in BoomFlow and execute live in Allegro.",
+    descriptionKey: "constants:tools.customSkill.description",
+    tags: ["automation", "management", "import"],
+    category: "allegro",
+    icon: { lucide: "Terminal", hugeicons: "ComputerTerminal01Icon", remixicon: "RiTerminalBoxLine" },
+    badge: "beta",
+    requiresBridge: "allegro",
+    layout: { popoutable: true },
+    loader: () =>
+      import("@/features/boomflow/views/custom-skill-view").then((m) => ({
+        default: m.CustomSkillView
+      }))
+  }),
+
+  // 7. OrCAD Capture Tools
+  defineTool({
+    id: "capture-reannotate",
+    title: "RefDes Reannotate",
+    titleKey: "constants:tools.captureReannotate.title",
+    keyword: "By Schematic Page",
+    keywordKey: "constants:tools.captureReannotate.keyword",
+    description: "Re-annotate reference designators by schematic page.",
+    descriptionKey: "constants:tools.captureReannotate.description",
+    tags: ["schematic", "automation"],
+    category: "capture",
+    icon: { lucide: "SquarePen", hugeicons: "Edit02Icon", remixicon: "RiEditBoxLine" },
+    requiresBridge: "capture",
+    loader: () =>
+      import("@/features/boomflow/views/capture-reannotate-view").then((m) => ({
+        default: m.CaptureReannotateView
+      }))
+  }),
+  defineTool({
+    id: "capture-offpage",
+    title: "Off-Page",
+    titleKey: "constants:tools.captureOffpage.title",
+    keyword: "Off-Page · Labels",
+    keywordKey: "constants:tools.captureOffpage.keyword",
+    description: "Add Off-Page connectors or wire + net labels for selected nets.",
+    descriptionKey: "constants:tools.captureOffpage.description",
+    tags: ["schematic", "automation"],
+    category: "capture",
+    icon: { lucide: "Workflow", hugeicons: "WorkflowCircle01Icon", remixicon: "RiNodeTree" },
+    requiresBridge: "capture",
+    loader: () =>
+      import("@/features/boomflow/views/capture-offpage-view").then((m) => ({
+        default: m.CaptureOffpageView
+      }))
+  }),
+  defineTool({
+    id: "capture-part-annotation",
+    title: "NC Marker",
+    titleKey: "constants:tools.capturePartAnnotation.title",
+    keyword: "NC/*** Prefix",
+    keywordKey: "constants:tools.capturePartAnnotation.keyword",
+    description: "Batch mark or clear NC/*** Value prefixes on selected parts.",
+    descriptionKey: "constants:tools.capturePartAnnotation.description",
+    tags: ["schematic", "automation"],
+    category: "capture",
+    icon: { lucide: "BadgeMinus", hugeicons: "UnavailableIcon", remixicon: "RiProhibitedLine" },
+    requiresBridge: "capture",
+    loader: () =>
+      import("@/features/boomflow/views/capture-part-annotation-view").then((m) => ({
+        default: m.CapturePartAnnotationView
+      }))
+  }),
+  defineTool({
+    id: "capture-property-manager",
+    title: "Property Manager & BOM",
+    titleKey: "constants:tools.capturePropertyManager.title",
+    keyword: "Edit · Locate · BOM",
+    keywordKey: "constants:tools.capturePropertyManager.keyword",
+    description:
+      "Batch edit Capture part properties in an Excel-like table, click to locate, and export grouped BOM.",
+    descriptionKey: "constants:tools.capturePropertyManager.description",
+    tags: ["schematic", "management", "export"],
+    category: "capture",
+    icon: { lucide: "TableProperties", hugeicons: "Table01Icon", remixicon: "RiTableView" },
+    requiresBridge: "capture",
+    layout: { flexFill: true, fullWidth: true },
+    loader: () =>
+      import("@/features/boomflow/views/capture-property-manager-view").then((m) => ({
+        default: m.CapturePropertyManagerView
+      }))
+  })
+];

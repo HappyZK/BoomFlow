@@ -71,6 +71,46 @@ let((ret)
 )
 )
 
+procedure( boomflow_file_signature(filePath)
+let((mt sz)
+	mt = errset(fileTimeModified(filePath) t)
+	sz = errset(fileLength(filePath) t)
+	if(mt && sz && car(mt) && car(sz) then
+		sprintf(nil "%L:%L" car(mt) car(sz))
+	else
+		nil
+	)
+)
+)
+
+procedure( boomflow_ensure_tool_loaded(filePath @optional guardSym)
+prog((sig tbl prev loaded)
+	unless(filePath && isFile(filePath)
+		return(nil)
+	)
+	unless(boundp('boomflow_global)
+		defvar(boomflow_global ncons(nil))
+	)
+	unless(boomflow_global->ToolFileSigs
+		boomflow_global->ToolFileSigs = makeTable('boomflow_tool_sigs nil)
+	)
+	tbl = boomflow_global->ToolFileSigs
+	sig = boomflow_file_signature(filePath)
+	prev = tbl[filePath]
+	when(sig && prev && equal(sig prev) && (guardSym == nil || boomflow_bridge_function_defined(guardSym))
+		return(t)
+	)
+	loaded = load(filePath)
+	when(loaded && sig
+		tbl[filePath] = sig
+		when(prev && !equal(sig prev)
+			boomflow_log_info(">>BoomFlow hot-reloaded tool: %s\n" filePath)
+		)
+	)
+	return(loaded)
+)
+)
+
 procedure( boomflow_about_show()
 let((form)
 	form = boomflow_about_createform()
@@ -319,14 +359,93 @@ let((msg)
 ; 在传输层生命周期事件（node 退出 / 服务器重启）上清理在途状态是安全的：此时在途命令的
 ; 结果已无法回传，保留它毫无意义。加上本复位后，任何锁死都可通过"杀掉 node 进程（自动重启）"
 ; 恢复，无需重启 Allegro。
+unless(boundp('boomflow_bridge_max_queue)
+	boomflow_bridge_max_queue = 64
+)
+
+procedure( boomflow_bridge_clear_timers()
+	when(boundp('boomflow_global)
+		when(boomflow_global->BridgeDesignTimerId
+			when(boomflow_bridge_function_defined('axlUIWTimerRemove)
+				errset(axlUIWTimerRemove(boomflow_global->BridgeDesignTimerId) t)
+			)
+			boomflow_global->BridgeDesignTimerId = nil
+		)
+		when(boomflow_global->BridgeDrainTimerId
+			when(boomflow_bridge_function_defined('axlUIWTimerRemove)
+				errset(axlUIWTimerRemove(boomflow_global->BridgeDrainTimerId) t)
+			)
+			boomflow_global->BridgeDrainTimerId = nil
+		)
+	)
+)
+
 procedure( boomflow_bridge_reset_processing_state()
 	when(boundp('boomflow_global)
 		boomflow_global->BridgeProcessing = nil
 		boomflow_global->BridgePending = nil
+		boomflow_global->BridgeQueue = nil
 		boomflow_global->BridgeCurrentRequestId = nil
 		boomflow_global->BridgeCurrentCommand = nil
+		boomflow_global->BridgeLastNotifiedDesign = nil
 	)
 )
+
+procedure( boomflow_bridge_enqueue(reqId cmdExpr)
+prog((q len cid)
+	unless(boundp('boomflow_global)
+		return(nil)
+	)
+	q = boomflow_global->BridgeQueue
+	len = if(q && car(q) then length(car(q)) else 0)
+	when(len >= boomflow_bridge_max_queue
+		cid = boomflow_global->BridgeTcpServerCid
+		when(cid
+			errset(ipcWriteProcess(cid sprintf(nil "RESPONSE:%s:ERROR:QUEUE_FULL\n" reqId)) t)
+		)
+		boomflow_log_critical(">>BoomFlow TCP bridge: queue full (%d), rejected request %s\n" len reqId)
+		return(nil)
+	)
+	boomflow_global->BridgeQueue = tconc(q list(reqId cmdExpr))
+	boomflow_global->BridgePending = t
+	return(t)
+)
+)
+
+procedure( boomflow_bridge_dequeue()
+let((q head item)
+	if(boundp('boomflow_global) then
+		q = boomflow_global->BridgeQueue
+		if(q && car(q) then
+			head = car(q)
+			item = car(head)
+			if(cdr(head) then
+				rplaca(q cdr(head))
+			else
+				boomflow_global->BridgeQueue = nil
+			)
+			item
+		else
+			nil
+		)
+	else
+		nil
+	)
+)
+)
+
+procedure( boomflow_bridge_emit_event(topic jsonPayload)
+let((cid sanitized)
+	when(boundp('boomflow_global)
+		cid = boomflow_global->BridgeTcpServerCid
+		when(cid && stringp(topic) && topic != ""
+			sanitized = buildString(parseString(or(jsonPayload "{}") "\r\n") " ")
+			errset(ipcWriteProcess(cid sprintf(nil "EVENT:%s:%s\n" topic sanitized)) t)
+		)
+	)
+)
+)
+
 procedure( boomflow_bridge_process_drain_cb(@optional window timerId elapsedTime)
 	when(boundp('boomflow_global)
 		boomflow_global->BridgeDrainTimerId = nil
@@ -350,16 +469,25 @@ procedure( boomflow_bridge_is_command_allowed(cmdExpr)
 	)
 )
 procedure( boomflow_bridge_process_once()
-prog((reqId cmdExpr ret status cid response)
+prog((item reqId cmdExpr ret status cid response)
 	unless(boundp('boomflow_global)
 		return(nil)
 	)
-	reqId = boomflow_global->BridgeCurrentRequestId
-	cmdExpr = boomflow_global->BridgeCurrentCommand
 	cid = boomflow_global->BridgeTcpServerCid
-	unless(reqId && cmdExpr && cid
+	unless(cid
 		return(nil)
 	)
+	item = boomflow_bridge_dequeue()
+	unless(item
+		return(nil)
+	)
+	reqId = car(item)
+	cmdExpr = cadr(item)
+	unless(reqId && cmdExpr
+		return(nil)
+	)
+	boomflow_global->BridgeCurrentRequestId = reqId
+	boomflow_global->BridgeCurrentCommand = cmdExpr
 	status = "OK"
 	boomflow_ensure_runtime_loaded()
 	; 验证命令是否在允许的白名单内（errset 保护，防止异常锁死桥接）
@@ -428,29 +556,22 @@ prog((processed ret)
 		boomflow_global->BridgeCurrentCommand = nil
 	)
 	boomflow_global->BridgeProcessing = nil
-	when(boomflow_global->BridgePending
+	when(boomflow_global->BridgePending || (boomflow_global->BridgeQueue && car(boomflow_global->BridgeQueue))
 		boomflow_global->BridgePending = nil
-		ret = errset(
-			while(boomflow_bridge_process_once()
-				processed = t
-			)
-		t)
-		unless(ret
-			boomflow_log_critical(">>BoomFlow TCP bridge: error in pending process loop, resetting state.\n")
-			boomflow_global->BridgeCurrentRequestId = nil
-			boomflow_global->BridgeCurrentCommand = nil
-		)
+		boomflow_bridge_schedule_drain()
 	)
 	processed
 )
 )
 procedure( boomflow_bridge_push_design_name(@optional window timerId elapsedTime)
-let((name cid)
+let((name cid prev)
 	when(boundp('boomflow_global)
 		cid = boomflow_global->BridgeTcpServerCid
 		when(cid
 			name = boomflow_bridge_current_design_name()
-			when(name && name != "" && name != "unnamed.brd"
+			prev = boomflow_global->BridgeLastNotifiedDesign
+			when(name && name != "" && name != "unnamed.brd" && !equal(name prev)
+				boomflow_global->BridgeLastNotifiedDesign = name
 				errset(ipcWriteProcess(cid sprintf(nil "NOTIFY:designName:%s\n" name)) t)
 			)
 		)
@@ -483,7 +604,10 @@ let((port tokens requestId command)
 					boomflow_global->BridgeLastStderr = nil
 				)
 				boomflow_log_info(">>BoomFlow TCP bridge ready on port: %d\n" port)
-				axlUIWTimerAdd(nil 3000 nil 'boomflow_bridge_push_design_name)
+				boomflow_bridge_push_design_name()
+				unless(boomflow_global->BridgeDesignTimerId
+					boomflow_global->BridgeDesignTimerId = axlUIWTimerAdd(nil 3000 nil 'boomflow_bridge_push_design_name)
+				)
 			)
 		)
 		; TCP Server 收到请求，格式: REQUEST:requestId:command
@@ -492,13 +616,10 @@ let((port tokens requestId command)
 			when(length(tokens) >= 3
 				requestId = cadr(tokens)
 				command = buildString(cddr(tokens) ":")
-				when(boundp('boomflow_global)
-					boomflow_global->BridgeCurrentRequestId = requestId
-					boomflow_global->BridgeCurrentCommand = command
-					boomflow_global->BridgePending = t
+				when(boomflow_bridge_enqueue(requestId command)
+					boomflow_log_info(">>BoomFlow TCP bridge: received request %s\n" requestId)
+					boomflow_bridge_schedule_drain()
 				)
-				boomflow_log_info(">>BoomFlow TCP bridge: received request %s\n" requestId)
-				boomflow_bridge_schedule_drain()
 			)
 		)
 	)
@@ -584,6 +705,7 @@ let((cid)
 				errset(ipcKillProcess(cid) t)
 			)
 		)
+		boomflow_bridge_clear_timers()
 		boomflow_bridge_reset_processing_state()
 	)
 	t
@@ -638,7 +760,8 @@ prog((wasReady failures delayMs stopping lastErr)
 		boomflow_global->BridgeTcpPort = nil
 		boomflow_global->BridgeMode = nil
 		boomflow_global->BridgeStdoutBuf = ""
-		; 传输层已断开：清理在途命令状态，避免被强制中断的同步命令把桥接永久锁死
+		; 传输层已断开：清理在途命令状态与定时器，避免被强制中断的同步命令把桥接永久锁死
+		boomflow_bridge_clear_timers()
 		boomflow_bridge_reset_processing_state()
 		unless(stopping
 			failures = if(wasReady then 0 else or(boomflow_global->BridgeConsecutiveFailures 0) + 1)

@@ -45,13 +45,19 @@ import {
 } from "@/components/ui/tabs";
 import {
   SHADCN_CONTROL_RADIUS,
-  SHADCN_ITEM_RADIUS,
-  SKILL_TOOL_ITEMS
+  SHADCN_ITEM_RADIUS
 } from "@/features/boomflow/constants";
 import { buildToolRoutePath } from "@/features/boomflow/router";
 import { useAppStore } from "@/features/boomflow/store";
 import { useCustomSkillStore } from "@/features/boomflow/stores/custom-skill-store";
 import { useToolUsageStore } from "@/features/boomflow/stores/tool-usage-store";
+import {
+  getToolById,
+  getToolsByCategory,
+  isToolDisabled,
+  preloadTool,
+  type ToolDescriptor
+} from "@/features/boomflow/tools";
 import type {
   CustomSkillEntry,
   SkillToolCategory,
@@ -59,9 +65,6 @@ import type {
 } from "@/features/boomflow/types";
 import { cn } from "@/lib/utils";
 
-const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape"]);
-const BETA_TOOL_IDS = new Set(["custom-skill"]);
-const HERO_TOOL_ID = "library-creator";
 const HOME_CARD_ORDER_STORAGE_KEY = "boomflow-home-card-order-v1";
 
 interface HomeCardOrderState {
@@ -323,7 +326,7 @@ export const HomeView = memo(function HomeView() {
   );
 
   const filterTools = useCallback(
-    (tools: SkillToolItem[]) => {
+    (tools: ToolDescriptor[]) => {
       return tools.filter((tool) => {
         const tags = Array.isArray(tool.tags) ? tool.tags : [];
         const translatedTitle = tool.titleKey ? t(tool.titleKey) : tool.title;
@@ -336,21 +339,9 @@ export const HomeView = memo(function HomeView() {
     [normalizedHomeSearchKeyword, t]
   );
 
-  const defaultCaptureTools = useMemo(
-    () =>
-      SKILL_TOOL_ITEMS.filter((item) =>
-        item.categories ? item.categories.includes("capture") : item.category === "capture"
-      ),
-    []
-  );
+  const defaultCaptureTools = useMemo(() => getToolsByCategory("capture"), []);
 
-  const defaultAllegroTools = useMemo(
-    () =>
-      SKILL_TOOL_ITEMS.filter((item) =>
-        item.categories ? item.categories.includes("allegro") : item.category === "allegro"
-      ),
-    []
-  );
+  const defaultAllegroTools = useMemo(() => getToolsByCategory("allegro"), []);
 
   const orderedCaptureTools = useMemo(
     () => applySavedOrder(defaultCaptureTools, cardOrder.capture),
@@ -389,13 +380,13 @@ export const HomeView = memo(function HomeView() {
     if (normalizedHomeSearchKeyword) return false;
     if (activeTab === "capture") {
       return hasCustomOrder(
-        orderedCaptureTools.filter((x) => x.id !== HERO_TOOL_ID).map((x) => x.id),
-        defaultCaptureTools.filter((x) => x.id !== HERO_TOOL_ID).map((x) => x.id)
+        orderedCaptureTools.filter((x) => !x.isHero).map((x) => x.id),
+        defaultCaptureTools.filter((x) => !x.isHero).map((x) => x.id)
       );
     }
     const allegroChanged = hasCustomOrder(
-      orderedAllegroTools.filter((x) => x.id !== HERO_TOOL_ID).map((x) => x.id),
-      defaultAllegroTools.filter((x) => x.id !== HERO_TOOL_ID).map((x) => x.id)
+      orderedAllegroTools.filter((x) => !x.isHero).map((x) => x.id),
+      defaultAllegroTools.filter((x) => !x.isHero).map((x) => x.id)
     );
     const customChanged = hasCustomOrder(
       orderedCustomSkills.map((x) => x.id),
@@ -447,16 +438,16 @@ export const HomeView = memo(function HomeView() {
       if (!over || active.id === over.id) return;
 
       const sourceList = category === "capture" ? orderedCaptureTools : orderedAllegroTools;
+      const heroItem = sourceList.find((item) => item.isHero) ?? null;
       const sortableIds = sourceList
-        .filter((item) => item.id !== HERO_TOOL_ID)
+        .filter((item) => !item.isHero)
         .map((item) => item.id);
       const oldIndex = sortableIds.indexOf(String(active.id));
       const newIndex = sortableIds.indexOf(String(over.id));
       if (oldIndex < 0 || newIndex < 0) return;
 
       const movedIds = arrayMove(sortableIds, oldIndex, newIndex);
-      const hasHero = sourceList.some((item) => item.id === HERO_TOOL_ID);
-      const nextIds = hasHero ? [HERO_TOOL_ID, ...movedIds] : movedIds;
+      const nextIds = heroItem ? [heroItem.id, ...movedIds] : movedIds;
 
       setCardOrder((prev) => {
         const next: HomeCardOrderState = { ...prev, [category]: nextIds };
@@ -512,7 +503,7 @@ export const HomeView = memo(function HomeView() {
         event.stopPropagation();
         return;
       }
-      if (!isInteractionLocked && !MAINTENANCE_TOOL_IDS.has(toolId)) {
+      if (!isInteractionLocked && !isToolDisabled(toolId)) {
         setHoveredTool(null);
         markToolUsed(toolId);
         return;
@@ -543,11 +534,13 @@ export const HomeView = memo(function HomeView() {
   const clearHover = useCallback(() => setHoveredTool(null), []);
 
   const getToolBadge = useCallback(
-    (toolId: string): HoveredToolPreview["badge"] => {
-      if (MAINTENANCE_TOOL_IDS.has(toolId)) {
+    (toolOrId: ToolDescriptor | string): HoveredToolPreview["badge"] => {
+      const tool = typeof toolOrId === "string" ? getToolById(toolOrId) : toolOrId;
+      const toolId = typeof toolOrId === "string" ? toolOrId : toolOrId.id;
+      if (tool?.badge === "maintenance") {
         return { label: t("maintenanceBadge"), variant: "secondary" };
       }
-      if (BETA_TOOL_IDS.has(toolId)) {
+      if (tool?.badge === "beta") {
         return { label: "Beta", variant: "outline" };
       }
       if (!usedToolIds.has(toolId)) {
@@ -662,12 +655,12 @@ export const HomeView = memo(function HomeView() {
               const useHeroLayout =
                 !normalizedHomeSearchKeyword &&
                 tools.length >= 3 &&
-                tools.some((item) => item.id === HERO_TOOL_ID);
+                tools.some((item) => item.isHero);
               const heroTool = useHeroLayout
-                ? tools.find((item) => item.id === HERO_TOOL_ID) ?? null
+                ? tools.find((item) => item.isHero) ?? null
                 : null;
               const gridTools = heroTool
-                ? tools.filter((item) => item.id !== HERO_TOOL_ID)
+                ? tools.filter((item) => item.id !== heroTool.id)
                 : tools;
               const overlayTool =
                 activeDragTool && activeDragTool.category === cat
@@ -680,13 +673,12 @@ export const HomeView = memo(function HomeView() {
                     <div className="space-y-3" onMouseLeave={clearHover}>
                       {/* Pinned full-width hero card */}
                       {heroTool ? (() => {
-                        const isMaintenanceTool = MAINTENANCE_TOOL_IDS.has(heroTool.id);
-                        const isToolDisabled = isInteractionLocked || isMaintenanceTool;
+                        const isToolDisabledState = isInteractionLocked || heroTool.disabled;
                         const translatedTitle = heroTool.titleKey ? t(heroTool.titleKey) : heroTool.title;
                         const translatedDesc = heroTool.descriptionKey
                           ? t(heroTool.descriptionKey)
                           : heroTool.description;
-                        const badgeInfo = getToolBadge(heroTool.id);
+                        const badgeInfo = getToolBadge(heroTool);
                         const preview: HoveredToolPreview = {
                           title: translatedTitle,
                           description: translatedDesc,
@@ -700,15 +692,21 @@ export const HomeView = memo(function HomeView() {
                               to={buildToolRoutePath(heroTool.id)}
                               draggable={false}
                               onClick={(event) => handleToolLinkClick(event, heroTool.id)}
-                              onMouseEnter={() => !isAnyDragging && setHoveredTool(preview)}
-                              onFocus={() => !isAnyDragging && setHoveredTool(preview)}
+                              onMouseEnter={() => {
+                                preloadTool(heroTool.id);
+                                if (!isAnyDragging) setHoveredTool(preview);
+                              }}
+                              onFocus={() => {
+                                preloadTool(heroTool.id);
+                                if (!isAnyDragging) setHoveredTool(preview);
+                              }}
                               onBlur={clearHover}
-                              aria-disabled={isToolDisabled}
-                              tabIndex={isToolDisabled ? -1 : undefined}
+                              aria-disabled={isToolDisabledState}
+                              tabIndex={isToolDisabledState ? -1 : undefined}
                               className={cn(
                                 "group flex w-full min-w-0 items-center gap-3.5 border border-border bg-card px-4 py-3.5 text-card-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
                                 SHADCN_ITEM_RADIUS,
-                                isToolDisabled
+                                isToolDisabledState
                                   ? "cursor-not-allowed opacity-55"
                                   : "hover:border-foreground/25 hover:bg-accent/40"
                               )}
@@ -717,7 +715,7 @@ export const HomeView = memo(function HomeView() {
                                 className={cn(
                                   "flex size-10 shrink-0 items-center justify-center border border-primary/20 bg-primary/10 text-primary transition-colors",
                                   SHADCN_CONTROL_RADIUS,
-                                  !isToolDisabled && "group-hover:bg-primary/15"
+                                  !isToolDisabledState && "group-hover:bg-primary/15"
                                 )}
                               >
                                 <IconPlaceholder
@@ -773,8 +771,7 @@ export const HomeView = memo(function HomeView() {
                             className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
                           >
                             {gridTools.map((tool) => {
-                              const isMaintenanceTool = MAINTENANCE_TOOL_IDS.has(tool.id);
-                              const isToolDisabled = isInteractionLocked || isMaintenanceTool;
+                              const isToolDisabledState = isInteractionLocked || tool.disabled;
                               const translatedTitle = tool.titleKey ? t(tool.titleKey) : tool.title;
                               const translatedKeyword = tool.keywordKey
                                 ? t(tool.keywordKey)
@@ -782,7 +779,7 @@ export const HomeView = memo(function HomeView() {
                               const translatedDesc = tool.descriptionKey
                                 ? t(tool.descriptionKey)
                                 : tool.description;
-                              const badgeInfo = getToolBadge(tool.id);
+                              const badgeInfo = getToolBadge(tool);
                               const preview: HoveredToolPreview = {
                                 title: translatedTitle,
                                 description: translatedDesc,
@@ -801,15 +798,21 @@ export const HomeView = memo(function HomeView() {
                                       to={buildToolRoutePath(tool.id)}
                                       draggable={false}
                                       onClick={(event) => handleToolLinkClick(event, tool.id)}
-                                      onMouseEnter={() => !isAnyDragging && setHoveredTool(preview)}
-                                      onFocus={() => !isAnyDragging && setHoveredTool(preview)}
+                                      onMouseEnter={() => {
+                                        preloadTool(tool.id);
+                                        if (!isAnyDragging) setHoveredTool(preview);
+                                      }}
+                                      onFocus={() => {
+                                        preloadTool(tool.id);
+                                        if (!isAnyDragging) setHoveredTool(preview);
+                                      }}
                                       onBlur={clearHover}
-                                      aria-disabled={isToolDisabled}
-                                      tabIndex={isToolDisabled ? -1 : undefined}
+                                      aria-disabled={isToolDisabledState}
+                                      tabIndex={isToolDisabledState ? -1 : undefined}
                                       className={cn(
                                         "block h-full min-w-0 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                                         SHADCN_ITEM_RADIUS,
-                                        isToolDisabled
+                                        isToolDisabledState
                                           ? isDragEnabled
                                             ? "cursor-grab"
                                             : "cursor-not-allowed"
@@ -821,7 +824,7 @@ export const HomeView = memo(function HomeView() {
                                         title={translatedTitle}
                                         subtitle={translatedKeyword}
                                         badge={badgeInfo}
-                                        disabled={isToolDisabled}
+                                        disabled={isToolDisabledState}
                                         draggingPlaceholder={isDragging}
                                       />
                                     </Link>
@@ -842,8 +845,8 @@ export const HomeView = memo(function HomeView() {
                                   ? t(overlayTool.keywordKey)
                                   : (overlayTool.keyword ?? "")
                               }
-                              badge={getToolBadge(overlayTool.id)}
-                              disabled={MAINTENANCE_TOOL_IDS.has(overlayTool.id)}
+                              badge={getToolBadge(overlayTool)}
+                              disabled={overlayTool.disabled}
                               overlay
                             />
                           ) : null}

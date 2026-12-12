@@ -1,5 +1,6 @@
 mod ai_recognizer;
 mod bridge;
+mod bridge_events;
 mod commands;
 mod custom_skill;
 mod edif;
@@ -13,10 +14,15 @@ mod install;
 mod lcsc;
 mod models;
 mod resource_update;
+mod runtime;
+mod session_scope;
 mod settings;
 mod silk;
 mod system;
 mod telemetry;
+#[cfg(all(test, feature = "ts-export"))]
+mod ts_bindings;
+mod util;
 
 use tauri::Manager;
 
@@ -26,6 +32,13 @@ pub fn run_footprint_worker_relay(addr: &str, token: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let runtime_registry = runtime::RuntimeRegistry::new();
+    runtime_registry.register(runtime::AllegroUiGuardModule);
+    runtime_registry.register(runtime::ResourceUpdateModule);
+    runtime_registry.register(runtime::FootprintHubModule);
+    runtime_registry.register(session_scope::SessionScopeModule);
+    runtime_registry.register(bridge_events::BridgeEventHubModule);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -37,6 +50,9 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(runtime_registry)
+        .manage(session_scope::SessionScopeManager::new())
+        .manage(bridge_events::BridgeEventHub::new())
         .manage(resource_update::ResourceUpdateManager::new(env!(
             "CARGO_PKG_VERSION"
         )))
@@ -51,9 +67,8 @@ pub fn run() {
                         .build(),
                 )?;
             }
-            lcsc::allegro_builder::recover_pending_allegro_ui_state();
-            let resource_update_manager = app.state::<resource_update::ResourceUpdateManager>();
-            resource_update_manager.initialize(&app.handle());
+            app.state::<runtime::RuntimeRegistry>()
+                .setup_all(&app.handle());
             telemetry::report_startup(&app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -204,8 +219,8 @@ pub fn run() {
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 app_handle
-                    .state::<footprint_hub::FootprintHubState>()
-                    .shutdown_worker_sync();
+                    .state::<runtime::RuntimeRegistry>()
+                    .shutdown_all(app_handle);
             }
         });
 }

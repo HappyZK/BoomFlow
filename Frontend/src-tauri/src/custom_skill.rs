@@ -8,12 +8,13 @@ use std::{
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
 use crate::{
     bridge,
     error::{CommandError, CommandResult},
+    session_scope::SessionScopeManager,
     settings,
 };
 
@@ -2796,6 +2797,20 @@ pub async fn custom_skill_launch(
             }
         }
 
+        if let Some(form_id) = host_resp.active_form_id.clone() {
+            let scope_id = format!("allegro:custom-skill:{form_id}");
+            let app_handle = app.clone();
+            app.state::<SessionScopeManager>().register_cleanup(
+                scope_id,
+                Box::new(move || {
+                    let _ = app_handle.emit(
+                        "custom-skill:scope-disposed",
+                        serde_json::json!({ "formId": form_id }),
+                    );
+                }),
+            );
+        }
+
         Ok(host_resp)
     })
     .await
@@ -2880,8 +2895,9 @@ pub async fn custom_skill_close_form(
     app: AppHandle,
     payload: CustomSkillCloseFormPayload,
 ) -> CommandResult<SkillHostResponse> {
-    custom_skill_dispatch_event(
-        app,
+    let scope_id = format!("allegro:custom-skill:{}", payload.form_id);
+    let result = custom_skill_dispatch_event(
+        app.clone(),
         CustomSkillDispatchPayload {
             form_id: payload.form_id,
             cur_field: None,
@@ -2892,7 +2908,9 @@ pub async fn custom_skill_close_form(
             list_selections: payload.list_selections.unwrap_or_default(),
         },
     )
-    .await
+    .await;
+    let _ = app.state::<SessionScopeManager>().dispose_scope(&scope_id);
+    result
 }
 
 // =============================================================================
