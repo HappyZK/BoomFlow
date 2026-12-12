@@ -296,3 +296,8 @@
 .dark [data-sonner-toaster].toaster [data-sonner-toast][data-styled="true"]:not([data-rich-colors="true"]).cn-toast [data-close-button].cn-toast-close {
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
 }
+
+/* Ensure non-interactive tooltips never block pointer hit-testing via Radix's popper wrapper. */
+[data-radix-popper-content-wrapper]:has(> [data-slot="tooltip-content"].pointer-events-none) {
+  pointer-events: none;
+}

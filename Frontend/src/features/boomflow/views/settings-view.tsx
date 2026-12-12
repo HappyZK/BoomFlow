@@ -12,13 +12,16 @@ import {
 } from "@/components/ui/select";
 
 import {
+  DEFAULT_UI_SCALE,
   FONT_OPTIONS,
   ICON_LIBRARY_OPTIONS,
   type FontName,
   type IconLibraryName,
   PRESETS,
   type PresetName,
-  type StyleName
+  type StyleName,
+  UI_SCALE_OPTIONS,
+  type UiScale
 } from "@/components/style-options";
 import {
   useStyle
@@ -167,9 +170,12 @@ export function SettingsView() {
     setFont,
     iconLibrary,
     setIconLibrary,
+    uiScale,
+    setUiScale,
     preset,
     applyPreset
   } = useStyle();
+  const uiScaleIndex = UI_SCALE_OPTIONS.findIndex((option) => option.value === uiScale);
 
   // const activePresetDescription =
   //   preset === "custom"
@@ -429,6 +435,90 @@ export function SettingsView() {
                   </SelectContent>
                 </Select>
               </Field>
+              <Field>
+                <div className="flex items-center justify-between gap-2">
+                  <FieldLabel>{t("uiScale")}</FieldLabel>
+                  {uiScale !== DEFAULT_UI_SCALE ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      onClick={() => setUiScale(DEFAULT_UI_SCALE)}
+                    >
+                      {t("uiScaleReset")}
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="shrink-0"
+                    disabled={uiScaleIndex <= 0}
+                    onClick={() => {
+                      if (uiScaleIndex > 0) {
+                        setUiScale(UI_SCALE_OPTIONS[uiScaleIndex - 1].value);
+                      }
+                    }}
+                    title={t("uiScaleZoomOut")}
+                    aria-label={t("uiScaleZoomOut")}
+                  >
+                    <IconPlaceholder
+                      lucide="Minus"
+                      hugeicons="MinusSignIcon"
+                      remixicon="RiSubtractLine"
+                    />
+                  </Button>
+                  <Select
+                    value={String(uiScale)}
+                    onValueChange={(value) => {
+                      const matched = UI_SCALE_OPTIONS.find(
+                        (option) => String(option.value) === value
+                      );
+                      if (matched) {
+                        setUiScale(matched.value as UiScale);
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="min-w-0 flex-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {UI_SCALE_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={String(option.value)}>
+                            {option.value === DEFAULT_UI_SCALE
+                              ? `${option.label} (${t("uiScaleDefault")})`
+                              : option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="shrink-0"
+                    disabled={uiScaleIndex < 0 || uiScaleIndex >= UI_SCALE_OPTIONS.length - 1}
+                    onClick={() => {
+                      if (uiScaleIndex >= 0 && uiScaleIndex < UI_SCALE_OPTIONS.length - 1) {
+                        setUiScale(UI_SCALE_OPTIONS[uiScaleIndex + 1].value);
+                      }
+                    }}
+                    title={t("uiScaleZoomIn")}
+                    aria-label={t("uiScaleZoomIn")}
+                  >
+                    <IconPlaceholder
+                      lucide="Plus"
+                      hugeicons="PlusSignIcon"
+                      remixicon="RiAddLine"
+                    />
+                  </Button>
+                </div>
+              </Field>
               <div className="space-y-6">
                 <Field>
                   <FieldLabel>{t("preset")}</FieldLabel>
@@ -447,10 +537,10 @@ export function SettingsView() {
                       <SelectGroup>
                         {PRESETS.map((presetOption) => (
                           <SelectItem key={presetOption.name} value={presetOption.name}>
-                            <Item size="xs" className="w-full p-0">
-                              <ItemContent className="gap-0 normal-case">
-                                <ItemTitle className="font-sans">{presetOption.title}</ItemTitle>
-                                <ItemDescription className="text-xs font-normal tracking-normal">
+                            <Item size="xs" className="w-full min-w-0 overflow-hidden p-0">
+                              <ItemContent className="min-w-0 gap-0 overflow-hidden normal-case">
+                                <ItemTitle className="truncate font-sans">{presetOption.title}</ItemTitle>
+                                <ItemDescription className="truncate text-xs font-normal tracking-normal">
                                   {presetOption.description}
                                 </ItemDescription>
                               </ItemContent>
@@ -478,10 +568,10 @@ export function SettingsView() {
                       <SelectGroup>
                         {STYLE_OPTIONS.map((option) => (
                           <SelectItem key={option.value} value={option.value}>
-                            <Item size="xs" className="w-full p-0">
-                              <ItemContent className="gap-0 normal-case">
-                                <ItemTitle className="font-sans">{option.label}</ItemTitle>
-                                <ItemDescription className="text-xs font-normal tracking-normal">
+                            <Item size="xs" className="w-full min-w-0 overflow-hidden p-0">
+                              <ItemContent className="min-w-0 gap-0 overflow-hidden normal-case">
+                                <ItemTitle className="truncate font-sans">{option.label}</ItemTitle>
+                                <ItemDescription className="truncate text-xs font-normal tracking-normal">
                                   {option.description}
                                 </ItemDescription>
                               </ItemContent>
@@ -510,12 +600,12 @@ export function SettingsView() {
                       <SelectGroup>
                         {FONT_OPTIONS.map((option) => (
                           <SelectItem key={option.value} value={option.value}>
-                            <Item size="xs" className="w-full p-0">
-                              <ItemContent className="gap-0 normal-case">
-                                <ItemTitle className="font-sans" style={{ fontFamily: option.family }}>
+                            <Item size="xs" className="w-full min-w-0 overflow-hidden p-0">
+                              <ItemContent className="min-w-0 gap-0 overflow-hidden normal-case">
+                                <ItemTitle className="truncate font-sans" style={{ fontFamily: option.family }}>
                                   {option.label}
                                 </ItemTitle>
-                                <ItemDescription className="text-xs font-normal tracking-normal">
+                                <ItemDescription className="truncate text-xs font-normal tracking-normal">
                                   {option.family}
                                 </ItemDescription>
                               </ItemContent>
@@ -544,10 +634,10 @@ export function SettingsView() {
                       <SelectGroup>
                         {ICON_LIBRARY_OPTIONS.map((option) => (
                           <SelectItem key={option.value} value={option.value}>
-                            <Item size="xs" className="w-full p-0">
-                              <ItemContent className="gap-0 normal-case">
-                                <ItemTitle className="font-sans">{option.label}</ItemTitle>
-                                <ItemDescription className="text-xs font-normal tracking-normal">
+                            <Item size="xs" className="w-full min-w-0 overflow-hidden p-0">
+                              <ItemContent className="min-w-0 gap-0 overflow-hidden normal-case">
+                                <ItemTitle className="truncate font-sans">{option.label}</ItemTitle>
+                                <ItemDescription className="truncate text-xs font-normal tracking-normal">
                                   {option.description}
                                 </ItemDescription>
                               </ItemContent>

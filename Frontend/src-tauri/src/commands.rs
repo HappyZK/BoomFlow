@@ -218,6 +218,22 @@ pub fn close_window(window: Window) -> CommandResult<()> {
     })
 }
 
+#[tauri::command]
+pub fn set_window_zoom(window: WebviewWindow, value: f64) -> CommandResult<()> {
+    let clamped = if value.is_finite() {
+        value.clamp(0.5, 2.0)
+    } else {
+        1.0
+    };
+    window.set_zoom(clamped).map_err(|error| {
+        CommandError::new(
+            "WINDOW_ZOOM_FAILED",
+            "Failed to update window zoom level.",
+            error.to_string(),
+        )
+    })
+}
+
 #[derive(Debug, Clone, Copy)]
 struct WindowExpandAnchor {
     narrow_x: i32,

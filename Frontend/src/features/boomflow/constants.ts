@@ -202,6 +202,30 @@ export const SKILL_TOOL_ITEMS: SkillToolItem[] = [
     category: "allegro",
     icon: { lucide: "FileDown", hugeicons: "FileExportIcon", remixicon: "RiFileDownloadLine" }
   },
+  {
+    id: "ibom",
+    title: "Interactive BOM (iBOM)",
+    titleKey: "constants:tools.ibom.title",
+    keyword: "PCB · BOM · HTML",
+    keywordKey: "constants:tools.ibom.keyword",
+    description: "Export and render Interactive HTML BOM directly from the bridged Allegro board or local .brd directories, with front/back views, net highlighting, assembly checklist, and standalone HTML export.",
+    descriptionKey: "constants:tools.ibom.description",
+    tags: ["export", "manufacturing", "graphics"],
+    category: "allegro",
+    icon: { lucide: "Map", hugeicons: "MapsIcon", remixicon: "RiMap2Line" }
+  },
+  {
+    id: "pcb-diff",
+    title: "PCB Diff Tool",
+    titleKey: "constants:tools.pcbDiff.title",
+    keyword: "All Layers · XOR · Report",
+    keywordKey: "constants:tools.pcbDiff.keyword",
+    description: "Compare two Allegro PCB designs across all outer & inner copper layers, silkscreen, soldermask, components, and nets with pixel-exact XOR overlay, swipe curtain, blink, side-by-side sync, and offline HTML report export.",
+    descriptionKey: "constants:tools.pcbDiff.description",
+    tags: ["management", "graphics", "manufacturing"],
+    category: "allegro",
+    icon: { lucide: "GitCompareArrows", hugeicons: "GitCompareIcon", remixicon: "RiGitBranchLine" }
+  },
   // 6. Low-Frequency, Maintenance & Extension
   {
     id: "auto-via",

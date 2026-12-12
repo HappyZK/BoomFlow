@@ -60,6 +60,16 @@
       "keyword": "Gerber · 钻孔 · SMT",
       "description": "一键批量导出 Gerber、NC 钻孔、装配图、SMT、PDF、DXF 和 IPC 文件。"
     },
+    "ibom": {
+      "title": "交互式位号图 (iBOM)",
+      "keyword": "位号图 · BOM · HTML",
+      "description": "从当前桥接工程或本地目录 .brd 导出并渲染交互式 PCB 位号图，支持正反面查看、网络高亮、贴片核对与独立 HTML 导出。"
+    },
+    "pcbDiff": {
+      "title": "PCB 全层对比",
+      "keyword": "全层 · 差异 · 报告",
+      "description": "对两份 Allegro PCB 进行全内外层走线/铜皮、丝印、阻焊、器件与网络深度比对，支持红绿叠加差异、卷帘滑块、闪烁对比、并排同步及离线 HTML 报告导出。"
+    },
     "addDynShape": {
       "title": "添加动态铜皮",
       "keyword": "动态铜皮区域",

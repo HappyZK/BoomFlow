@@ -51,6 +51,7 @@ import {
 import { buildToolRoutePath } from "@/features/boomflow/router";
 import { useAppStore } from "@/features/boomflow/store";
 import { useCustomSkillStore } from "@/features/boomflow/stores/custom-skill-store";
+import { useToolUsageStore } from "@/features/boomflow/stores/tool-usage-store";
 import type {
   CustomSkillEntry,
   SkillToolCategory,
@@ -60,7 +61,7 @@ import { cn } from "@/lib/utils";
 
 const MAINTENANCE_TOOL_IDS = new Set(["add-dyn-shape"]);
 const BETA_TOOL_IDS = new Set(["custom-skill"]);
-const NEW_TOOL_IDS = new Set(["library-creator", "footprint-hub", "diff-via-keepout", "pad-corner-void", "color-preset", "lib-path", "env-shortcut"]);
+const NEW_TOOL_IDS = new Set(["library-creator", "footprint-hub", "ibom", "pcb-diff", "diff-via-keepout", "pad-corner-void", "color-preset", "lib-path", "env-shortcut"]);
 const HERO_TOOL_ID = "library-creator";
 const HOME_CARD_ORDER_STORAGE_KEY = "boomflow-home-card-order-v1";
 
@@ -289,6 +290,8 @@ export const HomeView = memo(function HomeView() {
   const customSkills = useCustomSkillStore((s) => s.skills);
   const customSkillsLoaded = useCustomSkillStore((s) => s.loaded);
   const refreshCustomSkills = useCustomSkillStore((s) => s.refreshSkills);
+  const usedToolIds = useToolUsageStore((s) => s.usedToolIds);
+  const markToolUsed = useToolUsageStore((s) => s.markToolUsed);
 
   useEffect(() => {
     if (bridgeAvailable && !customSkillsLoaded) {
@@ -512,12 +515,13 @@ export const HomeView = memo(function HomeView() {
       }
       if (!isInteractionLocked && !MAINTENANCE_TOOL_IDS.has(toolId)) {
         setHoveredTool(null);
+        markToolUsed(toolId);
         return;
       }
       event.preventDefault();
       event.stopPropagation();
     },
-    [isInteractionLocked]
+    [isInteractionLocked, markToolUsed]
   );
 
   useEffect(() => {
@@ -547,12 +551,12 @@ export const HomeView = memo(function HomeView() {
       if (BETA_TOOL_IDS.has(toolId)) {
         return { label: "Beta", variant: "outline" };
       }
-      if (NEW_TOOL_IDS.has(toolId)) {
+      if (NEW_TOOL_IDS.has(toolId) && !usedToolIds.has(toolId)) {
         return { label: "New", variant: "default" };
       }
       return undefined;
     },
-    [t]
+    [usedToolIds, t]
   );
 
   const draggedSkill: CustomSkillEntry | null = useMemo(

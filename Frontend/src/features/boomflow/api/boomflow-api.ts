@@ -1,7 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
@@ -128,7 +128,15 @@ import type {
   CustomSkillCloseFormPayload,
   CustomSkillSourceView,
   VirtualFormSchema,
-  SkillHostResponse
+  SkillHostResponse,
+  IbomContextResult,
+  IbomScanPayload,
+  IbomScanResult,
+  IbomExportBridgedPayload,
+  IbomExportFilePayload,
+  IbomExportResult,
+  IbomLocatePayload,
+  IbomLocateResult
 } from "@/features/boomflow/types";
 
 type ApiMethod = (...args: unknown[]) => unknown;
@@ -161,11 +169,16 @@ export interface BoomFlowApi {
   pickOlbFile: () => Promise<string | null>;
   pickSkillFile: () => Promise<string | null>;
   pickEnvFile: () => Promise<string | null>;
+  pickPcbFile: () => Promise<string | null>;
+  pickSaveHtmlPath: (defaultPath?: string) => Promise<string | null>;
+  pickSaveJsonPath: (defaultPath?: string) => Promise<string | null>;
+  writeTextFile: (value: { path: string; content: string }) => Promise<void>;
   getWindowState: () => Promise<WindowState>;
   setAlwaysOnTop: (value: boolean) => Promise<WindowState>;
   minimizeWindow: () => Promise<void>;
   closeWindow: () => Promise<void>;
   setWindowSize: (value: SetWindowSizePayload) => Promise<void>;
+  setWindowZoom: (value: number) => Promise<void>;
   getResourceUpdateStatus: () => Promise<ResourceUpdateStatus>;
   checkForResourceUpdates: () => Promise<ResourceUpdateStatus>;
   downloadResourceUpdate: () => Promise<ResourceUpdateStatus>;
@@ -285,6 +298,13 @@ export interface BoomFlowApi {
   footprintHubOpenInAllegro: (value: { path: string }) => Promise<void>;
   footprintHubRevealInExplorer: (value: { path: string }) => Promise<void>;
   footprintHubRefreshInBoard: (value: { symbolName: string }) => Promise<BridgeCommandResult>;
+  ibomGetContext: () => Promise<IbomContextResult>;
+  ibomScanDirs: (value: IbomScanPayload) => Promise<IbomScanResult>;
+  ibomExportBridged: (value: IbomExportBridgedPayload) => Promise<IbomExportResult>;
+  ibomExportFile: (value: IbomExportFilePayload) => Promise<IbomExportResult>;
+  ibomLocateInAllegro: (value: IbomLocatePayload) => Promise<IbomLocateResult>;
+  ibomClearCache: () => Promise<void>;
+  ibomRevealInExplorer: (value: { path: string }) => Promise<void>;
   onLog: (handler: (entry: unknown) => void) => () => void;
   onResourceUpdateStatus: (handler: (entry: unknown) => void) => () => void;
   onLcscProgress: (handler: (entry: unknown) => void) => () => void;
@@ -311,6 +331,7 @@ const TAURI_COMMANDS: Record<string, string> = {
   minimizeWindow: "minimize_window",
   closeWindow: "close_window",
   setWindowSize: "set_window_size",
+  setWindowZoom: "set_window_zoom",
   getBridgeStatus: "get_bridge_status",
   setAllegroBridgeTargetPort: "set_allegro_bridge_target_port",
   getCaptureBridgeStatus: "get_capture_bridge_status",
@@ -417,7 +438,14 @@ const TAURI_COMMANDS: Record<string, string> = {
   footprintHubSavePad: "footprint_hub_save_pad",
   footprintHubOpenInAllegro: "footprint_hub_open_in_allegro",
   footprintHubRevealInExplorer: "footprint_hub_reveal_in_explorer",
-  footprintHubRefreshInBoard: "footprint_hub_refresh_in_board"
+  footprintHubRefreshInBoard: "footprint_hub_refresh_in_board",
+  ibomGetContext: "ibom_get_context",
+  ibomScanDirs: "ibom_scan_dirs",
+  ibomExportBridged: "ibom_export_bridged",
+  ibomExportFile: "ibom_export_file",
+  ibomLocateInAllegro: "ibom_locate_in_allegro",
+  ibomClearCache: "ibom_clear_cache",
+  ibomRevealInExplorer: "ibom_reveal_in_explorer"
 };
 
 const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
@@ -427,6 +455,7 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   autoDetectCapture: "payload",
   setAlwaysOnTop: "value",
   setWindowSize: "payload",
+  setWindowZoom: "value",
   setAllegroBridgeTargetPort: "payload",
   setCaptureActiveDesign: "payload",
   saveTempSilkBmp: "payload",
@@ -509,7 +538,12 @@ const TAURI_ARGUMENT_KEYS: Partial<Record<keyof BoomFlowApi, string>> = {
   footprintHubSavePad: "payload",
   footprintHubOpenInAllegro: "payload",
   footprintHubRevealInExplorer: "payload",
-  footprintHubRefreshInBoard: "payload"
+  footprintHubRefreshInBoard: "payload",
+  ibomScanDirs: "payload",
+  ibomExportBridged: "payload",
+  ibomExportFile: "payload",
+  ibomLocateInAllegro: "payload",
+  ibomRevealInExplorer: "payload"
 };
 
 function isTauriRuntime(): boolean {
@@ -756,6 +790,40 @@ async function pickEnvFileTauri(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+async function pickPcbFileTauri(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    filters: [
+      { name: "Allegro PCB / iBOM JSON", extensions: ["brd", "mcm", "sip", "json"] },
+      { name: "Allegro PCB (.brd)", extensions: ["brd", "mcm", "sip"] },
+      { name: "iBOM JSON (.json)", extensions: ["json"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+async function pickSaveHtmlPathTauri(defaultPath?: unknown): Promise<string | null> {
+  const selected = await save({
+    defaultPath: typeof defaultPath === "string" && defaultPath.trim() ? defaultPath : "ibom.html",
+    filters: [{ name: "Interactive HTML BOM", extensions: ["html", "htm"] }]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+async function pickSaveJsonPathTauri(defaultPath?: unknown): Promise<string | null> {
+  const selected = await save({
+    defaultPath: typeof defaultPath === "string" && defaultPath.trim() ? defaultPath : "ibom.json",
+    filters: [{ name: "iBOM JSON", extensions: ["json"] }]
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+async function writeTextFileTauri(payload?: unknown): Promise<void> {
+  const p = payload as { path: string; content: string };
+  await invoke<void>("write_text_file", { path: p.path, content: p.content });
+}
+
 const DEFAULT_GITHUB_RELEASES_URL = "https://github.com/boooomkoko/BoomFlow/releases";
 
 async function openExternalUrlDirect(url: string): Promise<void> {
@@ -876,6 +944,24 @@ export const boomflowApi: BoomFlowApi = {
     fallbackValue: null,
     tauriFallback: pickEnvFileTauri
   }),
+  pickPcbFile: bindApiMethod<[], string | null>("pickPcbFile", {
+    useFallback: true,
+    fallbackValue: null,
+    tauriFallback: pickPcbFileTauri
+  }),
+  pickSaveHtmlPath: bindApiMethod<[string?], string | null>("pickSaveHtmlPath", {
+    useFallback: true,
+    fallbackValue: null,
+    tauriFallback: pickSaveHtmlPathTauri
+  }),
+  pickSaveJsonPath: bindApiMethod<[string?], string | null>("pickSaveJsonPath", {
+    useFallback: true,
+    fallbackValue: null,
+    tauriFallback: pickSaveJsonPathTauri
+  }),
+  writeTextFile: bindApiMethod<[{ path: string; content: string }], void>("writeTextFile", {
+    tauriFallback: writeTextFileTauri
+  }),
   getWindowState: bindApiMethod<[], WindowState>("getWindowState", {
     useFallback: true,
     fallbackValue: { alwaysOnTop: false },
@@ -891,6 +977,10 @@ export const boomflowApi: BoomFlowApi = {
     tauriFallback: () => closeTauriWindow()
   }),
   setWindowSize: bindApiMethod<[SetWindowSizePayload], void>("setWindowSize", {
+    useFallback: true,
+    fallbackValue: undefined
+  }),
+  setWindowZoom: bindApiMethod<[number], void>("setWindowZoom", {
     useFallback: true,
     fallbackValue: undefined
   }),
@@ -1181,6 +1271,26 @@ export const boomflowApi: BoomFlowApi = {
   footprintHubRefreshInBoard: bindApiMethod<[{ symbolName: string }], BridgeCommandResult>(
     "footprintHubRefreshInBoard"
   ),
+  ibomGetContext: bindApiMethod<[], IbomContextResult>("ibomGetContext", {
+    useFallback: true,
+    fallbackValue: {
+      allegroDetected: false,
+      cadenceVersion: "",
+      allegroExe: "",
+      bridgeReady: false,
+      allegroRunning: false,
+      selectedPort: null,
+      sessions: [],
+      cacheDir: "",
+      cachedCount: 0
+    }
+  }),
+  ibomScanDirs: bindApiMethod<[IbomScanPayload], IbomScanResult>("ibomScanDirs"),
+  ibomExportBridged: bindApiMethod<[IbomExportBridgedPayload], IbomExportResult>("ibomExportBridged"),
+  ibomExportFile: bindApiMethod<[IbomExportFilePayload], IbomExportResult>("ibomExportFile"),
+  ibomLocateInAllegro: bindApiMethod<[IbomLocatePayload], IbomLocateResult>("ibomLocateInAllegro"),
+  ibomClearCache: bindApiMethod<[], void>("ibomClearCache"),
+  ibomRevealInExplorer: bindApiMethod<[{ path: string }], void>("ibomRevealInExplorer"),
   onLog: bindSubscriptionMethod("onLog", "allegro:log"),
   onResourceUpdateStatus: bindSubscriptionMethod("onResourceUpdateStatus", "resource-update:status"),
   onLcscProgress: bindSubscriptionMethod("onLcscProgress", "lcsc-job-progress"),

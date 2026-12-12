@@ -60,6 +60,16 @@
       "keyword": "Gerber · Drill · SMT",
       "description": "Batch export Gerber, NC drill, assembly, SMT, PDF, DXF and IPC outputs."
     },
+    "ibom": {
+      "title": "Interactive BOM (iBOM)",
+      "keyword": "PCB · BOM · HTML",
+      "description": "Export and render Interactive HTML BOM directly from the bridged Allegro board or local .brd directories, with front/back views, net highlighting, assembly checklist, and standalone HTML export."
+    },
+    "pcbDiff": {
+      "title": "PCB Diff Tool",
+      "keyword": "All Layers · XOR · Report",
+      "description": "Compare two Allegro PCB designs across all outer & inner copper layers, silkscreen, soldermask, components, and nets with pixel-exact XOR overlay, swipe curtain, blink, side-by-side sync, and offline HTML report export."
+    },
     "addDynShape": {
       "title": "Add Dynamic Shape",
       "keyword": "Dynamic Copper",

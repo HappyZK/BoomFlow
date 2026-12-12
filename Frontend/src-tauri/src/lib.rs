@@ -8,6 +8,7 @@ mod error;
 mod external_search;
 mod footprint;
 mod footprint_hub;
+mod ibom;
 mod install;
 mod lcsc;
 mod models;
@@ -41,6 +42,7 @@ pub fn run() {
         )))
         .manage(silk::SilkEngineState::new())
         .manage(footprint_hub::FootprintHubState::new())
+        .manage(ibom::IbomState::new())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -73,6 +75,7 @@ pub fn run() {
             commands::minimize_window,
             commands::close_window,
             commands::set_window_size,
+            commands::set_window_zoom,
             resource_update::get_resource_update_status,
             resource_update::check_for_resource_updates,
             resource_update::download_resource_update,
@@ -187,7 +190,14 @@ pub fn run() {
             footprint_hub::footprint_hub_save_pad,
             footprint_hub::footprint_hub_open_in_allegro,
             footprint_hub::footprint_hub_reveal_in_explorer,
-            footprint_hub::footprint_hub_refresh_in_board
+            footprint_hub::footprint_hub_refresh_in_board,
+            ibom::ibom_get_context,
+            ibom::ibom_scan_dirs,
+            ibom::ibom_export_bridged,
+            ibom::ibom_export_file,
+            ibom::ibom_locate_in_allegro,
+            ibom::ibom_clear_cache,
+            ibom::ibom_reveal_in_explorer
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

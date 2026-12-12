@@ -5,6 +5,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { boomflowApi } from "@/features/boomflow/api/boomflow-api";
 import { COMPACT_WINDOW_WIDTH, SKILL_TOOL_ITEMS } from "@/features/boomflow/constants";
+import { useToolUsageStore } from "@/features/boomflow/stores/tool-usage-store";
 import type { AppView } from "@/features/boomflow/types";
 import {
   isWindowExpandedByTool,
@@ -33,9 +34,13 @@ import { CaptureReannotateView } from "@/features/boomflow/views/capture-reannot
 import { LibraryCreatorView } from "@/features/boomflow/views/library-creator/library-creator-view";
 import { CustomSkillView } from "@/features/boomflow/views/custom-skill-view";
 import { FootprintHubView } from "@/features/boomflow/views/footprint-hub/footprint-hub-view";
+import { IbomView } from "@/features/boomflow/views/ibom/ibom-view";
+import { PcbDiffView } from "@/features/boomflow/views/pcb-diff/pcb-diff-view";
 
 const FLEX_FILL_TOOL_IDS = new Set([
   "footprint-hub",
+  "ibom",
+  "pcb-diff",
   "lib-path",
   "env-shortcut",
   "export-symbol",
@@ -44,6 +49,8 @@ const FLEX_FILL_TOOL_IDS = new Set([
 
 const FULL_WIDTH_TOOL_IDS = new Set([
   "footprint-hub",
+  "ibom",
+  "pcb-diff",
   "capture-property-manager"
 ]);
 
@@ -80,6 +87,12 @@ export function AppContent({
 
   const shouldRenderHomeRef = useRef(shouldRenderHome);
   shouldRenderHomeRef.current = shouldRenderHome;
+
+  useEffect(() => {
+    if (currentView === "tool" && selectedTool) {
+      useToolUsageStore.getState().markToolUsed(selectedTool.id);
+    }
+  }, [currentView, selectedTool]);
 
   useEffect(() => {
     if (isFullWidth && collapsingToCompact) {
@@ -218,6 +231,14 @@ export function AppContent({
 
     if (currentView === "tool" && selectedToolId === "footprint-hub") {
       return <FootprintHubView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "ibom") {
+      return <IbomView />;
+    }
+
+    if (currentView === "tool" && selectedToolId === "pcb-diff") {
+      return <PcbDiffView />;
     }
 
     if (currentView === "tool" && selectedToolId === "capture-part-annotation") {

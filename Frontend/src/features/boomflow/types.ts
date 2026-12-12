@@ -2266,6 +2266,91 @@ export interface SavePadResult {
   scan?: FootprintScanResult | null;
 }
 
+// ── Interactive BOM (iBOM) types ──
+
+export interface IbomExportOptions {
+  includeCopper: boolean;
+  textsAsSvgPaths: boolean;
+  excludeDnp: boolean;
+  includeInnerLayers?: boolean;
+  revision: string;
+  company: string;
+  encryptedEnvMode: boolean;
+}
+
+export interface IbomConfig {
+  pcbDirs: string[];
+  includeSubdirs: boolean;
+  exportOptions: IbomExportOptions;
+}
+
+export interface IbomContextResult {
+  allegroDetected: boolean;
+  cadenceVersion: string;
+  allegroExe: string;
+  bridgeReady: boolean;
+  allegroRunning: boolean;
+  selectedPort: number | null;
+  sessions: AllegroBridgeSession[];
+  cacheDir: string;
+  cachedCount: number;
+}
+
+export interface IbomPcbFileItem {
+  id: string;
+  name: string;
+  path: string;
+  dir: string;
+  ext: string;
+  size: number;
+  mtimeMs: number;
+  cached: boolean;
+}
+
+export interface IbomScanPayload {
+  dirs: string[];
+  includeSubdirs: boolean;
+  options: IbomExportOptions;
+}
+
+export interface IbomScanResult {
+  items: IbomPcbFileItem[];
+  cacheDir: string;
+  scanMs: number;
+}
+
+export interface IbomExportBridgedPayload {
+  port?: number | null;
+  options: IbomExportOptions;
+}
+
+export interface IbomExportFilePayload {
+  path: string;
+  force?: boolean;
+  options: IbomExportOptions;
+}
+
+export interface IbomExportResult {
+  sourceKind: "bridged" | "file" | "json";
+  sourcePath: string;
+  designName: string;
+  fromCache: boolean;
+  elapsedMs: number;
+  bridgePort?: number | null;
+  data: unknown;
+}
+
+export interface IbomLocatePayload {
+  refdes?: string[];
+  netName?: string | null;
+  port?: number | null;
+}
+
+export interface IbomLocateResult {
+  ok: boolean;
+  message: string;
+}
+
 // ── Utility aliases ──
 
 export type SetFormState = Dispatch<SetStateAction<AppFormState>>;

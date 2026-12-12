@@ -42,8 +42,8 @@ export function AppHeader() {
     <header
       style={headerStyle}
     >
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-3">
-        <div className="flex items-center gap-2">
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-3">
+        <div className="flex min-w-0 items-center gap-2">
           <AnimatePresence mode="popLayout" initial={false}>
             {currentView === "home" ? (
               <motion.img
@@ -80,9 +80,9 @@ export function AppHeader() {
               </motion.div>
             )}
           </AnimatePresence>
-          <p className="select-none font-semibold">{appTitle}</p>
+          <p className="min-w-0 truncate select-none font-semibold">{appTitle}</p>
         </div>
-        <div className="flex items-center gap-2" style={controlsStyle}>
+        <div className="flex shrink-0 items-center gap-2" style={controlsStyle}>
 
           <Button
             type="button"

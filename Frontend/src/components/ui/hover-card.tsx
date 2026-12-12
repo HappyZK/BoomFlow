@@ -22,7 +22,8 @@ function HoverCardTrigger({
 function HoverCardContent({
   className,
   align = "center",
-  sideOffset = 4,
+  sideOffset = 6,
+  collisionPadding = 12,
   ...props
 }: React.ComponentProps<typeof HoverCardPrimitive.Content>) {
   return (
@@ -31,8 +32,9 @@ function HoverCardContent({
         data-slot="hover-card-content"
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         className={cn(
-          "cn-hover-card-content z-50 origin-(--radix-hover-card-content-transform-origin) outline-hidden",
+          "cn-hover-card-content z-50 max-w-[calc(100vw-24px)] origin-(--radix-hover-card-content-transform-origin) outline-hidden",
           className
         )}
         {...props}
